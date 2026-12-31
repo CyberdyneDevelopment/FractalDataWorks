@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Results;
 using Fdw.Services.Pipelines.Clients.Abstractions;
 using Fdw.Services.Pipelines.Hubs;
 using Fdw.Services.Pipelines.Notifications;
@@ -55,7 +56,7 @@ public sealed class RunPieceEventKindTests
         var client = new Mock<IPipelineEventClient>();
         client.Setup(c => c.Relay(It.IsAny<PipelineEventRequest>(), It.IsAny<System.Threading.CancellationToken>()))
             .Callback<PipelineEventRequest, System.Threading.CancellationToken>((request, _) => sent = request)
-            .ReturnsAsync(Fdw.Results.GenericResult<PipelineEventResponse>.Success(new PipelineEventResponse()));
+            .ReturnsAsync(Result<PipelineEventResponse>.Succeeded(new PipelineEventResponse()));
         var piece = new PipelineRunPieceUpdate { PersonId = Person, Sequence = 7, Kind = "StepStarted", StepName = "send" };
 
         await new RelayPipelineStatusBroadcaster(client.Object, NullLogger<RelayPipelineStatusBroadcaster>.Instance).BroadcastRunPiece(piece, cancellationToken: TestContext.Current.CancellationToken);
@@ -89,7 +90,7 @@ public sealed class RunPieceEventKindTests
         var client = new Mock<IPipelineEventClient>();
         client.Setup(c => c.Relay(It.IsAny<PipelineEventRequest>(), It.IsAny<CancellationToken>()))
             .Callback<PipelineEventRequest, CancellationToken>((_, token) => seen = token)
-            .ReturnsAsync(Fdw.Results.GenericResult<PipelineEventResponse>.Success(new PipelineEventResponse()));
+            .ReturnsAsync(Result<PipelineEventResponse>.Succeeded(new PipelineEventResponse()));
         using var aborted = new CancellationTokenSource();
 
         await new RelayPipelineStatusBroadcaster(client.Object, NullLogger<RelayPipelineStatusBroadcaster>.Instance)

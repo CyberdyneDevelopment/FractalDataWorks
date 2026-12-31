@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions.Sets;
 using Fdw.Services.Data.Clients.Models;
@@ -23,17 +24,18 @@ public sealed class LiteralOutputColumnMapper : OutputColumnMapperBase
         OnlyTakes("literalType and literalValue", column.Source, column.Formula);
 
     /// <inheritdoc />
-    public override IGenericResult<OutputColumnDefinition> Make(string output, OutputColumnPayload column, int maxDepth, ILogger logger)
+    [ReturnsResultCodes(21572)]
+    public override Result<OutputColumnDefinition> Make(string output, OutputColumnPayload column, int maxDepth, ILogger logger)
     {
         if (column.LiteralValue is null)
         {
-            return Refused(output, column, "a Literal column states its literalValue", logger);
+            return Refused(output, column, "a Literal column states its literalValue", logger.ForOwner<LiteralOutputColumnMapper>());
         }
 
         var literalType = column.LiteralType is { } typeName ? LiteralTypes.ByName(typeName) : LiteralTypes.NotFound;
         var literal = ReferenceEquals(literalType, LiteralTypes.NotFound) ? null : literalType.Read(column.LiteralValue);
         return literal is null
-            ? Refused(output, column, $"'{column.LiteralValue}' is not a {column.LiteralType}; a literal is Text, Number or Flag", logger)
-            : GenericResult<OutputColumnDefinition>.Success(new LiteralColumn(column.Name, literal));
+            ? Refused(output, column, $"'{column.LiteralValue}' is not a {column.LiteralType}; a literal is Text, Number or Flag", logger.ForOwner<LiteralOutputColumnMapper>())
+            : Result<OutputColumnDefinition>.Succeeded(new LiteralColumn(column.Name, literal));
     }
 }

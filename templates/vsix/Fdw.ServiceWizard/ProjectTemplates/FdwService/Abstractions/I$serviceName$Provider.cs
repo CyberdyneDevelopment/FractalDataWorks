@@ -10,7 +10,7 @@ namespace $namespace$.$serviceName$.Abstractions;
 /// </summary>
 public interface I$serviceName$Provider
 {
-    Task<IGenericResult<I$serviceName$Service>> GetServiceAsync(string name);
-    Task<IGenericResult<I$serviceName$Service>> GetServiceAsync(I$serviceName$Configuration configuration);
+    Task<Result<I$serviceName$Service>> GetServiceAsync(string name);
+    Task<Result<I$serviceName$Service>> GetServiceAsync(I$serviceName$Configuration configuration);
     IReadOnlyList<string> GetAvailableServices();
 }

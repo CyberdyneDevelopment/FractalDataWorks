@@ -19,9 +19,9 @@ public sealed class PipelineReachTests
 
     private static PipelineReach ReachOf(GraphPipelineConfiguration graph, IReadOnlyDictionary<string, object?> values)
     {
-        var found = PipelineReach.Of(graph, values, NullLogger.Instance);
-        found.IsSuccess.ShouldBeTrue(found.CurrentMessage);
-        return found.Value.ShouldNotBeNull();
+        var found = PipelineReach.Of(graph, values, NullLogger<PipelineReachTests>.Instance);
+        found.HasSucceeded(out var foundValue).ShouldBeTrue(found.CurrentMessage);
+        return foundValue.ShouldNotBeNull();
     }
 
     private static PipelineComponentConfiguration Component(string type, string? dataSet = null, string? store = null, string? path = null, string? container = null) => new()
@@ -236,7 +236,7 @@ public sealed class PipelineReachTests
     {
         var graph = Graph(Component("DataSetSource", dataSet: "{{Which}}"));
 
-        var found = PipelineReach.Of(graph, NoValues, NullLogger.Instance);
+        var found = PipelineReach.Of(graph, NoValues, NullLogger<PipelineReachTests>.Instance);
 
         found.IsSuccess.ShouldBeFalse();
         found.CurrentMessage.ShouldNotBeNull().ShouldContain("Which");
@@ -252,7 +252,7 @@ public sealed class PipelineReachTests
         var made = Graph(Component("DataSetSource", dataSet: "Orders"));
         made.TemplateName = "Nightly";
 
-        var refused = PipelineReach.Of(template, NoValues, NullLogger.Instance);
+        var refused = PipelineReach.Of(template, NoValues, NullLogger<PipelineReachTests>.Instance);
 
         refused.IsSuccess.ShouldBeFalse();
         refused.CurrentMessage.ShouldNotBeNull().ShouldContain("Nightly");

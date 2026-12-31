@@ -21,7 +21,7 @@ public abstract class ListDataOptionCustodiansEndpointBase : DataOptionRuleServi
     /// <summary>Initializes a new instance of the <see cref="ListDataOptionCustodiansEndpointBase"/> class.</summary>
     /// <param name="logger">The logger of the concrete endpoint.</param>
     /// <param name="names">The names directory.</param>
-    protected ListDataOptionCustodiansEndpointBase(ILogger? logger, IDataConfigurationRuleNames names)
+    protected ListDataOptionCustodiansEndpointBase(ILogger<ListDataOptionCustodiansEndpointBase>? logger, IDataConfigurationRuleNames names)
         : base(logger)
     {
         _names = names;
@@ -31,24 +31,25 @@ public abstract class ListDataOptionCustodiansEndpointBase : DataOptionRuleServi
     protected override string RouteName => "ListDataOptionCustodians";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<PaginatedResponse<DataOptionCustodianPayload>>> Run(ListDataOptionCustodiansRequest request, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<PaginatedResponse<DataOptionCustodianPayload>>> Run(ListDataOptionCustodiansRequest request, CancellationToken cancellationToken)
     {
         var window = await Window(request.Page, request.PageSize, cancellationToken).ConfigureAwait(false);
-        if (!window.IsSuccess || window.Value is null)
-            return window.ToNewResult<PaginatedResponse<DataOptionCustodianPayload>>();
+        if (!window.HasSucceeded(out var windowValue) || windowValue is null)
+            return window.PassUp<PaginatedResponse<DataOptionCustodianPayload>>();
 
         var holders = await _names.Custodians(cancellationToken).ConfigureAwait(false);
-        if (!holders.IsSuccess || holders.Value is null)
-            return holders.ToNewResult<PaginatedResponse<DataOptionCustodianPayload>>();
+        if (!holders.HasSucceeded(out var holdersValue) || holdersValue is null)
+            return holders.PassUp<PaginatedResponse<DataOptionCustodianPayload>>();
 
-        var matching = holders.Value
+        var matching = holdersValue
             .Where(holder => string.IsNullOrEmpty(request.Search) || holder.Value.Contains(request.Search, StringComparison.OrdinalIgnoreCase))
             .OrderBy(holder => holder.Value, StringComparer.OrdinalIgnoreCase)
             .ThenBy(holder => holder.Key)
             .Select(holder => new DataOptionCustodianPayload { UserId = holder.Key, Name = holder.Value })
             .ToList();
-        return GenericResult<PaginatedResponse<DataOptionCustodianPayload>>.Success(
-            PaginatedResponse<DataOptionCustodianPayload>.Create([.. matching.Skip(window.Value.Skip).Take(window.Value.Take)], window.Value.Page, window.Value.Take, matching.Count));
+        return Result<PaginatedResponse<DataOptionCustodianPayload>>.Succeeded(PaginatedResponse<DataOptionCustodianPayload>.Create([.. matching.Skip(windowValue.Skip).Take(windowValue.Take)], windowValue.Page, windowValue.Take, matching.Count));
     }
 
     /// <inheritdoc />

@@ -13,6 +13,7 @@ using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Etl.Logging;
+using Fdw.Services.Pipelines;
 using Fdw.Services.Pipelines.Abstractions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -31,151 +32,200 @@ public sealed class PipelineOffers : IPipelineOffers, IPipelineOfferService
 
     private readonly IConfigurationGatewayProvider _gateways;
     private readonly IPipelineConfigurationProvider _pipelines;
-    private readonly ILogger _logger;
+    private readonly IPipelineChangeRight _changeRight;
+    private readonly ILogger<PipelineOffers> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineOffers"/> class.</summary>
     /// <param name="gateways">Gives the platform's configuration gateway.</param>
     /// <param name="pipelines">Finds a pipeline, so an offer is never made for one that does not exist.</param>
+    /// <param name="changeRight">Judges who may change a pipeline.</param>
     /// <param name="logger">The logger.</param>
-    public PipelineOffers(IConfigurationGatewayProvider gateways, IPipelineConfigurationProvider pipelines, ILogger<PipelineOffers>? logger = null)
+    public PipelineOffers(IConfigurationGatewayProvider gateways, IPipelineConfigurationProvider pipelines, IPipelineChangeRight changeRight, ILogger<PipelineOffers>? logger = null)
     {
         _gateways = gateways;
         _pipelines = pipelines;
+        _changeRight = changeRight;
         _logger = logger ?? NullLogger<PipelineOffers>.Instance;
     }
 
     private static DataStoreTarget Target => new(PlatformConnection.Name, PathName, ContainerName);
 
     /// <inheritdoc />
-    public async Task<IGenericResult<bool>> IsOffered(Guid pipelineId, Guid? personId, IReadOnlyCollection<string> roles, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<bool>> IsOffered(Guid pipelineId, Guid? personId, IReadOnlyCollection<string> roles, CancellationToken cancellationToken = default)
     {
         var offers = await Read(pipelineId, cancellationToken).ConfigureAwait(false);
-        return offers.IsFailure || offers.Value is null
-            ? offers.ToNewResult<bool>()
-            : GenericResult<bool>.Success(offers.Value.Any(offer =>
+        return !offers.HasSucceeded(out var offersValue) || offersValue is null
+            ? offers.PassUp<bool>()
+            : Result<bool>.Succeeded(offersValue.Any(offer =>
                 (offer.PersonId is null && string.IsNullOrEmpty(offer.RoleName))
                 || (personId is { } person && offer.PersonId == person)
                 || (!string.IsNullOrEmpty(offer.RoleName) && roles.Contains(offer.RoleName, StringComparer.OrdinalIgnoreCase))));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<PipelineOffer>>> List(Guid pipelineId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<PipelineOffer>>> List(Guid pipelineId, CancellationToken cancellationToken = default)
     {
         var exists = await Exists(pipelineId, cancellationToken).ConfigureAwait(false);
-        if (exists.IsFailure)
+        if (!exists.IsSuccess)
         {
-            return exists.ToNewResult<IReadOnlyList<PipelineOffer>>();
+            return exists.PassUp<IReadOnlyList<PipelineOffer>>();
         }
 
         var offers = await Read(pipelineId, cancellationToken).ConfigureAwait(false);
-        return offers.IsFailure || offers.Value is null
-            ? offers.ToNewResult<IReadOnlyList<PipelineOffer>>()
-            : GenericResult<IReadOnlyList<PipelineOffer>>.Success([.. offers.Value.Select(Of)]);
+        return !offers.HasSucceeded(out var offersValue) || offersValue is null
+            ? offers.PassUp<IReadOnlyList<PipelineOffer>>()
+            : Result<IReadOnlyList<PipelineOffer>>.Succeeded([.. offersValue.Select(Of)]);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<PipelineOffer>> Add(Guid pipelineId, Guid? personId, string? roleName, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<PipelineOffer>> Add(Guid pipelineId, Guid? personId, string? roleName, CancellationToken cancellationToken = default)
     {
         var role = string.IsNullOrWhiteSpace(roleName) ? null : roleName.Trim();
         if (personId is not null && role is not null)
         {
-            return GenericResult<PipelineOffer>.Failure(PipelineOfferLog.NamesPersonAndRole(_logger, pipelineId));
+            return Failure.From(PipelineOfferLog<PipelineOffers>.NamesPersonAndRole(_logger, pipelineId));
         }
 
-        var exists = await Exists(pipelineId, cancellationToken).ConfigureAwait(false);
-        if (exists.IsFailure)
+        var changeable = await MayChange(pipelineId, cancellationToken).ConfigureAwait(false);
+        if (!changeable.IsSuccess)
         {
-            return exists.ToNewResult<PipelineOffer>();
+            return changeable.PassUp<PipelineOffer>();
         }
 
         var offers = await Read(pipelineId, cancellationToken).ConfigureAwait(false);
-        if (offers.IsFailure || offers.Value is null)
+        if (!offers.HasSucceeded(out var offersValue) || offersValue is null)
         {
-            return offers.ToNewResult<PipelineOffer>();
+            return offers.PassUp<PipelineOffer>();
         }
 
-        if (offers.Value.Any(offer => offer.PersonId == personId && string.Equals(offer.RoleName ?? string.Empty, role ?? string.Empty, StringComparison.OrdinalIgnoreCase)))
+        if (offersValue.Any(offer => offer.PersonId == personId && string.Equals(offer.RoleName ?? string.Empty, role ?? string.Empty, StringComparison.OrdinalIgnoreCase)))
         {
-            return GenericResult<PipelineOffer>.Failure(PipelineOfferLog.AlreadyStands(_logger, pipelineId, To(personId, role)));
+            return Failure.From(PipelineOfferLog<PipelineOffers>.AlreadyStands(_logger, pipelineId, To(personId, role)));
         }
 
         var row = new PipelineOfferRecord { PipelineId = pipelineId, PersonId = personId, RoleName = role };
         var saved = await Gateway().Execute<ConfigurationWriteResult>(new ConfigurationSaveCommand<PipelineOfferRecord>(row, replacesCurrent: true), Target, cancellationToken).ConfigureAwait(false);
+        if (saved.IsCancelled)
+        {
+            return saved.PassUp<PipelineOffer>();
+        }
+
         return saved.IsFailure
-            ? GenericResult<PipelineOffer>.Failure(PipelineOfferLog.NotWritten(_logger, pipelineId, saved.CurrentMessage))
-            : GenericResult<PipelineOffer>.Success(Of(row));
+            ? Failure.Combine([Failure.From(PipelineOfferLog<PipelineOffers>.NotWritten(_logger, pipelineId, saved.CurrentMessage)), saved.PassUp()])
+            : Result<PipelineOffer>.Succeeded(Of(row));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Remove(Guid pipelineId, Guid offerId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Remove(Guid pipelineId, Guid offerId, CancellationToken cancellationToken = default)
     {
-        var exists = await Exists(pipelineId, cancellationToken).ConfigureAwait(false);
-        if (exists.IsFailure)
+        var changeable = await MayChange(pipelineId, cancellationToken).ConfigureAwait(false);
+        if (!changeable.IsSuccess)
         {
-            return exists;
+            return changeable;
         }
 
         var offers = await Read(pipelineId, cancellationToken).ConfigureAwait(false);
-        if (offers.IsFailure || offers.Value is null)
+        if (!offers.HasSucceeded(out var offersValue) || offersValue is null)
         {
-            return offers;
+            return offers.PassUp();
         }
 
-        return offers.Value.Any(offer => offer.Id == offerId)
+        return offersValue.Any(offer => offer.Id == offerId)
             ? await Retire(pipelineId, offerId, cancellationToken).ConfigureAwait(false)
-            : GenericResult.Failure(PipelineOfferLog.OfferNotFound(_logger, pipelineId, offerId));
+            : Failure.From(PipelineOfferLog<PipelineOffers>.OfferNotFound(_logger, pipelineId, offerId));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> RemoveAll(Guid pipelineId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> RemoveAll(Guid pipelineId, CancellationToken cancellationToken = default)
     {
         var offers = await Read(pipelineId, cancellationToken).ConfigureAwait(false);
-        if (offers.IsFailure || offers.Value is null)
+        if (!offers.HasSucceeded(out var offersValue) || offersValue is null)
         {
-            return offers;
+            return offers.PassUp();
         }
 
-        foreach (var offer in offers.Value)
+        foreach (var offer in offersValue)
         {
             var retired = await Retire(pipelineId, offer.Id, cancellationToken).ConfigureAwait(false);
-            if (retired.IsFailure)
+            if (!retired.IsSuccess)
             {
                 return retired;
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     private IDataGateway Gateway()
     {
         var found = _gateways.Get(PlatformConnection.Name);
-        return found.IsSuccess && found.Value is { } gateway
+        return found.HasSucceeded(out var foundValue) && foundValue is { } gateway
             ? gateway
-            : throw new InvalidOperationException($"No configuration gateway is available for '{PlatformConnection.Name}'; it must be declared in the host's configurationSchema.json, with the table {PathName}.{ContainerName}.");
+            : throw new InvalidOperationException($"No configuration gateway is available for '{PlatformConnection.Name}'; it must be declared in the host's configurationSchema.json, with the table {PathName}.{ContainerName}.", new UnsuccessfulResultException(found.PassUp()));
     }
 
-    private async Task<IGenericResult> Exists(Guid pipelineId, CancellationToken ct)
+    // An offer is a part of the pipeline: who may change one is who may manage pipelines where it is owned (FDW-11040).
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> MayChange(Guid pipelineId, CancellationToken ct)
     {
-        var found = await _pipelines.Get(pipelineId, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
-        return found.IsSuccess && found.Value is not null ? GenericResult.Success() : GenericResult.Failure(PipelineOfferLog.PipelineNotFound(_logger, pipelineId));
+        var read = (await _pipelines.Get(pipelineId, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false))
+            .NoValueWhenMissing()
+            .WhenAbsent(() => Failure.From(PipelineOfferLog<PipelineOffers>.PipelineNotFound(_logger, pipelineId)));
+        return !read.HasSucceeded(out var readValue) || readValue is not { } pipeline
+            ? read.PassUp()
+            : await _changeRight.MayChange(pipelineId, pipeline.Name, [pipeline.Implementation], ct).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult<IReadOnlyList<PipelineOfferRecord>>> Read(Guid pipelineId, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Exists(Guid pipelineId, CancellationToken ct)
+    {
+        return (await _pipelines.Get(pipelineId, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false))
+            .NoValueWhenMissing()
+            .WhenAbsent(() => Failure.From(PipelineOfferLog<PipelineOffers>.PipelineNotFound(_logger, pipelineId)))
+            .WithoutValue();
+    }
+
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<PipelineOfferRecord>>> Read(Guid pipelineId, CancellationToken ct)
     {
         var rows = await Gateway().Execute<IEnumerable<PipelineOfferRecord>>(
             Query.From<PipelineOfferRecord>(PlatformConnection.Name, PathName, ContainerName).Where("PipelineId", pipelineId).Where("IsCurrent", true).Where("IsDeleted", false).Build(), ct)
             .ConfigureAwait(false);
-        return rows.IsFailure || rows.Value is null
-            ? GenericResult<IReadOnlyList<PipelineOfferRecord>>.Failure(PipelineOfferLog.NotRead(_logger, pipelineId, rows.CurrentMessage))
-            : GenericResult<IReadOnlyList<PipelineOfferRecord>>.Success([.. rows.Value]);
+        if (rows.IsCancelled)
+        {
+            return rows.PassUp<IReadOnlyList<PipelineOfferRecord>>();
+        }
+
+        return !rows.HasSucceeded(out var rowsValue) || rowsValue is null
+            ? Failure.Combine([Failure.From(PipelineOfferLog<PipelineOffers>.NotRead(_logger, pipelineId, rows.CurrentMessage)), rows.PassUp()])
+            : Result<IReadOnlyList<PipelineOfferRecord>>.Succeeded([.. rowsValue]);
     }
 
-    private async Task<IGenericResult> Retire(Guid pipelineId, Guid offerId, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Retire(Guid pipelineId, Guid offerId, CancellationToken ct)
     {
         var retired = await Gateway().Execute<ConfigurationWriteResult>(
             new ConfigurationRetireCommand((KeyTypeBase)KeyTypes.ByName("Logical"), [offerId], markDeleted: true), Target, ct).ConfigureAwait(false);
-        return retired.IsFailure ? GenericResult.Failure(PipelineOfferLog.NotWritten(_logger, pipelineId, retired.CurrentMessage)) : GenericResult.Success();
+        if (retired.IsCancelled)
+        {
+            return retired.WithoutValue();
+        }
+
+        return retired.IsFailure ? Failure.Combine([Failure.From(PipelineOfferLog<PipelineOffers>.NotWritten(_logger, pipelineId, retired.CurrentMessage)), retired.PassUp()]) : Result.Succeeded();
     }
 
     private static PipelineOffer Of(PipelineOfferRecord row) => new() { Id = row.Id, PipelineId = row.PipelineId, PersonId = row.PersonId, RoleName = row.RoleName };

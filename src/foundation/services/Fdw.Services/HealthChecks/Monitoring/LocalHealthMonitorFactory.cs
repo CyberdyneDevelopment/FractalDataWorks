@@ -49,7 +49,8 @@ public sealed class LocalHealthMonitorFactory
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<IHealthMonitorService> Create(LocalHealthMonitorConfiguration configuration)
+    [ReturnsResultCodes]
+    public override Result<IHealthMonitorService> Create(LocalHealthMonitorConfiguration configuration)
     {
         var instance = _instances.GetOrAdd(
             configuration.Name,
@@ -59,17 +60,20 @@ public sealed class LocalHealthMonitorFactory
                     _services,
                     configuration,
                     _loggerFactory?.CreateLogger<HealthMonitorService>()))).Value;
-        return GenericResult<IHealthMonitorService>.Success(instance);
+        return Result<IHealthMonitorService>.Succeeded(instance);
     }
 
 
 
     /// <inheritdoc/>
-    IGenericResult<IGenericService> IServiceFactory.Create(IGenericConfiguration configuration)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Result<IGenericService> IServiceFactory.Create(IGenericConfiguration configuration)
     {
         var result = Create(configuration);
-        return result.IsSuccess
-            ? GenericResult<IGenericService>.Success(result.Value!)
-            : result.ToNewResult<IGenericService>();
+        // Why the null check (FDW-8212): a None of a type that can hold null answers HasSucceeded with null, and PassUp keeps it a None.
+        return result.HasSucceeded(out var resultValue) && resultValue is not null
+            ? Result<IGenericService>.Succeeded(resultValue)
+            : result.PassUp<IGenericService>();
     }
 }

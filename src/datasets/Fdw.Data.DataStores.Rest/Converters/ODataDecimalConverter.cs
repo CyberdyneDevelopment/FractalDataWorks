@@ -1,7 +1,7 @@
 using System;
 using System.Data;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
+using Fdw.Abstractions;
 using Fdw.Collections.Attributes;
 using Fdw.Data.Abstractions;
 
@@ -21,7 +21,7 @@ public sealed class ODataDecimalConverter()
 {
     /// <inheritdoc/>
     public override object? ToClr(object? dbValue) =>
-        dbValue is DBNull or null ? null : Convert.ChangeType(dbValue, typeof(decimal), CultureInfo.InvariantCulture);
+        dbValue is DBNull or null ? null : DecimalValues.ChangeType(dbValue, typeof(decimal));
 
     /// <inheritdoc/>
     public override object? ToDb(object? clrValue) => clrValue;

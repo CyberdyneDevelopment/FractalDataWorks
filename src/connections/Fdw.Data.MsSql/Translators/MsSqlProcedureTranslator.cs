@@ -8,6 +8,7 @@ using Fdw.Collections.Attributes;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Data.Abstractions;
 using Fdw.Data.MsSql.Logging;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Data.Builders;
@@ -43,36 +44,40 @@ public sealed class MsSqlProcedureTranslator : MsSqlDataCommandTranslatorBase
     public override IReadOnlyList<string> Operations => Performed;
 
     /// <inheritdoc />
-    public override Task<IGenericResult<SqlCommand>> Translate(IDataCommand command, IStorageContainer container, ILogger logger, CancellationToken cancellationToken = default)
-        => Task.FromResult(Build(command, container, logger));
+    [ReturnsResultCodes(61148, 91000, 91010)]
+    [ReturnsResultCodeRange(60001, 60003)]
+    public override Task<Result<SqlCommand>> Translate(IDataCommand command, IStorageContainer container, ILogger logger, CancellationToken cancellationToken = default)
+        => Task.FromResult(Build(command, container, logger.ForOwner<MsSqlProcedureTranslator>()));
 
-    private static IGenericResult<SqlCommand> Build(IDataCommand command, IStorageContainer container, ILogger logger)
+    [ReturnsResultCodes(61148, 91000, 91010)]
+    [ReturnsResultCodeRange(60001, 60003)]
+    private static Result<SqlCommand> Build(IDataCommand command, IStorageContainer container, ILogger<MsSqlProcedureTranslator> logger)
     {
         if (command is not IExecuteProcedureCommand call)
-            return GenericResult<SqlCommand>.Failure(MsSqlTranslatorLog.InvalidCommandType(logger, nameof(MsSqlProcedureTranslator), nameof(IExecuteProcedureCommand), command.GetType().Name));
+            return Failure.From(MsSqlTranslatorLog<MsSqlProcedureTranslator>.InvalidCommandType(logger, nameof(MsSqlProcedureTranslator), nameof(IExecuteProcedureCommand), command.GetType().Name));
 
         var operations = DataOperationRule.Check(container, Performed, logger);
-        if (operations.IsFailure)
-            return operations.ToNewResult<SqlCommand>();
+        if (!operations.IsSuccess)
+            return operations.PassUp<SqlCommand>();
 
         if (container.Path is not IDatabasePath path)
-            return GenericResult<SqlCommand>.Failure(MsSqlProcedureTranslatorLog.ContainerPathNotDatabase(logger, container.Name, container.Path.GetType().Name));
+            return Failure.From(MsSqlProcedureTranslatorLog<MsSqlProcedureTranslator>.ContainerPathNotDatabase(logger, container.Name, container.Path.GetType().Name));
 
         var procedure = BuildSchemaQualifiedTableName(path);
         var native = new SqlCommand(procedure) { CommandType = CommandType.StoredProcedure };
         foreach (var (name, value) in call.Parameters)
         {
             if (!IsValidColumnName(name))
-                return GenericResult<SqlCommand>.Failure(MsSqlProcedureTranslatorLog.ParameterNameNotIdentifier(logger, procedure, name));
+                return Failure.From(MsSqlProcedureTranslatorLog<MsSqlProcedureTranslator>.ParameterNameNotIdentifier(logger, procedure, name));
 
             if (value is not null && !IsScalar(value))
-                return GenericResult<SqlCommand>.Failure(MsSqlProcedureTranslatorLog.ParameterNotScalar(logger, procedure, name, value.GetType().Name));
+                return Failure.From(MsSqlProcedureTranslatorLog<MsSqlProcedureTranslator>.ParameterNotScalar(logger, procedure, name, value.GetType().Name));
 
             AddParameter(native, name, value);
         }
 
-        MsSqlProcedureTranslatorLog.CallBuilt(logger, procedure, native.Parameters.Count);
-        return GenericResult<SqlCommand>.Success(native);
+        MsSqlProcedureTranslatorLog<MsSqlProcedureTranslator>.CallBuilt(logger, procedure, native.Parameters.Count);
+        return Result<SqlCommand>.Succeeded(native);
     }
 
     private static bool IsScalar(object value)

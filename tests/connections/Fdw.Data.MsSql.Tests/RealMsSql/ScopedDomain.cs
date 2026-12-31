@@ -37,11 +37,11 @@ internal sealed class ScopedDomain<T>(IDomainConfigurationProvider<T> domain, st
         return (made.Id, member);
     }
 
-    public async Task<IGenericResult> Limit(ConfigurationScopeBase scope)
+    public async Task<Result> Limit(ConfigurationScopeBase scope)
     {
         var limited = await domain.ShouldBeAssignableTo<IScopableConfigurationProvider<T>>()!.Within(scope, Token);
-        _limited = limited.IsSuccess ? limited.Value : null;
-        return limited;
+        _limited = limited.HasSucceeded(out var scoped) ? scoped : null;
+        return limited.WithoutValue();
     }
 
     public async Task<Guid?> Find(string name) => IdOf(await Limited.Get(name, ConfigurationLevels.WholeAggregate, Token));
@@ -51,29 +51,29 @@ internal sealed class ScopedDomain<T>(IDomainConfigurationProvider<T> domain, st
     public async Task<(IReadOnlyList<Guid> Ids, long Total)> List()
     {
         var page = await Limited.Get(new DomainQuery(null, null, 0, 500, includeTotal: true, null), ConfigurationLevels.RecordOnly, ConfigurationReadOptions.Whole, Token);
-        page.IsSuccess.ShouldBeTrue(page.CurrentMessage);
-        var members = await page.Value.ShouldNotBeNull().Items.ToListAsync(Token);
-        return ([.. members.Select(member => member.Id)], page.Value.Total.ShouldNotBeNull());
+        var asked = page.ShouldHaveSucceeded();
+        var members = await asked.Items.ToListAsync(Token);
+        return ([.. members.Select(member => member.Id)], asked.Total.ShouldNotBeNull());
     }
 
-    public Task<IGenericResult> Create(string member, Guid? organization) => Limited.Create(record(organization), name, implementation, member, Token);
+    public Task<Result> Create(string member, Guid? organization) => Limited.Create(record(organization), name, implementation, member, Token);
 
-    public Task<IGenericResult> Save(string member, Guid? organization) => Limited.Save(record(organization), name, implementation, member, Token);
+    public Task<Result> Save(string member, Guid? organization) => Limited.Save(record(organization), name, implementation, member, Token);
 
-    public Task<IGenericResult> Update(Guid id, string member, Guid? organization)
+    public Task<Result> Update(Guid id, string member, Guid? organization)
     {
         var changed = record(organization);
         changed.Id = id;
         return Limited.Update(changed, name, implementation, member, Token);
     }
 
-    public Task<IGenericResult> Delete(Guid id) => Limited.Delete(id, Token);
+    public Task<Result> Delete(Guid id) => Limited.Delete(id, Token);
 
-    public Task<IGenericResult> Delete(string member) => Limited.Delete(member, Token);
+    public Task<Result> Delete(string member) => Limited.Delete(member, Token);
 
-    private static Guid? IdOf(IGenericResult<T> read)
+    private static Guid? IdOf(Result<T> read)
     {
-        read.IsSuccess.ShouldBeTrue(string.Join(" | ", read.Messages.Select(message => message.Message)));
-        return read.Value?.Id;
+        (read.IsSuccess || read.IsNone).ShouldBeTrue(string.Join(" | ", read.Messages.Select(message => message.Message)));
+        return read.HasSucceeded(out var member) && member is not null ? member.Id : null;
     }
 }

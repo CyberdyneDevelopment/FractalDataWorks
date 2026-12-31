@@ -26,7 +26,7 @@ public sealed class TenantClientType : ApiClientTypeBase<TenantApiClient>
         Configuration(builder =>
         {
             builder.Services.AddApiHttpClient(Name);
-                    return GenericResult<IHostApplicationBuilder>.Success(builder);
+                    return Result<IHostApplicationBuilder>.Succeeded(builder);
 });
 
         Registration((builder, loggerFactory) =>
@@ -36,7 +36,7 @@ public sealed class TenantClientType : ApiClientTypeBase<TenantApiClient>
                 var logger = sp.GetService<ILogger<TenantApiClient>>() ?? NullLogger<TenantApiClient>.Instance;
                 return new TenantApiClient(sp.GetRequiredService<IHttpClientFactory>().CreateClient(Name), logger);
             });
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
  }
 

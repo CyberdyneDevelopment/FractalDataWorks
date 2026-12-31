@@ -68,7 +68,7 @@ public class UserSignInsEndpointTests
             ctx.AddTestServices(s => s.AddSingleton(roles.Object).AddSingleton(paging));
         };
 
-    private static Mock<ISignInLog> Log(IGenericResult<IReadOnlyList<SignInRecord>> answer)
+    private static Mock<ISignInLog> Log(Result<IReadOnlyList<SignInRecord>> answer)
     {
         var log = new Mock<ISignInLog>();
         log.Setup(l => l.SignIns(Person, It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync(answer);
@@ -76,13 +76,13 @@ public class UserSignInsEndpointTests
     }
 
     private sealed class ListSignIns(UserConfigurationProvider users, ISignInLog signIns)
-        : ListUserSignInsEndpointBase(NullLogger.Instance, users, signIns);
+        : ListUserSignInsEndpointBase(NullLogger<ListUserSignInsEndpointBase>.Instance, users, signIns);
 
     [Fact]
     [Trait("Priority", "P1")]
     public async Task AnAdministratorReadsAPageNewestFirstWithWhoWasCalling()
     {
-        var log = Log(GenericResult<IReadOnlyList<SignInRecord>>.Success(Records(3)));
+        var log = Log(Result<IReadOnlyList<SignInRecord>>.Succeeded(Records(3)));
         var endpoint = Factory.Create<ListSignIns>(Caller(Guid.NewGuid().ToString(), platformAdmin: true), Store().Provider, log.Object);
 
         await endpoint.HandleAsync(new ListUserSignInsRequest { IdOrName = Person.ToString(), Skip = 0, Take = 10 }, CancellationToken.None);
@@ -103,7 +103,7 @@ public class UserSignInsEndpointTests
     [Trait("Priority", "P1")]
     public async Task APersonReadsTheirOwnSignInsWithoutBeingAnAdministrator()
     {
-        var log = Log(GenericResult<IReadOnlyList<SignInRecord>>.Success(Records(1)));
+        var log = Log(Result<IReadOnlyList<SignInRecord>>.Succeeded(Records(1)));
         var endpoint = Factory.Create<ListSignIns>(Caller(Person.ToString(), platformAdmin: false), Store().Provider, log.Object);
 
         await endpoint.HandleAsync(new ListUserSignInsRequest { IdOrName = Person.ToString(), Skip = 0, Take = 10 }, CancellationToken.None);
@@ -142,7 +142,7 @@ public class UserSignInsEndpointTests
     [Trait("Priority", "P1")]
     public async Task APageAsksForOneRowMoreThanItReturnsToKnowWhetherOlderOnesFollow()
     {
-        var log = Log(GenericResult<IReadOnlyList<SignInRecord>>.Success(Records(6)));
+        var log = Log(Result<IReadOnlyList<SignInRecord>>.Succeeded(Records(6)));
         var endpoint = Factory.Create<ListSignIns>(Caller(Guid.NewGuid().ToString(), platformAdmin: true), Store().Provider, log.Object);
 
         await endpoint.HandleAsync(new ListUserSignInsRequest { IdOrName = Person.ToString(), Skip = 10, Take = 5 }, CancellationToken.None);
@@ -175,7 +175,7 @@ public class UserSignInsEndpointTests
     [Trait("Priority", "P1")]
     public async Task ARequestThatStatesNoTakeGetsTheConfiguredDefault()
     {
-        var log = Log(GenericResult<IReadOnlyList<SignInRecord>>.Success(Records(3)));
+        var log = Log(Result<IReadOnlyList<SignInRecord>>.Succeeded(Records(3)));
         var endpoint = Factory.Create<ListSignIns>(Caller(Guid.NewGuid().ToString(), true, new UserSignInPaging(7, 20)), Store().Provider, log.Object);
 
         await endpoint.HandleAsync(new ListUserSignInsRequest { IdOrName = Person.ToString(), Skip = 0 }, CancellationToken.None);
@@ -191,7 +191,7 @@ public class UserSignInsEndpointTests
     [InlineData(21, 400)]
     public async Task TheMostATakeMayBeIsTheConfiguredOne(int take, int status)
     {
-        var log = Log(GenericResult<IReadOnlyList<SignInRecord>>.Success(Records(3)));
+        var log = Log(Result<IReadOnlyList<SignInRecord>>.Succeeded(Records(3)));
         var endpoint = Factory.Create<ListSignIns>(Caller(Guid.NewGuid().ToString(), true, new UserSignInPaging(7, 20)), Store().Provider, log.Object);
 
         await endpoint.HandleAsync(new ListUserSignInsRequest { IdOrName = Person.ToString(), Skip = 0, Take = take }, CancellationToken.None);
@@ -203,7 +203,7 @@ public class UserSignInsEndpointTests
     [Trait("Priority", "P1")]
     public async Task AListThatCannotBeReadIsAFailureAndNotAnEmptyList()
     {
-        var log = Log(GenericResult<IReadOnlyList<SignInRecord>>.Failure(new GenericMessage("the table could not be read")));
+        var log = Log(Failure.From(new GenericMessage("the table could not be read")));
         var endpoint = Factory.Create<ListSignIns>(Caller(Guid.NewGuid().ToString(), platformAdmin: true), Store().Provider, log.Object);
 
         await endpoint.HandleAsync(new ListUserSignInsRequest { IdOrName = Person.ToString(), Skip = 0, Take = 10 }, CancellationToken.None);

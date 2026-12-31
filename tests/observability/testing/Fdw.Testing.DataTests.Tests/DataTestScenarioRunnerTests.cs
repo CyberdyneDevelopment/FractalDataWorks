@@ -35,7 +35,7 @@ public sealed class DataTestScenarioRunnerTests
     // "Orders" is there for every test; a test that wants another answer sets it up again.
     public DataTestScenarioRunnerTests() =>
         _dataSets.Setup(provider => provider.Get("Orders", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(
+            .ReturnsAsync(Result<IDataSetImplementationConfiguration>.Succeeded(
                 new SimpleDataSetConfiguration { Name = "Orders", Fields = [new DataSetFieldConfiguration { Name = "Region" }, new DataSetFieldConfiguration { Name = "team.abbreviation" }] }));
 
     [Fact]
@@ -74,7 +74,7 @@ public sealed class DataTestScenarioRunnerTests
     public async Task ADataSetThatDoesNotExistFails()
     {
         _dataSets.Setup(provider => provider.Get("Nothing", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(null!));
+            .ReturnsAsync(Result<IDataSetImplementationConfiguration>.NoValue());
 
         var result = await RunOne("Given the data set \"Nothing\"");
 
@@ -238,8 +238,8 @@ public sealed class DataTestScenarioRunnerTests
             .Returns(() =>
             {
                 _clock.Advance(TimeSpan.FromSeconds(2));
-                return Task.FromResult<IGenericResult<IDataSetImplementationConfiguration>>(
-                    GenericResult<IDataSetImplementationConfiguration>.Success(Mock.Of<IDataSetImplementationConfiguration>()));
+                return Task.FromResult<Result<IDataSetImplementationConfiguration>>(
+                    Result<IDataSetImplementationConfiguration>.Succeeded(Mock.Of<IDataSetImplementationConfiguration>()));
             });
         Holds(1);
 
@@ -330,7 +330,7 @@ public sealed class DataTestScenarioRunnerTests
     public async Task AConfiguredConnectionPasses()
     {
         _connections.Setup(provider => provider.Get("Warehouse", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(Mock.Of<IConnectionImplementationConfiguration>()));
+            .ReturnsAsync(Result<IConnectionImplementationConfiguration>.Succeeded(Mock.Of<IConnectionImplementationConfiguration>()));
 
         (await RunOne("Given the connection \"Warehouse\"")).Outcome.Name.ShouldBe("Passed");
     }
@@ -340,7 +340,7 @@ public sealed class DataTestScenarioRunnerTests
     public async Task AConnectionThatIsNotConfiguredFailsAndNothingIsRead()
     {
         _connections.Setup(provider => provider.Get("MissingDb", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(null!));
+            .ReturnsAsync(Result<IConnectionImplementationConfiguration>.NoValue());
 
         var result = await RunOne("""
             Given the connection "MissingDb"
@@ -356,7 +356,7 @@ public sealed class DataTestScenarioRunnerTests
     public async Task AConnectionThatCannotBeReadKeepsItsOwnReason()
     {
         _connections.Setup(provider => provider.Get("Warehouse", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Failure(new GenericMessage("the store is down")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the store is down")));
 
         (await RunOne("Given the connection \"Warehouse\"")).Steps[0].Reason.ShouldNotBeNull().ShouldContain("the store is down");
     }
@@ -448,7 +448,7 @@ public sealed class DataTestScenarioRunnerTests
 
     private void NoDataSet(string name) =>
         _dataSets.Setup(provider => provider.Get(name, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(null!));
+            .ReturnsAsync(Result<IDataSetImplementationConfiguration>.NoValue());
 
     private static object? FilterValue(IDataCommand read) =>
         ((IQueryCommand)read).Filter.ShouldNotBeNull().Root.ShouldBeOfType<FilterCondition>().Value;
@@ -463,25 +463,25 @@ public sealed class DataTestScenarioRunnerTests
 
     private static IReadOnlyList<DataTestPickle> Read(string feature)
     {
-        var vocabulary = DataTestVocabulary.FromKeywords(NullLogger.Instance);
+        var vocabulary = DataTestVocabulary.FromKeywords(NullLogger<DataTestScenarioRunnerTests>.Instance);
         vocabulary.IsSuccess.ShouldBeTrue(vocabulary.CurrentMessage);
         var document = DataTestFeatureReader.Read(
-            vocabulary.Value!, new DataTestSource("run.feature", feature, "en"), NullLogger.Instance);
+            vocabulary.ShouldHaveSucceeded(), new DataTestSource("run.feature", feature, "en"), NullLogger<DataTestScenarioRunnerTests>.Instance);
         document.IsSuccess.ShouldBeTrue(document.CurrentMessage);
-        return document.Value!.Pickles;
+        return document.ShouldHaveSucceeded().Pickles;
     }
 
     private void DataSetExists(string name) =>
         _dataSets.Setup(provider => provider.Get(name, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(Mock.Of<IDataSetImplementationConfiguration>()));
+            .ReturnsAsync(Result<IDataSetImplementationConfiguration>.Succeeded(Mock.Of<IDataSetImplementationConfiguration>()));
 
     private void Holds(int rows) =>
         _gateway.Setup(gateway => gateway.OpenRecordSource(It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()))
             .Returns((IDataCommand command, DataSetTarget _, CancellationToken _) =>
             {
                 _reads.Add(command);
-                return Task.FromResult<IGenericResult<IRecordSource<DataRecord>>>(
-                    GenericResult<IRecordSource<DataRecord>>.Success(new RowsRecordSource(rows)));
+                return Task.FromResult<Result<IRecordSource<DataRecord>>>(
+                    Result<IRecordSource<DataRecord>>.Succeeded(new RowsRecordSource(rows)));
             });
 
     // A clock that moves only when a test moves it.

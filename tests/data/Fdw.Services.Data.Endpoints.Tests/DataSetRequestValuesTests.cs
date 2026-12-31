@@ -26,8 +26,8 @@ public sealed class DataSetRequestValuesTests
     {
         var mapped = DataSetQueryHelper.MapSources([Source("Main")], [], Values());
 
-        mapped.IsSuccess.ShouldBeTrue();
-        var source = mapped.Value!.Single();
+        mapped.HasSucceeded(out var mappedValue).ShouldBeTrue();
+        var source = mappedValue!.Single();
         source.SourceKind.ShouldBe("DataStore");
         source.Priority.ShouldBe(4);
         source.SupportsPredicatePushdown.ShouldBeFalse();
@@ -61,8 +61,8 @@ public sealed class DataSetRequestValuesTests
 
         var mapped = DataSetQueryHelper.MapSources([new CreateDataSetSourceRequest { SourceName = "Main" }], [stored], Values());
 
-        mapped.IsSuccess.ShouldBeTrue();
-        var source = mapped.Value!.Single();
+        mapped.HasSucceeded(out var mappedValue).ShouldBeTrue();
+        var source = mappedValue!.Single();
         source.SourceKind.ShouldBe("DataSet");
         source.Priority.ShouldBe(3);
         source.SupportsPredicatePushdown.ShouldBeTrue();
@@ -87,8 +87,8 @@ public sealed class DataSetRequestValuesTests
             [new DataSetFieldConfiguration { Name = "A", IsNullable = true }],
             Values());
 
-        mapped.IsSuccess.ShouldBeTrue();
-        mapped.Value!.Single().IsNullable.ShouldBeTrue();
+        mapped.HasSucceeded(out var mappedValue).ShouldBeTrue();
+        mappedValue!.Single().IsNullable.ShouldBeTrue();
     }
 
     [Fact]
@@ -97,7 +97,7 @@ public sealed class DataSetRequestValuesTests
         var mapped = DataSetQueryHelper.MapFields(
             [new CreateDataSetFieldRequest { Name = "A", DataType = "Int32", IsFilterable = true, IsNullable = false }], [], Values());
 
-        mapped.Value!.Single().IsNullable.ShouldBeFalse();
+        mapped.ShouldHaveSucceeded()!.Single().IsNullable.ShouldBeFalse();
     }
 
     [Theory]
@@ -122,28 +122,28 @@ public sealed class DataSetRequestValuesTests
         // FDW-3956: the data set kind declares the version a request leaves out.
         var version = Values().DeclaredText(null, "Simple", DataSetDeclaredDefaults.Version, "version");
 
-        version.IsSuccess.ShouldBeTrue();
-        version.Value.ShouldBe("1.0");
+        version.HasSucceeded(out var versionValue).ShouldBeTrue();
+        versionValue.ShouldBe("1.0");
     }
 
     [Fact]
     public void AStatedVersionIsUsedAsItIs()
-        => Values().DeclaredText("2.1", "Simple", DataSetDeclaredDefaults.Version, "version").Value.ShouldBe("2.1");
+        => Values().DeclaredText("2.1", "Simple", DataSetDeclaredDefaults.Version, "version").ShouldHaveSucceeded().ShouldBe("2.1");
 
     [Fact]
     public void ACachingBlockTakesTheKindsDeclaredValuesForWhatItLeavesOut()
     {
         var caching = DataSetQueryHelper.MapCaching(new DataSetCachingPayload { DurationMinutes = 5 }, "Simple", Values());
 
-        caching.IsSuccess.ShouldBeTrue();
-        caching.Value!.Enabled.ShouldBeTrue();
-        caching.Value.DurationMinutes.ShouldBe(5);
-        caching.Value.KeyPattern.ShouldBe("dataset:{datasetName}:{queryHash}");
+        caching.HasSucceeded(out var cachingValue).ShouldBeTrue();
+        cachingValue!.Enabled.ShouldBeTrue();
+        cachingValue.DurationMinutes.ShouldBe(5);
+        cachingValue.KeyPattern.ShouldBe("dataset:{datasetName}:{queryHash}");
     }
 
     [Fact]
     public void NoCachingBlockIsNoCaching()
-        => DataSetQueryHelper.MapCaching(null, "Simple", Values()).Value.ShouldBeNull();
+        => DataSetQueryHelper.MapCaching(null, "Simple", Values()).ShouldHaveSucceeded().ShouldBeNull();
 
     // The answer left the member out, so every source read back said false whatever was stored, and a caller that sent its sources
     // back with what it had read turned pushdown off.

@@ -21,6 +21,7 @@ public sealed class ContainsValueOperator : NotificationValueOperatorBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<bool> Compare(string ruleName, string actualValue, string comparisonValue, ILogger logger) =>
-        GenericResult<bool>.Success(actualValue.Contains(comparisonValue));
+    [ReturnsResultCodes]
+    public override Result<bool> Compare(string ruleName, string actualValue, string comparisonValue, ILogger logger) =>
+        Result<bool>.Succeeded(actualValue.Contains(comparisonValue));
 }

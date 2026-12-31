@@ -114,7 +114,7 @@ CREATE TABLE [cfg].[DataSetField]
     [Id]              UNIQUEIDENTIFIER NOT NULL,
     [DataSetId]       UNIQUEIDENTIFIER NOT NULL,   -- FK to cfg.DataSet.Id
     [FieldName]       NVARCHAR(200)    NOT NULL,
-    [ScalarTypeName]  NVARCHAR(50)     NOT NULL,   -- maps to ScalarValueTypes TypeCollection key
+    [ScalarTypeName]  NVARCHAR(50)     NOT NULL,   -- maps to DatumTypes TypeCollection key
     [IsNullable]      BIT              NOT NULL DEFAULT (1),
     [Ordinal]         INT              NOT NULL DEFAULT (0),
     [Description]     NVARCHAR(MAX)    NULL,
@@ -128,7 +128,7 @@ CREATE TABLE [cfg].[DataSetField]
 );
 ```
 
-`ScalarTypeName` maps to the `ScalarValueTypes` TypeCollection (Int32, Decimal, Int64, String, CharArray). This is the same TypeCollection used by `CalculationScalarValue`.
+`ScalarTypeName` maps to the `DatumTypes` TypeCollection. 2.0 removed the `ScalarValueTypes` collection this design first named (FDW-3295).
 
 ### 2.3 DataSet Schema Conformance
 
@@ -137,7 +137,7 @@ A physical DataSet can declare that it conforms to an abstract DataSet's schema 
 ### 2.4 Using Schema-Only DataSets in Calculation Inputs
 
 When a `CalculationInput` references a DataSet by name, the execution layer resolves it:
-1. If the DataSet is `IsSchemaOnly = true`, the execution is blocked (`GenericResult.Failure`) with `CalculationEntityResultCodes.AbstractDataSetCannotBeUsedAsInput`.
+1. If the DataSet is `IsSchemaOnly = true`, the execution is blocked (`Failure.From`) with `CalculationEntityResultCodes.AbstractDataSetCannotBeUsedAsInput`.
 2. The DataSet wizard allows the user to select a physical DataSet that conforms to the abstract schema, substituting the abstract reference at Pipeline configuration time.
 
 ---
@@ -197,9 +197,11 @@ public sealed class CalculationInput
 }
 ```
 
-`CalculationInputKinds` is a compile-time `[TypeCollection]` with three registered kinds: `DataSet`, `Container`, `Scalar`. No `switch`/`if-else` on kind anywhere.
+`CalculationInputKinds` is a compile-time `[TypeCollection]` with one registered kind, `DataSet`. No `switch`/`if-else` on kind anywhere. The `Container` and `Scalar` kinds shown above were removed in 2.0 (FDW-3295).
 
 ### 3.3 CalculationScalarValue — Typed Scalar
+
+> Removed in 2.0 (FDW-3295), with `CalculationInput.FromScalar` and `FromContainer`: `DataSet` is the only input kind.
 
 ```csharp
 public sealed class CalculationScalarValue
@@ -280,8 +282,8 @@ public interface ICalculationEntityType : ITypeOption<Guid, CalculationEntityTyp
 {
     Type ConfigurationType { get; }
     void Configure(IServiceCollection services, IConfiguration configuration);
-    IGenericResult ValidateConfiguration(ICalculationEntityConfiguration configuration);
-    Task<IGenericResult<string>> Execute(
+    Result ValidateConfiguration(ICalculationEntityConfiguration configuration);
+    Task<Result<string>> Execute(
         ICalculationEntity entity,
         IReadOnlyList<ResolvedCalculationInput> inputs,
         ICalculationContext context,
@@ -343,23 +345,23 @@ public abstract class CalculationEntityBase<TConfiguration> : CalculationEntityT
         => services.Configure<List<TConfiguration>>(
                configuration.GetSection($"Calculations:{Name}"));
 
-    public override IGenericResult ValidateConfiguration(ICalculationEntityConfiguration config)
+    public override Result ValidateConfiguration(ICalculationEntityConfiguration config)
     {
         if (config is not TConfiguration typed)
-            return GenericResult.Failure(
+            return Failure.From(
                 CalculationEntityResultCodes.ByName("ConfigurationTypeMismatch"));
         return ValidateTypedConfiguration(typed);
     }
 
-    public sealed override Task<IGenericResult<string>> Execute(
+    public sealed override Task<Result<string>> Execute(
         ICalculationEntity entity,
         IReadOnlyList<ResolvedCalculationInput> inputs,
         ICalculationContext context,
         CancellationToken cancellationToken)
         => ExecuteTyped(entity, inputs, context, cancellationToken);
 
-    protected abstract IGenericResult ValidateTypedConfiguration(TConfiguration config);
-    protected abstract Task<IGenericResult<string>> ExecuteTyped(
+    protected abstract Result ValidateTypedConfiguration(TConfiguration config);
+    protected abstract Task<Result<string>> ExecuteTyped(
         ICalculationEntity entity,
         IReadOnlyList<ResolvedCalculationInput> inputs,
         ICalculationContext context,
@@ -431,7 +433,7 @@ No hard SQL foreign key constraints — follows version-on-write pattern.
 ```csharp
 public interface IPipelineBoundaryValidator
 {
-    IGenericResult ValidateBoundaries(IPipelineGraphDefinition graph);
+    Result ValidateBoundaries(IPipelineGraphDefinition graph);
 }
 ```
 
@@ -551,19 +553,19 @@ CREATE TABLE [cfg].[WindowedCalculation]
 ```csharp
 public interface ICalculationEntityService
 {
-    Task<IGenericResult<ICalculationEntity>> GetCalculation(
+    Task<Result<ICalculationEntity>> GetCalculation(
         string name, CancellationToken cancellationToken = default);
 
-    Task<IGenericResult<ICalculationEntity>> GetCalculationById(
+    Task<Result<ICalculationEntity>> GetCalculationById(
         Guid id, CancellationToken cancellationToken = default);
 
-    Task<IGenericResult<IReadOnlyList<ICalculationEntity>>> ListCalculations(
+    Task<Result<IReadOnlyList<ICalculationEntity>>> ListCalculations(
         CancellationToken cancellationToken = default);
 
-    Task<IGenericResult> ValidateCalculation(
+    Task<Result> ValidateCalculation(
         ICalculationEntity entity, CancellationToken cancellationToken = default);
 
-    Task<IGenericResult<string>> ExecuteCalculation(
+    Task<Result<string>> ExecuteCalculation(
         string calculationName,
         ICalculationContext context,
         CancellationToken cancellationToken = default);
@@ -577,14 +579,14 @@ All data access via `IDataGateway.Execute()` with `QueryCommand<T>`. No raw ADO.
 ```csharp
 public interface IDataSetSchemaService
 {
-    Task<IGenericResult<IReadOnlyList<DataSetFieldDefinition>>> GetSchema(
+    Task<Result<IReadOnlyList<DataSetFieldDefinition>>> GetSchema(
         Guid dataSetId, CancellationToken cancellationToken = default);
 
-    Task<IGenericResult> ValidateConformance(
+    Task<Result> ValidateConformance(
         Guid physicalDataSetId, Guid abstractDataSetId,
         CancellationToken cancellationToken = default);
 
-    Task<IGenericResult> SaveSchema(
+    Task<Result> SaveSchema(
         Guid dataSetId,
         IReadOnlyList<DataSetFieldDefinition> fields,
         CancellationToken cancellationToken = default);
@@ -596,15 +598,15 @@ public interface IDataSetSchemaService
 ```csharp
 public interface IPipelineGraphService
 {
-    Task<IGenericResult<IPipelineGraphDefinition>> GetGraph(
+    Task<Result<IPipelineGraphDefinition>> GetGraph(
         Guid pipelineId, CancellationToken cancellationToken = default);
 
-    Task<IGenericResult> SaveGraph(
+    Task<Result> SaveGraph(
         Guid pipelineId,
         IPipelineGraphDefinition graph,
         CancellationToken cancellationToken = default);
 
-    Task<IGenericResult> ValidateGraph(
+    Task<Result> ValidateGraph(
         Guid pipelineId, CancellationToken cancellationToken = default);
 }
 ```

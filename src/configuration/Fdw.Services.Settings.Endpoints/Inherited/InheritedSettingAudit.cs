@@ -1,5 +1,5 @@
+using Fdw.Abstractions;
 using System;
-using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Operations.Abstractions.Audit;
 using Fdw.Results;
@@ -14,12 +14,15 @@ internal static class InheritedSettingAudit
 {
     private const string SettingItemKind = "Setting";
 
-    internal static Task<IGenericResult> Record(IAdministrativeAudit audit, string changeKind, string level, string itemId, Guid? organizationId,
-        EffectiveSetting? before, EffectiveSetting? after, CancellationToken cancellationToken)
-        => audit.Record(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    [AnswersNoCancel]
+    [RunsToCompletion("The change is committed; a stop would leave it without its audit record.")]
+    internal static Task<Result> Record(IAdministrativeAudit audit, string changeKind, string level, string itemId, Guid? organizationId,
+        EffectiveSetting? before, EffectiveSetting? after)
+        => audit.RecordCommitted(
             new AdministrativeChangeEntry(changeKind, SettingItemKind, itemId, AdministrativeLevels.ByName(level), organizationId,
-                Describe(before), Describe(after), null),
-            cancellationToken);
+                Describe(before), Describe(after), null));
 
     internal static string ItemOf(SettingScope scope, string settingName)
         => scope.TenantId is { } tenantId ? $"{tenantId}:{settingName}"

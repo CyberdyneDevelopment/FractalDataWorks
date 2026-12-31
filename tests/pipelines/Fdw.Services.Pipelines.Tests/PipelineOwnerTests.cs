@@ -38,9 +38,9 @@ public sealed class PipelineOwnerTests
             caller.SetupGet(c => c.ActiveTenantId).Returns(actingTenant ?? Tenant);
             Accessor.Current = caller.Object;
             Scope.Setup(s => s.TenantOf("pipelines:write", It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((string _, Guid _, CancellationToken _) => ScopeAnswer ?? GenericResult<Guid>.Success(OrganizationTenant));
+                .ReturnsAsync((string _, Guid _, CancellationToken _) => ScopeAnswer ?? Result<Guid>.Succeeded(OrganizationTenant));
             Organizations.Setup(o => o.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((Guid id, CancellationToken _) => GenericResult<IOrganizationImplementationConfiguration>.Success(Mock.Of<IOrganizationImplementationConfiguration>(o => o.Id == id && o.TenantId == OrganizationTenant && o.IsActive == OrganizationIsActive)));
+                .ReturnsAsync((Guid id, CancellationToken _) => Result<IOrganizationImplementationConfiguration>.Succeeded(Mock.Of<IOrganizationImplementationConfiguration>(o => o.Id == id && o.TenantId == OrganizationTenant && o.IsActive == OrganizationIsActive)));
         }
 
         public Accessor Accessor { get; } = new();
@@ -53,7 +53,7 @@ public sealed class PipelineOwnerTests
 
         public bool OrganizationIsActive { get; set; } = true;
 
-        public IGenericResult<Guid>? ScopeAnswer { get; set; }
+        public Result<Guid>? ScopeAnswer { get; set; }
 
         public PipelineOwner Owner => new(Accessor, Scope.Object, Organizations.Object, NullLogger<PipelineOwner>.Instance);
     }
@@ -67,8 +67,8 @@ public sealed class PipelineOwnerTests
 
         var result = await fixture.Owner.OrganizationOfNew(NamedOrg, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(NamedOrg);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(NamedOrg);
     }
 
     [Fact]
@@ -80,8 +80,8 @@ public sealed class PipelineOwnerTests
 
         var result = await fixture.Owner.OrganizationOfNew(null, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(ActingOrg);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(ActingOrg);
     }
 
     [Fact]
@@ -131,7 +131,7 @@ public sealed class PipelineOwnerTests
     public async Task AnOrganizationThatIsNotThereIsRefusedWithItsOwnCode()
     {
         var fixture = new Fixture(ActingOrg);
-        fixture.Organizations.Setup(o => o.Get(NamedOrg, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(null!));
+        fixture.Organizations.Setup(o => o.Get(NamedOrg, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IOrganizationImplementationConfiguration>.NoValue());
 
         var result = await fixture.Owner.OrganizationOfNew(NamedOrg, TestContext.Current.CancellationToken);
 
@@ -144,7 +144,7 @@ public sealed class PipelineOwnerTests
     [Trait("Category", "Etl")]
     public async Task ARefusalOfTheRightAtTheOrganizationIsPassedOnAndTheOrganizationIsNotRead()
     {
-        var fixture = new Fixture(ActingOrg) { ScopeAnswer = GenericResult<Guid>.Failure(new GenericMessage("no right at the organization")) };
+        var fixture = new Fixture(ActingOrg) { ScopeAnswer = Failure.From(new GenericMessage("no right at the organization")) };
 
         var result = await fixture.Owner.OrganizationOfNew(NamedOrg, TestContext.Current.CancellationToken);
 
@@ -158,12 +158,12 @@ public sealed class PipelineOwnerTests
     [Trait("Category", "Etl")]
     public void AnUpdateMayNameNoOrganizationOrTheOneThePipelineHasButNotAnother()
     {
-        PipelineOwner.OrganizationUnchanged(NullLogger.Instance, "Daily", ActingOrg, null).IsSuccess.ShouldBeTrue();
-        PipelineOwner.OrganizationUnchanged(NullLogger.Instance, "Daily", ActingOrg, ActingOrg).IsSuccess.ShouldBeTrue();
-        PipelineOwner.OrganizationUnchanged(NullLogger.Instance, "Daily", null, null).IsSuccess.ShouldBeTrue();
+        PipelineOwner.OrganizationUnchanged(NullLogger<PipelineOwnerTests>.Instance, "Daily", ActingOrg, null).IsSuccess.ShouldBeTrue();
+        PipelineOwner.OrganizationUnchanged(NullLogger<PipelineOwnerTests>.Instance, "Daily", ActingOrg, ActingOrg).IsSuccess.ShouldBeTrue();
+        PipelineOwner.OrganizationUnchanged(NullLogger<PipelineOwnerTests>.Instance, "Daily", null, null).IsSuccess.ShouldBeTrue();
 
-        var moved = PipelineOwner.OrganizationUnchanged(NullLogger.Instance, "Daily", ActingOrg, NamedOrg);
-        var named = PipelineOwner.OrganizationUnchanged(NullLogger.Instance, "Daily", null, NamedOrg);
+        var moved = PipelineOwner.OrganizationUnchanged(NullLogger<PipelineOwnerTests>.Instance, "Daily", ActingOrg, NamedOrg);
+        var named = PipelineOwner.OrganizationUnchanged(NullLogger<PipelineOwnerTests>.Instance, "Daily", null, NamedOrg);
 
         moved.IsFailure.ShouldBeTrue();
         moved.Messages[^1].Code.ShouldBe("PIPELINEOWNER-20009");

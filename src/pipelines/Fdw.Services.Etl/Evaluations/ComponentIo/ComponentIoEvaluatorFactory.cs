@@ -1,3 +1,4 @@
+using Fdw.MessageLogging;
 using Fdw.Operations.Evaluations;
 using Microsoft.Extensions.Logging;
 
@@ -14,5 +15,5 @@ public sealed class ComponentIoEvaluatorFactory : EvaluatorFactoryBase<Component
     }
 
     /// <inheritdoc/>
-    protected override ComponentIoEvaluator Build(ComponentIoEvaluationConfiguration configuration) => new(configuration, Logger);
+    protected override ComponentIoEvaluator Build(ComponentIoEvaluationConfiguration configuration) => new(configuration, Logger.ForOwner<ComponentIoEvaluator>());
 }

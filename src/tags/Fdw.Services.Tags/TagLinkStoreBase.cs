@@ -35,7 +35,9 @@ public abstract class TagLinkStoreBase : TypeOptionBase<TagLinkStoreBase>, ITagL
     /// <param name="thingId">The thing.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The thing's current links.</returns>
-    public abstract Task<IGenericResult<IReadOnlyList<TagLinkRow>>> ForThing(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<IReadOnlyList<TagLinkRow>>> ForThing(
         IConfigurationGateway gateway, ITaggableKind kind, string dataStoreName, Guid thingId, CancellationToken cancellationToken = default);
 
     /// <summary>Reads the current links of one tag.</summary>
@@ -45,7 +47,9 @@ public abstract class TagLinkStoreBase : TypeOptionBase<TagLinkStoreBase>, ITagL
     /// <param name="tagId">The tag.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The tag's current links.</returns>
-    public abstract Task<IGenericResult<IReadOnlyList<TagLinkRow>>> ForTag(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<IReadOnlyList<TagLinkRow>>> ForTag(
         IConfigurationGateway gateway, ITaggableKind kind, string dataStoreName, Guid tagId, CancellationToken cancellationToken = default);
 
     /// <summary>Reads the current links of every thing of the kind, in one query.</summary>
@@ -54,7 +58,9 @@ public abstract class TagLinkStoreBase : TypeOptionBase<TagLinkStoreBase>, ITagL
     /// <param name="dataStoreName">The configuration connection.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Every current link of the kind.</returns>
-    public abstract Task<IGenericResult<IReadOnlyList<TagLinkRow>>> ForKind(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<IReadOnlyList<TagLinkRow>>> ForKind(
         IConfigurationGateway gateway, ITaggableKind kind, string dataStoreName, CancellationToken cancellationToken = default);
 
     /// <summary>Inserts a link; nothing is retired.</summary>
@@ -65,7 +71,9 @@ public abstract class TagLinkStoreBase : TypeOptionBase<TagLinkStoreBase>, ITagL
     /// <param name="tagId">The tag.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The write result.</returns>
-    public abstract Task<IGenericResult<ConfigurationWriteResult>> Insert(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<ConfigurationWriteResult>> Insert(
         IConfigurationGateway gateway, ITaggableKind kind, string dataStoreName, Guid thingId, Guid tagId, CancellationToken cancellationToken = default);
 
     /// <summary>Retires a link by its own Id.</summary>
@@ -75,7 +83,9 @@ public abstract class TagLinkStoreBase : TypeOptionBase<TagLinkStoreBase>, ITagL
     /// <param name="linkId">The link's own Id.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The write result.</returns>
-    public abstract Task<IGenericResult<ConfigurationWriteResult>> Retire(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<ConfigurationWriteResult>> Retire(
         IConfigurationGateway gateway, ITaggableKind kind, string dataStoreName, Guid linkId, CancellationToken cancellationToken = default);
 }
 
@@ -103,17 +113,23 @@ public abstract class TagLinkStoreBase<TLink> : TagLinkStoreBase
     protected abstract TagLinkRow Row(TLink link);
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IReadOnlyList<TagLinkRow>>> ForThing(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Task<Result<IReadOnlyList<TagLinkRow>>> ForThing(
         IConfigurationGateway gateway, ITaggableKind kind, string dataStoreName, Guid thingId, CancellationToken cancellationToken = default)
         => Read(gateway, kind, dataStoreName, kind.ThingIdColumn, thingId, cancellationToken);
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IReadOnlyList<TagLinkRow>>> ForTag(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Task<Result<IReadOnlyList<TagLinkRow>>> ForTag(
         IConfigurationGateway gateway, ITaggableKind kind, string dataStoreName, Guid tagId, CancellationToken cancellationToken = default)
         => Read(gateway, kind, dataStoreName, "TagId", tagId, cancellationToken);
 
     /// <inheritdoc />
-    public override async Task<IGenericResult<IReadOnlyList<TagLinkRow>>> ForKind(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<IReadOnlyList<TagLinkRow>>> ForKind(
         IConfigurationGateway gateway, ITaggableKind kind, string dataStoreName, CancellationToken cancellationToken = default)
     {
         var command = new QueryCommandBuilder<TLink>(dataStoreName, kind.PathName, kind.ContainerName)
@@ -122,13 +138,15 @@ public abstract class TagLinkStoreBase<TLink> : TagLinkStoreBase
             .Build().Command;
 
         var rows = await gateway.Execute<IEnumerable<TLink>>(command, Target(kind, dataStoreName), cancellationToken).ConfigureAwait(false);
-        return rows.IsSuccess
-            ? GenericResult<IReadOnlyList<TagLinkRow>>.Success([.. (rows.Value ?? []).Select(Row)])
-            : rows.ToNewResult<IReadOnlyList<TagLinkRow>>();
+        return rows.HasSucceeded(out var rowsValue) && rowsValue is not null
+            ? Result<IReadOnlyList<TagLinkRow>>.Succeeded([.. rowsValue.Select(Row)])
+            : rows.PassUp<IReadOnlyList<TagLinkRow>>();
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<ConfigurationWriteResult>> Insert(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Task<Result<ConfigurationWriteResult>> Insert(
         IConfigurationGateway gateway, ITaggableKind kind, string dataStoreName, Guid thingId, Guid tagId, CancellationToken cancellationToken = default)
         => gateway.Execute<ConfigurationWriteResult>(
             new ConfigurationSaveCommand<TLink>(Make(thingId, tagId), replacesCurrent: false),
@@ -136,7 +154,9 @@ public abstract class TagLinkStoreBase<TLink> : TagLinkStoreBase
             cancellationToken);
 
     /// <inheritdoc />
-    public override Task<IGenericResult<ConfigurationWriteResult>> Retire(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Task<Result<ConfigurationWriteResult>> Retire(
         IConfigurationGateway gateway, ITaggableKind kind, string dataStoreName, Guid linkId, CancellationToken cancellationToken = default)
         => gateway.Execute<ConfigurationWriteResult>(
             new ConfigurationRetireCommand((KeyTypeBase)KeyTypes.ByName("Logical"), [linkId], markDeleted: true),
@@ -146,7 +166,9 @@ public abstract class TagLinkStoreBase<TLink> : TagLinkStoreBase
     private static DataStoreTarget Target(ITaggableKind kind, string dataStoreName)
         => new(dataStoreName, kind.PathName, kind.ContainerName);
 
-    private async Task<IGenericResult<IReadOnlyList<TagLinkRow>>> Read(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<TagLinkRow>>> Read(
         IConfigurationGateway gateway, ITaggableKind kind, string dataStoreName, string column, Guid value, CancellationToken cancellationToken)
     {
         var command = new QueryCommandBuilder<TLink>(dataStoreName, kind.PathName, kind.ContainerName)
@@ -156,8 +178,8 @@ public abstract class TagLinkStoreBase<TLink> : TagLinkStoreBase
             .Build().Command;
 
         var rows = await gateway.Execute<IEnumerable<TLink>>(command, Target(kind, dataStoreName), cancellationToken).ConfigureAwait(false);
-        return rows.IsSuccess
-            ? GenericResult<IReadOnlyList<TagLinkRow>>.Success([.. (rows.Value ?? []).Select(Row)])
-            : rows.ToNewResult<IReadOnlyList<TagLinkRow>>();
+        return rows.HasSucceeded(out var rowsValue) && rowsValue is not null
+            ? Result<IReadOnlyList<TagLinkRow>>.Succeeded([.. rowsValue.Select(Row)])
+            : rows.PassUp<IReadOnlyList<TagLinkRow>>();
     }
 }

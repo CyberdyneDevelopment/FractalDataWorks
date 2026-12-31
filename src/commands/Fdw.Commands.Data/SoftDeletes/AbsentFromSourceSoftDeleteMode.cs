@@ -1,6 +1,9 @@
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Fdw.Commands.Data.Logging;
 using Fdw.Messages;
+using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Results;
 
 namespace Fdw.Commands.Data.SoftDeletes;
 
@@ -21,16 +24,18 @@ public sealed class AbsentFromSourceSoftDeleteMode : SoftDeleteModeBase
     public override bool NeedsSourceSet => true;
 
     /// <inheritdoc />
+    [ReturnsResultCodes(22083, 22085)]
+    [ReturnsResultCodeRange(22087, 22088)]
     public override IGenericMessage? Problem(SoftDeleteOptions options)
     {
         if (options.Marker is not null)
-            return Problem("an absent-from-source soft delete takes no marker");
+            return SoftDeleteOptionsLog<AbsentFromSourceSoftDeleteMode>.MarkerNotTaken(NullLogger<AbsentFromSourceSoftDeleteMode>.Instance, Name);
         if (options.AbsentFromStage is not null)
-            return Problem("an absent-from-source soft delete takes a source set, not a stage");
+            return SoftDeleteOptionsLog<AbsentFromSourceSoftDeleteMode>.StageNotTaken(NullLogger<AbsentFromSourceSoftDeleteMode>.Instance);
         if (options.AbsentFromSource is null)
-            return Problem("an absent-from-source soft delete names the source set");
+            return SoftDeleteOptionsLog<AbsentFromSourceSoftDeleteMode>.SourceSetMissing(NullLogger<AbsentFromSourceSoftDeleteMode>.Instance);
         return options.AbsentFromSource.KeyColumns.Count == 0
-            ? Problem("the absent-key set names at least one key column")
+            ? SoftDeleteOptionsLog<AbsentFromSourceSoftDeleteMode>.SourceSetKeysMissing(NullLogger<AbsentFromSourceSoftDeleteMode>.Instance)
             : null;
     }
 }

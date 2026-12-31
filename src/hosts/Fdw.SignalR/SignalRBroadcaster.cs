@@ -1,3 +1,4 @@
+using System.Threading;
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -78,10 +79,12 @@ public abstract class SignalRBroadcaster<THub, TClient>
     /// <param name="evt">The event to broadcast.</param>
     /// <param name="send">Function that invokes the client method with the event.</param>
     /// <param name="groups">The group names to broadcast to.</param>
+    /// <param name="cancellationToken">A token that cancels the wait for the send.</param>
     /// <returns>A task representing the broadcast operation.</returns>
     protected async Task BroadcastToGroups<TEvent>(
         TEvent evt,
         Func<TClient, TEvent, Task> send,
+        CancellationToken cancellationToken,
         params string[] groups)
     {
         if (groups.Length == 0)
@@ -92,19 +95,19 @@ public abstract class SignalRBroadcaster<THub, TClient>
         try
         {
             var eventName = typeof(TEvent).Name;
-            SignalRLog.BroadcastStarting(Logger, BroadcasterName, eventName, groups.Length);
+            SignalRLog<SignalRBroadcaster<THub, TClient>>.BroadcastStarting(Logger, BroadcasterName, eventName, groups.Length);
 
             var tasks = groups.Select(group =>
                 send(HubContext.Clients.Group(group), evt));
 
-            await Task.WhenAll(tasks).ConfigureAwait(false);
+            await Task.WhenAll(tasks).WaitAsync(cancellationToken).ConfigureAwait(false);
 
-            SignalRLog.BroadcastCompleted(Logger, BroadcasterName, eventName, groups.Length);
+            SignalRLog<SignalRBroadcaster<THub, TClient>>.BroadcastCompleted(Logger, BroadcasterName, eventName, groups.Length);
         }
         catch (Exception ex)
         {
             var eventName = typeof(TEvent).Name;
-            SignalRLog.BroadcastFailed(Logger, ex, BroadcasterName, eventName);
+            SignalRLog<SignalRBroadcaster<THub, TClient>>.BroadcastFailed(Logger, ex, BroadcasterName, eventName);
         }
     }
 
@@ -115,25 +118,27 @@ public abstract class SignalRBroadcaster<THub, TClient>
     /// <param name="evt">The event to broadcast.</param>
     /// <param name="send">Function that invokes the client method with the event.</param>
     /// <param name="group">The group name to broadcast to.</param>
+    /// <param name="cancellationToken">A token that cancels the wait for the send.</param>
     /// <returns>A task representing the broadcast operation.</returns>
     protected async Task BroadcastToGroup<TEvent>(
         TEvent evt,
         Func<TClient, TEvent, Task> send,
-        string group)
+        string group,
+        CancellationToken cancellationToken = default)
     {
         try
         {
             var eventName = typeof(TEvent).Name;
-            SignalRLog.BroadcastStarting(Logger, BroadcasterName, eventName, 1);
+            SignalRLog<SignalRBroadcaster<THub, TClient>>.BroadcastStarting(Logger, BroadcasterName, eventName, 1);
 
-            await send(HubContext.Clients.Group(group), evt).ConfigureAwait(false);
+            await send(HubContext.Clients.Group(group), evt).WaitAsync(cancellationToken).ConfigureAwait(false);
 
-            SignalRLog.BroadcastCompleted(Logger, BroadcasterName, eventName, 1);
+            SignalRLog<SignalRBroadcaster<THub, TClient>>.BroadcastCompleted(Logger, BroadcasterName, eventName, 1);
         }
         catch (Exception ex)
         {
             var eventName = typeof(TEvent).Name;
-            SignalRLog.BroadcastFailed(Logger, ex, BroadcasterName, eventName);
+            SignalRLog<SignalRBroadcaster<THub, TClient>>.BroadcastFailed(Logger, ex, BroadcasterName, eventName);
         }
     }
 
@@ -143,24 +148,26 @@ public abstract class SignalRBroadcaster<THub, TClient>
     /// <typeparam name="TEvent">The event type to broadcast.</typeparam>
     /// <param name="evt">The event to broadcast.</param>
     /// <param name="send">Function that invokes the client method with the event.</param>
+    /// <param name="cancellationToken">A token that cancels the wait for the send.</param>
     /// <returns>A task representing the broadcast operation.</returns>
     protected async Task BroadcastToAll<TEvent>(
         TEvent evt,
-        Func<TClient, TEvent, Task> send)
+        Func<TClient, TEvent, Task> send,
+        CancellationToken cancellationToken = default)
     {
         try
         {
             var eventName = typeof(TEvent).Name;
-            SignalRLog.BroadcastToAllStarting(Logger, BroadcasterName, eventName);
+            SignalRLog<SignalRBroadcaster<THub, TClient>>.BroadcastToAllStarting(Logger, BroadcasterName, eventName);
 
-            await send(HubContext.Clients.All, evt).ConfigureAwait(false);
+            await send(HubContext.Clients.All, evt).WaitAsync(cancellationToken).ConfigureAwait(false);
 
-            SignalRLog.BroadcastToAllCompleted(Logger, BroadcasterName, eventName);
+            SignalRLog<SignalRBroadcaster<THub, TClient>>.BroadcastToAllCompleted(Logger, BroadcasterName, eventName);
         }
         catch (Exception ex)
         {
             var eventName = typeof(TEvent).Name;
-            SignalRLog.BroadcastFailed(Logger, ex, BroadcasterName, eventName);
+            SignalRLog<SignalRBroadcaster<THub, TClient>>.BroadcastFailed(Logger, ex, BroadcasterName, eventName);
         }
     }
 }

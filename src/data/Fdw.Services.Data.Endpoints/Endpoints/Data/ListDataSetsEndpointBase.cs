@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.Abstractions;
 using Fdw.Data.DataSets.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Data.Abstractions;
@@ -81,50 +82,54 @@ public abstract class ListDataSetsEndpointBase
         "?total=true adds how many data sets the selections keep in all. hasMore says whether another page follows.";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<ConfigurationPage<IDataSetImplementationConfiguration>>> LoadPage(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<ConfigurationPage<IDataSetImplementationConfiguration>>> LoadPage(
         PaginatedListRequest paging, CancellationToken ct)
     {
         var read = ReadOptions();
-        if (read.IsFailure || read.Value is not { } options)
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } options)
         {
-            return read.ToNewResult<ConfigurationPage<IDataSetImplementationConfiguration>>();
+            return read.PassUp<ConfigurationPage<IDataSetImplementationConfiguration>>();
         }
 
         var tree = await DataSetCategoryLinks.Tree(_categories, Logger, ct).ConfigureAwait(false);
-        if (tree.IsFailure || tree.Value is null)
+        if (!tree.HasSucceeded(out var treeValue) || treeValue is null)
         {
-            return tree.ToNewResult<ConfigurationPage<IDataSetImplementationConfiguration>>();
+            return tree.PassUp<ConfigurationPage<IDataSetImplementationConfiguration>>();
         }
 
-        _tree = tree.Value;
+        _tree = treeValue;
 
         // What a status is judged by, read once for the whole request by the data set domain, so no data set costs a read of its own (FDW-4488).
         var statuses = await _statuses.Read(ct).ConfigureAwait(false);
-        if (statuses.IsFailure || statuses.Value is null)
+        if (!statuses.HasSucceeded(out var statusesValue) || statusesValue is null)
         {
-            return statuses.ToNewResult<ConfigurationPage<IDataSetImplementationConfiguration>>();
+            return statuses.PassUp<ConfigurationPage<IDataSetImplementationConfiguration>>();
         }
 
-        _statusView = statuses.Value;
+        _statusView = statusesValue;
         var selection = await TagSelection.Read(TaggedWith, _tags, "DataSet", Logger, ct).ConfigureAwait(false);
-        if (selection.IsFailure || selection.Value is null)
+        if (!selection.HasSucceeded(out var selectionValue) || selectionValue is null)
         {
-            return selection.ToNewResult<ConfigurationPage<IDataSetImplementationConfiguration>>();
+            return selection.PassUp<ConfigurationPage<IDataSetImplementationConfiguration>>();
         }
 
         var kinds = RequestedDataSetKinds.Of(HttpContext.Request, Logger);
-        if (kinds.IsFailure || kinds.Value is not { } asked)
+        if (!kinds.HasSucceeded(out var kindsValue) || kindsValue is not { } asked)
         {
-            return kinds.ToNewResult<ConfigurationPage<IDataSetImplementationConfiguration>>();
+            return kinds.PassUp<ConfigurationPage<IDataSetImplementationConfiguration>>();
         }
 
-        return await Listed(paging, tree.Value, asked, selection.Value, options, ct).ConfigureAwait(false);
+        return await Listed(paging, treeValue, asked, selectionValue, options, ct).ConfigureAwait(false);
     }
 
     // With no id, search, category, kind, tag, organization, app or workspace asked for, the provider pages the list itself. Otherwise all but the category narrow one query on
     // the domain table, which reads no text; the category, which sits on the implementation tables, narrows what it selects; only the page shown is composed
     // (FDW-8332), so a data set off the page, damaged or not, is never read with its text.
-    private async Task<IGenericResult<ConfigurationPage<IDataSetImplementationConfiguration>>> Listed(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<ConfigurationPage<IDataSetImplementationConfiguration>>> Listed(
         PaginatedListRequest paging, CategoryTree tree, IReadOnlyList<string> kinds, TagSelection tagged, ConfigurationReadOptions options, CancellationToken ct)
     {
         var requested = HttpContext.Request.Query["category"].ToString();
@@ -134,22 +139,22 @@ public abstract class ListDataSetsEndpointBase
         }
 
         var categoryIds = CategoryIds(tree, requested);
-        if (categoryIds.IsFailure)
+        if (!categoryIds.HasSucceeded(out var categoryIdsValue))
         {
-            return categoryIds.ToNewResult<ConfigurationPage<IDataSetImplementationConfiguration>>();
+            return categoryIds.PassUp<ConfigurationPage<IDataSetImplementationConfiguration>>();
         }
 
         var query = kinds.Count > 0 ? RequestedDataSetKinds.Narrow(DataSetListSearch.Query(Search), kinds) : DataSetListSearch.Query(Search);
         var kept = await Scope.Narrow(
             tagged.Narrow(query.Filter, nameof(DataSetDomainConfiguration.Id)), "DataSet", s_workspaceKinds, HttpContext.RequestServices, ct).ConfigureAwait(false);
-        if (kept.IsFailure)
+        if (!kept.HasSucceeded(out var keptValue))
         {
-            return kept.ToNewResult<ConfigurationPage<IDataSetImplementationConfiguration>>();
+            return kept.PassUp<ConfigurationPage<IDataSetImplementationConfiguration>>();
         }
 
-        return await new DataSetListSelection(_dataSetProvider, _records, Logger).Page(
-            new DomainQuery(kept.Value, query.Ordering, query.Skip, query.Take, query.IncludeTotal, query.Search),
-            categoryIds.Value,
+        return await new DataSetListSelection(_dataSetProvider, _records, Logger.ForOwner<DataSetListSelection>()).Page(
+            new DomainQuery(keptValue, query.Ordering, query.Skip, query.Take, query.IncludeTotal, query.Search),
+            categoryIdsValue,
             paging.Skip,
             paging.Take,
             options,
@@ -158,36 +163,39 @@ public abstract class ListDataSetsEndpointBase
 
     // What the request says about the description: shown as before when it says nothing, and left out, with the page saying so, when it says false. A value that is
     // neither true nor false is refused.
-    private IGenericResult<ConfigurationReadOptions> ReadOptions()
+    [ReturnsResultCodes(21003, 91010)]
+    private Result<ConfigurationReadOptions> ReadOptions()
     {
         var description = QueryFlag.Read(HttpContext, DescriptionParameter, Logger, whenAbsent: true);
-        if (description.IsFailure)
+        if (!description.HasSucceeded(out var descriptionValue))
         {
-            return description.ToNewResult<ConfigurationReadOptions>();
+            return description.PassUp<ConfigurationReadOptions>();
         }
 
-        _showsDescription = description.Value;
+        _showsDescription = descriptionValue;
         LeftOut = _showsDescription ? null : [DescriptionParameter];
-        return GenericResult<ConfigurationReadOptions>.Success(
-            _showsDescription ? ConfigurationReadOptions.Whole : ConfigurationReadOptions.WithoutFilledMembers);
+        return Result<ConfigurationReadOptions>.Succeeded(_showsDescription ? ConfigurationReadOptions.Whole : ConfigurationReadOptions.WithoutFilledMembers);
     }
 
     // The category asked for and every category below it, or nothing when the request names none.
-    private IGenericResult<IReadOnlyCollection<Guid>?> CategoryIds(CategoryTree tree, string requested)
+    [ReturnsResultCodes(20016, 91010)]
+    private Result<IReadOnlyCollection<Guid>?> CategoryIds(CategoryTree tree, string requested)
     {
         if (string.IsNullOrWhiteSpace(requested))
         {
-            return GenericResult<IReadOnlyCollection<Guid>?>.Success(null);
+            return Result<IReadOnlyCollection<Guid>?>.NoValue();
         }
 
         var category = DataSetCategoryLinks.Resolve(tree, requested, Logger);
-        return category.IsFailure || category.Value is not { } categoryId
-            ? category.ToNewResult<IReadOnlyCollection<Guid>?>()
-            : GenericResult<IReadOnlyCollection<Guid>?>.Success(tree.SelfAndDescendants(categoryId));
+        return !category.HasSucceeded(out var categoryValue) || categoryValue is not { } categoryId
+            ? category.PassUp<IReadOnlyCollection<Guid>?>()
+            : Result<IReadOnlyCollection<Guid>?>.Succeeded(tree.SelfAndDescendants(categoryId));
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<DataSetSummaryResponse>> ToSummary(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<DataSetSummaryResponse>> ToSummary(
         IDataSetImplementationConfiguration item, CancellationToken ct)
     {
         var summary = DataSetQueryHelper.MapToSummary(item);
@@ -198,26 +206,26 @@ public abstract class ListDataSetsEndpointBase
 
         var label = DataSetCategoryLinks.Label(
             _tree ?? throw new InvalidOperationException("The category tree is read before a page is."), item.CategoryId, Logger);
-        if (label.IsFailure || label.Value is null)
+        if (!label.HasSucceeded(out var labelValue) || labelValue is null)
         {
-            return label.ToNewResult<DataSetSummaryResponse>();
+            return label.PassUp<DataSetSummaryResponse>();
         }
 
-        summary.Category = label.Value.Name;
-        summary.CategoryPath = label.Value.Path;
+        summary.Category = labelValue.Name;
+        summary.CategoryPath = labelValue.Path;
 
         // A variation has no status of its own: the view answers success with none. A Graph data set is followed through the data sets it nests (FDW-5299).
         var status = await (_statusView ?? throw new InvalidOperationException("The statuses are read before a page is.")).StatusOfNested(item, ct).ConfigureAwait(false);
-        if (status.IsFailure)
+        if (!status.HasSucceeded(out var statusValue))
         {
-            return status.ToNewResult<DataSetSummaryResponse>();
+            return status.PassUp<DataSetSummaryResponse>();
         }
 
-        if (status.Value is { } named)
+        if (statusValue is { } named)
         {
             summary.Status = named.Name;
         }
 
-        return GenericResult<DataSetSummaryResponse>.Success(summary);
+        return Result<DataSetSummaryResponse>.Succeeded(summary);
     }
 }

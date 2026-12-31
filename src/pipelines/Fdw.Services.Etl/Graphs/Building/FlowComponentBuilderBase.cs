@@ -32,28 +32,32 @@ public abstract class FlowComponentBuilderBase : TypeOptionBase<FlowComponentBui
     public virtual IReadOnlyList<Type> Needs => [];
 
     /// <inheritdoc />
-    public IGenericResult<IFlowComponent> Build(PipelineComponentConfiguration component, FlowBuildContext context)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<IFlowComponent> Build(PipelineComponentConfiguration component, FlowBuildContext context)
     {
         var needs = context.NeedsMet(component, Needs);
-        if (needs.IsFailure)
+        if (!needs.IsSuccess)
         {
-            return needs.ToNewResult<IFlowComponent>();
+            return needs.PassUp<IFlowComponent>();
         }
 
         try
         {
             var created = Create(component, context);
-            return created.IsFailure || created.Value is null ? created : MapInputs(component, created.Value, context);
+            return !created.HasSucceeded(out var createdValue) || createdValue is null ? created : MapInputs(component, createdValue, context);
         }
         catch (ArgumentException ex)
         {
-            return GenericResult<IFlowComponent>.Failure(
-                GraphLog.ComponentInvalid(context.Logger, component.Name, component.ComponentType, ex.Message));
+            return Failure.From(GraphLog<FlowBuildContext>.ComponentInvalid(context.Logger, component.Name, component.ComponentType, ex.Message));
         }
     }
 
     // The component works on the rows its inputs map as they arrive (FDW-2013): each input that states a mapping is wrapped, whatever the kind.
-    private static IGenericResult<IFlowComponent> MapInputs(PipelineComponentConfiguration component, IFlowComponent inner, FlowBuildContext context)
+    [ReturnsResultCodes(20001, 20956, 91010)]
+    [ReturnsResultCodeRange(20958, 20959)]
+    private static Result<IFlowComponent> MapInputs(PipelineComponentConfiguration component, IFlowComponent inner, FlowBuildContext context)
     {
         var mapped = component.Fields
             .Where(field => string.Equals(field.SettingName, ComponentTypeBase.MappingsSetting, StringComparison.OrdinalIgnoreCase))
@@ -62,7 +66,7 @@ public abstract class FlowComponentBuilderBase : TypeOptionBase<FlowComponentBui
             .ToList();
         if (mapped.Count == 0)
         {
-            return GenericResult<IFlowComponent>.Success(inner);
+            return Result<IFlowComponent>.Succeeded(inner);
         }
 
         var byInput = new Dictionary<string, IReadOnlyList<FlowFieldMap>>(StringComparer.OrdinalIgnoreCase);
@@ -70,27 +74,29 @@ public abstract class FlowComponentBuilderBase : TypeOptionBase<FlowComponentBui
         {
             if (input is null)
             {
-                return GenericResult<IFlowComponent>.Failure(
-                    GraphLog.ComponentInvalid(context.Logger, component.Name, component.ComponentType, "a mapping names no input"));
+                return Failure.From(GraphLog<FlowBuildContext>.ComponentInvalid(context.Logger, component.Name, component.ComponentType, "a mapping names no input"));
             }
 
             var maps = Maps(component, ComponentTypeBase.MappingsSetting, input, context);
-            if (maps.IsFailure || maps.Value is null)
+            if (!maps.HasSucceeded(out var mapsValue) || mapsValue is null)
             {
-                return maps.ToNewResult<IFlowComponent>();
+                return maps.PassUp<IFlowComponent>();
             }
 
-            byInput[input] = maps.Value;
+            byInput[input] = mapsValue;
         }
 
-        return GenericResult<IFlowComponent>.Success(new FlowMappedComponent(inner, byInput, context.Logger));
+        return Result<IFlowComponent>.Succeeded(new FlowMappedComponent(inner, byInput, context.Logger));
     }
 
     /// <summary>Builds the flow component.</summary>
     /// <param name="component">The stored component.</param>
     /// <param name="context">What the run builds with.</param>
     /// <returns>The flow component, or the failure that says what the component's settings get wrong.</returns>
-    public abstract IGenericResult<IFlowComponent> Create(PipelineComponentConfiguration component, FlowBuildContext context);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result<IFlowComponent> Create(PipelineComponentConfiguration component, FlowBuildContext context);
 
     /// <summary>Reads a list of field mappings of one setting, in order.</summary>
     /// <param name="component">The stored component.</param>
@@ -98,7 +104,9 @@ public abstract class FlowComponentBuilderBase : TypeOptionBase<FlowComponentBui
     /// <param name="inputName">The input node the mappings belong to, or <see langword="null"/> when the setting is not per input.</param>
     /// <param name="context">What the run builds with.</param>
     /// <returns>The mappings, or the failure that says which one is incomplete or unreadable.</returns>
-    protected static IGenericResult<IReadOnlyList<FlowFieldMap>> Maps(
+    [ReturnsResultCodes(20001, 91010)]
+    [ReturnsResultCodeRange(20958, 20959)]
+    protected static Result<IReadOnlyList<FlowFieldMap>> Maps(
         PipelineComponentConfiguration component, string setting, string? inputName, FlowBuildContext context)
     {
         var maps = new List<FlowFieldMap>();
@@ -109,93 +117,94 @@ public abstract class FlowComponentBuilderBase : TypeOptionBase<FlowComponentBui
         foreach (var row in rows)
         {
             var made = MapOf(component, row, context);
-            if (made.IsFailure || made.Value is null)
+            if (!made.HasSucceeded(out var madeValue) || madeValue is null)
             {
-                return made.ToNewResult<IReadOnlyList<FlowFieldMap>>();
+                return made.PassUp<IReadOnlyList<FlowFieldMap>>();
             }
 
-            maps.Add(made.Value);
+            maps.Add(madeValue);
         }
 
-        return GenericResult<IReadOnlyList<FlowFieldMap>>.Success(maps);
+        return Result<IReadOnlyList<FlowFieldMap>>.Succeeded(maps);
     }
 
     // One mapping: where its value comes from, and what it does to the value when it states a default, a chain, a type or a required flag (FDW-2000).
-    private static IGenericResult<FlowFieldMap> MapOf(PipelineComponentConfiguration component, PipelineComponentFieldConfiguration row, FlowBuildContext context)
+    [ReturnsResultCodes(20001, 91010)]
+    [ReturnsResultCodeRange(20958, 20959)]
+    private static Result<FlowFieldMap> MapOf(PipelineComponentConfiguration component, PipelineComponentFieldConfiguration row, FlowBuildContext context)
     {
         var plain = PlainMap(component, row, context);
-        if (plain.IsFailure || plain.Value is null)
+        if (!plain.HasSucceeded(out var plainValue) || plainValue is null)
         {
             return plain;
         }
 
         var conversion = ConversionOf(component, row, context);
-        if (conversion.IsFailure)
+        if (!conversion.HasSucceeded(out var conversionValue))
         {
-            return conversion.ToNewResult<FlowFieldMap>();
+            return conversion.PassUp<FlowFieldMap>();
         }
 
-        return conversion.Value is null ? plain : GenericResult<FlowFieldMap>.Success(plain.Value.WithConversion(conversion.Value));
+        return conversionValue is null ? plain : Result<FlowFieldMap>.Succeeded(plainValue.WithConversion(conversionValue));
     }
 
-    private static IGenericResult<FlowFieldMap> PlainMap(PipelineComponentConfiguration component, PipelineComponentFieldConfiguration row, FlowBuildContext context)
+    [ReturnsResultCodeRange(20958, 20959)]
+    private static Result<FlowFieldMap> PlainMap(PipelineComponentConfiguration component, PipelineComponentFieldConfiguration row, FlowBuildContext context)
     {
         if (row.SourceField is not null)
         {
-            return GenericResult<FlowFieldMap>.Success(FlowFieldMap.From(row.TargetField, row.SourceField));
+            return Result<FlowFieldMap>.Succeeded(FlowFieldMap.From(row.TargetField, row.SourceField));
         }
 
         if (string.IsNullOrWhiteSpace(row.ConstantType))
         {
-            return GenericResult<FlowFieldMap>.Failure(GraphLog.FieldMappingIncomplete(context.Logger, component.Name, row.TargetField));
+            return Failure.From(GraphLog<FlowBuildContext>.FieldMappingIncomplete(context.Logger, component.Name, row.TargetField));
         }
 
         var type = DataTypes.ByName(row.ConstantType);
         if (ReferenceEquals(type, DataTypes.NotFound))
         {
-            return GenericResult<FlowFieldMap>.Failure(GraphLog.FieldMappingIncomplete(context.Logger, component.Name, row.TargetField));
+            return Failure.From(GraphLog<FlowBuildContext>.FieldMappingIncomplete(context.Logger, component.Name, row.TargetField));
         }
 
         if (row.ConstantText is null)
         {
-            return GenericResult<FlowFieldMap>.Success(FlowFieldMap.Of(row.TargetField, null));
+            return Result<FlowFieldMap>.Succeeded(FlowFieldMap.Of(row.TargetField, null));
         }
 
         return !type.Reads(row.ConstantText, out var value)
-            ? GenericResult<FlowFieldMap>.Failure(GraphLog.ConstantUnreadable(context.Logger, component.Name, row.TargetField, row.ConstantText, row.ConstantType))
-            : GenericResult<FlowFieldMap>.Success(FlowFieldMap.Of(row.TargetField, value));
+            ? Failure.From(GraphLog<FlowBuildContext>.ConstantUnreadable(context.Logger, component.Name, row.TargetField, row.ConstantText, row.ConstantType))
+            : Result<FlowFieldMap>.Succeeded(FlowFieldMap.Of(row.TargetField, value));
     }
 
     // Null when the mapping states none of the four parts. A type a mapping may not convert to, a default the type cannot read and a chain the run did
     // not resolve are each a failure that names the mapping.
-    private static IGenericResult<FlowFieldConversion?> ConversionOf(PipelineComponentConfiguration component, PipelineComponentFieldConfiguration row, FlowBuildContext context)
+    [ReturnsResultCodes(20001)]
+    private static Result<FlowFieldConversion?> ConversionOf(PipelineComponentConfiguration component, PipelineComponentFieldConfiguration row, FlowBuildContext context)
     {
         if (row.TargetType is null && row.DefaultText is null && !row.IsRequired && row.TransformationChain.Count == 0)
         {
-            return GenericResult<FlowFieldConversion?>.Success(null);
+            return Result<FlowFieldConversion?>.NoValue();
         }
 
         if (row.TargetType is { } targetType && !FieldTypeConversion.IsSupported(targetType))
         {
-            return GenericResult<FlowFieldConversion?>.Failure(
-                GraphLog.FieldConversionInvalid(context.Logger, component.Name, row.TargetField, $"the type '{targetType}' is not one a mapping converts to"));
+            return Failure.From(GraphLog<FlowBuildContext>.FieldConversionInvalid(context.Logger, component.Name, row.TargetField, $"the type '{targetType}' is not one a mapping converts to"));
         }
 
         if (row.TargetType is { } type && row.DefaultText is { } text && row.TransformationChain.Count == 0
             && !FieldTypeConversion.TryConvert(text, type, out _, out var unreadable))
         {
-            return GenericResult<FlowFieldConversion?>.Failure(
-                GraphLog.FieldConversionInvalid(context.Logger, component.Name, row.TargetField, $"the default '{text}' cannot be read as {type}: {unreadable}"));
+            return Failure.From(GraphLog<FlowBuildContext>.FieldConversionInvalid(context.Logger, component.Name, row.TargetField, $"the default '{text}' cannot be read as {type}: {unreadable}"));
         }
 
         IReadOnlyList<IFieldMappingTransformation> chain = [];
         if (row.TransformationChain.Count > 0 && !context.FieldChains.TryGetValue(row.Id, out chain!))
         {
-            return GenericResult<FlowFieldConversion?>.Failure(
-                GraphLog.FieldConversionInvalid(context.Logger, component.Name, row.TargetField, "its chain of transformations was not resolved for this run"));
+            return Failure.From(GraphLog<FlowBuildContext>.FieldConversionInvalid(context.Logger, component.Name, row.TargetField, "its chain of transformations was not resolved for this run"));
         }
 
-        return GenericResult<FlowFieldConversion?>.Success(new FlowFieldConversion(row.TargetType, row.DefaultText, row.IsRequired, chain));
+        return Result<FlowFieldConversion?>.Succeeded(new FlowFieldConversion(row.TargetType, row.DefaultText, row.IsRequired, chain));
     }
 
     /// <summary>Reads a list of columns of one setting, in order.</summary>

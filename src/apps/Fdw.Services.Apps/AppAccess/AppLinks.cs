@@ -49,176 +49,205 @@ public sealed class AppLinks : IConfigurationAppLinks
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Attach(AppLinkRequest request, string app, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Attach(AppLinkRequest request, string app, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
         var tenant = Tenant();
-        if (tenant.IsFailure)
-            return tenant;
+        if (!tenant.HasSucceeded(out var tenantValue))
+            return tenant.PassUp();
 
         var found = await Find(app, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is not { } wanted)
-            return found;
+        if (!found.HasSucceeded(out var foundValue) || foundValue is not { } wanted)
+            return found.PassUp();
 
-        var has = await TenantHas(tenant.Value, wanted, unit, cancellationToken).ConfigureAwait(false);
-        if (has.IsFailure)
+        var has = await TenantHas(tenantValue, wanted, unit, cancellationToken).ConfigureAwait(false);
+        if (!has.IsSuccess)
             return has;
 
         var held = await Links(
-            tenant.Value, query => query.Where("AppId", wanted.Id).Where("ResourceType", request.Kind).Where("ResourceId", request.Id), unit, cancellationToken)
+            tenantValue, query => query.Where("AppId", wanted.Id).Where("ResourceType", request.Kind).Where("ResourceId", request.Id), unit, cancellationToken)
             .ConfigureAwait(false);
-        if (held.IsFailure || held.Value is { Count: > 0 })
-            return held;
+        if (!held.HasSucceeded(out var heldValue))
+            return held.PassUp();
+
+        // Already in the app: there is nothing to write.
+        if (heldValue is { Count: > 0 })
+            return Result.Succeeded();
 
         var written = await unit.Write(
             new ConfigurationSaveCommand<AppResourceRow>(
-                new AppResourceRow { Id = Guid.CreateVersion7(), TenantId = tenant.Value, AppId = wanted.Id, ResourceType = request.Kind, ResourceId = request.Id },
+                new AppResourceRow { Id = Guid.CreateVersion7(), TenantId = tenantValue, AppId = wanted.Id, ResourceType = request.Kind, ResourceId = request.Id },
                 replacesCurrent: false),
             new DataStoreTarget(_tables.DataStoreName, _tables.PathName, _tables.LinkTable), cancellationToken).ConfigureAwait(false);
         if (written.IsSuccess)
-            AppAccessLog.PutInApp(_logger, request.Kind, request.Name, wanted.Name, tenant.Value);
+            AppAccessLog<AppLinks>.PutInApp(_logger, request.Kind, request.Name, wanted.Name, tenantValue);
 
-        return written;
+        return written.WithoutValue();
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Detach(AppLinkRequest request, string app, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Detach(AppLinkRequest request, string app, CancellationToken cancellationToken = default)
     {
         var tenant = Tenant();
-        if (tenant.IsFailure)
-            return tenant;
+        if (!tenant.HasSucceeded(out var tenantValue))
+            return tenant.PassUp();
 
         var found = await Find(app, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is not { } wanted)
-            return found;
+        if (!found.HasSucceeded(out var foundValue) || foundValue is not { } wanted)
+            return found.PassUp();
 
-        var held = await Links(tenant.Value, query => query.Where("AppId", wanted.Id).Where("ResourceType", request.Kind).Where("ResourceId", request.Id), null, cancellationToken)
+        var held = await Links(tenantValue, query => query.Where("AppId", wanted.Id).Where("ResourceType", request.Kind).Where("ResourceId", request.Id), null, cancellationToken)
             .ConfigureAwait(false);
-        if (held.IsFailure || held.Value is not { Count: > 0 })
-            return held;
+        if (!held.HasSucceeded(out var heldValue))
+            return held.PassUp();
+
+        // Not in the app: there is nothing to remove.
+        if (heldValue is not { Count: > 0 })
+            return Result.Succeeded();
 
         var written = await _gateways.Execute<int>(
             _tables.DataStoreName,
             Delete.From(_tables.LinkTable).DataStore(_tables.DataStoreName).Path(_tables.PathName)
-                .Where("TenantId", tenant.Value).Where("AppId", wanted.Id).Where("ResourceType", request.Kind).Where("ResourceId", request.Id).Build(),
+                .Where("TenantId", tenantValue).Where("AppId", wanted.Id).Where("ResourceType", request.Kind).Where("ResourceId", request.Id).Build(),
             cancellationToken).ConfigureAwait(false);
         if (written.IsSuccess)
-            AppAccessLog.TakenOutOfApp(_logger, request.Kind, request.Name, wanted.Name, tenant.Value);
+            AppAccessLog<AppLinks>.TakenOutOfApp(_logger, request.Kind, request.Name, wanted.Name, tenantValue);
 
-        return written;
+        return written.WithoutValue();
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<AppLink>>> AppsOf(AppLinkRequest request, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<AppLink>>> AppsOf(AppLinkRequest request, CancellationToken cancellationToken = default)
     {
         var tenant = Tenant();
-        if (tenant.IsFailure)
-            return tenant.ToNewResult<IReadOnlyList<AppLink>>();
+        if (!tenant.HasSucceeded(out var tenantValue))
+            return tenant.PassUp<IReadOnlyList<AppLink>>();
 
-        var held = await Links(tenant.Value, query => query.Where("ResourceType", request.Kind).Where("ResourceId", request.Id), null, cancellationToken).ConfigureAwait(false);
-        if (held.IsFailure || held.Value is not { } links)
-            return held.ToNewResult<IReadOnlyList<AppLink>>();
+        var held = await Links(tenantValue, query => query.Where("ResourceType", request.Kind).Where("ResourceId", request.Id), null, cancellationToken).ConfigureAwait(false);
+        if (!held.HasSucceeded(out var heldValue) || heldValue is not { } links)
+            return held.PassUp<IReadOnlyList<AppLink>>();
 
         if (links.Count == 0)
-            return GenericResult<IReadOnlyList<AppLink>>.Success([]);
+            return Result<IReadOnlyList<AppLink>>.Succeeded([]);
 
         var apps = await _apps.Get(cancellationToken).ConfigureAwait(false);
-        return apps.IsFailure || apps.Value is not { } there
-            ? apps.ToNewResult<IReadOnlyList<AppLink>>()
-            : GenericResult<IReadOnlyList<AppLink>>.Success(
+        return !apps.HasSucceeded(out var appsValue) || appsValue is not { } there
+            ? apps.PassUp<IReadOnlyList<AppLink>>()
+            : Result<IReadOnlyList<AppLink>>.Succeeded(
                 [.. there.Where(app => links.Any(link => link.AppId == app.Id)).OrderBy(app => app.Name, StringComparer.OrdinalIgnoreCase).Select(app => new AppLink(app.Id, app.Name))]);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<Guid>>> MembersOf(string kind, string app, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<Guid>>> MembersOf(string kind, string app, CancellationToken cancellationToken = default)
     {
         var tenant = Tenant();
-        if (tenant.IsFailure)
-            return tenant.ToNewResult<IReadOnlyList<Guid>>();
+        if (!tenant.HasSucceeded(out var tenantValue))
+            return tenant.PassUp<IReadOnlyList<Guid>>();
 
         var found = await Find(app, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is not { } wanted)
-            return found.ToNewResult<IReadOnlyList<Guid>>();
+        if (!found.HasSucceeded(out var foundValue) || foundValue is not { } wanted)
+            return found.PassUp<IReadOnlyList<Guid>>();
 
-        var held = await Links(tenant.Value, query => query.Where("AppId", wanted.Id).Where("ResourceType", kind), null, cancellationToken).ConfigureAwait(false);
-        return held.IsFailure || held.Value is not { } links
-            ? held.ToNewResult<IReadOnlyList<Guid>>()
-            : GenericResult<IReadOnlyList<Guid>>.Success([.. links.Select(link => link.ResourceId)]);
+        var held = await Links(tenantValue, query => query.Where("AppId", wanted.Id).Where("ResourceType", kind), null, cancellationToken).ConfigureAwait(false);
+        return !held.HasSucceeded(out var heldValue) || heldValue is not { } links
+            ? held.PassUp<IReadOnlyList<Guid>>()
+            : Result<IReadOnlyList<Guid>>.Succeeded([.. links.Select(link => link.ResourceId)]);
     }
 
     /// <inheritdoc />
     /// <remarks>The links are read by the list's own query, so an app may hold any number of members.</remarks>
-    public async Task<IGenericResult<IFilterNode>> InApp(string kind, string app, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IFilterNode>> InApp(string kind, string app, CancellationToken cancellationToken = default)
     {
         var tenant = Tenant();
-        if (tenant.IsFailure)
-            return tenant.ToNewResult<IFilterNode>();
+        if (!tenant.HasSucceeded(out var tenantValue))
+            return tenant.PassUp<IFilterNode>();
 
         var found = await Find(app, cancellationToken).ConfigureAwait(false);
-        return found.IsFailure || found.Value is not { } wanted
-            ? found.ToNewResult<IFilterNode>()
-            : GenericResult<IFilterNode>.Success(new RelatedRowsFilter
+        return !found.HasSucceeded(out var foundValue) || foundValue is not { } wanted
+            ? found.PassUp<IFilterNode>()
+            : Result<IFilterNode>.Succeeded(new RelatedRowsFilter
             {
                 TargetContainerName = _tables.LinkTable,
                 KeyConditions = [(nameof(AppResourceRow.Id), nameof(AppResourceRow.ResourceId))],
                 TargetFilter = new FilterGroup
                 {
                     Operator = LogicalOperator.And,
-                    Nodes = [Equal("IsCurrent", true), Equal("IsDeleted", false), Equal("TenantId", tenant.Value), Equal("AppId", wanted.Id), Equal("ResourceType", kind)],
+                    Nodes = [Equal("IsCurrent", true), Equal("IsDeleted", false), Equal("TenantId", tenantValue), Equal("AppId", wanted.Id), Equal("ResourceType", kind)],
                 },
             });
     }
 
     /// <inheritdoc />
     /// <remarks>One write closes every link the caller's session can change, marked deleted, and closes none when the thing is in no app.</remarks>
-    public async Task<IGenericResult> Release(AppLinkRequest request, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Release(AppLinkRequest request, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
-        AppAccessLog.Releasing(_logger, request.Kind, request.Name);
-        return await unit.Write(
+        AppAccessLog<AppLinks>.Releasing(_logger, request.Kind, request.Name);
+        return (await unit.Write(
             new ConfigurationRetireCommand(
                 new Dictionary<string, object?>(StringComparer.Ordinal) { ["ResourceType"] = request.Kind, ["ResourceId"] = request.Id }, markDeleted: true),
-            new DataStoreTarget(_tables.DataStoreName, _tables.PathName, _tables.LinkTable), cancellationToken).ConfigureAwait(false);
+            new DataStoreTarget(_tables.DataStoreName, _tables.PathName, _tables.LinkTable), cancellationToken).ConfigureAwait(false)).WithoutValue();
     }
 
     private static FilterCondition Equal(string column, object value)
         => new() { PropertyName = column, Operator = FilterOperators.ByName("Equal"), Value = value };
 
     // The tenant the caller acts in: links are that tenant's own.
-    private IGenericResult<Guid> Tenant()
+    [ReturnsResultCodes(51330)]
+    private Result<Guid> Tenant()
         => _caller.Current is { IsAuthenticated: true, ActiveTenantId: { } tenantId }
-            ? GenericResult<Guid>.Success(tenantId)
-            : GenericResult<Guid>.Failure(AppAccessLog.TenantRequired(_logger));
+            ? Result<Guid>.Succeeded(tenantId)
+            : Failure.From(AppAccessLog<AppLinks>.TenantRequired(_logger));
 
-    private async Task<IGenericResult<IAppImplementationConfiguration>> Find(string app, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IAppImplementationConfiguration>> Find(string app, CancellationToken cancellationToken)
         => (await _apps.Get(app, cancellationToken).ConfigureAwait(false))
-            .WhenAbsent(() => GenericResult<IAppImplementationConfiguration>.Failure(AppAccessLog.AppNotFound(_logger, app)));
+            .WhenAbsent(() => Failure.From(AppAccessLog<AppLinks>.AppNotFound(_logger, app)));
 
     // Success when the tenant has a current row for the app.
-    private async Task<IGenericResult> TenantHas(Guid tenantId, IAppImplementationConfiguration app, ConfigurationWriteScope? unit, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> TenantHas(Guid tenantId, IAppImplementationConfiguration app, ConfigurationWriteScope? unit, CancellationToken cancellationToken)
     {
         var read = await Read<TenantAppRow>(
             Query.From<TenantAppRow>(_tables.DataStoreName, _tables.PathName, _tables.TenantTable)
                 .Where("TenantId", tenantId).Where("AppId", app.Id).Where("IsCurrent", true).Where("IsDeleted", false).Build(),
             unit, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } rows)
-            return read;
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } rows)
+            return read.PassUp();
 
-        return rows.Any() ? GenericResult.Success() : GenericResult.Failure(AppAccessLog.TenantLacksAppForThing(_logger, app.Name, tenantId));
+        return rows.Any() ? Result.Succeeded() : Failure.From(AppAccessLog<AppLinks>.TenantLacksAppForThing(_logger, app.Name, tenantId));
     }
 
     // The tenant's links that match. A thing's delete marks its links deleted and leaves the rows, so a read leaves those out.
-    private async Task<IGenericResult<IReadOnlyList<AppResourceRow>>> Links(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<AppResourceRow>>> Links(
         Guid tenantId, Func<QueryCommandBuilder<AppResourceRow>, QueryCommandBuilder<AppResourceRow>> narrowed, ConfigurationWriteScope? unit, CancellationToken cancellationToken)
     {
         var read = await Read<AppResourceRow>(
             narrowed(Query.From<AppResourceRow>(_tables.DataStoreName, _tables.PathName, _tables.LinkTable)
                 .Where("TenantId", tenantId).Where("IsCurrent", true).Where("IsDeleted", false)).Build(),
             unit, cancellationToken).ConfigureAwait(false);
-        return read.IsFailure || read.Value is not { } rows
-            ? read.ToNewResult<IReadOnlyList<AppResourceRow>>()
-            : GenericResult<IReadOnlyList<AppResourceRow>>.Success([.. rows]);
+        return !read.HasSucceeded(out var readValue) || readValue is not { } rows
+            ? read.PassUp<IReadOnlyList<AppResourceRow>>()
+            : Result<IReadOnlyList<AppResourceRow>>.Succeeded([.. rows]);
     }
 
-    private Task<IGenericResult<IEnumerable<TRow>>> Read<TRow>(DataGatewayCall call, ConfigurationWriteScope? unit, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result<IEnumerable<TRow>>> Read<TRow>(DataGatewayCall call, ConfigurationWriteScope? unit, CancellationToken cancellationToken)
         => unit is null
             ? _gateways.Execute<IEnumerable<TRow>>(_tables.DataStoreName, call, cancellationToken)
             : unit.Read<IEnumerable<TRow>>(call.Command, call.Target, cancellationToken);

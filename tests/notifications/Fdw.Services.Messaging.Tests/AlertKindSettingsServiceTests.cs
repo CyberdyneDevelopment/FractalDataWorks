@@ -46,11 +46,11 @@ public sealed class AlertKindSettingsServiceTests
 
         public IReadOnlyList<string> OfferedActions { get; } = offered;
 
-        public Task<IGenericResult<AlertSubject?>> Find(Guid id, CancellationToken cancellationToken = default)
-            => Task.FromResult<IGenericResult<AlertSubject?>>(GenericResult<AlertSubject?>.Success(null));
+        public Task<Result<AlertSubject?>> Find(Guid id, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<AlertSubject?>>(Result<AlertSubject?>.NoValue());
 
-        public Task<IGenericResult> Acted(Guid id, IAlertAction action, CancellationToken cancellationToken = default)
-            => Task.FromResult<IGenericResult>(GenericResult.Success());
+        public Task<Result> Acted(Guid id, IAlertAction action, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result>(Result.Succeeded());
     }
 
     private sealed class Fixture
@@ -60,17 +60,17 @@ public sealed class AlertKindSettingsServiceTests
             var gateway = new Mock<IDataGateway>(MockBehavior.Loose);
             gateway
                 .Setup(g => g.Execute<IEnumerable<AlertKindSettingRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => GenericResult<IEnumerable<AlertKindSettingRow>>.Success(Settings.ToList()));
+                .ReturnsAsync(() => Result<IEnumerable<AlertKindSettingRow>>.Succeeded(Settings.ToList()));
             gateway
                 .Setup(g => g.Execute<IEnumerable<AlertKindSettingActionRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => GenericResult<IEnumerable<AlertKindSettingActionRow>>.Success(SettingActions.ToList()));
+                .ReturnsAsync(() => Result<IEnumerable<AlertKindSettingActionRow>>.Succeeded(SettingActions.ToList()));
             gateway
                 .Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
                 .Returns<IDataCommand, DataStoreTarget, CancellationToken>((_, target, _) =>
                 {
                     Writes.Add(target.Container);
-                    return Task.FromResult<IGenericResult<int>>(
-                        Writes.Count == FailWrite ? GenericResult<int>.Failure(new Fdw.Messages.GenericMessage("the stand-in call failed")) : GenericResult<int>.Success(1));
+                    return Task.FromResult<Result<int>>(
+                        Writes.Count == FailWrite ? Failure.From(new Fdw.Messages.GenericMessage("the stand-in call failed")) : Result<int>.Succeeded(1));
                 });
 
             var messaging = new Mock<IMessagingConfigurationProvider>(MockBehavior.Loose);
@@ -80,13 +80,12 @@ public sealed class AlertKindSettingsServiceTests
                 .Returns((string name, int level, ConfigurationReadOptions options, CancellationToken ct) => messaging.Object.Get(name, ct));
             messaging
                 .Setup(m => m.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IMessagingImplementationConfiguration>.Success(
-                    new MessagingImplementationConfiguration { Name = "Messaging", DataStoreName = "OpsDb", PathName = "msg" }));
+                .ReturnsAsync(Result<IMessagingImplementationConfiguration>.Succeeded(new MessagingImplementationConfiguration { Name = "Messaging", DataStoreName = "OpsDb", PathName = "msg" }));
 
             var names = new Mock<IUserNames>(MockBehavior.Loose);
             names
                 .Setup(n => n.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<string>.Success("Ana"));
+                .ReturnsAsync(Result<string>.Succeeded("Ana"));
 
             Service = new AlertKindSettingsService(
                 NullLogger<AlertKindSettingsService>.Instance, new StubGatewayProvider(gateway.Object), messaging.Object, Accessor, names.Object, new FixedClock(Now),
@@ -136,8 +135,8 @@ public sealed class AlertKindSettingsServiceTests
 
         var listed = await fixture.Service.List(Ct);
 
-        listed.IsSuccess.ShouldBeTrue();
-        var kinds = listed.Value.ShouldNotBeNull();
+        listed.HasSucceeded(out var listedValue).ShouldBeTrue();
+        var kinds = listedValue.ShouldNotBeNull();
         kinds.Select(k => k.Kind).ShouldBe(["Alpha", "Beta"]);
         var alpha = kinds[0];
         alpha.Configured.ShouldBeFalse();
@@ -156,12 +155,12 @@ public sealed class AlertKindSettingsServiceTests
 
         var listed = await fixture.Service.List(Ct);
 
-        var alpha = listed.Value!.Single(k => k.Kind == "Alpha");
+        var alpha = listed.ShouldHaveSucceeded()!.Single(k => k.Kind == "Alpha");
         alpha.Available.Select(a => a.Name).Take(2).ShouldBe(["Acknowledge", "Snooze"]);
         alpha.Available.Select(a => a.Name).OrderBy(n => n, StringComparer.Ordinal).ShouldBe(AlertActions.All().Select(a => a.Name).OrderBy(n => n, StringComparer.Ordinal));
         alpha.Available.Select(a => a.Name).Distinct().Count().ShouldBe(AlertActions.All().Count);
         alpha.Available.ShouldAllBe(a => a.DisplayName.Length > 0 && a.Description.Length > 0);
-        listed.Value!.Single(k => k.Kind == "Beta").Available.Select(a => a.Name).First().ShouldBe("Dismiss");
+        listed.ShouldHaveSucceeded()!.Single(k => k.Kind == "Beta").Available.Select(a => a.Name).First().ShouldBe("Dismiss");
     }
 
     [Fact]
@@ -174,8 +173,8 @@ public sealed class AlertKindSettingsServiceTests
         var saved = await fixture.Service.Save("Alpha", ["Dismiss"], Ct);
         var reset = await fixture.Service.Reset("Alpha", Ct);
 
-        saved.Value!.Available.Count.ShouldBe(AlertActions.All().Count);
-        reset.Value!.Available.Count.ShouldBe(AlertActions.All().Count);
+        saved.ShouldHaveSucceeded()!.Available.Count.ShouldBe(AlertActions.All().Count);
+        reset.ShouldHaveSucceeded()!.Available.Count.ShouldBe(AlertActions.All().Count);
     }
 
     [Fact]
@@ -188,11 +187,11 @@ public sealed class AlertKindSettingsServiceTests
 
         var listed = await fixture.Service.List(Ct);
 
-        var alpha = listed.Value!.Single(k => k.Kind == "Alpha");
+        var alpha = listed.ShouldHaveSucceeded()!.Single(k => k.Kind == "Alpha");
         alpha.Configured.ShouldBeTrue();
         alpha.Actions.Select(a => a.Name).ShouldBe(["Dismiss", "Acknowledge"]);
         alpha.DefaultActions.ShouldBe(["Acknowledge", "Snooze"]);
-        var beta = listed.Value!.Single(k => k.Kind == "Beta");
+        var beta = listed.ShouldHaveSucceeded()!.Single(k => k.Kind == "Beta");
         beta.Configured.ShouldBeFalse();
         beta.Actions.Select(a => a.Name).ShouldBe(["Dismiss"]);
     }
@@ -206,10 +205,10 @@ public sealed class AlertKindSettingsServiceTests
 
         var saved = await fixture.Service.Save("alpha", ["Snooze", "Dismiss"], Ct);
 
-        saved.IsSuccess.ShouldBeTrue();
-        saved.Value!.Kind.ShouldBe("Alpha");
-        saved.Value.Configured.ShouldBeTrue();
-        saved.Value.Actions.Select(a => a.Name).ShouldBe(["Snooze", "Dismiss"]);
+        saved.HasSucceeded(out var savedValue).ShouldBeTrue();
+        savedValue!.Kind.ShouldBe("Alpha");
+        savedValue.Configured.ShouldBeTrue();
+        savedValue.Actions.Select(a => a.Name).ShouldBe(["Snooze", "Dismiss"]);
         fixture.Writes.ShouldBe(["AlertKindSettingAction", "AlertKindSetting", "AlertKindSetting", "AlertKindSettingAction", "AlertKindSettingAction"]);
     }
 
@@ -222,9 +221,9 @@ public sealed class AlertKindSettingsServiceTests
 
         var saved = await fixture.Service.Save("Alpha", [], Ct);
 
-        saved.IsSuccess.ShouldBeTrue();
-        saved.Value!.Configured.ShouldBeTrue();
-        saved.Value.Actions.ShouldBeEmpty();
+        saved.HasSucceeded(out var savedValue).ShouldBeTrue();
+        savedValue!.Configured.ShouldBeTrue();
+        savedValue.Actions.ShouldBeEmpty();
         fixture.Writes.ShouldBe(["AlertKindSettingAction", "AlertKindSetting", "AlertKindSetting"]);
     }
 
@@ -286,9 +285,9 @@ public sealed class AlertKindSettingsServiceTests
 
         var reset = await fixture.Service.Reset("Alpha", Ct);
 
-        reset.IsSuccess.ShouldBeTrue();
-        reset.Value!.Configured.ShouldBeFalse();
-        reset.Value.Actions.Select(a => a.Name).ShouldBe(["Acknowledge", "Snooze"]);
+        reset.HasSucceeded(out var resetValue).ShouldBeTrue();
+        resetValue!.Configured.ShouldBeFalse();
+        resetValue.Actions.Select(a => a.Name).ShouldBe(["Acknowledge", "Snooze"]);
         fixture.Writes.ShouldBe(["AlertKindSettingAction", "AlertKindSetting"]);
     }
 

@@ -48,12 +48,12 @@ public abstract class AddPipelineOfferEndpointBase : Endpoint<AddPipelineOfferRe
     public override async Task HandleAsync(AddPipelineOfferRequest req, CancellationToken ct)
     {
         var added = await _offers.Add(req.PipelineId, req.PersonId, req.RoleName, ct).ConfigureAwait(false);
-        if (added.IsFailure || added.Value is null)
+        if (!added.HasSucceeded(out var addedValue) || addedValue is null)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(added, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(added.Value, ct).ConfigureAwait(false);
+        await Send.OkAsync(addedValue, ct).ConfigureAwait(false);
     }
 }

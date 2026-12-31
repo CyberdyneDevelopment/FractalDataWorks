@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Abstractions;
 using Fdw.Commands.Data.Extensions;
 using Fdw.Operations.Abstractions.Execution;
 using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
@@ -28,7 +29,7 @@ internal sealed class PipelineRunRecords : IPipelineRunRecords
     private readonly IExecutionTracker _tracker;
     private readonly IDataGatewayProvider _dataGateways;
     private readonly IHostPipelineRuns _pipelineRuns;
-    private readonly ILogger _logger;
+    private readonly ILogger<PipelineRunRecords> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineRunRecords"/> class.</summary>
     /// <param name="tracker">The run's execution records.</param>
@@ -40,7 +41,7 @@ internal sealed class PipelineRunRecords : IPipelineRunRecords
         _tracker = tracker;
         _dataGateways = dataGateways;
         _pipelineRuns = pipelineRuns;
-        _logger = (ILogger?)logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<PipelineRunRecords>.Instance;
     }
 
     /// <inheritdoc />
@@ -51,7 +52,8 @@ internal sealed class PipelineRunRecords : IPipelineRunRecords
             executionId, RunParameterEntries.EventType, "Parameters the run was given", given, cancellationToken: cancellationToken).ConfigureAwait(false);
         if (recorded.IsFailure)
         {
-            PipelineRunStartLog.RunParametersNotRecorded(_logger, pipelineName, executionId, recorded.CurrentMessage);
+            // The run is accepted; the entries only describe it.
+            recorded.LogAndEnd(reason => PipelineRunStartLog<PipelineRunRecords>.RunParametersNotRecorded(_logger, pipelineName, executionId, reason.Message));
         }
     }
 
@@ -68,7 +70,7 @@ internal sealed class PipelineRunRecords : IPipelineRunRecords
 
     /// <inheritdoc />
     /// <remarks>Why the kind is recorded on the run (FDW-3862): an evaluation counts the failures that are not transient, and reads them from the run, not from its text.</remarks>
-    public async Task FailureKind(Guid executionId, IGenericResult failure, CancellationToken cancellationToken = default)
+    public async Task FailureKind(Guid executionId, Result failure, CancellationToken cancellationToken = default)
     {
         var kind = RunFailureClassification.Of(failure);
         var recorded = await _tracker
@@ -76,7 +78,8 @@ internal sealed class PipelineRunRecords : IPipelineRunRecords
             .ConfigureAwait(false);
         if (recorded.IsFailure)
         {
-            PipelineRunRecoveryLog.FailureKindNotRecorded(_logger, executionId, recorded.CurrentMessage);
+            // The run has failed already; its end is recorded next.
+            recorded.LogAndEnd(reason => PipelineRunRecoveryLog<PipelineRunRecords>.FailureKindNotRecorded(_logger, executionId, reason.Message));
         }
     }
 
@@ -101,7 +104,8 @@ internal sealed class PipelineRunRecords : IPipelineRunRecords
         var completed = await _tracker.Complete(end.ExecutionId, end.Success, end.ResultCode, end.ResultMessage, cancellationToken).ConfigureAwait(false);
         if (!completed.IsSuccess)
         {
-            EtlLog.CompletionRecordFailed(_logger, end.ExecutionId, completed.CurrentMessage);
+            // The run has ended, and the writer has no caller to tell.
+            completed.LogAndEnd(reason => EtlLog<PipelineRunRecords>.CompletionRecordFailed(_logger, end.ExecutionId, reason.Message));
         }
     }
 
@@ -109,17 +113,19 @@ internal sealed class PipelineRunRecords : IPipelineRunRecords
     /// Writes the run's row in the metrics table. A host that names no operational store has no row to write, and a failed write is logged too: neither stops the
     /// end of the run (FDW-7033).
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="dataGateways">The gateways the row is written through.</param>
     /// <param name="pipelineRuns">The host's pipeline runs, which name the operational store the metrics table is in.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="executionId">The run.</param>
     /// <param name="updateRecord">What the row states.</param>
     /// <returns>A task that completes when the row is written or its failure logged.</returns>
-    internal static async Task WriteMetricsRow(IDataGatewayProvider dataGateways, IHostPipelineRuns pipelineRuns, ILogger logger, Guid executionId, ExecutionUpdateRecord updateRecord)
+    [RunsToCompletion("The record is of a run that has ended; a stop would leave it open.")]
+    internal static async Task WriteMetricsRow<TOwner>(IDataGatewayProvider dataGateways, IHostPipelineRuns pipelineRuns, ILogger<TOwner> logger, Guid executionId, ExecutionUpdateRecord updateRecord)
     {
         if (pipelineRuns.OperationalConnection is not { Length: > 0 } etlDataStore)
         {
-            EtlLog.MetricsRowStoreNotNamed(logger, executionId);
+            EtlLog<TOwner>.MetricsRowStoreNotNamed(logger, executionId);
             return;
         }
 
@@ -132,7 +138,8 @@ internal sealed class PipelineRunRecords : IPipelineRunRecords
         var updateResult = await dataGateways.ByName(DataGatewayNames.HostServices).Execute<int>(updateCommand, CancellationToken.None).ConfigureAwait(false);
         if (!updateResult.IsSuccess)
         {
-            EtlLog.MetricsUpdateFailed(logger, executionId, updateResult.CurrentMessage);
+            // The row is the second record of the run; the end is still recorded on its execution item.
+            updateResult.LogAndEnd(reason => EtlLog<TOwner>.MetricsUpdateFailed(logger, executionId, reason.Message));
         }
     }
 
@@ -142,7 +149,8 @@ internal sealed class PipelineRunRecords : IPipelineRunRecords
         var moved = await _tracker.TransitionState(executionId, state, message, Actor, cancellationToken).ConfigureAwait(false);
         if (!moved.IsSuccess)
         {
-            EtlLog.StateTransitionStepFailed(_logger, executionId, state.Name, moved.CurrentMessage);
+            // The run goes on without the moves after this one.
+            moved.LogAndEnd(reason => EtlLog<PipelineRunRecords>.StateTransitionStepFailed(_logger, executionId, state.Name, reason.Message));
         }
 
         return moved.IsSuccess;
@@ -154,7 +162,7 @@ internal sealed class PipelineRunRecords : IPipelineRunRecords
     {
         if (_pipelineRuns.OperationalConnection is not { Length: > 0 } etlDataStore)
         {
-            EtlLog.MetricsRowStoreNotNamed(_logger, executionId);
+            EtlLog<PipelineRunRecords>.MetricsRowStoreNotNamed(_logger, executionId);
             return;
         }
 
@@ -171,7 +179,8 @@ internal sealed class PipelineRunRecords : IPipelineRunRecords
         var updateResult = await _dataGateways.ByName(DataGatewayNames.HostServices).Execute<int>(updateCommand, cancellationToken).ConfigureAwait(false);
         if (!updateResult.IsSuccess)
         {
-            EtlLog.MetricsUpdateFailed(_logger, executionId, updateResult.CurrentMessage);
+            // The row is the second record of the run; the run goes on.
+            updateResult.LogAndEnd(reason => EtlLog<PipelineRunRecords>.MetricsUpdateFailed(_logger, executionId, reason.Message));
         }
     }
 }

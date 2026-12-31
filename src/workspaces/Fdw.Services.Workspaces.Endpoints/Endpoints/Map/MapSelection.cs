@@ -43,7 +43,9 @@ internal abstract class MapSelection
     /// <summary>Reads the variations in scope, counted by kind for each data set they vary.</summary>
     /// <param name="sources">The domain providers.</param>
     /// <param name="ct">The cancellation token.</param>
-    public abstract Task<IGenericResult<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>> VariationCounts(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>> VariationCounts(
         MapSources sources, CancellationToken ct);
 
     /// <summary>Adds what the scope knows of an object a node stands for: where a workspace placed it.</summary>

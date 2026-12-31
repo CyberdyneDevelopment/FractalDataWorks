@@ -88,7 +88,7 @@ public sealed class BufferedWriterGenerator : IIncrementalGenerator
         }
 
         source.AppendLine("    {");
-        AppendConstructors(source, service, className, serviceType);
+        AppendConstructors(source, service, className, classType, serviceType);
         AppendRegister(source, classType, serviceType);
         foreach (var declaring in new[] { service }.Concat(service.AllInterfaces))
         {
@@ -109,7 +109,7 @@ public sealed class BufferedWriterGenerator : IIncrementalGenerator
         return new GeneratedWriter(hint, source.ToString());
     }
 
-    private static void AppendConstructors(StringBuilder source, INamedTypeSymbol service, string className, string serviceType)
+    private static void AppendConstructors(StringBuilder source, INamedTypeSymbol service, string className, string classType, string serviceType)
     {
         var name = service.Name;
         source.Append("        /// <summary>Initializes a new instance of the writer, writing to a target.</summary>").AppendLine();
@@ -117,7 +117,7 @@ public sealed class BufferedWriterGenerator : IIncrementalGenerator
         source.AppendLine("        /// <param name=\"options\">The rule for a full queue, the queue's capacity and the drain limit the registration states.</param>");
         source.AppendLine("        /// <param name=\"logger\">The logger.</param>");
         source.Append("        public ").Append(className).Append("(").Append(Buffering).Append(".IBufferedTarget<").Append(serviceType).Append("> target, ")
-            .Append(Buffering).Append(".BufferedWriterOptions options, global::Microsoft.Extensions.Logging.ILogger? logger = null)").AppendLine();
+            .Append(Buffering).Append(".BufferedWriterOptions options, global::Microsoft.Extensions.Logging.ILogger<").Append(classType).Append(">? logger = null)").AppendLine();
         source.Append("            : base(\"").Append(name).AppendLine("\", target, options, logger)");
         source.AppendLine("        {");
         source.AppendLine("        }");
@@ -127,7 +127,7 @@ public sealed class BufferedWriterGenerator : IIncrementalGenerator
         source.AppendLine("        /// <param name=\"options\">The rule for a full queue, the queue's capacity and the drain limit the registration states.</param>");
         source.AppendLine("        /// <param name=\"logger\">The logger.</param>");
         source.Append("        public ").Append(className).Append("(").Append(serviceType).Append(" writer, ")
-            .Append(Buffering).Append(".BufferedWriterOptions options, global::Microsoft.Extensions.Logging.ILogger? logger = null)").AppendLine();
+            .Append(Buffering).Append(".BufferedWriterOptions options, global::Microsoft.Extensions.Logging.ILogger<").Append(classType).Append(">? logger = null)").AppendLine();
         source.Append("            : base(\"").Append(name).Append("\", new ").Append(Buffering).Append(".DirectBufferedTarget<").Append(serviceType).AppendLine(">(writer), options, logger)");
         source.AppendLine("        {");
         source.AppendLine("        }");

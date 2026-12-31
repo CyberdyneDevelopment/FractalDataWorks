@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using Fdw.MessageLogging;
 using Fdw.Services.Calculations.Abstractions.Runtime;
 using Fdw.Services.Etl.Abstractions;
 using Fdw.Services.Etl.Logging;
@@ -124,7 +125,7 @@ public sealed class TransformContext : ITransformContext
     public void ReportError(string error, IDictionary<string, object?>? record = null)
     {
         _errors.Add(new TransformError(error, record));
-        EtlLog.RecordProcessingFailed(Logger, ExecutionId.ToString(), error);
+        EtlLog<TransformContext>.RecordProcessingFailed(Logger.ForOwner<TransformContext>(), ExecutionId.ToString(), error);
     }
 
     /// <summary>

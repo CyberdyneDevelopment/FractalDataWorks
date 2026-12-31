@@ -34,22 +34,22 @@ public sealed class EvaluationLinksFailureLogTests
         evaluations
             .Setup(t => t.Get("Slow", ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
             .ReturnsAsync(evaluationExists
-                ? GenericResult<IEvaluationImplementationConfiguration>.Success(stored)
-                : GenericResult<IEvaluationImplementationConfiguration>.Success(null!));
+                ? Result<IEvaluationImplementationConfiguration>.Succeeded(stored)
+                : Result<IEvaluationImplementationConfiguration>.NoValue());
         var gateway = new Mock<IConfigurationGateway>();
         gateway
             .Setup(g => g.Execute<IEnumerable<EvaluationLinkConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<EvaluationLinkConfiguration>>.Success(existingLinks));
+            .ReturnsAsync(Result<IEnumerable<EvaluationLinkConfiguration>>.Succeeded(existingLinks));
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(g => g.Get(Store)).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(g => g.Get(Store)).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         var citations = new Mock<ICitedConfigurations>();
         citations
             .Setup(c => c.StateOf(It.IsAny<Citation>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICitedState>.Success(cited));
-        return new EvaluationLinks(gateways.Object, evaluations.Object, citations.Object, Store, logger);
+            .ReturnsAsync(Result<ICitedState>.Succeeded(cited));
+        return new EvaluationLinks(gateways.Object, evaluations.Object, citations.Object, Store, [], logger);
     }
 
-    private static void ShouldBeRefusedWithItsLine(IGenericResult refused, LinksLogger logger, string code)
+    private static void ShouldBeRefusedWithItsLine(Result refused, LinksLogger logger, string code)
     {
         refused.IsFailure.ShouldBeTrue();
         refused.Code!.Name.ShouldBe(code);

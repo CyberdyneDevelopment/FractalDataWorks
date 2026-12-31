@@ -23,4 +23,7 @@ public sealed class DeadlockCode : MsSqlResultCodeBase
             isRetryable: true)
     {
     }
+
+    /// <inheritdoc />
+    public override bool IsDeadlockVictim => true;
 }

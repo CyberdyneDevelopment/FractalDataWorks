@@ -148,8 +148,8 @@ internal static class XlsxStyles
 
     private static int Through(string text, int index, char close)
     {
-        var end = text.IndexOf(close, index + 1);
-        return end < 0 ? text.Length - index : end - index + 1;
+        var end = text.AsSpan(index + 1).IndexOf(close);
+        return end < 0 ? text.Length - index : end + 2;
     }
 
     private static int Bracket(string text, int index, StringBuilder visible)

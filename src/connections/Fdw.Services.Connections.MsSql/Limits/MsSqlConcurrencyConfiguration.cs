@@ -11,7 +11,7 @@ namespace Fdw.Services.Connections.MsSql.Limits;
 ///
 /// Controls the maximum number of simultaneous in-flight queries against this
 /// connection using a per-connection SemaphoreSlim. Requests that arrive when
-/// the semaphore is at capacity receive a GenericResult.Failure instead of blocking.
+/// the semaphore is at capacity receive a failure instead of blocking.
 /// </summary>
 [ExcludeFromCodeCoverage]
 [GenerateMapper]

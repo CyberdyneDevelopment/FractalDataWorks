@@ -34,9 +34,9 @@ public class ChildrenMapStreamWorkingAreaTests
         store.SetupGet(s => s.WorkingPaths).Returns([.. workingPaths]);
         store.SetupGet(s => s.Paths).Returns(
         [
-            new DataPathConfiguration { Name = "hist", Containers = [new DataContainerConfiguration { Id = Guid.CreateVersion7(), Name = "Historical" }] },
-            new DataPathConfiguration { Name = "con", Containers = [new DataContainerConfiguration { Id = Guid.CreateVersion7(), Name = "Consolidation" }] },
-            new DataPathConfiguration { Name = "tmp", Containers = [new DataContainerConfiguration { Id = Guid.CreateVersion7(), Name = "X" }] },
+            new DataPathConfiguration { Name = "hist", PathValue = "hist", Containers = [new DataContainerConfiguration { Id = Guid.CreateVersion7(), Name = "Historical" }] },
+            new DataPathConfiguration { Name = "con", PathValue = "con", Containers = [new DataContainerConfiguration { Id = Guid.CreateVersion7(), Name = "Consolidation" }] },
+            new DataPathConfiguration { Name = "tmp", PathValue = "tmp", Containers = [new DataContainerConfiguration { Id = Guid.CreateVersion7(), Name = "X" }] },
         ]);
         return store.Object;
     }
@@ -46,16 +46,16 @@ public class ChildrenMapStreamWorkingAreaTests
         var stores = new Mock<IDataStoreConfigurationProvider>(MockBehavior.Strict);
         stores
             .Setup(p => p.Get(StoreId, It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(store));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(store));
         stores
             .Setup(p => p.Get("Warehouse", It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(store));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(store));
         var dataSets = new Mock<IDataSetConfigurationProvider>(MockBehavior.Strict);
         if (dataSet is not null)
         {
             dataSets
                 .Setup(p => p.Get(SetId, It.IsAny<int>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(dataSet));
+                .ReturnsAsync(Result<IDataSetImplementationConfiguration>.Succeeded(dataSet));
         }
 
         return new MapSources(
@@ -84,10 +84,10 @@ public class ChildrenMapStreamWorkingAreaTests
         string nodeId, string kind, Guid id, MapSources sources)
     {
         var request = new MapChildrenRequest { NodeId = nodeId };
-        var editing = (await MapEditing.Resolve(MapEditingTests.Authorization().Object, MapEditingTests.Caller, false, CancellationToken.None)).Value!;
-        var query = MapChildrenQuery.Parse(request, kind, NullLogger.Instance).Value!;
-        var opened = await ChildrenMapStream.Open(nodeId, kind, id, sources, editing, query, NullLogger.Instance, CancellationToken.None);
-        var stream = opened.Value!;
+        var editing = (await MapEditing.Resolve(MapEditingTests.Authorization().Object, MapEditingTests.Caller, false, CancellationToken.None)).ShouldHaveSucceeded()!;
+        var query = MapChildrenQuery.Parse(request, kind, NullLogger.Instance).ShouldHaveSucceeded()!;
+        var opened = await ChildrenMapStream.Open(nodeId, kind, id, sources, editing, query, NullLogger<ChildrenMapStreamWorkingAreaTests>.Instance, CancellationToken.None);
+        var stream = opened.ShouldHaveSucceeded()!;
         var nodes = new List<MapNodeDto>();
         await foreach (var node in stream.Nodes(CancellationToken.None))
             nodes.Add(node);

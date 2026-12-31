@@ -20,41 +20,47 @@ namespace Fdw.Services.Data.DataConfigurationRules;
 internal static class DataConfigurationRuleChecks
 {
     /// <summary>Resolves the path and method of a rule to the kind they name, or says why they do not.</summary>
-    internal static IGenericResult<IRuleKind> Kind(ILogger logger, string rule, IReadOnlyList<string>? path, string? method)
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    internal static Result<IRuleKind> Kind<TOwner>(ILogger<TOwner> logger, string rule, IReadOnlyList<string>? path, string? method)
     {
         if (path is null || path.Count == 0)
-            return GenericResult<IRuleKind>.Failure(DataOptionRulesLog.PathEmpty(logger, rule));
+            return Failure.From(DataOptionRulesLog<TOwner>.PathEmpty(logger, rule));
 
         var text = string.Join(DataConfigurationRuleRows.PathSeparator, path);
         for (var index = 0; index < path.Count; index++)
         {
             if (string.IsNullOrWhiteSpace(path[index]))
-                return GenericResult<IRuleKind>.Failure(DataOptionRulesLog.PathSegmentEmpty(logger, text, index + 1));
+                return Failure.From(DataOptionRulesLog<TOwner>.PathSegmentEmpty(logger, text, index + 1));
         }
 
         if (string.IsNullOrWhiteSpace(method))
-            return GenericResult<IRuleKind>.Failure(DataOptionRulesLog.MethodMissing(logger, text));
+            return Failure.From(DataOptionRulesLog<TOwner>.MethodMissing(logger, text));
 
         var resolved = RulePaths.Resolve(logger, path, method);
-        return resolved.IsSuccess && resolved.Value is { } kind
-            ? GenericResult<IRuleKind>.Success(kind)
-            : GenericResult<IRuleKind>.Failure(Mapped(logger, resolved, path, text, method));
+        if (resolved.IsCancelled) return resolved.PassUp<IRuleKind>();
+
+        return resolved.HasSucceeded(out var resolvedValue) && resolvedValue is { } kind
+            ? Result<IRuleKind>.Succeeded(kind)
+            : Failure.From(Mapped(logger, resolved, path, text, method));
     }
 
     /// <summary>Checks the owner kind against the owner kinds collection.</summary>
-    internal static IGenericMessage? Owner(ILogger logger, string ownerKind)
+    [ReturnsResultCodes(31687)]
+    internal static IGenericMessage? Owner(ILogger<DataConfigurationRuleService> logger, string ownerKind)
     {
         return DataOwnerChecks.KindRefusal(logger, DataOptionOwnerKinds.ForRules(), ownerKind);
     }
 
     /// <summary>Checks the values of a rule: one is needed, each is stated whole, and the number is one the kind takes.</summary>
     internal static List<IGenericMessage> Values(
-        ILogger logger, string rule, string pathText, IRuleKind? kind, IReadOnlyList<NewDataConfigurationRuleValue>? values)
+        ILogger<DataConfigurationRuleService> logger, string rule, string pathText, IRuleKind? kind, IReadOnlyList<NewDataConfigurationRuleValue>? values)
     {
         var messages = new List<IGenericMessage>();
         if (values is null || values.Count == 0)
         {
-            messages.Add(DataOptionRulesLog.ValueMissing(logger, rule));
+            messages.Add(DataOptionRulesLog<DataConfigurationRuleService>.ValueMissing(logger, rule));
             return messages;
         }
 
@@ -62,37 +68,37 @@ internal static class DataConfigurationRuleChecks
             messages.AddRange(One(logger, rule, index + 1, values[index]));
 
         if (kind is not null && (values.Count < kind.MinValues || (kind.MaxValues is { } most && values.Count > most)))
-            messages.Add(DataOptionRulesLog.ValueCountNotTaken(logger, rule, pathText, Takes(kind), values.Count));
+            messages.Add(DataOptionRulesLog<DataConfigurationRuleService>.ValueCountNotTaken(logger, rule, pathText, Takes(kind), values.Count));
 
         return messages;
     }
 
     /// <summary>Checks one value on its own: its ordinal, its kind and that its content is the one member its kind holds.</summary>
-    internal static List<IGenericMessage> One(ILogger logger, string rule, int position, NewDataConfigurationRuleValue value)
+    internal static List<IGenericMessage> One(ILogger<DataConfigurationRuleService> logger, string rule, int position, NewDataConfigurationRuleValue value)
     {
         var messages = new List<IGenericMessage>();
         if (value.Ordinal is null)
-            messages.Add(DataOptionRulesLog.ValueOrdinalMissing(logger, rule, position));
+            messages.Add(DataOptionRulesLog<DataConfigurationRuleService>.ValueOrdinalMissing(logger, rule, position));
 
         if (string.IsNullOrWhiteSpace(value.Kind))
         {
-            messages.Add(DataOptionRulesLog.ValueKindMissing(logger, rule, position));
+            messages.Add(DataOptionRulesLog<DataConfigurationRuleService>.ValueKindMissing(logger, rule, position));
             return messages;
         }
 
         var kind = DataOptionValueKinds.ByName(value.Kind);
         if (ReferenceEquals(kind, DataOptionValueKinds.NotFound))
         {
-            messages.Add(DataOptionRulesLog.ValueKindNotFound(logger, value.Kind, string.Join(", ", DataOptionValueKinds.All().Select(known => known.Name))));
+            messages.Add(DataOptionRulesLog<DataConfigurationRuleService>.ValueKindNotFound(logger, value.Kind, string.Join(", ", DataOptionValueKinds.All().Select(known => known.Name))));
             return messages;
         }
 
         if (value.Value is not null && value.Parameter is not null)
-            messages.Add(DataOptionRulesLog.ValueLiteralAndParameter(logger, rule, position));
+            messages.Add(DataOptionRulesLog<DataConfigurationRuleService>.ValueLiteralAndParameter(logger, rule, position));
         else if (string.Equals(kind.Member, "parameter", StringComparison.Ordinal) && string.IsNullOrWhiteSpace(value.Parameter))
-            messages.Add(DataOptionRulesLog.ParameterNameMissing(logger, rule, position));
+            messages.Add(DataOptionRulesLog<DataConfigurationRuleService>.ParameterNameMissing(logger, rule, position));
         else if (string.Equals(kind.Member, "value", StringComparison.Ordinal) && string.IsNullOrWhiteSpace(value.Value))
-            messages.Add(DataOptionRulesLog.ValueMissing(logger, rule));
+            messages.Add(DataOptionRulesLog<DataConfigurationRuleService>.ValueMissing(logger, rule));
 
         return messages;
     }
@@ -105,12 +111,14 @@ internal static class DataConfigurationRuleChecks
                 : kind.MinValues.ToString(CultureInfo.InvariantCulture) + " to " + most.ToString(CultureInfo.InvariantCulture);
 
     // The option layer's failures say what happened to the path; the contract's messages say it for the rule.
-    private static IGenericMessage Mapped(ILogger logger, IGenericResult<IRuleKind> failed, IReadOnlyList<string> path, string text, string method)
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static IGenericMessage Mapped<TOwner>(ILogger<TOwner> logger, Result<IRuleKind> failed, IReadOnlyList<string> path, string text, string method)
     {
         var details = failed.Details!;
         var problem = failed.Code?.Name is { } codeName ? DataOptionPathProblems.ByName(codeName) : DataOptionPathProblems.NotFound;
         return ReferenceEquals(problem, DataOptionPathProblems.NotFound)
-            ? DataOptionRulesLog.MethodNotFound(logger, text, method, details.GetValue<string>("KindMethod")!)
+            ? DataOptionRulesLog<TOwner>.MethodNotFound(logger, text, method, details.GetValue<string>("KindMethod")!)
             : problem.Message(logger, details, path, text);
     }
 }

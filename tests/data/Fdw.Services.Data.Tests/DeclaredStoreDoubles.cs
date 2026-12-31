@@ -44,15 +44,16 @@ internal static class DeclaredStoreDoubles
         {
             var container = new Mock<IDataContainer>();
             container.SetupGet(c => c.Name).Returns(target.Container);
+            container.SetupGet(c => c.Schema).Returns(new ContainerSchema { Fields = [] });
             container.SetupGet(c => c.Parent).Returns(path.Object);
-            path.Setup(p => p.Container(target.Container)).Returns(GenericResult<IDataContainer>.Success(container.Object));
+            path.Setup(p => p.Container(target.Container)).Returns(Result<IDataContainer>.Succeeded(container.Object));
             return container.Object;
         })]);
 
         var store = new Mock<IDataStore>();
         store.SetupGet(s => s.Name).Returns(targets[0].DataStore);
         store.SetupGet(s => s.Paths).Returns([path.Object]);
-        store.Setup(s => s.Path(targets[0].Path!)).Returns(GenericResult<IDataNodePath>.Success(path.Object));
+        store.Setup(s => s.Path(targets[0].Path!)).Returns(Result<IDataNodePath>.Succeeded(path.Object));
         return store.Object;
     }
 
@@ -82,7 +83,7 @@ internal static class DeclaredStoreDoubles
             gateways,
             new TransformationConfigurationProvider(
                 NullLogger<TransformationConfigurationProvider>.Instance, gateways, "PlatformConfiguration", "transform", "Transformation",
-                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries()));
+                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries(), Mock.Of<Fdw.Services.Configuration.IRunContentSaveGate>(gate => gate.Admits(It.IsAny<Fdw.Services.Configuration.RunContentChange>(), It.IsAny<System.Threading.CancellationToken>()) == System.Threading.Tasks.Task.FromResult(Fdw.Results.Result.Succeeded()))));
 
         return etl
             ? new EtlDataGateway(
@@ -97,7 +98,7 @@ internal static class DeclaredStoreDoubles
     public static IDataGatewayProvider Provider(IDataGateway gateway)
     {
         var factory = new Mock<IDataGatewayFactory>();
-        factory.Setup(f => f.Create<IDataGateway>(It.IsAny<IGenericConfiguration>())).Returns(GenericResult<IDataGateway>.Success(gateway));
+        factory.Setup(f => f.Create<IDataGateway>(It.IsAny<IGenericConfiguration>())).Returns(Result<IDataGateway>.Succeeded(gateway));
         return new MainDataGatewayProvider(factory.Object, new MainDataGatewayConfiguration());
     }
 
@@ -108,14 +109,14 @@ internal static class DeclaredStoreDoubles
         public int Opened { get; private set; }
 
         /// <inheritdoc />
-        public Task<IGenericResult<IGenericConnection>> Create(IConnectionImplementationConfiguration configuration, CancellationToken cancellationToken = default)
+        public Task<Result<IGenericConnection>> Create(IConnectionImplementationConfiguration configuration, CancellationToken cancellationToken = default)
         {
             Opened++;
-            return Task.FromResult<IGenericResult<IGenericConnection>>(GenericResult<IGenericConnection>.Success(connection));
+            return Task.FromResult<Result<IGenericConnection>>(Result<IGenericConnection>.Succeeded(connection));
         }
 
         /// <inheritdoc />
-        public Task<IGenericResult<Fdw.Abstractions.IGenericService>> Create(IImplementationConfiguration configuration, CancellationToken cancellationToken = default)
-            => Task.FromResult<IGenericResult<Fdw.Abstractions.IGenericService>>(GenericResult<Fdw.Abstractions.IGenericService>.Success(connection));
+        public Task<Result<Fdw.Abstractions.IGenericService>> Create(IImplementationConfiguration configuration, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<Fdw.Abstractions.IGenericService>>(Result<Fdw.Abstractions.IGenericService>.Succeeded(connection));
     }
 }

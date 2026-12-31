@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions.Sets;
 using Fdw.Services.Data.Clients.Models;
@@ -19,15 +20,16 @@ public sealed class EachGroupRowSourceMapper : RowSourceMapperBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<RowSourceDefinition> Map(string output, RowSourcePayload rows, int maxDepth, ILogger logger)
+    [ReturnsResultCodes(21572)]
+    public override Result<RowSourceDefinition> Map(string output, RowSourcePayload rows, int maxDepth, ILogger logger)
     {
         if (rows.Table is not { } table || rows.By is not { Count: > 0 } by)
         {
-            return NotStated(output, rows.Kind, logger);
+            return NotStated(output, rows.Kind, logger.ForOwner<EachGroupRowSourceMapper>());
         }
 
         return rows.Where is not null || rows.Count is not null || rows.IndexColumn is not null
-            ? Refused(output, "an EachGroup source takes a table and the by columns, not where, count or indexColumn", logger)
-            : GenericResult<RowSourceDefinition>.Success(new EachGroupSource(table, [.. by]));
+            ? Refused(output, "an EachGroup source takes a table and the by columns, not where, count or indexColumn", logger.ForOwner<EachGroupRowSourceMapper>())
+            : Result<RowSourceDefinition>.Succeeded(new EachGroupSource(table, [.. by]));
     }
 }

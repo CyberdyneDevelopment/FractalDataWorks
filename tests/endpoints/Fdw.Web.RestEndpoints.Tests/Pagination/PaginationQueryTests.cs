@@ -23,10 +23,10 @@ public sealed class PaginationQueryTests
         var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
         settings
             .Setup(s => s.Read<int>(SettingDefinitions.DefaultPaginationSize, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(defaultSize)));
+            .ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(defaultSize)));
         settings
             .Setup(s => s.Read<int>(SettingDefinitions.MaxPaginationSize, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(maxSize)));
+            .ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(maxSize)));
         return settings;
     }
 
@@ -45,20 +45,20 @@ public sealed class PaginationQueryTests
     [Fact]
     public async Task NoQueryMeansTheFirstPageOfTheDefaultPaginationSize()
     {
-        var paging = await PaginationQuery.Parse(Context("", defaultSize: 25), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var paging = await PaginationQuery.Parse(Context("", defaultSize: 25), NullLogger<PaginationQueryTests>.Instance, TestContext.Current.CancellationToken);
 
-        paging.IsSuccess.ShouldBeTrue();
-        paging.Value!.Skip.ShouldBe(0);
-        paging.Value.Take.ShouldBe(25);
+        paging.HasSucceeded(out var pagingValue).ShouldBeTrue();
+        pagingValue!.Skip.ShouldBe(0);
+        pagingValue.Take.ShouldBe(25);
     }
 
     [Fact]
     public async Task SkipAndTakeAreRead()
     {
-        var paging = await PaginationQuery.Parse(Context("?skip=20&take=10"), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var paging = await PaginationQuery.Parse(Context("?skip=20&take=10"), NullLogger<PaginationQueryTests>.Instance, TestContext.Current.CancellationToken);
 
-        paging.Value!.Skip.ShouldBe(20);
-        paging.Value.Take.ShouldBe(10);
+        paging.ShouldHaveSucceeded()!.Skip.ShouldBe(20);
+        paging.ShouldHaveSucceeded().Take.ShouldBe(10);
     }
 
     // Why these are refused rather than replaced: they used to be swapped for the default page, so a
@@ -70,7 +70,7 @@ public sealed class PaginationQueryTests
     [InlineData("?take=xyz")]
     public async Task InvalidValuesAreRefused(string query)
     {
-        var paging = await PaginationQuery.Parse(Context(query), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var paging = await PaginationQuery.Parse(Context(query), NullLogger<PaginationQueryTests>.Instance, TestContext.Current.CancellationToken);
 
         paging.IsFailure.ShouldBeTrue();
     }
@@ -78,25 +78,25 @@ public sealed class PaginationQueryTests
     [Fact]
     public async Task TheMaxPaginationSizeSettingCapsTheTake()
     {
-        var paging = await PaginationQuery.Parse(Context("?take=500", maxSize: 50), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var paging = await PaginationQuery.Parse(Context("?take=500", maxSize: 50), NullLogger<PaginationQueryTests>.Instance, TestContext.Current.CancellationToken);
 
-        paging.Value!.Take.ShouldBe(50);
+        paging.ShouldHaveSucceeded()!.Take.ShouldBe(50);
     }
 
     [Fact]
     public async Task TheMaxPaginationSizeSettingCapsTheDefaultToo()
     {
-        var paging = await PaginationQuery.Parse(Context("", defaultSize: 100, maxSize: 20), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var paging = await PaginationQuery.Parse(Context("", defaultSize: 100, maxSize: 20), NullLogger<PaginationQueryTests>.Instance, TestContext.Current.CancellationToken);
 
-        paging.Value!.Take.ShouldBe(20);
+        paging.ShouldHaveSucceeded()!.Take.ShouldBe(20);
     }
 
     [Fact]
     public async Task AMaxAboveTheOldBuiltInCeilingIsHonoured()
     {
-        var paging = await PaginationQuery.Parse(Context("?take=5000", maxSize: 5000), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var paging = await PaginationQuery.Parse(Context("?take=5000", maxSize: 5000), NullLogger<PaginationQueryTests>.Instance, TestContext.Current.CancellationToken);
 
-        paging.Value!.Take.ShouldBe(5000);
+        paging.ShouldHaveSucceeded()!.Take.ShouldBe(5000);
     }
 
     // Why a missing setting fails instead of falling back: the fallbacks were constants nothing could
@@ -106,7 +106,7 @@ public sealed class PaginationQueryTests
     [InlineData(25, 0)]
     public async Task AMissingPaginationSettingFailsTheRequest(int defaultSize, int maxSize)
     {
-        var paging = await PaginationQuery.Parse(Context("", defaultSize, maxSize), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var paging = await PaginationQuery.Parse(Context("", defaultSize, maxSize), NullLogger<PaginationQueryTests>.Instance, TestContext.Current.CancellationToken);
 
         paging.IsFailure.ShouldBeTrue();
     }
@@ -114,7 +114,7 @@ public sealed class PaginationQueryTests
     [Fact]
     public async Task NoSettingsProviderFailsTheRequest()
     {
-        var paging = await PaginationQuery.Parse(Context("", settings: null), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var paging = await PaginationQuery.Parse(Context("", settings: null), NullLogger<PaginationQueryTests>.Instance, TestContext.Current.CancellationToken);
 
         paging.IsFailure.ShouldBeTrue();
     }
@@ -131,7 +131,7 @@ public sealed class PaginationQueryTests
             new Claim(ClaimTypes.Role, "Admin"),
         ], "test"));
 
-        await PaginationQuery.Parse(context, NullLogger.Instance, TestContext.Current.CancellationToken);
+        await PaginationQuery.Parse(context, NullLogger<PaginationQueryTests>.Instance, TestContext.Current.CancellationToken);
 
         settings.Verify(s => s.Read<int>(SettingDefinitions.MaxPaginationSize, tenantId, "Admin", It.IsAny<CancellationToken>()), Times.Once);
         settings.Verify(s => s.Read<int>(SettingDefinitions.DefaultPaginationSize, tenantId, "Admin", It.IsAny<CancellationToken>()), Times.Once);
@@ -140,19 +140,19 @@ public sealed class PaginationQueryTests
     [Fact]
     public async Task APageNumberBecomesASkipOfWholePages()
     {
-        var paging = await PaginationQuery.ResolvePage(Context(""), NullLogger.Instance, page: 3, requestedPageSize: 10, TestContext.Current.CancellationToken);
+        var paging = await PaginationQuery.ResolvePage(Context(""), NullLogger<PaginationQueryTests>.Instance, page: 3, requestedPageSize: 10, TestContext.Current.CancellationToken);
 
-        paging.Value!.Skip.ShouldBe(20);
-        paging.Value.Take.ShouldBe(10);
+        paging.ShouldHaveSucceeded()!.Skip.ShouldBe(20);
+        paging.ShouldHaveSucceeded().Take.ShouldBe(10);
     }
 
     [Fact]
     public async Task NoPageSizeMeansTheDefaultPaginationSize()
     {
-        var paging = await PaginationQuery.ResolvePage(Context("", defaultSize: 40), NullLogger.Instance, page: 2, requestedPageSize: null, TestContext.Current.CancellationToken);
+        var paging = await PaginationQuery.ResolvePage(Context("", defaultSize: 40), NullLogger<PaginationQueryTests>.Instance, page: 2, requestedPageSize: null, TestContext.Current.CancellationToken);
 
-        paging.Value!.Skip.ShouldBe(40);
-        paging.Value.Take.ShouldBe(40);
+        paging.ShouldHaveSucceeded()!.Skip.ShouldBe(40);
+        paging.ShouldHaveSucceeded().Take.ShouldBe(40);
     }
 
     [Theory]
@@ -160,7 +160,7 @@ public sealed class PaginationQueryTests
     [InlineData(1, 0)]
     public async Task APageOrPageSizeBelowOneIsRefused(int page, int pageSize)
     {
-        var paging = await PaginationQuery.ResolvePage(Context(""), NullLogger.Instance, page, pageSize, TestContext.Current.CancellationToken);
+        var paging = await PaginationQuery.ResolvePage(Context(""), NullLogger<PaginationQueryTests>.Instance, page, pageSize, TestContext.Current.CancellationToken);
 
         paging.IsFailure.ShouldBeTrue();
     }
@@ -172,26 +172,26 @@ public sealed class PaginationQueryTests
         var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
         settings
             .Setup(s => s.Read<int>(SettingDefinitions.MaxCalculatedFilterRows, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(cap)));
+            .ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(cap)));
         return settings;
     }
 
     [Fact]
     public async Task TheCalculatedRowCapIsReadFromTheSettings()
     {
-        var cap = await PaginationQuery.ResolveCalculatedRowCap(Context("", RowCapSettings(250).Object), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var cap = await PaginationQuery.ResolveCalculatedRowCap(Context("", RowCapSettings(250).Object), NullLogger<PaginationQueryTests>.Instance, TestContext.Current.CancellationToken);
 
-        cap.IsSuccess.ShouldBeTrue();
-        cap.Value.ShouldBe(250);
+        cap.HasSucceeded(out var capValue).ShouldBeTrue();
+        capValue.ShouldBe(250);
     }
 
     [Theory]
     [InlineData(0)]
     [InlineData(-5)]
     public async Task ACalculatedRowCapThatResolvesToNothingPositiveIsRefused(int resolved)
-        => (await PaginationQuery.ResolveCalculatedRowCap(Context("", RowCapSettings(resolved).Object), NullLogger.Instance, TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
+        => (await PaginationQuery.ResolveCalculatedRowCap(Context("", RowCapSettings(resolved).Object), NullLogger<PaginationQueryTests>.Instance, TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
 
     [Fact]
     public async Task WithNoSettingsProviderTheCalculatedRowCapIsRefused()
-        => (await PaginationQuery.ResolveCalculatedRowCap(Context("", (IEffectiveSettingsProvider?)null), NullLogger.Instance, TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
+        => (await PaginationQuery.ResolveCalculatedRowCap(Context("", (IEffectiveSettingsProvider?)null), NullLogger<PaginationQueryTests>.Instance, TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
 }

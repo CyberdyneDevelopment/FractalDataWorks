@@ -41,16 +41,16 @@ public sealed class RecordQueryEvaluatorJoinTests
         var result = await RecordQueryEvaluator.Evaluate(
             orders, Orders, filter: null,
             joins: [new JoinExpression { TargetContainerName = "customers", JoinType = "INNER", JoinConditions = conditions }],
-            loadJoinedRows: (_, _) => Task.FromResult<IGenericResult<JoinedRowsResult>>(GenericResult<JoinedRowsResult>.Success(new JoinedRowsResult(Customers, customers))),
-            joinPolicy: NeverAsked(), logger: NullLogger.Instance,
+            loadJoinedRows: (_, _) => Task.FromResult<Result<JoinedRowsResult>>(Result<JoinedRowsResult>.Succeeded(new JoinedRowsResult(Customers, customers))),
+            joinPolicy: NeverAsked(), logger: NullLogger<RecordQueryEvaluatorJoinTests>.Instance,
             cancellationToken: TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        return [.. result.Value!.Select(row => row["id"])];
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        return [.. resultValue!.Select(row => row["id"])];
     }
 
     // FDW-10361: no time zone is assumed over a file's rows either, in a filter or in a join key.
-    private static async Task<IGenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>> Read(
+    private static async Task<Result<IReadOnlyList<IReadOnlyDictionary<string, object?>>>> Read(
         object sold, IFilterExpression? filter, object? joinedDay = null)
     {
         var orders = ContainerStub.Build("orders", ("id", false), ("sold", true));
@@ -59,8 +59,8 @@ public sealed class RecordQueryEvaluatorJoinTests
         return await RecordQueryEvaluator.Evaluate(
             [new Dictionary<string, object?>(StringComparer.Ordinal) { ["id"] = "A", ["sold"] = sold }], orders, filter,
             joins: joinedDay is null ? [] : [new JoinExpression { TargetContainerName = "days", JoinType = "INNER", JoinConditions = [("sold", "day")] }],
-            loadJoinedRows: (_, _) => Task.FromResult<IGenericResult<JoinedRowsResult>>(GenericResult<JoinedRowsResult>.Success(new JoinedRowsResult(days, dayRows))),
-            joinPolicy: NeverAsked(), logger: NullLogger.Instance,
+            loadJoinedRows: (_, _) => Task.FromResult<Result<JoinedRowsResult>>(Result<JoinedRowsResult>.Succeeded(new JoinedRowsResult(days, dayRows))),
+            joinPolicy: NeverAsked(), logger: NullLogger<RecordQueryEvaluatorJoinTests>.Instance,
             cancellationToken: TestContext.Current.CancellationToken);
     }
 
@@ -77,7 +77,7 @@ public sealed class RecordQueryEvaluatorJoinTests
 
         var result = await Read(new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Unspecified), filter);
 
-        result.Code.ShouldNotBeNull().Name.ShouldBe("DateOffsetsDiffer");
+        result.FailureResultCode().ShouldBe(21005, "DateOffsetsDiffer");
     }
 
     [Fact]
@@ -88,8 +88,7 @@ public sealed class RecordQueryEvaluatorJoinTests
 
         var result = await Read(new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Unspecified), filter);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Count.ShouldBe(1);
+        result.ShouldHaveSucceeded()!.Count.ShouldBe(1);
     }
 
     [Fact]
@@ -101,9 +100,8 @@ public sealed class RecordQueryEvaluatorJoinTests
         var mixed = await Read(written, filter: null, joinedDay: new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
         var alike = await Read(written, filter: null, joinedDay: written);
 
-        mixed.Code.ShouldNotBeNull().Name.ShouldBe("DateOffsetsDiffer");
-        alike.IsSuccess.ShouldBeTrue(alike.CurrentMessage);
-        alike.Value!.Count.ShouldBe(1);
+        mixed.FailureResultCode().ShouldBe(21005, "DateOffsetsDiffer");
+        alike.ShouldHaveSucceeded()!.Count.ShouldBe(1);
     }
 
     // A join whose key texts never differ in case alone keeps the same rows under either rule, so the server is not asked (FDW-8053).
@@ -122,8 +120,8 @@ public sealed class RecordQueryEvaluatorJoinTests
         var result = await RecordQueryEvaluator.Evaluate(
             [Order("A", 1, "north", 2020)], inOwnPath, filter: null,
             joins: [new JoinExpression { TargetContainerName = "customers", TargetPathName = pathName, JoinType = "INNER", JoinConditions = [("customer", "code")] }],
-            loadJoinedRows: (_, _) => Task.FromResult<IGenericResult<JoinedRowsResult>>(GenericResult<JoinedRowsResult>.Success(new JoinedRowsResult(Customers, customers))),
-            joinPolicy: NeverAsked(), logger: NullLogger.Instance,
+            loadJoinedRows: (_, _) => Task.FromResult<Result<JoinedRowsResult>>(Result<JoinedRowsResult>.Succeeded(new JoinedRowsResult(Customers, customers))),
+            joinPolicy: NeverAsked(), logger: NullLogger<RecordQueryEvaluatorJoinTests>.Instance,
             cancellationToken: TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBe(read, result.CurrentMessage);
@@ -163,8 +161,8 @@ public sealed class RecordQueryEvaluatorJoinTests
         var result = await RecordQueryEvaluator.Evaluate(
             [Order("A", 1, "north", 2020)], Orders, filter: null,
             joins: [new JoinExpression { TargetContainerName = "customers", JoinType = "INNER", JoinConditions = [("customer", "code"), ("region", "warehouse")] }],
-            loadJoinedRows: (_, _) => Task.FromResult<IGenericResult<JoinedRowsResult>>(GenericResult<JoinedRowsResult>.Success(new JoinedRowsResult(Customers, [Customer(1, "north", 2020)]))),
-            joinPolicy: NeverAsked(), logger: NullLogger.Instance,
+            loadJoinedRows: (_, _) => Task.FromResult<Result<JoinedRowsResult>>(Result<JoinedRowsResult>.Succeeded(new JoinedRowsResult(Customers, [Customer(1, "north", 2020)]))),
+            joinPolicy: NeverAsked(), logger: NullLogger<RecordQueryEvaluatorJoinTests>.Instance,
             cancellationToken: TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
@@ -178,10 +176,10 @@ public sealed class RecordQueryEvaluatorJoinTests
     [InlineData(false, 0)]
     public async Task KeysThatDifferOnlyInCaseMatchAsTheServerChooses(bool ignoresCase, int matched)
     {
-        var result = await Regions("NORTH", GenericResult<bool>.Success(ignoresCase));
+        var result = await Regions("NORTH", Result<bool>.Succeeded(ignoresCase));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Count.ShouldBe(matched);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Count.ShouldBe(matched);
     }
 
     [Fact]
@@ -204,8 +202,8 @@ public sealed class RecordQueryEvaluatorJoinTests
     {
         var result = await Regions(customerRegion, Unread());
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Count.ShouldBe(matched);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Count.ShouldBe(matched);
     }
 
     // A connection a host builds while it starts has no policy (FDW-8053): a join with no case-only pair runs, one with such a pair is refused.
@@ -227,20 +225,20 @@ public sealed class RecordQueryEvaluatorJoinTests
     {
         var result = await Regions("north", null);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Count.ShouldBe(1);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Count.ShouldBe(1);
     }
 
-    private static IGenericResult<bool> Unread() =>
-        GenericResult<bool>.Failure(RecordQueryLog.UnsupportedJoinShape(NullLogger.Instance, "unread", 0));
+    private static Result<bool> Unread() =>
+        Failure.From(RecordQueryLog<RecordQueryEvaluatorJoinTests>.UnsupportedJoinShape(NullLogger<RecordQueryEvaluatorJoinTests>.Instance, "unread", 0));
 
     // One order in the region "north" joined to one customer's region, under a server that gives this answer when asked, or under no policy.
-    private static Task<IGenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>> Regions(string customerRegion, IGenericResult<bool>? choice) =>
+    private static Task<Result<IReadOnlyList<IReadOnlyDictionary<string, object?>>>> Regions(string customerRegion, Result<bool>? choice) =>
         RecordQueryEvaluator.Evaluate(
             [Order("A", 1, "north", 2020)], Orders, filter: null,
             joins: [new JoinExpression { TargetContainerName = "customers", JoinType = "INNER", JoinConditions = [("region", "home_region")] }],
-            loadJoinedRows: (_, _) => Task.FromResult<IGenericResult<JoinedRowsResult>>(GenericResult<JoinedRowsResult>.Success(new JoinedRowsResult(Customers, [Customer(1, customerRegion, 2020)]))),
-            joinPolicy: choice is null ? null : Mock.Of<IInMemoryJoinPolicy>(policy => policy.IgnoresCase(It.IsAny<CancellationToken>()) == Task.FromResult(choice)),
-            logger: NullLogger.Instance,
+            loadJoinedRows: (_, _) => Task.FromResult<Result<JoinedRowsResult>>(Result<JoinedRowsResult>.Succeeded(new JoinedRowsResult(Customers, [Customer(1, customerRegion, 2020)]))),
+            joinPolicy: choice is not { } chosen ? null : Mock.Of<IInMemoryJoinPolicy>(policy => policy.IgnoresCase(It.IsAny<CancellationToken>()) == Task.FromResult(chosen)),
+            logger: NullLogger<RecordQueryEvaluatorJoinTests>.Instance,
             cancellationToken: TestContext.Current.CancellationToken);
 }

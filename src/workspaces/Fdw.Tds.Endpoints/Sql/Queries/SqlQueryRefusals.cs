@@ -29,6 +29,13 @@ internal sealed class SqlQueryRefusals : IQueryRefusals
     }
 
     /// <inheritdoc/>
-    public IGenericResult<T> Invalid<T>(string reason)
+    [ReturnsResultCodes(20001)]
+    public Result<T> Invalid<T>(string reason)
         => SqlRefusal.Refuse<T>(new SqlServerMessage(245, 2, 16, $"Conversion failed: {reason}.", _line), _scope.Context.Logger);
+
+    /// <inheritdoc/>
+    [ReturnsResultCodes(20001, 91010)]
+    [ReturnsCodesOfArgument(nameof(cause))]
+    public Result<T> Invalid<T>(string reason, Result cause)
+        => SqlRefusal.Refuse<T>(new SqlServerMessage(245, 2, 16, $"Conversion failed: {reason}.", _line), cause, _scope.Context.Logger);
 }

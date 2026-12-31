@@ -31,7 +31,7 @@ public abstract class ListPermissionsEndpointBase : CrudPageEndpointBase<Permiss
     /// <param name="logger">The logger.</param>
     /// <param name="permissionProvider">Reads the page of permissions.</param>
     /// <param name="tenantContext">The acting tenant, whose org prefix qualifies each permission's name.</param>
-    protected ListPermissionsEndpointBase(ILogger logger, IPermissionConfigurationProvider permissionProvider, ITenantContext? tenantContext = null) : base(logger)
+    protected ListPermissionsEndpointBase(ILogger<ListPermissionsEndpointBase> logger, IPermissionConfigurationProvider permissionProvider, ITenantContext? tenantContext = null) : base(logger)
     {
         _permissionProvider = permissionProvider;
         _tenantContext = tenantContext;
@@ -54,10 +54,12 @@ public abstract class ListPermissionsEndpointBase : CrudPageEndpointBase<Permiss
         "name and the description, as far as the DescriptionSearchReach setting reaches; ?match= says how the text is compared; ?id= keeps those ids; ?total=true adds how many the selections keep in all. hasMore says whether another page follows.";
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<ConfigurationPage<PermissionDomainConfiguration>>> LoadPage(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<ConfigurationPage<PermissionDomainConfiguration>>> LoadPage(
         PaginatedListRequest paging, CancellationToken ct)
     {
-        AuthorizationEndpointLog.ListingPermissions(Logger);
+        AuthorizationEndpointLog<CrudPageEndpointBase<PermissionDomainConfiguration, PermissionSummaryDto>>.ListingPermissions(Logger);
         return _permissionProvider.Get(
             new DomainQuery(
                 Search.IdFilter(nameof(PermissionDomainConfiguration.Id)), null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search),
@@ -65,11 +67,12 @@ public abstract class ListPermissionsEndpointBase : CrudPageEndpointBase<Permiss
     }
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<PermissionSummaryDto>> ToSummary(PermissionDomainConfiguration item, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<PermissionSummaryDto>> ToSummary(PermissionDomainConfiguration item, CancellationToken ct)
     {
         var orgPrefix = _tenantContext?.CurrentTenant?.OrgPrefix;
-        return Task.FromResult(GenericResult<PermissionSummaryDto>.Success(
-            MapToSummary(item, string.IsNullOrEmpty(orgPrefix) ? null : orgPrefix + ":")));
+        return Task.FromResult(Result<PermissionSummaryDto>.Succeeded(MapToSummary(item, string.IsNullOrEmpty(orgPrefix) ? null : orgPrefix + ":")));
     }
 
     /// <summary>Maps a permission, as the permissions domain table holds it, to its summary, qualified by the acting tenant's org prefix when it has one.</summary>

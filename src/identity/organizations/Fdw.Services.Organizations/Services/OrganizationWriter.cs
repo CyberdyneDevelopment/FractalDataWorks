@@ -32,7 +32,7 @@ public sealed class OrganizationWriter : IOrganizationWriter
     private readonly IDomainRecordProvider<OrganizationDomainConfiguration> _records;
     private readonly ITenantConfigurationProvider _tenants;
     private readonly IEnumerable<ICreatedWith<NewOrganization>> _createdWith;
-    private readonly ILogger _logger;
+    private readonly ILogger<OrganizationWriter> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="OrganizationWriter"/> class.</summary>
     /// <param name="organizations">Reads and writes the configured organizations.</param>
@@ -52,15 +52,19 @@ public sealed class OrganizationWriter : IOrganizationWriter
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult> CheckParts(NewOrganization organization, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> CheckParts(NewOrganization organization, CancellationToken cancellationToken = default)
         => CreationRun.Check(organization, Called(organization), _createdWith, _logger, cancellationToken);
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<Guid>> Create(NewOrganization organization, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<Guid>> Create(NewOrganization organization, CancellationToken cancellationToken = default)
     {
         var allowed = await MayBeMade(organization, cancellationToken).ConfigureAwait(false);
-        if (allowed.IsFailure)
-            return allowed.ToNewResult<Guid>();
+        if (!allowed.IsSuccess)
+            return allowed.PassUp<Guid>();
 
         // Both ids are settled before the first write: the row names its default workspace, which is made after it. A request that states none has it minted here.
         var organizationId = organization.Id is { } stated ? stated : Guid.CreateVersion7();
@@ -75,14 +79,18 @@ public sealed class OrganizationWriter : IOrganizationWriter
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> Remove(NewOrganization organization, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Remove(NewOrganization organization, CancellationToken cancellationToken = default)
         => organization.Id is { } organizationId
-            ? await CreationRun.Remove(organization, organizationId, Called(organization), _createdWith, token => RemoveRow(organizationId, token), _logger).ConfigureAwait(false)
-            : GenericResult.Success();
+            ? await CreationRun.Remove(organization, organizationId, Called(organization), _createdWith, token => RemoveRow(organizationId, token), _logger).WaitAsync(cancellationToken).ConfigureAwait(false)
+            : Result.Succeeded();
 
     private static string Called(NewOrganization organization) => string.Concat("organization '", organization.Slug, "'");
 
-    private async Task<IGenericResult> Write(NewOrganization organization, Guid organizationId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Write(NewOrganization organization, Guid organizationId, CancellationToken cancellationToken)
     {
         var type = OrganizationTypes.ByName(organization.Type);
         var record = type.NewRecord();
@@ -95,30 +103,36 @@ public sealed class OrganizationWriter : IOrganizationWriter
         record.DefaultWorkspaceId = organization.DefaultWorkspaceId;
         var made = await _organizations.Create(record, DomainName, type.Name, organization.Name, cancellationToken).ConfigureAwait(false);
         if (made.IsSuccess)
-            OrganizationWriterLog.OrganizationMade(_logger, organizationId, organization.Slug, organization.TenantId);
+            OrganizationWriterLog<OrganizationWriter>.OrganizationMade(_logger, organizationId, organization.Slug, organization.TenantId);
         return made;
     }
 
     // Removes the row of an organization that was just made, the default one too: the tenant it was made for is not kept. A row that is not there is what is asked for.
-    private async Task<IGenericResult> RemoveRow(Guid organizationId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> RemoveRow(Guid organizationId, CancellationToken cancellationToken)
     {
         var found = await _organizations.Get(organizationId, cancellationToken).ConfigureAwait(false);
-        return found.IsFailure || found.Value is null
-            ? found
-            : await _organizations.Delete(organizationId, cancellationToken).ConfigureAwait(false);
+        if (found.IsNone) return Result.Succeeded();
+
+        return found.IsSuccess
+            ? await _organizations.Delete(organizationId, cancellationToken).ConfigureAwait(false)
+            : found.PassUp();
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> Update(Guid organizationId, OrganizationChange change, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Update(Guid organizationId, OrganizationChange change, CancellationToken cancellationToken = default)
     {
         var current = await Existing(organizationId, cancellationToken).ConfigureAwait(false);
-        if (current.IsFailure || current.Value is not { } organization)
-            return current;
+        if (!current.HasSucceeded(out var currentValue) || currentValue is not { } organization)
+            return current.PassUp();
 
         if (change.Name is { } name)
         {
             var free = await NameIsFree(organization, name, cancellationToken).ConfigureAwait(false);
-            if (free.IsFailure)
+            if (!free.IsSuccess)
                 return free;
         }
 
@@ -128,108 +142,118 @@ public sealed class OrganizationWriter : IOrganizationWriter
             record =>
             {
                 if (change.IsActive == false && record.IsDefault)
-                    return GenericResult.Failure(OrganizationWriterLog.DefaultOrganizationProtected(_logger, organizationId));
+                    return Failure.From(OrganizationWriterLog<OrganizationWriter>.DefaultOrganizationProtected(_logger, organizationId));
 
                 if (change.Name is { } renamed) record.Name = renamed;
                 if (change.IsActive is { } active) record.IsActive = active;
-                return GenericResult.Success();
+                return Result.Succeeded();
             },
             cancellationToken).ConfigureAwait(false);
-        if (changed.IsFailure)
-            return changed;
+        if (!changed.IsSuccess)
+            return changed.PassUp();
 
-        OrganizationWriterLog.OrganizationChanged(_logger, organizationId);
-        return GenericResult.Success();
+        OrganizationWriterLog<OrganizationWriter>.OrganizationChanged(_logger, organizationId);
+        return Result.Succeeded();
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> Delete(Guid organizationId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Delete(Guid organizationId, CancellationToken cancellationToken = default)
     {
         var current = await Existing(organizationId, cancellationToken).ConfigureAwait(false);
-        if (current.IsFailure || current.Value is not { } organization)
-            return current;
+        if (!current.HasSucceeded(out var currentValue) || currentValue is not { } organization)
+            return current.PassUp();
         if (organization.IsDefault)
-            return GenericResult.Failure(OrganizationWriterLog.DefaultOrganizationProtected(_logger, organizationId));
+            return Failure.From(OrganizationWriterLog<OrganizationWriter>.DefaultOrganizationProtected(_logger, organizationId));
 
         var deleted = await _organizations.Delete(organizationId, cancellationToken).ConfigureAwait(false);
-        if (deleted.IsFailure)
+        if (!deleted.IsSuccess)
             return deleted;
 
-        OrganizationWriterLog.OrganizationDeleted(_logger, organizationId);
-        return GenericResult.Success();
+        OrganizationWriterLog<OrganizationWriter>.OrganizationDeleted(_logger, organizationId);
+        return Result.Succeeded();
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> DeleteAll(Guid tenantId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> DeleteAll(Guid tenantId, CancellationToken cancellationToken = default)
     {
         var read = await OfTenant(tenantId, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } organizations)
-            return read;
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } organizations)
+            return read.PassUp();
 
         foreach (var organization in organizations)
         {
             var deleted = await _organizations.Delete(organization.Id, cancellationToken).ConfigureAwait(false);
-            if (deleted.IsFailure)
+            if (!deleted.IsSuccess)
                 return deleted;
 
-            OrganizationWriterLog.OrganizationDeleted(_logger, organization.Id);
+            OrganizationWriterLog<OrganizationWriter>.OrganizationDeleted(_logger, organization.Id);
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // What must be true of a new organization: it has a name, a slug and a type this host has, its tenant exists, no other organization of the tenant answers to either text, and a
     // default organization is made only for a tenant that has none.
-    private async Task<IGenericResult> MayBeMade(NewOrganization organization, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> MayBeMade(NewOrganization organization, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(organization.Name))
-            return GenericResult.Failure(OrganizationWriterLog.NameRequired(_logger));
+            return Failure.From(OrganizationWriterLog<OrganizationWriter>.NameRequired(_logger));
         if (string.IsNullOrWhiteSpace(organization.Slug))
-            return GenericResult.Failure(OrganizationWriterLog.SlugRequired(_logger));
+            return Failure.From(OrganizationWriterLog<OrganizationWriter>.SlugRequired(_logger));
         if (ReferenceEquals(OrganizationTypes.ByName(organization.Type), OrganizationTypes.NotFound))
-            return GenericResult.Failure(OrganizationWriterLog.TypeNotFound(_logger, organization.Type));
+            return Failure.From(OrganizationWriterLog<OrganizationWriter>.TypeNotFound(_logger, organization.Type));
 
         var tenant = await _tenants.Get(organization.TenantId, cancellationToken).ConfigureAwait(false);
-        if (tenant.IsFailure)
-            return tenant;
-        if (tenant.Value is null)
-            return GenericResult.Failure(TenantLookupLog.TenantNotFound(_logger, organization.TenantId));
+        if (!tenant.HasSucceeded(out var tenantValue))
+            return tenant.PassUp();
+        if (tenantValue is null)
+            return Failure.From(TenantLookupLog<OrganizationWriter>.TenantNotFound(_logger, organization.TenantId));
 
         var read = await OfTenant(organization.TenantId, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } existing)
-            return read;
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } existing)
+            return read.PassUp();
         if (Taken(existing, null, organization.Name, organization.Slug) is { } taken)
-            return GenericResult.Failure(OrganizationWriterLog.NameOrSlugTaken(_logger, taken, organization.TenantId));
+            return Failure.From(OrganizationWriterLog<OrganizationWriter>.NameOrSlugTaken(_logger, taken, organization.TenantId));
 
         return organization.IsDefault && existing.Any(other => other.IsDefault)
-            ? GenericResult.Failure(OrganizationWriterLog.DefaultOrganizationExists(_logger, organization.TenantId, organization.Slug))
-            : GenericResult.Success();
+            ? Failure.From(OrganizationWriterLog<OrganizationWriter>.DefaultOrganizationExists(_logger, organization.TenantId, organization.Slug))
+            : Result.Succeeded();
     }
 
-    private async Task<IGenericResult> NameIsFree(IOrganizationImplementationConfiguration organization, string name, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> NameIsFree(IOrganizationImplementationConfiguration organization, string name, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(name))
-            return GenericResult.Failure(OrganizationWriterLog.NameRequired(_logger));
+            return Failure.From(OrganizationWriterLog<OrganizationWriter>.NameRequired(_logger));
 
         var read = await OfTenant(organization.TenantId, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } existing)
-            return read;
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } existing)
+            return read.PassUp();
 
         return Taken(existing, organization.Id, name) is { } taken
-            ? GenericResult.Failure(OrganizationWriterLog.NameOrSlugTaken(_logger, taken, organization.TenantId))
-            : GenericResult.Success();
+            ? Failure.From(OrganizationWriterLog<OrganizationWriter>.NameOrSlugTaken(_logger, taken, organization.TenantId))
+            : Result.Succeeded();
     }
 
-    private async Task<IGenericResult<IReadOnlyList<OrganizationDomainConfiguration>>> OfTenant(Guid tenantId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<OrganizationDomainConfiguration>>> OfTenant(Guid tenantId, CancellationToken cancellationToken)
     {
         var page = await _records.Get(TenantOrganizations.Query(tenantId, 0, EveryRow), cancellationToken).ConfigureAwait(false);
-        if (page.IsFailure || page.Value is not { } read)
-            return page.ToNewResult<IReadOnlyList<OrganizationDomainConfiguration>>();
+        if (!page.HasSucceeded(out var pageValue) || pageValue is not { } read)
+            return page.PassUp<IReadOnlyList<OrganizationDomainConfiguration>>();
 
         var organizations = await read.Items.ToListAsync(cancellationToken).ConfigureAwait(false);
-        return read.Outcome.IsFailure
-            ? read.Outcome.ToNewResult<IReadOnlyList<OrganizationDomainConfiguration>>()
-            : GenericResult<IReadOnlyList<OrganizationDomainConfiguration>>.Success(organizations);
+        return !read.Outcome.IsSuccess
+            ? read.Outcome.PassUp<IReadOnlyList<OrganizationDomainConfiguration>>()
+            : Result<IReadOnlyList<OrganizationDomainConfiguration>>.Succeeded(organizations);
     }
 
     // The first text another organization of the tenant already has as its name or its slug, whatever its case. One search finds an organization by either, so a
@@ -249,11 +273,13 @@ public sealed class OrganizationWriter : IOrganizationWriter
         return null;
     }
 
-    private async Task<IGenericResult<IOrganizationImplementationConfiguration>> Existing(Guid organizationId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IOrganizationImplementationConfiguration>> Existing(Guid organizationId, CancellationToken cancellationToken)
     {
         var found = await _organizations.Get(organizationId, cancellationToken).ConfigureAwait(false);
-        return found.IsFailure || found.Value is not null
+        return !found.HasSucceeded(out var foundValue) || foundValue is not null
             ? found
-            : GenericResult<IOrganizationImplementationConfiguration>.Failure(OrganizationLookupLog.OrganizationNotFound(_logger, organizationId));
+            : Failure.From(OrganizationLookupLog<OrganizationWriter>.OrganizationNotFound(_logger, organizationId));
     }
 }

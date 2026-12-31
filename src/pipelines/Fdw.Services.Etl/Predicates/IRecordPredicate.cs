@@ -29,6 +29,7 @@ public interface IRecordPredicate
     /// </summary>
     /// <param name="record">The record, by field name.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
-    /// <returns>The refusal, with the field; or null when the condition can be judged.</returns>
-    IGenericResult? Refusal(IDictionary<string, object?> record, ILogger logger);
+    /// <returns>Success when the condition can be judged; or the refusal, with the field.</returns>
+    [ReturnsResultCodes(21005)]
+    Result Refusal(IDictionary<string, object?> record, ILogger logger);
 }

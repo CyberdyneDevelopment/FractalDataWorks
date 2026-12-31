@@ -36,18 +36,20 @@ public sealed class UserRoleConfigurationProvider
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<int>> RemoveAssignmentsOf(Guid roleId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<int>> RemoveAssignmentsOf(Guid roleId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
         var held = await Find<IUserRoleImplementationConfiguration>(assignment => assignment.RoleId == roleId, cancellationToken).ConfigureAwait(false);
-        if (held.IsFailure) return held.ToNewResult<int>();
+        if (!held.HasSucceeded(out var heldValue) || heldValue is null) return held.PassUp<int>();
 
-        var assignments = held.Value ?? [];
+        var assignments = heldValue;
         for (var i = 0; i < assignments.Count; i++)
         {
             var removed = await Delete(assignments[i].Id, unit, cancellationToken).ConfigureAwait(false);
-            if (removed.IsFailure) return removed.ToNewResult<int>();
+            if (!removed.IsSuccess) return removed.PassUp<int>();
         }
 
-        return GenericResult<int>.Success(assignments.Count);
+        return Result<int>.Succeeded(assignments.Count);
     }
 }

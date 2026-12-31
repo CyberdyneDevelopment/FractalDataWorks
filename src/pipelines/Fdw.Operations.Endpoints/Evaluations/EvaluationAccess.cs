@@ -16,32 +16,35 @@ namespace Fdw.Operations.Endpoints.Evaluations;
 public static class EvaluationAccess
 {
     /// <summary>Whether the caller may do one act on the evaluations of a type.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="context">The call.</param>
     /// <param name="typeName">The type.</param>
     /// <param name="setting"><see cref="EvaluationPermissions.Read"/>, <see cref="EvaluationPermissions.Write"/> or <see cref="EvaluationPermissions.Delete"/>.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>Success, or the refusal that states the permission needed.</returns>
-    public static async Task<IGenericResult> Require(HttpContext context, string typeName, string setting, ILogger logger)
+    [ReturnsResultCodes(61048, 90002, 91010, 101009)]
+    public static async Task<Result> Require<TOwner>(HttpContext context, string typeName, string setting, ILogger<TOwner> logger)
     {
         var stated = EvaluationPermissions.Of(EvaluationTypes.ByName(typeName), setting, logger);
-        if (stated.IsFailure || stated.Value is not { } permission)
+        if (!stated.HasSucceeded(out var statedValue) || statedValue is not { } permission)
         {
-            return stated;
+            return stated.PassUp();
         }
 
         return await CallerPermission.Holds(context, permission).ConfigureAwait(false)
-            ? GenericResult.Success()
-            : GenericResult.Failure(EvaluationEndpointLog.PermissionRequired(
+            ? Result.Succeeded()
+            : Failure.From(EvaluationEndpointLog<TOwner>.PermissionRequired(
                 logger, CallerClaims.UserId(context.User) ?? string.Empty, context.TraceIdentifier, typeName, permission));
     }
 
     /// <summary>The types, of those given, whose evaluations the caller may do one act on.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="context">The call.</param>
     /// <param name="types">The types asked about.</param>
     /// <param name="setting"><see cref="EvaluationPermissions.Read"/>, <see cref="EvaluationPermissions.Write"/> or <see cref="EvaluationPermissions.Delete"/>.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>Their names.</returns>
-    public static async Task<IReadOnlySet<string>> TypesHeld(HttpContext context, IEnumerable<IEvaluationType> types, string setting, ILogger logger)
+    public static async Task<IReadOnlySet<string>> TypesHeld<TOwner>(HttpContext context, IEnumerable<IEvaluationType> types, string setting, ILogger<TOwner> logger)
     {
         var held = new HashSet<string>(System.StringComparer.Ordinal);
 
@@ -50,12 +53,13 @@ public static class EvaluationAccess
         foreach (var type in types)
         {
             var stated = EvaluationPermissions.Of(type, setting, logger);
-            if (stated.IsFailure)
+            if (!stated.HasSucceeded(out var permission) || permission is null)
             {
+                // The caller holds no type that states no permission. EvaluationPermissions.Of has logged the type.
+                stated.LogAndEnd(reason => reason);
                 continue;
             }
 
-            var permission = stated.Value!;
             if (!answered.TryGetValue(permission, out var holds))
             {
                 holds = await CallerPermission.Holds(context, permission).ConfigureAwait(false);

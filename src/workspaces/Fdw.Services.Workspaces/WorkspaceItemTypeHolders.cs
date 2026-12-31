@@ -21,7 +21,9 @@ public static class WorkspaceItemTypeHolders
     /// Success; otherwise <c>WorkspaceItemTypeHolderInvalid</c> for the first kind whose holder is not a registered kind, is the kind itself, or whose held type another kind
     /// of the same holder also states. No kind is skipped and none is given a holder.
     /// </returns>
-    public static IGenericResult Check(IReadOnlyCollection<IWorkspaceItemType> kinds, ILogger logger)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Result Check(IReadOnlyCollection<IWorkspaceItemType> kinds, ILogger logger)
     {
         foreach (var kind in kinds)
         {
@@ -30,12 +32,12 @@ public static class WorkspaceItemTypeHolders
 
             var reason = Reason(kind, holder, kinds);
             if (reason is not null)
-                return GenericResult.Failure(
+                return Failure.From(
                     WorkspacesResultCodes.ByName("WorkspaceItemTypeHolderInvalid"), logger,
                     ResultDetails.Create("kind", kind.Name, "holder", holder.KindName, "reason", reason));
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     private static string? Reason(IWorkspaceItemType kind, WorkspaceLinkHolder holder, IReadOnlyCollection<IWorkspaceItemType> kinds)

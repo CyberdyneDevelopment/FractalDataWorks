@@ -25,7 +25,7 @@ public sealed class RunContainers : IDisposable
 {
     private static readonly AsyncLocal<RunContainers?> Held = new();
 
-    private readonly ConcurrentDictionary<string, IGenericResult<IDataContainer>> _found = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, Result<IDataContainer>> _found = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _gates = new(StringComparer.OrdinalIgnoreCase);
     private readonly RunContainers? _previous;
     private bool _disposed;
@@ -69,8 +69,10 @@ public sealed class RunContainers : IDisposable
     /// <param name="lookUp">Looks the container up with the token it is given.</param>
     /// <param name="cancellationToken">This caller's token: it ends this caller's wait for the gate and is passed to the lookup this caller makes.</param>
     /// <returns>The container, or the lookup's failure, which is not held.</returns>
-    public async Task<IGenericResult<IDataContainer>> Hold(
-        string key, Func<CancellationToken, Task<IGenericResult<IDataContainer>>> lookUp, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IDataContainer>> Hold(
+        string key, Func<CancellationToken, Task<Result<IDataContainer>>> lookUp, CancellationToken cancellationToken = default)
     {
         if (_found.TryGetValue(key, out var held))
         {
@@ -87,7 +89,7 @@ public sealed class RunContainers : IDisposable
             }
 
             var answer = await lookUp(cancellationToken).ConfigureAwait(false);
-            if (answer.IsSuccess)
+            if (answer.HasSucceeded(out _))
             {
                 _found[key] = answer;
             }

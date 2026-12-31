@@ -11,6 +11,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Data.Sqlite.Logging;
 using Fdw.Data.Sqlite.Results;
 using Fdw.Data.Sqlite.Translators;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
@@ -36,18 +37,20 @@ public sealed class SqliteQueryTranslator : SqliteDataCommandTranslatorBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<SqliteCommand>> Translate(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Task<Result<SqliteCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
         ILogger logger,
         CancellationToken cancellationToken = default)
     {
         if (command is IQueryCommand queryCommand)
-            return Translate(queryCommand, container, logger, cancellationToken);
+            return Translate(queryCommand, container, logger.ForOwner<SqliteQueryTranslator>(), cancellationToken);
 
-        return Task.FromResult(
-            GenericResult<SqliteCommand>.Failure(
-                SqliteDataResultCodes.ByName("InvalidCommandType"), logger));
+        return Task.FromResult<Result<SqliteCommand>>(
+            Failure.From(SqliteDataResultCodes.ByName("InvalidCommandType"), logger));
     }
 
     /// <summary>
@@ -55,43 +58,46 @@ public sealed class SqliteQueryTranslator : SqliteDataCommandTranslatorBase
     /// </summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Cannot be static — overload resolution pattern requires instance method")]
     [ConventionOverride(MaxCyclomaticComplexity = 25)]
-    public Task<IGenericResult<SqliteCommand>> Translate(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Task<Result<SqliteCommand>> Translate(
         IQueryCommand command,
         IStorageContainer container,
-        ILogger logger,
+        ILogger<SqliteQueryTranslator> logger,
         CancellationToken cancellationToken = default)
     {
         try
         {
             if (container == null)
-                return Task.FromResult(GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("ContainerNull"), logger));
+                return Task.FromResult<Result<SqliteCommand>>(Failure.From(SqliteDataResultCodes.ByName("ContainerNull"), logger));
 
             // A claim (FDW-9487) needs a query that holds the rows it reads until its unit ends, which this kind does not have: refused, never read plainly.
             var claim = QueryClaims.Refused(command, container.Name, "SQLite", logger);
-            if (claim.IsFailure)
-                return Task.FromResult(claim.ToNewResult<SqliteCommand>());
+            if (claim.IsFailure || claim.IsCancelled)
+                return Task.FromResult(claim.PassUp<SqliteCommand>());
 
             if (container.Path is not IDatabasePath dbPath)
-                return Task.FromResult(GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidContainerPath"), logger));
+                return Task.FromResult<Result<SqliteCommand>>(Failure.From(SqliteDataResultCodes.ByName("InvalidContainerPath"), logger));
 
             if (container is not IDataContainer dataContainer)
-                return Task.FromResult(GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("ContainerNotDataContainer"), logger));
+                return Task.FromResult<Result<SqliteCommand>>(Failure.From(SqliteDataResultCodes.ByName("ContainerNotDataContainer"), logger));
 
             // The fields this command returns: each field's datum type decides, given what the command
             // includes (FDW-988). Null when the container declares no fields.
             List<string>? returnedFieldNames = container.Schema.Fields.Count == 0
                 ? null
                 : container.Schema
-                    .GetReturnedFields(command.IncludeMetadata, command.IncludeDescriptions, command.IncludeKeys, command.IncludePrivileged)
+                    .GetReturnedFields(command.ReturnedDatumTypes, command.LeftOutDatumTypes)
                     .Select(f => f.Name)
                     .ToList();
 
             // Why no fall-back to every declared column: a container whose fields are all withheld has
             // nothing to return, and selecting everything would hand back what the datum types withhold.
-            if (command.Projection?.PropertyNames?.Any() != true
+            if (command.Projection?.PropertyNames?.Count is not > 0
                 && (returnedFieldNames is null || returnedFieldNames.Count == 0))
             {
-                return Task.FromResult(GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("NoFieldsToProject"), logger));
+                return Task.FromResult<Result<SqliteCommand>>(Failure.From(SqliteDataResultCodes.ByName("NoFieldsToProject"), logger));
             }
 
             var dialect = dbPath.Dialect;
@@ -109,17 +115,16 @@ public sealed class SqliteQueryTranslator : SqliteDataCommandTranslatorBase
         }
         catch (Exception ex)
         {
-            SqliteConnectionLog.TranslationFailed(TranslatorLogger, ex, "Query", ex.Message);
-            return Task.FromResult(
-                GenericResult<SqliteCommand>.Failure(
-                    SqliteDataResultCodes.ByName("QueryTranslationFailed"), logger,
-                    ResultDetails.Create("ErrorMessage", ex.Message)));
+            SqliteConnectionLog<SqliteDataCommandTranslatorBase>.TranslationFailed(TranslatorLogger, ex, "Query", ex.Message);
+            return Task.FromResult<Result<SqliteCommand>>(
+                Failure.From(SqliteDataResultCodes.ByName("QueryTranslationFailed"), logger, ResultDetails.Create("ErrorMessage", ex.Message)));
         }
     }
 
     // A paged read orders its rows by the primary key the container declares; a container that declares none is refused (FDW-3454).
     [ConventionOverride(MaxCyclomaticComplexity = 20)]
-    private static IGenericResult<SqliteCommand> BuildSelectStatement(
+    [ReturnsResultCodes(21020)]
+    private static Result<SqliteCommand> BuildSelectStatement(
         IDataContainer container,
         IDatabasePath dbPath,
         ISqlDialect dialect,
@@ -128,7 +133,7 @@ public sealed class SqliteQueryTranslator : SqliteDataCommandTranslatorBase
         IOrderingExpression? ordering,
         IPagingExpression? paging,
         List<string>? returnedFieldNames,
-        ILogger logger)
+        ILogger<SqliteQueryTranslator> logger)
     {
         var selectClause = BuildSelectClause(container, projection, returnedFieldNames, null, dialect);
         var fromClause = $"FROM {BuildQualifiedTableName(dbPath)}";
@@ -146,7 +151,7 @@ public sealed class SqliteQueryTranslator : SqliteDataCommandTranslatorBase
             command.CommandText += $" WHERE {whereClause}";
         }
 
-        if (ordering?.OrderedFields?.Any() == true)
+        if (ordering?.OrderedFields?.Count > 0)
         {
             command.CommandText += $" ORDER BY {BuildOrderByClause(ordering, dialect)}";
         }
@@ -155,8 +160,7 @@ public sealed class SqliteQueryTranslator : SqliteDataCommandTranslatorBase
             var declaredOrder = container.DeclaredOrderFieldNames();
             if (declaredOrder.Count == 0)
             {
-                return GenericResult<SqliteCommand>.Failure(
-                    SqliteConnectionLog.PagedQueryHasNoOrder(logger, container.Name));
+                return Failure.From(SqliteConnectionLog<SqliteQueryTranslator>.PagedQueryHasNoOrder(logger, container.Name));
             }
 
             command.CommandText += $" ORDER BY {string.Join(", ", declaredOrder.Select(name => dialect.QuoteIdentifier(name)))}";
@@ -165,11 +169,11 @@ public sealed class SqliteQueryTranslator : SqliteDataCommandTranslatorBase
         if (paging != null)
             command.CommandText += $" {dialect.BuildPagingClause(paging)}";
 
-        return GenericResult<SqliteCommand>.Success(command);
+        return Result<SqliteCommand>.Succeeded(command);
     }
 
     // The table a join's target is written as: with the name of the path the join states (FDW-8945), or, when it states none, the container's bare name, as it was.
-    private static (IGenericMessage? Refusal, string Table) JoinTargetTable(IDataContainer container, IJoinExpression join, ISqlDialect dialect, ILogger logger)
+    private static (IGenericMessage? Refusal, string Table) JoinTargetTable(IDataContainer container, IJoinExpression join, ISqlDialect dialect, ILogger<SqliteQueryTranslator> logger)
     {
         var (refusal, statedPath) = StatedJoinTarget(container, join, logger);
         if (refusal is not null)
@@ -179,13 +183,16 @@ public sealed class SqliteQueryTranslator : SqliteDataCommandTranslatorBase
     }
 
     [ConventionOverride(MaxCyclomaticComplexity = 20)]
-    private static IGenericResult<SqliteCommand> BuildJoinedSelectStatement(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<SqliteCommand> BuildJoinedSelectStatement(
         IDataContainer container,
         IDatabasePath dbPath,
         ISqlDialect dialect,
         IQueryCommand query,
         List<string>? returnedFieldNames,
-        ILogger logger)
+        ILogger<SqliteQueryTranslator> logger)
     {
         var joins = query.Joins;
         var filter = query.Filter;
@@ -194,16 +201,15 @@ public sealed class SqliteQueryTranslator : SqliteDataCommandTranslatorBase
         // Every identifier a join names is checked before any of it is written into the statement (SQL injection prevention): one that
         // is not a plain name is a coded refusal of the query, never a throw (FDW-4991).
         if (InvalidJoinIdentifier(joins) is { } invalid)
-            return GenericResult<SqliteCommand>.Failure(
-                SqliteConnectionLog.JoinIdentifierInvalid(logger, container.Name, invalid));
+            return Failure.From(SqliteConnectionLog<SqliteQueryTranslator>.JoinIdentifierInvalid(logger, container.Name, invalid));
 
         // Each join is stated by its join type's own SQL keyword, never by the text it carries; one the statement cannot state is a coded
         // refusal of the query (FDW-5099).
         if (JoinRefusal(joins, container.Name, logger) is { } joinRefusal)
-            return GenericResult<SqliteCommand>.Failure(joinRefusal);
+            return Failure.From(joinRefusal);
 
         if (GatheredRefusal(joins, dialect, container.Name, logger) is { } gatheredRefusal)
-            return GenericResult<SqliteCommand>.Failure(gatheredRefusal);
+            return Failure.From(gatheredRefusal);
 
         var related = new SqlRelatedTables(container, dbPath);
         var gatheredParameters = new List<(string Name, object? Value)>();
@@ -224,7 +230,7 @@ public sealed class SqliteQueryTranslator : SqliteDataCommandTranslatorBase
 
             var (targetRefusal, targetQuoted) = JoinTargetTable(container, join, dialect, logger);
             if (targetRefusal is not null)
-                return GenericResult<SqliteCommand>.Failure(targetRefusal);
+                return Failure.From(targetRefusal);
 
             sql.Append(JoinClause(join, targetQuoted, primaryTable, dialect));
         }
@@ -242,11 +248,10 @@ public sealed class SqliteQueryTranslator : SqliteDataCommandTranslatorBase
         // The command's ordering and paging follow the WHERE, qualified the same way; a paged join that states no order is refused (FDW-4991).
         var (refused, orderAndPaging) = BuildJoinedOrderAndPaging(query.Ordering, query.Paging, dialect, primaryTable);
         if (refused)
-            return GenericResult<SqliteCommand>.Failure(
-                SqliteConnectionLog.PagedQueryHasNoOrder(logger, container.Name));
+            return Failure.From(SqliteConnectionLog<SqliteQueryTranslator>.PagedQueryHasNoOrder(logger, container.Name));
 
         command.CommandText += orderAndPaging;
-        return GenericResult<SqliteCommand>.Success(command);
+        return Result<SqliteCommand>.Succeeded(command);
     }
 
     [ConventionOverride(MaxCyclomaticComplexity = 20)]  // Why: multi-source branch + PropertyNames + schema + container fallback = branches over default 15.
@@ -295,7 +300,7 @@ public sealed class SqliteQueryTranslator : SqliteDataCommandTranslatorBase
             return $"SELECT {string.Join(", ", cols)}";
         }
 
-        if (projection?.PropertyNames?.Any() == true)
+        if (projection?.PropertyNames?.Count > 0)
         {
             foreach (var propName in projection.PropertyNames)
             {
@@ -312,14 +317,17 @@ public sealed class SqliteQueryTranslator : SqliteDataCommandTranslatorBase
     }
 
     // A query that stacks containers' rows: one UNION ALL statement, written by the shared builder (FDW-6946).
-    private static IGenericResult<SqliteCommand> UnionStatement(IQueryCommand query, IDataContainer container, ISqlDialect dialect, ILogger logger)
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<SqliteCommand> UnionStatement(IQueryCommand query, IDataContainer container, ISqlDialect dialect, ILogger<SqliteQueryTranslator> logger)
     {
         var command = CreateCommand(string.Empty);
         var (refusal, sql) = BuildUnionStatement(query, container, dialect, (n, v) => AddParameter(command, n, v), logger);
         if (refusal is not null)
-            return GenericResult<SqliteCommand>.Failure(refusal);
+            return Failure.From(refusal);
 
         command.CommandText = sql;
-        return GenericResult<SqliteCommand>.Success(command);
+        return Result<SqliteCommand>.Succeeded(command);
     }
 }

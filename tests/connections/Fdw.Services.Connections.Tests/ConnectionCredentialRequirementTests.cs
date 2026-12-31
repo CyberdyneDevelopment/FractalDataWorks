@@ -82,11 +82,11 @@ public sealed class ConnectionCredentialRequirementTests
     {
         var store = new Mock<IDomainConfigurationProvider<IConnectionImplementationConfiguration>>();
         store.Setup(s => s.Get(It.IsAny<string>(), ConfigurationLevels.WholeAggregate, It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(row));
+            .ReturnsAsync(Result<IConnectionImplementationConfiguration>.Succeeded(row));
 
         var implementation = new Mock<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>>();
         implementation.Setup(i => i.Create(It.IsAny<IConnectionImplementationConfiguration>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IGenericConnection>.Success(Mock.Of<IGenericConnection>()));
+            .ReturnsAsync(Result<IGenericConnection>.Succeeded(Mock.Of<IGenericConnection>()));
 
         var logger = new Mock<ILogger<ConnectionProvider>>();
         logger.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);

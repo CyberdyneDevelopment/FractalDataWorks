@@ -18,7 +18,7 @@ internal sealed class KeyHostStartSteps
 {
     private readonly HostApplicationBuilder _builder = Host.CreateApplicationBuilder();
     private readonly ApiKeyAuthenticationType _apiKeys = new();
-    private IGenericResult<IHost>? _checked;
+    private Result<IHost>? _checked;
 
     [Given("a host that takes API keys")]
     public void GivenAHostThatTakesApiKeys() => _apiKeys.Register(_builder, null).IsSuccess.ShouldBeTrue();
@@ -37,10 +37,10 @@ internal sealed class KeyHostStartSteps
     public void ThenItDoesNotStart(string first, string second)
     {
         _checked.ShouldNotBeNull().IsFailure.ShouldBeTrue();
-        _checked.Messages.Select(message => message.Code).ToArray().ShouldBe([first, second], ignoreOrder: true);
+        _checked.ShouldNotBeNull().Messages.Select(message => message.Code).ToArray().ShouldBe([first, second], ignoreOrder: true);
     }
 
     [Then("the host has what it needs to take API keys")]
     public void ThenItHasWhatItNeeds()
-        => _checked.ShouldNotBeNull().IsSuccess.ShouldBeTrue(string.Join("; ", _checked.Messages.Select(message => message.Message)));
+        => _checked.ShouldNotBeNull().IsSuccess.ShouldBeTrue(string.Join("; ", _checked.ShouldNotBeNull().Messages.Select(message => message.Message)));
 }

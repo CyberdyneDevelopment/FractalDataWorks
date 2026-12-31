@@ -14,6 +14,9 @@ namespace Fdw.Services.Authorization.Abstractions.Paths;
 /// A DataStore consults the policy assigned to a DataPath at resolution time; the resulting
 /// decision is attached to the resolved address.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(60000, 69999)]
+[ReturnsResultCodeRange(90000, 109999)]
 public interface IPathAuthorizationPolicy : ITypeOption<int, IPathAuthorizationPolicy>
 {
     /// <summary>
@@ -22,5 +25,5 @@ public interface IPathAuthorizationPolicy : ITypeOption<int, IPathAuthorizationP
     /// <param name="canonicalAddress">The fully-resolved server-side address (path / URL / container key).</param>
     /// <param name="context">The request context (tenant, org membership, roles).</param>
     /// <returns>A decision result. Successful + IsAllowed=true means access is granted; failure or IsAllowed=false means denied.</returns>
-    IGenericResult<IPathAuthorizationDecision> Evaluate(string canonicalAddress, IRequestContext context);
+    Result<IPathAuthorizationDecision> Evaluate(string canonicalAddress, IRequestContext context);
 }

@@ -17,8 +17,8 @@ public class WebMcpToolPlanTests
         => WebMcpToolPlan.Create(
                 WebMcpGoldenCatalog.Tools().Single(tool => tool.Name == name),
                 WebMcpCompositeCatalog.MaxDepth,
-                NullLogger.Instance)
-            .Value.ShouldNotBeNull();
+                NullLogger<WebMcpToolPlanTests>.Instance)
+            .ShouldHaveSucceeded().ShouldNotBeNull();
 
     [Fact]
     [Trait("Priority", "P1")]
@@ -105,7 +105,7 @@ public class WebMcpToolPlanTests
         var unbound = new WebMcpToolDescriptor("broken", "d", "/items/{Missing}", "GET", true,
             typeof(WebMcpGoldenCatalog.ItemNameRequest), null);
 
-        Should.Throw<InvalidOperationException>(() => WebMcpToolPlan.Create(unbound, WebMcpCompositeCatalog.MaxDepth, NullLogger.Instance))
+        Should.Throw<InvalidOperationException>(() => WebMcpToolPlan.Create(unbound, WebMcpCompositeCatalog.MaxDepth, NullLogger<WebMcpToolPlanTests>.Instance))
             .Message.ShouldContain("Missing");
     }
 
@@ -117,7 +117,7 @@ public class WebMcpToolPlanTests
         var presetOnly = new WebMcpToolDescriptor("broken", "d", "/items", "POST", false,
             typeof(WebMcpGoldenCatalog.CreateItemRequest), null, PresetFieldName: "ServiceType");
 
-        Should.Throw<InvalidOperationException>(() => WebMcpToolPlan.Create(presetOnly, WebMcpCompositeCatalog.MaxDepth, NullLogger.Instance))
+        Should.Throw<InvalidOperationException>(() => WebMcpToolPlan.Create(presetOnly, WebMcpCompositeCatalog.MaxDepth, NullLogger<WebMcpToolPlanTests>.Instance))
             .Message.ShouldContain("ServiceType");
     }
 }

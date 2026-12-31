@@ -47,7 +47,7 @@ public sealed class FlowRelationalTests
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         rows.Select(r => (int)r["OrderId"]!).OrderBy(i => i).ShouldBe(new[] { 1, 2 });
         rows.ShouldAllBe(r => (string)r["p_Name"]! == "Ada" && (int)r["p_PersonId"]! == 10);
     }
@@ -61,7 +61,7 @@ public sealed class FlowRelationalTests
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         rows.Count.ShouldBe(2);
         var orphan = rows.Single(r => (int)r["OrderId"]! == 3);
         orphan["p_Name"].ShouldBeNull();
@@ -77,7 +77,7 @@ public sealed class FlowRelationalTests
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         rows.Count.ShouldBe(2);
         var bob = rows.Single(r => (string?)r["p_Name"] == "Bob");
         bob["OrderId"].ShouldBeNull();
@@ -96,7 +96,7 @@ public sealed class FlowRelationalTests
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         rows.ShouldBeEmpty();
     }
 
@@ -131,7 +131,7 @@ public sealed class FlowRelationalTests
 
         var result = await _sut.Run(graph, Options(capacity: 1), guard.Token);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         rows.Count.ShouldBe(500);
     }
 
@@ -155,7 +155,7 @@ public sealed class FlowRelationalTests
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         matchedRows.ShouldHaveSingleItem()["PersonName"].ShouldBe("Ada");
         ((int)missingRows.ShouldHaveSingleItem()["OrderId"]!).ShouldBe(2);
         missingRows[0].ContainsKey("PersonName").ShouldBeFalse();
@@ -214,7 +214,7 @@ public sealed class FlowRelationalTests
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         rows.Select(r => $"{r["Id"]}:{r["Tag"]}").ShouldBe(new[] { "1:a", "1:b", "2:x", "2:y", "2:z" });
     }
 
@@ -231,7 +231,7 @@ public sealed class FlowRelationalTests
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         var row = rows.ShouldHaveSingleItem();
         row["Tag"].ShouldBeNull();
         row["Id"].ShouldBe(3);

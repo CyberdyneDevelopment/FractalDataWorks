@@ -50,26 +50,28 @@ internal sealed class DataQueryGrouping
     /// <param name="request">The request body.</param>
     /// <param name="take">The page size, already resolved against the pagination settings.</param>
     /// <returns>The query and the columns its rows carry, or the first refusal.</returns>
-    public IGenericResult<GroupedQuery> Translate(DataQueryRequest request, int take)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<GroupedQuery> Translate(DataQueryRequest request, int take)
     {
         if (request.Skip < 0) return _refusals.Invalid<GroupedQuery>("skip must not be negative");
 
         var groups = Groups(request.GroupBy);
-        if (groups.IsFailure) return groups.ToNewResult<GroupedQuery>();
+        if (!groups.HasSucceeded(out var groupsValue)) return groups.PassUp<GroupedQuery>();
 
-        var measures = Measures(request.Aggregates, groups.Value!);
-        if (measures.IsFailure) return measures.ToNewResult<GroupedQuery>();
+        var measures = Measures(request.Aggregates, groupsValue!);
+        if (!measures.HasSucceeded(out var measuresValue)) return measures.PassUp<GroupedQuery>();
 
-        if (groups.Value!.Count == 0 && measures.Value!.Count == 0)
+        if (groupsValue!.Count == 0 && measuresValue!.Count == 0)
             return _refusals.Invalid<GroupedQuery>("a grouped query names at least one group field or one aggregate");
 
         var filter = _filters.Filter(request.Filter);
-        if (filter.IsFailure) return filter.ToNewResult<GroupedQuery>();
+        if (!filter.HasSucceeded(out var filterValue)) return filter.PassUp<GroupedQuery>();
 
-        var ordering = Ordering(request.Sort, groups.Value, measures.Value!);
-        if (ordering.IsFailure) return ordering.ToNewResult<GroupedQuery>();
+        var ordering = Ordering(request.Sort, groupsValue, measuresValue!);
+        if (!ordering.HasSucceeded(out var orderingValue)) return ordering.PassUp<GroupedQuery>();
 
-        return GenericResult<GroupedQuery>.Success(Build(request, take, groups.Value, measures.Value!, filter.Value, ordering.Value));
+        return Result<GroupedQuery>.Succeeded(Build(request, take, groupsValue, measuresValue!, filterValue, orderingValue));
     }
 
     private static GroupedQuery Build(
@@ -97,45 +99,51 @@ internal sealed class DataQueryGrouping
                 .. measures.Select(m => m.Column),
             ]);
 
-    private IGenericResult<IReadOnlyList<DataSetFieldConfiguration>> Groups(IReadOnlyList<string>? groupBy)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<IReadOnlyList<DataSetFieldConfiguration>> Groups(IReadOnlyList<string>? groupBy)
     {
         var groups = new List<DataSetFieldConfiguration>();
-        if (groupBy is null) return GenericResult<IReadOnlyList<DataSetFieldConfiguration>>.Success(groups);
+        if (groupBy is null) return Result<IReadOnlyList<DataSetFieldConfiguration>>.Succeeded(groups);
 
         foreach (var name in groupBy)
         {
             var field = Field(name, "group field");
-            if (field.IsFailure) return field.ToNewResult<IReadOnlyList<DataSetFieldConfiguration>>();
+            if (!field.HasSucceeded(out var fieldValue)) return field.PassUp<IReadOnlyList<DataSetFieldConfiguration>>();
 
-            var refusal = Refusal(field.Value!, DatumTypes.ById(field.Value!.DatumTypeId).IsGroupable, "grouped by");
+            var refusal = Refusal(fieldValue!, DatumTypes.ById(fieldValue!.DatumTypeId).IsGroupable, "grouped by");
             if (refusal is not null) return _refusals.Invalid<IReadOnlyList<DataSetFieldConfiguration>>(refusal);
 
-            if (groups.Contains(field.Value))
-                return _refusals.Invalid<IReadOnlyList<DataSetFieldConfiguration>>($"group field '{field.Value.Name}' is named twice");
-            groups.Add(field.Value);
+            if (groups.Contains(fieldValue))
+                return _refusals.Invalid<IReadOnlyList<DataSetFieldConfiguration>>($"group field '{fieldValue.Name}' is named twice");
+            groups.Add(fieldValue);
         }
 
-        return GenericResult<IReadOnlyList<DataSetFieldConfiguration>>.Success(groups);
+        return Result<IReadOnlyList<DataSetFieldConfiguration>>.Succeeded(groups);
     }
 
-    private IGenericResult<IReadOnlyList<GroupMeasure>> Measures(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<IReadOnlyList<GroupMeasure>> Measures(
         IReadOnlyList<DataQueryAggregate?>? aggregates, IReadOnlyList<DataSetFieldConfiguration> groups)
     {
         var measures = new List<GroupMeasure>();
         var taken = new HashSet<string>(groups.Select(g => g.Name), StringComparer.OrdinalIgnoreCase) { AggregationExpression.GroupCountColumn };
-        if (aggregates is null) return GenericResult<IReadOnlyList<GroupMeasure>>.Success(measures);
+        if (aggregates is null) return Result<IReadOnlyList<GroupMeasure>>.Succeeded(measures);
 
         foreach (var aggregate in aggregates)
         {
             var measure = Measure(aggregate, taken);
-            if (measure.IsFailure) return measure.ToNewResult<IReadOnlyList<GroupMeasure>>();
-            measures.Add(measure.Value!);
+            if (!measure.HasSucceeded(out var measureValue)) return measure.PassUp<IReadOnlyList<GroupMeasure>>();
+            measures.Add(measureValue!);
         }
 
-        return GenericResult<IReadOnlyList<GroupMeasure>>.Success(measures);
+        return Result<IReadOnlyList<GroupMeasure>>.Succeeded(measures);
     }
 
-    private IGenericResult<GroupMeasure> Measure(DataQueryAggregate? aggregate, HashSet<string> taken)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<GroupMeasure> Measure(DataQueryAggregate? aggregate, HashSet<string> taken)
     {
         if (aggregate is null) return _refusals.Invalid<GroupMeasure>("an aggregate entry must not be null");
         if (!IsPlainName(aggregate.As) || !taken.Add(aggregate.As))
@@ -147,27 +155,31 @@ internal sealed class DataQueryGrouping
 
         if (string.IsNullOrEmpty(aggregate.Field))
             return ReferenceEquals(function, SqlAggregates.Count)
-                ? GenericResult<GroupMeasure>.Success(new GroupMeasure(aggregate.As, "COUNT(*)", new DataQueryColumnDto { Name = aggregate.As, DataType = DataTypes.Int64.Name }))
+                ? Result<GroupMeasure>.Succeeded(new GroupMeasure(aggregate.As, "COUNT(*)", new DataQueryColumnDto { Name = aggregate.As, DataType = DataTypes.Int64.Name }))
                 : _refusals.Invalid<GroupMeasure>($"aggregate '{aggregate.As}' needs a field: only Count may name none");
 
         return OverField(aggregate, function);
     }
 
-    private IGenericResult<GroupMeasure> OverField(DataQueryAggregate aggregate, ISqlAggregate function)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<GroupMeasure> OverField(DataQueryAggregate aggregate, ISqlAggregate function)
     {
         var field = Field(aggregate.Field!, "aggregate field");
-        if (field.IsFailure) return field.ToNewResult<GroupMeasure>();
+        if (!field.HasSucceeded(out var fieldValue)) return field.PassUp<GroupMeasure>();
 
         // Why the datum type decides: the chart check asks the same question, so a chart the check accepts is a
         // grouped read this route accepts.
-        var refusal = Refusal(field.Value!, DatumTypes.ById(field.Value!.DatumTypeId).AllowsAggregate(aggregate.Function!), $"given {aggregate.Function}");
+        var refusal = Refusal(fieldValue!, DatumTypes.ById(fieldValue!.DatumTypeId).AllowsAggregate(aggregate.Function!), $"given {aggregate.Function}");
         if (refusal is not null) return _refusals.Invalid<GroupMeasure>(refusal);
 
-        return GenericResult<GroupMeasure>.Success(new GroupMeasure(
-            aggregate.As, $"{function.Sql}({field.Value.Name})", new DataQueryColumnDto { Name = aggregate.As, DataType = function.ResultType(field.Value.TypeName) }));
+        return Result<GroupMeasure>.Succeeded(new GroupMeasure(
+            aggregate.As, $"{function.Sql}({fieldValue.Name})", new DataQueryColumnDto { Name = aggregate.As, DataType = function.ResultType(fieldValue.TypeName) }));
     }
 
-    private IGenericResult<DataSetFieldConfiguration> Field(string? name, string what)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<DataSetFieldConfiguration> Field(string? name, string what)
     {
         var field = name is null ? null : _fields.FirstOrDefault(f => string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase));
         if (field is null) return _refusals.Invalid<DataSetFieldConfiguration>($"{what} '{name}' is not a field of this data set");
@@ -175,17 +187,19 @@ internal sealed class DataQueryGrouping
             return _refusals.Invalid<DataSetFieldConfiguration>($"'{field.Name}' is calculated after the rows are read, so it cannot be grouped or aggregated");
 
         return IsPlainName(field.Name)
-            ? GenericResult<DataSetFieldConfiguration>.Success(field)
+            ? Result<DataSetFieldConfiguration>.Succeeded(field)
             : _refusals.Invalid<DataSetFieldConfiguration>($"'{field.Name}' is not a plain name (letters, digits and underscores), so the store cannot group or aggregate it");
     }
 
     private static string? Refusal(DataSetFieldConfiguration field, bool allowed, string action)
         => allowed ? null : $"field '{field.Name}' is typed {DatumTypes.ById(field.DatumTypeId).Name}, which cannot be {action}";
 
-    private IGenericResult<IOrderingExpression?> Ordering(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<IOrderingExpression?> Ordering(
         IReadOnlyList<QuerySort?>? sort, IReadOnlyList<DataSetFieldConfiguration> groups, IReadOnlyList<GroupMeasure> measures)
     {
-        if (sort is not { Count: > 0 }) return GenericResult<IOrderingExpression?>.Success(null);
+        if (sort is not { Count: > 0 }) return Result<IOrderingExpression?>.NoValue();
 
         var names = groups.Select(g => g.Name).Concat(measures.Select(m => m.Alias)).ToList();
         var ordered = new List<IOrderedField>();
@@ -202,7 +216,7 @@ internal sealed class DataQueryGrouping
             ordered.Add(new OrderedField { PropertyName = name, Direction = direction });
         }
 
-        return GenericResult<IOrderingExpression?>.Success(new OrderingExpression { OrderedFields = ordered });
+        return Result<IOrderingExpression?>.Succeeded(new OrderingExpression { OrderedFields = ordered });
     }
 
     private static bool IsPlainName(string? name)

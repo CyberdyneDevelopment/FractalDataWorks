@@ -21,10 +21,11 @@ public sealed class ItemPromotablePromotionRefusal : PromotionRefusalBase
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IReadOnlyList<IGenericResult>>> Judge(PromotionJudgement judgement, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes]
+    public override Task<Result<IReadOnlyList<Result>>> Judge(PromotionJudgement judgement, CancellationToken cancellationToken = default)
     {
         return Task.FromResult(PromotionRefusalResults.Found(
-            [.. judgement.Items.Where(item => !item.Kind.CanBePromoted).Select(item => GenericResult.Failure(
+            [.. judgement.Items.Where(item => !item.Kind.CanBePromoted).Select(item => Failure.From(
                 WorkspacesResultCodes.ByName("PromotionKindNotPromotable"), judgement.Logger,
                 ResultDetails.Create("name", judgement.Source.Name, "kind", item.Kind.Name, "id", item.Id.ToString("D"))))]));
     }

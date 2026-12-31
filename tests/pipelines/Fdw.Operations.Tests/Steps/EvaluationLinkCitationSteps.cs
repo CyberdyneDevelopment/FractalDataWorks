@@ -32,30 +32,30 @@ internal sealed class EvaluationLinkCitationSteps
     private readonly Mock<IConfigurationGateway> _gateway = new();
     private readonly Mock<IEvaluationConfigurationProvider> _evaluations = new();
     private readonly List<IDataCommand> _written = [];
-    private IGenericResult? _attached;
-    private IGenericResult? _read;
-    private IGenericResult? _detached;
+    private Result? _attached;
+    private Result? _read;
+    private Result? _detached;
 
     public EvaluationLinkCitationSteps()
     {
         _gateway
             .Setup(g => g.Execute<IEnumerable<EvaluationLinkConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<EvaluationLinkConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IEnumerable<EvaluationLinkConfiguration>>.Succeeded([]));
         _gateway
             .Setup(g => g.Execute<ConfigurationWriteResult>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback<IDataCommand, DataStoreTarget, CancellationToken>((command, _, _) => _written.Add(command))
-            .ReturnsAsync(GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], null)));
+            .ReturnsAsync(Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult([], null)));
     }
 
     private EvaluationLinks Links()
     {
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(g => g.Get(Store)).Returns(GenericResult<IConfigurationGateway>.Success(_gateway.Object));
-        return new EvaluationLinks(gateways.Object, _evaluations.Object, _cited.Object, Store, NullLogger<EvaluationLinks>.Instance);
+        gateways.Setup(g => g.Get(Store)).Returns(Result<IConfigurationGateway>.Succeeded(_gateway.Object));
+        return new EvaluationLinks(gateways.Object, _evaluations.Object, _cited.Object, Store, [], NullLogger<EvaluationLinks>.Instance);
     }
 
     private void CitedAs(ICitedState state) =>
-        _cited.Setup(c => c.StateOf(It.IsAny<Citation>(), Subject, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ICitedState>.Success(state));
+        _cited.Setup(c => c.StateOf(It.IsAny<Citation>(), Subject, It.IsAny<CancellationToken>())).ReturnsAsync(Result<ICitedState>.Succeeded(state));
 
     [Given("a QualityNotNull evaluation {string}")]
     public void AQualityNotNullEvaluation(string name) =>
@@ -73,10 +73,10 @@ internal sealed class EvaluationLinkCitationSteps
     {
         _evaluations
             .Setup(t => t.Get(evaluation.Name, ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEvaluationImplementationConfiguration>.Success(evaluation));
+            .ReturnsAsync(Result<IEvaluationImplementationConfiguration>.Succeeded(evaluation));
         _evaluations
             .Setup(t => t.Get(EvaluationId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEvaluationImplementationConfiguration>.Success(evaluation));
+            .ReturnsAsync(Result<IEvaluationImplementationConfiguration>.Succeeded(evaluation));
     }
 
     [Given("the subject is current")]
@@ -92,20 +92,20 @@ internal sealed class EvaluationLinkCitationSteps
     public void TheCitationCheckFails() =>
         _cited
             .Setup(c => c.StateOf(It.IsAny<Citation>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICitedState>.Failure(new GenericMessage("gateway exploded")));
+            .ReturnsAsync(Failure.From(new GenericMessage("gateway exploded")));
 
     [Given("the subject holds a link to {string}")]
     public void TheSubjectHoldsALink(string name) =>
         _gateway
             .Setup(g => g.Execute<IEnumerable<EvaluationLinkConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<EvaluationLinkConfiguration>>.Success(
+            .ReturnsAsync(Result<IEnumerable<EvaluationLinkConfiguration>>.Succeeded(
                 [new EvaluationLinkConfiguration { Id = Guid.NewGuid(), SubjectId = Subject, EvaluationId = EvaluationId }]));
 
     [When("{string} is attached at the {word} subject")]
     public async Task IsAttached(string name, string kind) => _attached = await Links().Attach(kind, Subject, name, TestContext.Current.CancellationToken);
 
     [When("the evaluations of the {word} subject are read")]
-    public async Task TheEvaluationsAreRead(string kind) => _read = await Links().EvaluationsOf(kind, Subject, TestContext.Current.CancellationToken);
+    public async Task TheEvaluationsAreRead(string kind) => _read = (await Links().EvaluationsOf(kind, Subject, TestContext.Current.CancellationToken)).WithoutValue();
 
     [When("{string} is detached from the {word} subject")]
     public async Task IsDetached(string name, string kind) => _detached = await Links().Detach(kind, Subject, name, TestContext.Current.CancellationToken);
@@ -113,17 +113,17 @@ internal sealed class EvaluationLinkCitationSteps
     [Then("the attach succeeds")]
     public void TheAttachSucceeds()
     {
-        var attached = Assert.IsAssignableFrom<IGenericResult>(_attached);
+        var attached = Assert.IsAssignableFrom<Result>(_attached);
         Assert.True(attached.IsSuccess, attached.CurrentMessage);
     }
 
     [Then("the attach fails")]
-    public void TheAttachFails() => Assert.True(Assert.IsAssignableFrom<IGenericResult>(_attached).IsFailure);
+    public void TheAttachFails() => Assert.True(Assert.IsAssignableFrom<Result>(_attached).IsFailure);
 
     [Then("the attach is refused with {string}")]
     public void TheAttachIsRefusedWith(string code)
     {
-        var attached = Assert.IsAssignableFrom<IGenericResult>(_attached);
+        var attached = Assert.IsAssignableFrom<Result>(_attached);
         Assert.True(attached.IsFailure);
         Assert.Equal(code, Assert.IsAssignableFrom<IResultCode>(attached.Code).Name);
     }
@@ -141,8 +141,8 @@ internal sealed class EvaluationLinkCitationSteps
     [Then("the read and the detach succeed")]
     public void TheReadAndTheDetachSucceed()
     {
-        Assert.True(Assert.IsAssignableFrom<IGenericResult>(_read).IsSuccess);
-        Assert.True(Assert.IsAssignableFrom<IGenericResult>(_detached).IsSuccess);
+        Assert.True(Assert.IsAssignableFrom<Result>(_read).IsSuccess);
+        Assert.True(Assert.IsAssignableFrom<Result>(_detached).IsSuccess);
     }
 
     [Then("the citation is never asked")]

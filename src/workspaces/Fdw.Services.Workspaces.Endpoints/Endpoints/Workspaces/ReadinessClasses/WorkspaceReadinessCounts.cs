@@ -21,10 +21,11 @@ public abstract partial class WorkspaceReadinessCounts : TypeCollectionBase<Work
     private sealed partial class NotFoundWorkspaceReadinessCounts
     {
         /// <inheritdoc />
-        public override Task<IGenericResult> Count(
+        [ReturnsResultCodes(90026)]
+        public override Task<Result> Count(
             IWorkspaceImplementationConfiguration workspace, WorkspaceReadinessResponse response, IServiceProvider services, ILogger logger,
             CancellationToken cancellationToken = default)
-            => Task.FromResult<IGenericResult>(GenericResult.Failure(
+            => Task.FromResult<Result>(Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceReadinessCountUnknown"), logger, ResultDetails.Create("workspace", workspace.Name)));
     }
 }

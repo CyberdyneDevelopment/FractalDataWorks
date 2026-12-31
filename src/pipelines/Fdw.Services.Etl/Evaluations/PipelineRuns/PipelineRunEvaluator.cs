@@ -51,7 +51,7 @@ public sealed class PipelineRunEvaluator : EvaluatorBase<PipelineRun, PipelineRu
     /// <param name="history">Reads the pipeline's runs, newest first.</param>
     /// <param name="logger">The logger.</param>
     public PipelineRunEvaluator(
-        PipelineRunEvaluationConfiguration configuration, IPipelineFailureConfigurations pipelines, IPipelineRunHistory history, ILogger logger)
+        PipelineRunEvaluationConfiguration configuration, IPipelineFailureConfigurations pipelines, IPipelineRunHistory history, ILogger<PipelineRunEvaluator> logger)
         : base(configuration, logger)
     {
         _pipelines = pipelines;
@@ -59,24 +59,36 @@ public sealed class PipelineRunEvaluator : EvaluatorBase<PipelineRun, PipelineRu
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<Measurement>> Measure(PipelineRun subject, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<Measurement>> Measure(PipelineRun subject, CancellationToken cancellationToken = default)
     {
         var read = await _pipelines.Read(subject.SubjectId, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is null)
+        if (read.IsCancelled)
         {
-            return GenericResult<Measurement>.Failure(PipelineFailureRuleLog.NotRead(Logger, subject.Name, read.NoValueReason().Message));
+            return read.PassUp<Measurement>();
+        }
+
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
+        {
+            return read.Caused(PipelineFailureRuleLog<EvaluatorBase<PipelineRun, PipelineRunEvaluationConfiguration>>.NotRead(Logger, subject.Name, read.NoValueReason().Message)).PassUp<Measurement>();
         }
 
         var stated = Configuration.Outcomes.Select(outcome => outcome.Outcome).ToHashSet(StringComparer.Ordinal);
         var counted = await PipelineFailureHistory.Count(
-            _history, subject.TenantId, subject.Name, read.Value.ModifyDate,
+            _history, subject.TenantId, subject.Name, readValue.ModifyDate,
             stated.Contains(PipelineRunOutcomes.Failed.Name), stated.Contains(PipelineRunOutcomes.TimedOut.Name), cancellationToken).ConfigureAwait(false);
-        if (counted.IsFailure || counted.Value is null)
+        if (counted.IsCancelled)
         {
-            return GenericResult<Measurement>.Failure(PipelineFailureRuleLog.NotRead(Logger, subject.Name, counted.NoValueReason().Message));
+            return counted.PassUp<Measurement>();
         }
 
-        return GenericResult<Measurement>.Success(Measurement.Of(Values(counted.Value)));
+        if (!counted.HasSucceeded(out var countedValue) || countedValue is null)
+        {
+            return counted.Caused(PipelineFailureRuleLog<EvaluatorBase<PipelineRun, PipelineRunEvaluationConfiguration>>.NotRead(Logger, subject.Name, counted.NoValueReason().Message)).PassUp<Measurement>();
+        }
+
+        return Result<Measurement>.Succeeded(Measurement.Of(Values(countedValue)));
     }
 
     // The newest counted failure's category and connection are reported only when it has them; a failure that carried none reports none, not a stand-in word or an older one's.

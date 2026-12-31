@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Users;
@@ -25,11 +26,11 @@ public abstract class ListPipelineOffersEndpointBase : Endpoint<PipelineOffersRe
     /// <param name="offers">Lists the offers.</param>
     /// <param name="users">Reads the persons offers are to.</param>
     /// <param name="authorization">Asks whether the caller may read users.</param>
-    protected ListPipelineOffersEndpointBase(ILogger logger, IPipelineOfferService offers, IUserConfigurationProvider users, IAuthorizationService authorization)
+    protected ListPipelineOffersEndpointBase(ILogger<ListPipelineOffersEndpointBase> logger, IPipelineOfferService offers, IUserConfigurationProvider users, IAuthorizationService authorization)
     {
         EndpointLogger = logger;
         _offers = offers;
-        _people = new PersonNames(users, authorization, logger);
+        _people = new PersonNames(users, authorization, logger.ForOwner<PersonNames>());
     }
 
     /// <summary>Gets the logger.</summary>
@@ -56,20 +57,20 @@ public abstract class ListPipelineOffersEndpointBase : Endpoint<PipelineOffersRe
     public override async Task HandleAsync(PipelineOffersRequest req, CancellationToken ct)
     {
         var listed = await _offers.List(req.PipelineId, ct).ConfigureAwait(false);
-        if (listed.IsFailure || listed.Value is null)
+        if (!listed.HasSucceeded(out var listedValue) || listedValue is null)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(listed, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var people = await _people.Read([.. listed.Value.Select(offer => offer.PersonId).OfType<Guid>()], User, ct).ConfigureAwait(false);
-        if (people.IsFailure || people.Value is not { } names)
+        var people = await _people.Read([.. listedValue.Select(offer => offer.PersonId).OfType<Guid>()], User, ct).ConfigureAwait(false);
+        if (!people.HasSucceeded(out var peopleValue) || peopleValue is not { } names)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(people, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync([.. listed.Value.Select(offer => WithName(offer, names))], ct).ConfigureAwait(false);
+        await Send.OkAsync([.. listedValue.Select(offer => WithName(offer, names))], ct).ConfigureAwait(false);
     }
 
     private static PipelineOffer WithName(PipelineOffer offer, PersonNameLookup names)

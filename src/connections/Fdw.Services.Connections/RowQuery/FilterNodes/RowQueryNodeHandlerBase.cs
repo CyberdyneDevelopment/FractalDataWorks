@@ -20,10 +20,14 @@ public abstract class RowQueryNodeHandlerBase : TypeOptionBase<RowQueryNodeHandl
     }
 
     /// <inheritdoc/>
-    public abstract IGenericResult ValidateOperators(IFilterNode node, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result ValidateOperators(IFilterNode node, ILogger logger);
 
     /// <inheritdoc/>
-    public abstract IGenericResult ValidateColumns(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result ValidateColumns(
         IFilterNode node,
         IDataContainer primaryContainer,
         IReadOnlyDictionary<string, IDataContainer> joinedContainers,

@@ -54,7 +54,7 @@ internal sealed class ComponentIdentitySteps(ComponentIdentityScenario scenario)
             payload.Components.Add(new GraphComponentPayload { Id = stated, Name = name, Kind = "UnionAll" });
         }
 
-        scenario.Written = GraphPayloadReader.ReadDraft(payload, scenario.Stored.Id, [], NullLogger.Instance).Value.ShouldNotBeNull();
+        scenario.Written = GraphPayloadReader.ReadDraft(payload, scenario.Stored.Id, [], NullLogger.Instance).ShouldHaveSucceeded().ShouldNotBeNull();
         GraphComponentIdentity.Keep(scenario.Stored, scenario.Written);
     }
 
@@ -78,18 +78,18 @@ internal sealed class ComponentIdentitySteps(ComponentIdentityScenario scenario)
             NullLogger<PipelineServiceConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>().Object, Store, "pipe", "Pipeline",
             new UnavailablePlacement(), new Mock<IDescriptionWriter>().Object, new Mock<IDescriptionReader>().Object,
             new Mock<Fdw.Services.Descriptions.IDescriptionQueries>().Object,
-            [new ComponentEvaluationRelease(new EvaluationSubjectRelease(Store))], new Fdw.Services.Configuration.UnavailableAppLinks());
+            [new ComponentEvaluationRelease(new EvaluationSubjectRelease(Store))], new Fdw.Services.Configuration.UnavailableAppLinks(), new Mock<Fdw.Services.Pipelines.IPipelineChangeRight>(MockBehavior.Strict).Object, Mock.Of<Fdw.Services.Configuration.IRunContentSaveGate>(gate => gate.Admits(It.IsAny<Fdw.Services.Configuration.RunContentChange>(), It.IsAny<System.Threading.CancellationToken>()) == System.Threading.Tasks.Task.FromResult(Fdw.Results.Result.Succeeded())));
 
     [Then("it asks to hear of removed pipeline components")]
     public void ThenItAsksToHearOfComponents() =>
         scenario.Domain.ShouldNotBeNull().ObservedChildTypes.ShouldBe([typeof(PipelineComponentConfiguration)]);
 
     [Given("a unit of work over a store that holds component evaluations")]
-    public Task GivenAUnit() => Begin(GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], null)));
+    public Task GivenAUnit() => Begin(Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult([], null)));
 
     [Given("a unit of work over a store that refuses the write")]
     public Task GivenARefusingUnit() =>
-        Begin(GenericResult<ConfigurationWriteResult>.Failure(RunEvaluationLog.ReportFailed(NullLogger.Instance, "the store", "it refused")));
+        Begin(Failure.From(RunEvaluationLog<ComponentIdentitySteps>.ReportFailed(NullLogger<ComponentIdentitySteps>.Instance, "the store", "it refused")));
 
     [When("the domain is told that two components were removed")]
     public async Task WhenComponentsAreRemoved() =>
@@ -118,7 +118,7 @@ internal sealed class ComponentIdentitySteps(ComponentIdentityScenario scenario)
         scenario.Written.ShouldNotBeNull().Components.Single(component => string.Equals(component.Name, name, StringComparison.Ordinal)).Id;
 
     // A unit over a store that declares the component evaluations; every write is noted and answered as stated.
-    private async Task Begin(IGenericResult<ConfigurationWriteResult> answer)
+    private async Task Begin(Result<ConfigurationWriteResult> answer)
     {
         var transaction = new Mock<IDataGatewayTransaction>();
         transaction
@@ -127,18 +127,18 @@ internal sealed class ComponentIdentitySteps(ComponentIdentityScenario scenario)
             .ReturnsAsync(answer);
 
         var path = new Mock<IDataNodePath>();
-        path.Setup(p => p.Container("PipelineComponentEvaluation")).Returns(GenericResult<IDataContainer>.Success(new Mock<IDataContainer>().Object));
+        path.Setup(p => p.Container("PipelineComponentEvaluation")).Returns(Result<IDataContainer>.Succeeded(new Mock<IDataContainer>().Object));
         var store = new Mock<IDataStore>();
         store.SetupGet(s => s.Name).Returns(Store);
-        store.Setup(s => s.Path("pipe")).Returns(GenericResult<IDataNodePath>.Success(path.Object));
+        store.Setup(s => s.Path("pipe")).Returns(Result<IDataNodePath>.Succeeded(path.Object));
 
         var gateway = new Mock<IConfigurationGateway>();
         gateway.SetupGet(g => g.DataStores).Returns(new List<IDataStore> { store.Object });
         gateway
             .Setup(g => g.BeginTransaction(Store, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataGatewayTransaction>.Success(transaction.Object));
+            .ReturnsAsync(Result<IDataGatewayTransaction>.Succeeded(transaction.Object));
 
-        var begun = await ConfigurationWriteScope.Begin(gateway.Object, Store, NullLogger.Instance, TestContext.Current.CancellationToken);
-        scenario.Unit = begun.Value.ShouldNotBeNull();
+        var begun = await ConfigurationWriteScope.Begin(gateway.Object, Store, NullLogger<ComponentIdentitySteps>.Instance, TestContext.Current.CancellationToken);
+        scenario.Unit = begun.ShouldHaveSucceeded().ShouldNotBeNull();
     }
 }

@@ -36,7 +36,9 @@ public sealed class GitWorktreeEngine : IWorktreeEngine
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IsolatedCopy>> CreateBranch(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IsolatedCopy>> CreateBranch(
         IsolationRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -44,12 +46,11 @@ public sealed class GitWorktreeEngine : IWorktreeEngine
             request.RepoPath,
             cancellationToken,
             "branch", request.BranchName, request.BaseRef).ConfigureAwait(false);
-        if (created.IsFailure) return created.ToNewResult<IsolatedCopy>();
+        if (!created.HasSucceeded(out _)) return created.PassUp<IsolatedCopy>();
 
-        WorktreeEngineLog.BranchCreated(_logger, request.BranchName, request.BaseRef, request.RepoPath);
+        WorktreeEngineLog<GitWorktreeEngine>.BranchCreated(_logger, request.BranchName, request.BaseRef, request.RepoPath);
 
-        return GenericResult<IsolatedCopy>.Success(
-            new IsolatedCopy(
+        return Result<IsolatedCopy>.Succeeded(new IsolatedCopy(
                 request.RepoPath,
                 request.BaseRef,
                 request.BranchName,
@@ -57,26 +58,26 @@ public sealed class GitWorktreeEngine : IWorktreeEngine
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IsolatedCopy>> CreateWorktree(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IsolatedCopy>> CreateWorktree(
         IsolationRequest request,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(request.WorktreePath))
         {
-            return GenericResult<IsolatedCopy>.Failure(
-                WorktreeEngineLog.WorktreePathMissing(_logger, request.BranchName));
+            return Failure.From(WorktreeEngineLog<GitWorktreeEngine>.WorktreePathMissing(_logger, request.BranchName));
         }
 
         var added = await Git(
             request.RepoPath,
             cancellationToken,
             "worktree", "add", request.WorktreePath!, "-b", request.BranchName, request.BaseRef).ConfigureAwait(false);
-        if (added.IsFailure) return added.ToNewResult<IsolatedCopy>();
+        if (!added.HasSucceeded(out _)) return added.PassUp<IsolatedCopy>();
 
-        WorktreeEngineLog.WorktreeCreated(_logger, request.WorktreePath!, request.BranchName, request.BaseRef);
+        WorktreeEngineLog<GitWorktreeEngine>.WorktreeCreated(_logger, request.WorktreePath!, request.BranchName, request.BaseRef);
 
-        return GenericResult<IsolatedCopy>.Success(
-            new IsolatedCopy(
+        return Result<IsolatedCopy>.Succeeded(new IsolatedCopy(
                 request.RepoPath,
                 request.BaseRef,
                 request.BranchName,
@@ -87,7 +88,9 @@ public sealed class GitWorktreeEngine : IWorktreeEngine
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<string>> Commit(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<string>> Commit(
         IsolatedCopy copy,
         string message,
         CancellationToken cancellationToken = default)
@@ -97,27 +100,29 @@ public sealed class GitWorktreeEngine : IWorktreeEngine
         var path = WorkingPath(copy);
 
         var staged = await Git(path, cancellationToken, "add", "-A").ConfigureAwait(false);
-        if (staged.IsFailure) return staged.ToNewResult<string>();
+        if (!staged.HasSucceeded(out _)) return staged.PassUp<string>();
 
         var pending = await RawGit(path, cancellationToken, "diff", "--cached", "--quiet").ConfigureAwait(false);
-        if (pending.IsFailure) return pending.ToNewResult<string>();
-        if (pending.Value!.ExitCode == 0)
+        if (!pending.HasSucceeded(out var pendingValue)) return pending.PassUp<string>();
+        if (pendingValue!.ExitCode == 0)
         {
-            return GenericResult<string>.Failure(WorktreeEngineLog.NothingToCommit(_logger, path));
+            return Failure.From(WorktreeEngineLog<GitWorktreeEngine>.NothingToCommit(_logger, path));
         }
 
         var committed = await Git(path, cancellationToken, "commit", "-m", message).ConfigureAwait(false);
-        if (committed.IsFailure) return committed.ToNewResult<string>();
+        if (!committed.HasSucceeded(out _)) return committed.PassUp<string>();
 
         var sha = await Git(path, cancellationToken, "rev-parse", "HEAD").ConfigureAwait(false);
-        if (sha.IsFailure) return sha.ToNewResult<string>();
+        if (!sha.HasSucceeded(out var shaValue)) return sha.PassUp<string>();
 
-        WorktreeEngineLog.Committed(_logger, sha.Value!.StandardOutput, path);
-        return GenericResult<string>.Success(sha.Value!.StandardOutput);
+        WorktreeEngineLog<GitWorktreeEngine>.Committed(_logger, shaValue!.StandardOutput, path);
+        return Result<string>.Succeeded(shaValue!.StandardOutput);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<string>> Push(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<string>> Push(
         IsolatedCopy copy,
         string remote,
         CancellationToken cancellationToken = default)
@@ -128,14 +133,16 @@ public sealed class GitWorktreeEngine : IWorktreeEngine
             WorkingPath(copy),
             cancellationToken,
             "push", "-u", remote, copy.BranchName).ConfigureAwait(false);
-        if (pushed.IsFailure) return pushed.ToNewResult<string>();
+        if (!pushed.HasSucceeded(out _)) return pushed.PassUp<string>();
 
-        WorktreeEngineLog.Pushed(_logger, copy.BranchName, remote);
-        return GenericResult<string>.Success(copy.BranchName);
+        WorktreeEngineLog<GitWorktreeEngine>.Pushed(_logger, copy.BranchName, remote);
+        return Result<string>.Succeeded(copy.BranchName);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<string>> Merge(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<string>> Merge(
         string repoPath,
         string sourceBranch,
         string targetBranch,
@@ -146,37 +153,38 @@ public sealed class GitWorktreeEngine : IWorktreeEngine
         if (string.IsNullOrWhiteSpace(targetBranch)) throw new ArgumentException("Target branch is required.", nameof(targetBranch));
 
         var checkedOut = await Git(repoPath, cancellationToken, "checkout", targetBranch).ConfigureAwait(false);
-        if (checkedOut.IsFailure) return checkedOut.ToNewResult<string>();
+        if (!checkedOut.HasSucceeded(out _)) return checkedOut.PassUp<string>();
 
         var merged = await Git(repoPath, cancellationToken, "merge", sourceBranch, "--no-edit").ConfigureAwait(false);
-        if (merged.IsFailure) return merged.ToNewResult<string>();
+        if (!merged.HasSucceeded(out _)) return merged.PassUp<string>();
 
         var sha = await Git(repoPath, cancellationToken, "rev-parse", "HEAD").ConfigureAwait(false);
-        if (sha.IsFailure) return sha.ToNewResult<string>();
+        if (!sha.HasSucceeded(out var shaValue)) return sha.PassUp<string>();
 
-        WorktreeEngineLog.Merged(_logger, sourceBranch, targetBranch, repoPath);
-        return GenericResult<string>.Success(sha.Value!.StandardOutput);
+        WorktreeEngineLog<GitWorktreeEngine>.Merged(_logger, sourceBranch, targetBranch, repoPath);
+        return Result<string>.Succeeded(shaValue!.StandardOutput);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<bool>> Remove(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<bool>> Remove(
         IsolatedCopy copy,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(copy.WorktreePath))
         {
-            return GenericResult<bool>.Failure(
-                WorktreeEngineLog.NotAWorktree(_logger, copy.BranchName));
+            return Failure.From(WorktreeEngineLog<GitWorktreeEngine>.NotAWorktree(_logger, copy.BranchName));
         }
 
         var removed = await Git(
             copy.RepoPath,
             cancellationToken,
             "worktree", "remove", copy.WorktreePath!).ConfigureAwait(false);
-        if (removed.IsFailure) return removed.ToNewResult<bool>();
+        if (!removed.HasSucceeded(out _)) return removed.PassUp<bool>();
 
-        WorktreeEngineLog.WorktreeRemoved(_logger, copy.WorktreePath!);
-        return GenericResult<bool>.Success(true);
+        WorktreeEngineLog<GitWorktreeEngine>.WorktreeRemoved(_logger, copy.WorktreePath!);
+        return Result<bool>.Succeeded(true);
     }
 
     private const string WorktreeIsolationName = "Worktree";
@@ -185,28 +193,31 @@ public sealed class GitWorktreeEngine : IWorktreeEngine
     private static string WorkingPath(IsolatedCopy copy)
         => string.IsNullOrWhiteSpace(copy.WorktreePath) ? copy.RepoPath : copy.WorktreePath!;
 
-    private async Task<IGenericResult<GitCommandResult>> Git(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<GitCommandResult>> Git(
         string workingDirectory,
         CancellationToken cancellationToken,
         params string[] arguments)
     {
         var result = await RawGit(workingDirectory, cancellationToken, arguments).ConfigureAwait(false);
-        if (result.IsFailure) return result;
+        if (!result.HasSucceeded(out var resultValue)) return result;
 
-        if (!result.Value!.IsSuccess)
+        if (!resultValue!.IsSuccess)
         {
-            return GenericResult<GitCommandResult>.Failure(
-                WorktreeEngineLog.GitFailed(
+            return Failure.From(WorktreeEngineLog<GitWorktreeEngine>.GitFailed(
                     _logger,
                     string.Join(" ", arguments),
-                    result.Value!.ExitCode,
-                    result.Value!.StandardError));
+                    resultValue!.ExitCode,
+                    resultValue!.StandardError));
         }
 
         return result;
     }
 
-    private Task<IGenericResult<GitCommandResult>> RawGit(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result<GitCommandResult>> RawGit(
         string workingDirectory,
         CancellationToken cancellationToken,
         params string[] arguments)

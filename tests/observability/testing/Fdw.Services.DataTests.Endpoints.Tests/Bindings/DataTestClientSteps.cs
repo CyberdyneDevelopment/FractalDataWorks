@@ -27,7 +27,7 @@ internal sealed class DataTestClientSteps : IDisposable
     private readonly Host _host = new();
     private readonly HttpClient _http;
     private readonly DataTestApiClient _client;
-    private IGenericResult? _result;
+    private Result? _result;
     private DataTestRunResponse? _read;
 
     public DataTestClientSteps()
@@ -71,17 +71,17 @@ internal sealed class DataTestClientSteps : IDisposable
 
     [When("the client is asked to save a suite")]
     public async Task ASuiteIsSaved()
-        => _result = await _client.SaveSuite(new SaveDataTestSuiteRequest { Name = "orders", Owner = "dana", Language = "en", FeatureText = "Feature: x" }, Ct);
+        => _result = (await _client.SaveSuite(new SaveDataTestSuiteRequest { Name = "orders", Owner = "dana", Language = "en", FeatureText = "Feature: x" }, Ct)).WithoutValue();
 
     [When("the client is asked to submit a run")]
-    public async Task ARunIsSubmitted() => _result = await _client.SubmitRun("orders", Ct);
+    public async Task ARunIsSubmitted() => _result = (await _client.SubmitRun("orders", Ct)).WithoutValue();
 
     [When("the client is asked to read a run")]
     public async Task ARunIsRead()
     {
         var read = await _client.GetRun(_runId, Ct);
-        _result = read;
-        _read = read.IsSuccess ? read.Value : null;
+        _result = read.WithoutValue();
+        _read = read.HasSucceeded(out var readValue) ? readValue : null;
     }
 
     [When("the client is asked to cancel a run")]

@@ -26,7 +26,7 @@ public sealed class DataflowClientType : ApiClientTypeBase<DataflowApiClient>
         Configuration(builder =>
         {
             builder.Services.AddApiHttpClient(Name);
-                    return GenericResult<IHostApplicationBuilder>.Success(builder);
+                    return Result<IHostApplicationBuilder>.Succeeded(builder);
 });
 
         Registration((builder, loggerFactory) =>
@@ -36,7 +36,7 @@ public sealed class DataflowClientType : ApiClientTypeBase<DataflowApiClient>
                 var logger = sp.GetService<ILogger<DataflowApiClient>>() ?? NullLogger<DataflowApiClient>.Instance;
                 return new DataflowApiClient(sp.GetRequiredService<IHttpClientFactory>().CreateClient(Name), logger);
             });
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
  }
 

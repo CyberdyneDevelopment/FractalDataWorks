@@ -30,10 +30,12 @@ public static class LinkHeader
         var position = 0;
         while (position < header.Length)
         {
-            var open = header.IndexOf('<', position);
-            if (open < 0) return null;
-            var close = header.IndexOf('>', open + 1);
-            if (close < 0) return null;
+            var openAt = header.AsSpan(position).IndexOf('<');
+            if (openAt < 0) return null;
+            var open = position + openAt;
+            var closeAt = header.AsSpan(open + 1).IndexOf('>');
+            if (closeAt < 0) return null;
+            var close = open + 1 + closeAt;
 
             var target = header.Substring(open + 1, close - open - 1).Trim();
             var end = ParametersEnd(header, close + 1);

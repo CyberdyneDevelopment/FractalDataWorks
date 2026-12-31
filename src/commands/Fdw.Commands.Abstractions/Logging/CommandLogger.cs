@@ -8,8 +8,9 @@ namespace Fdw.Commands.Abstractions.Logging;
 /// <summary>
 /// Static logger class for command operations.
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("ABSTRACTIONS")]
-public static partial class CommandLogger
+public static partial class CommandLogger<T>
 {
     /// <summary>
     /// Logs the start of command execution.
@@ -23,7 +24,7 @@ public static partial class CommandLogger
         Level = LogLevel.Debug,
         Message = "Executing command {commandType} with ID {commandId}")]
     public static partial IGenericMessage CommandExecutionStarted(
-        ILogger logger,
+        ILogger<T> logger,
         string commandType,
         Guid commandId);
 
@@ -39,7 +40,7 @@ public static partial class CommandLogger
         Level = LogLevel.Information,
         Message = "Command {commandType} completed successfully in {elapsedMs}ms")]
     public static partial IGenericMessage CommandExecutionCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         string commandType,
         long elapsedMs);
 
@@ -56,7 +57,7 @@ public static partial class CommandLogger
         Level = LogLevel.Error,
         Message = "Command {commandType} failed: {errorMessage}")]
     public static partial IGenericMessage CommandExecutionFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         string commandType,
         string errorMessage);
@@ -72,7 +73,7 @@ public static partial class CommandLogger
         Level = LogLevel.Debug,
         Message = "Validating command {commandType}")]
     public static partial IGenericMessage CommandValidationStarted(
-        ILogger logger,
+        ILogger<T> logger,
         string commandType);
 
     /// <summary>
@@ -87,7 +88,7 @@ public static partial class CommandLogger
         Level = LogLevel.Warning,
         Message = "Command validation failed for {commandType}: {validationError}")]
     public static partial IGenericMessage CommandValidationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string commandType,
         string validationError);
 
@@ -103,7 +104,7 @@ public static partial class CommandLogger
         Level = LogLevel.Debug,
         Message = "Translating command from {sourceFormat} to {targetFormat}")]
     public static partial IGenericMessage TranslationStarted(
-        ILogger logger,
+        ILogger<T> logger,
         string sourceFormat,
         string targetFormat);
 
@@ -120,7 +121,7 @@ public static partial class CommandLogger
         Level = LogLevel.Debug,
         Message = "Translation completed from {sourceFormat} to {targetFormat} in {elapsedMs}ms")]
     public static partial IGenericMessage TranslationCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         string sourceFormat,
         string targetFormat,
         long elapsedMs);
@@ -138,7 +139,7 @@ public static partial class CommandLogger
         Level = LogLevel.Warning,
         Message = "Translation failed from {sourceFormat} to {targetFormat}: {reason}")]
     public static partial IGenericMessage TranslationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string sourceFormat,
         string targetFormat,
         string reason);
@@ -156,7 +157,7 @@ public static partial class CommandLogger
         Level = LogLevel.Debug,
         Message = "Selected translator {translatorType} for {sourceFormat} to {targetFormat}")]
     public static partial IGenericMessage TranslatorSelected(
-        ILogger logger,
+        ILogger<T> logger,
         string translatorType,
         string sourceFormat,
         string targetFormat);
@@ -173,7 +174,7 @@ public static partial class CommandLogger
         Level = LogLevel.Warning,
         Message = "No translator found for {sourceFormat} to {targetFormat}")]
     public static partial IGenericMessage TranslatorNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         string sourceFormat,
         string targetFormat);
 
@@ -189,7 +190,7 @@ public static partial class CommandLogger
         Level = LogLevel.Information,
         Message = "Starting bulk command processing with {itemCount} items in batches of {batchSize}")]
     public static partial IGenericMessage BulkProcessingStarted(
-        ILogger logger,
+        ILogger<T> logger,
         int itemCount,
         int batchSize);
 
@@ -207,7 +208,7 @@ public static partial class CommandLogger
         Level = LogLevel.Debug,
         Message = "Completed batch {batchNumber} of {totalBatches} ({processedCount}/{totalCount} items)")]
     public static partial IGenericMessage BulkBatchCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         int batchNumber,
         int totalBatches,
         int processedCount,
@@ -226,7 +227,7 @@ public static partial class CommandLogger
         Level = LogLevel.Information,
         Message = "Bulk command processing completed: {successCount} succeeded, {failureCount} failed in {elapsedMs}ms")]
     public static partial IGenericMessage BulkProcessingCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         int successCount,
         int failureCount,
         long elapsedMs);
@@ -244,7 +245,7 @@ public static partial class CommandLogger
         Level = LogLevel.Debug,
         Message = "Caching command result for {commandType} with key {cacheKey} for {durationSeconds}s")]
     public static partial IGenericMessage CommandCached(
-        ILogger logger,
+        ILogger<T> logger,
         string commandType,
         string cacheKey,
         int durationSeconds);
@@ -261,7 +262,7 @@ public static partial class CommandLogger
         Level = LogLevel.Debug,
         Message = "Cache hit for command {commandType} with key {cacheKey}")]
     public static partial IGenericMessage CacheHit(
-        ILogger logger,
+        ILogger<T> logger,
         string commandType,
         string cacheKey);
 
@@ -277,7 +278,7 @@ public static partial class CommandLogger
         Level = LogLevel.Debug,
         Message = "Cache miss for command {commandType} with key {cacheKey}")]
     public static partial IGenericMessage CacheMiss(
-        ILogger logger,
+        ILogger<T> logger,
         string commandType,
         string cacheKey);
 }

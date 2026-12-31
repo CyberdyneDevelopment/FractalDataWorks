@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Data.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Microsoft.Extensions.Logging;
 
@@ -34,7 +35,7 @@ public class PrivilegedReadsLoggingTests
     private static IQueryCommand Query(bool includePrivileged)
     {
         var query = new Mock<IQueryCommand>();
-        query.SetupGet(q => q.IncludePrivileged).Returns(includePrivileged);
+        query.SetupGet(q => q.ReturnedDatumTypes).Returns(includePrivileged ? Fdw.Schema.DatumTypes.DefaultsAnd(Fdw.Schema.DatumTypes.Privileged) : []);
         return query.Object;
     }
 
@@ -47,14 +48,19 @@ public class PrivilegedReadsLoggingTests
         return caller.Object;
     }
 
-    private static IContainerSchema Schema() => new Mock<IContainerSchema>().Object;
+    private static IDataContainer Orders()
+    {
+        var container = new Mock<IDataContainer>();
+        container.SetupGet(c => c.Name).Returns(Container);
+        return container.Object;
+    }
 
     [Fact]
     public void ARefusedReadWithNoCallerWritesItsLineAsAWarning()
     {
         var log = new Recorded();
 
-        var refusal = PrivilegedReads.Refusal(Query(true), Container, Schema(), null, Permission, log);
+        var refusal = PrivilegedReads.Refusal(Query(true), Orders(), new ContainerReader(null, null, Permission), log.ForOwner<PrivilegedReadsLoggingTests>());
 
         refusal.ShouldNotBeNull();
         var line = log.Lines.ShouldHaveSingleItem();
@@ -68,7 +74,7 @@ public class PrivilegedReadsLoggingTests
     {
         var log = new Recorded();
 
-        var refusal = PrivilegedReads.Refusal(Query(true), Container, Schema(), Caller(false, "orders:read"), Permission, log);
+        var refusal = PrivilegedReads.Refusal(Query(true), Orders(), new ContainerReader(Caller(false, "orders:read"), null, Permission), log.ForOwner<PrivilegedReadsLoggingTests>());
 
         refusal.ShouldNotBeNull();
         var line = log.Lines.ShouldHaveSingleItem();
@@ -86,7 +92,7 @@ public class PrivilegedReadsLoggingTests
     {
         var log = new Recorded();
 
-        var refusal = PrivilegedReads.Refusal(Query(true), Container, Schema(), Caller(false, Permission), configured, log);
+        var refusal = PrivilegedReads.Refusal(Query(true), Orders(), new ContainerReader(Caller(false, Permission), null, configured), log.ForOwner<PrivilegedReadsLoggingTests>());
 
         refusal.ShouldNotBeNull();
         var line = log.Lines.ShouldHaveSingleItem();
@@ -100,10 +106,10 @@ public class PrivilegedReadsLoggingTests
     {
         var log = new Recorded();
 
-        PrivilegedReads.Refusal(Query(true), Container, Schema(), Caller(false, Permission), Permission, log).ShouldBeNull();
-        PrivilegedReads.Refusal(Query(true), Container, Schema(), Caller(false, "tenants:*"), Permission, log).ShouldBeNull();
-        PrivilegedReads.Refusal(Query(true), Container, Schema(), Caller(true), null, log).ShouldBeNull();
-        PrivilegedReads.Refusal(Query(false), Container, Schema(), null, null, log).ShouldBeNull();
+        PrivilegedReads.Refusal(Query(true), Orders(), new ContainerReader(Caller(false, Permission), null, Permission), log.ForOwner<PrivilegedReadsLoggingTests>()).ShouldBeNull();
+        PrivilegedReads.Refusal(Query(true), Orders(), new ContainerReader(Caller(false, "tenants:*"), null, Permission), log.ForOwner<PrivilegedReadsLoggingTests>()).ShouldBeNull();
+        PrivilegedReads.Refusal(Query(true), Orders(), new ContainerReader(Caller(true), null, null), log.ForOwner<PrivilegedReadsLoggingTests>()).ShouldBeNull();
+        PrivilegedReads.Refusal(Query(false), Orders(), new ContainerReader(null, null, null), log.ForOwner<PrivilegedReadsLoggingTests>()).ShouldBeNull();
 
         log.Lines.ShouldBeEmpty(string.Join("; ", log.Lines.Select(line => line.Text)));
     }

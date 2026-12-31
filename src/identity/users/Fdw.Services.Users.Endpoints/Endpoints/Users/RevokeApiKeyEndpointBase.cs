@@ -22,11 +22,11 @@ namespace Fdw.Services.Users.Endpoints;
 public abstract class RevokeApiKeyEndpointBase : Endpoint<RevokeApiKeyRequest>
 {
     private readonly IUserConfigurationProvider _userProvider;
-    private readonly ILogger _logger;
+    private readonly ILogger<RevokeApiKeyEndpointBase> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="RevokeApiKeyEndpointBase"/> class.</summary>
     protected RevokeApiKeyEndpointBase(
-        ILogger logger,
+        ILogger<RevokeApiKeyEndpointBase> logger,
         IUserConfigurationProvider userProvider)
     {
         _logger = logger;
@@ -63,31 +63,31 @@ public abstract class RevokeApiKeyEndpointBase : Endpoint<RevokeApiKeyRequest>
         var userResult = await UserRouteTarget
             .Resolve(_userProvider, User, req.IdOrName, _logger, ct).ConfigureAwait(false);
 
-        if (userResult.IsFailure)
+        if (!userResult.HasSucceeded(out var userResultValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(userResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (userResult.Value is null)
+        if (userResultValue is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.RevokeApiKeyUserNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<RevokeApiKeyEndpointBase>.RevokeApiKeyUserNotFound(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var user = userResult.Value;
+        var user = userResultValue;
 
         if (!AccountAuthority.ManagesKeys(User, user, Resolve<ISystemRoleConfiguration>()))
         {
-            UserEndpointLog.ApiKeyOperationNotPermitted(_logger, req.IdOrName);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.RevokeApiKeyForbidden(_logger)), HttpContext)).ConfigureAwait(false);
+            UserEndpointLog<RevokeApiKeyEndpointBase>.ApiKeyOperationNotPermitted(_logger, req.IdOrName);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<RevokeApiKeyEndpointBase>.RevokeApiKeyForbidden(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var kind = ApiKeyKinds.ByNameInAnyCase(req.Kind);
         if (ReferenceEquals(kind, ApiKeyKinds.NotFound))
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.RevokeApiKeyApiKeyKindMustBe(_logger, ApiKeyIssuance.KindNames())), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<RevokeApiKeyEndpointBase>.RevokeApiKeyApiKeyKindMustBe(_logger, ApiKeyIssuance.KindNames())), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -95,11 +95,11 @@ public abstract class RevokeApiKeyEndpointBase : Endpoint<RevokeApiKeyRequest>
 
         if (!result.IsSuccess)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Caused(result, UserEndpointLog.RevokeApiKeyTheKeyCouldNotBe(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(result.Caused(UserEndpointLog<RevokeApiKeyEndpointBase>.RevokeApiKeyTheKeyCouldNotBe(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        UserEndpointLog.ApiKeyRevoked(_logger, kind.Name, req.IdOrName);
+        UserEndpointLog<RevokeApiKeyEndpointBase>.ApiKeyRevoked(_logger, kind.Name, req.IdOrName);
         await Send.NoContentAsync(ct).ConfigureAwait(false);
     }
 }

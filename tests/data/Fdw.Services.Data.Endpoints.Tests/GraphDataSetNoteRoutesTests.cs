@@ -43,9 +43,9 @@ public sealed class GraphDataSetNoteRoutesTests
     {
         var provider = new Mock<IDataSetConfigurationProvider>();
         provider.Setup(p => p.Get("GasPrices", It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(graph));
+            .ReturnsAsync(Result<IDataSetImplementationConfiguration>.Succeeded(graph));
         provider.Setup(p => p.Update(It.IsAny<GraphDataSetConfiguration>(), "DataSet", "Graph", "GasPrices", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         return provider;
     }
 
@@ -64,10 +64,10 @@ public sealed class GraphDataSetNoteRoutesTests
         var provider = Providing(graph);
         var stamp = By(Ann);
 
-        var added = await GraphDataSetEdits.AddNote(provider.Object, new AddGraphFieldNoteRequest { Name = "GasPrices", Field = "Amount", Kind = "Reply", Body = "Spot" }, stamp, NullLogger.Instance, Ct);
+        var added = await GraphDataSetEdits.AddNote(provider.Object, new AddGraphFieldNoteRequest { Name = "GasPrices", Field = "Amount", Kind = "Reply", Body = "Spot" }, stamp, NullLogger<GraphDataSetNoteRoutesTests>.Instance, Ct);
 
-        added.IsSuccess.ShouldBeTrue();
-        var note = added.Value.ShouldNotBeNull();
+        added.HasSucceeded(out var addedValue).ShouldBeTrue();
+        var note = addedValue.ShouldNotBeNull();
         note.Id.ShouldNotBeNull().ShouldNotBe(Guid.Empty);
         note.AuthorUserId.ShouldBe(Ann);
         note.CreatedAt.ShouldBe(stamp.Now);
@@ -85,7 +85,7 @@ public sealed class GraphDataSetNoteRoutesTests
     {
         var provider = Providing(Stored());
 
-        var added = await GraphDataSetEdits.AddNote(provider.Object, new AddGraphFieldNoteRequest { Name = "GasPrices", Field = "Nope", Kind = "Question", Body = "?" }, By(Ann), NullLogger.Instance, Ct);
+        var added = await GraphDataSetEdits.AddNote(provider.Object, new AddGraphFieldNoteRequest { Name = "GasPrices", Field = "Nope", Kind = "Question", Body = "?" }, By(Ann), NullLogger<GraphDataSetNoteRoutesTests>.Instance, Ct);
 
         added.IsFailure.ShouldBeTrue();
         added.Code.ShouldBeOfType<GraphDataSetFieldNotFoundCode>();
@@ -97,7 +97,7 @@ public sealed class GraphDataSetNoteRoutesTests
     {
         var provider = Providing(Stored());
 
-        var added = await GraphDataSetEdits.AddNote(provider.Object, new AddGraphFieldNoteRequest { Name = "GasPrices", Field = "Amount", Kind = "Question", Body = "?" }, By(null), NullLogger.Instance, Ct);
+        var added = await GraphDataSetEdits.AddNote(provider.Object, new AddGraphFieldNoteRequest { Name = "GasPrices", Field = "Amount", Kind = "Question", Body = "?" }, By(null), NullLogger<GraphDataSetNoteRoutesTests>.Instance, Ct);
 
         added.IsFailure.ShouldBeTrue();
         added.Code.ShouldBeOfType<GraphDataSetAuthorUnresolvedCode>();
@@ -109,9 +109,9 @@ public sealed class GraphDataSetNoteRoutesTests
     {
         var provider = new Mock<IDataSetConfigurationProvider>();
         provider.Setup(p => p.Get("GasPrices", It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(new SimpleDataSetConfiguration { Name = "GasPrices", Implementation = "Simple" }));
+            .ReturnsAsync(Result<IDataSetImplementationConfiguration>.Succeeded(new SimpleDataSetConfiguration { Name = "GasPrices", Implementation = "Simple" }));
 
-        var added = await GraphDataSetEdits.AddNote(provider.Object, new AddGraphFieldNoteRequest { Name = "GasPrices", Field = "Amount", Kind = "Question", Body = "?" }, By(Ann), NullLogger.Instance, Ct);
+        var added = await GraphDataSetEdits.AddNote(provider.Object, new AddGraphFieldNoteRequest { Name = "GasPrices", Field = "Amount", Kind = "Question", Body = "?" }, By(Ann), NullLogger<GraphDataSetNoteRoutesTests>.Instance, Ct);
 
         added.Code.ShouldBeOfType<GraphDataSetNotGraphCode>();
     }
@@ -123,10 +123,10 @@ public sealed class GraphDataSetNoteRoutesTests
         var provider = Providing(graph);
         var stamp = By(Ann);
 
-        var answered = await GraphDataSetEdits.AnswerNote(provider.Object, new GraphFieldNoteRouteRequest { Name = "GasPrices", Field = "Amount", NoteId = BobsNote }, stamp, NullLogger.Instance, Ct);
+        var answered = await GraphDataSetEdits.AnswerNote(provider.Object, new GraphFieldNoteRouteRequest { Name = "GasPrices", Field = "Amount", NoteId = BobsNote }, stamp, NullLogger<GraphDataSetNoteRoutesTests>.Instance, Ct);
 
-        answered.IsSuccess.ShouldBeTrue();
-        var note = answered.Value.ShouldNotBeNull();
+        answered.HasSucceeded(out var answeredValue).ShouldBeTrue();
+        var note = answeredValue.ShouldNotBeNull();
         note.IsAnswered.ShouldBeTrue();
         note.AnsweredByUserId.ShouldBe(Ann);
         note.AnsweredAt.ShouldBe(stamp.Now);
@@ -145,9 +145,9 @@ public sealed class GraphDataSetNoteRoutesTests
         first.AnsweredAt = Earlier;
         var provider = Providing(graph);
 
-        var answered = await GraphDataSetEdits.AnswerNote(provider.Object, new GraphFieldNoteRouteRequest { Name = "GasPrices", Field = "Amount", NoteId = BobsNote }, By(Ann), NullLogger.Instance, Ct);
+        var answered = await GraphDataSetEdits.AnswerNote(provider.Object, new GraphFieldNoteRouteRequest { Name = "GasPrices", Field = "Amount", NoteId = BobsNote }, By(Ann), NullLogger<GraphDataSetNoteRoutesTests>.Instance, Ct);
 
-        var note = answered.Value.ShouldNotBeNull();
+        var note = answered.ShouldHaveSucceeded().ShouldNotBeNull();
         note.AnsweredByUserId.ShouldBe(Bob);
         note.AnsweredAt.ShouldBe(Earlier);
         SavedNever(provider);
@@ -161,7 +161,7 @@ public sealed class GraphDataSetNoteRoutesTests
         graph.GraphFields.Single().Notes.Add(reply);
         var provider = Providing(graph);
 
-        var answered = await GraphDataSetEdits.AnswerNote(provider.Object, new GraphFieldNoteRouteRequest { Name = "GasPrices", Field = "Amount", NoteId = reply.Id }, By(Ann), NullLogger.Instance, Ct);
+        var answered = await GraphDataSetEdits.AnswerNote(provider.Object, new GraphFieldNoteRouteRequest { Name = "GasPrices", Field = "Amount", NoteId = reply.Id }, By(Ann), NullLogger<GraphDataSetNoteRoutesTests>.Instance, Ct);
 
         answered.IsFailure.ShouldBeTrue();
         answered.Code.ShouldBeOfType<GraphDataSetNoteCannotBeAnsweredCode>();
@@ -173,8 +173,8 @@ public sealed class GraphDataSetNoteRoutesTests
     {
         var provider = Providing(Stored());
 
-        var answered = await GraphDataSetEdits.AnswerNote(provider.Object, new GraphFieldNoteRouteRequest { Name = "GasPrices", Field = "Amount", NoteId = Guid.CreateVersion7() }, By(Ann), NullLogger.Instance, Ct);
-        var removed = await GraphDataSetEdits.RemoveNote(provider.Object, new GraphFieldNoteRouteRequest { Name = "GasPrices", Field = "Amount", NoteId = Guid.CreateVersion7() }, NullLogger.Instance, Ct);
+        var answered = await GraphDataSetEdits.AnswerNote(provider.Object, new GraphFieldNoteRouteRequest { Name = "GasPrices", Field = "Amount", NoteId = Guid.CreateVersion7() }, By(Ann), NullLogger<GraphDataSetNoteRoutesTests>.Instance, Ct);
+        var removed = await GraphDataSetEdits.RemoveNote(provider.Object, new GraphFieldNoteRouteRequest { Name = "GasPrices", Field = "Amount", NoteId = Guid.CreateVersion7() }, NullLogger<GraphDataSetNoteRoutesTests>.Instance, Ct);
 
         answered.Code.ShouldBeOfType<GraphDataSetNoteNotFoundCode>();
         removed.Code.ShouldBeOfType<GraphDataSetNoteNotFoundCode>();
@@ -189,7 +189,7 @@ public sealed class GraphDataSetNoteRoutesTests
         graph.GraphFields.Single().Notes.Add(other);
         var provider = Providing(graph);
 
-        var removed = await GraphDataSetEdits.RemoveNote(provider.Object, new GraphFieldNoteRouteRequest { Name = "GasPrices", Field = "Amount", NoteId = BobsNote }, NullLogger.Instance, Ct);
+        var removed = await GraphDataSetEdits.RemoveNote(provider.Object, new GraphFieldNoteRouteRequest { Name = "GasPrices", Field = "Amount", NoteId = BobsNote }, NullLogger<GraphDataSetNoteRoutesTests>.Instance, Ct);
 
         removed.IsSuccess.ShouldBeTrue();
         graph.GraphFields.Single().Notes.Select(n => n.Id).ShouldBe([other.Id]);
@@ -204,10 +204,10 @@ public sealed class GraphDataSetNoteRoutesTests
         var provider = Providing(graph);
         var stamp = By(Ann);
 
-        var added = await GraphDataSetEdits.AddIntendedSource(provider.Object, new AddGraphIntendedSourceRequest { Name = "GasPrices", Kind = "DataStore", DataStore = "Power" }, stamp, NullLogger.Instance, Ct);
+        var added = await GraphDataSetEdits.AddIntendedSource(provider.Object, new AddGraphIntendedSourceRequest { Name = "GasPrices", Kind = "DataStore", DataStore = "Power" }, stamp, NullLogger<GraphDataSetNoteRoutesTests>.Instance, Ct);
 
-        added.IsSuccess.ShouldBeTrue();
-        var source = added.Value.ShouldNotBeNull();
+        added.HasSucceeded(out var addedValue).ShouldBeTrue();
+        var source = addedValue.ShouldNotBeNull();
         source.Id.ShouldNotBeNull().ShouldNotBe(Guid.Empty);
         source.AuthorUserId.ShouldBe(Ann);
         source.CreatedAt.ShouldBe(stamp.Now);
@@ -223,7 +223,7 @@ public sealed class GraphDataSetNoteRoutesTests
         graph.Intents.Add(new GraphDataSetIntentConfiguration { Id = Guid.CreateVersion7(), IntentKind = "DataStore", DataStoreName = "Gas", Ordinal = 0 });
         var provider = Providing(graph);
 
-        var added = await GraphDataSetEdits.AddIntendedSource(provider.Object, new AddGraphIntendedSourceRequest { Name = "GasPrices", Kind = "DataStore", DataStore = "gas" }, By(Ann), NullLogger.Instance, Ct);
+        var added = await GraphDataSetEdits.AddIntendedSource(provider.Object, new AddGraphIntendedSourceRequest { Name = "GasPrices", Kind = "DataStore", DataStore = "gas" }, By(Ann), NullLogger<GraphDataSetNoteRoutesTests>.Instance, Ct);
 
         added.Code.ShouldBeOfType<GraphDataSetIntendedSourceDuplicateCode>();
         SavedNever(provider);
@@ -236,7 +236,7 @@ public sealed class GraphDataSetNoteRoutesTests
         graph.Components.Add(new GraphDataSetComponentConfiguration { Name = "Teams", ComponentType = "DataSetSource" });
         var provider = Providing(graph);
 
-        var added = await GraphDataSetEdits.AddIntendedSource(provider.Object, new AddGraphIntendedSourceRequest { Name = "GasPrices", Kind = "DataStore", DataStore = "Gas" }, By(Ann), NullLogger.Instance, Ct);
+        var added = await GraphDataSetEdits.AddIntendedSource(provider.Object, new AddGraphIntendedSourceRequest { Name = "GasPrices", Kind = "DataStore", DataStore = "Gas" }, By(Ann), NullLogger<GraphDataSetNoteRoutesTests>.Instance, Ct);
 
         added.Code.ShouldBeOfType<GraphDataSetIntentOnBoundGraphCode>();
         SavedNever(provider);
@@ -252,8 +252,8 @@ public sealed class GraphDataSetNoteRoutesTests
         graph.Intents.Add(power);
         var provider = Providing(graph);
 
-        var unknown = await GraphDataSetEdits.RemoveIntendedSource(provider.Object, new GraphIntendedSourceRouteRequest { Name = "GasPrices", SourceId = Guid.CreateVersion7() }, NullLogger.Instance, Ct);
-        var removed = await GraphDataSetEdits.RemoveIntendedSource(provider.Object, new GraphIntendedSourceRouteRequest { Name = "GasPrices", SourceId = gas.Id }, NullLogger.Instance, Ct);
+        var unknown = await GraphDataSetEdits.RemoveIntendedSource(provider.Object, new GraphIntendedSourceRouteRequest { Name = "GasPrices", SourceId = Guid.CreateVersion7() }, NullLogger<GraphDataSetNoteRoutesTests>.Instance, Ct);
+        var removed = await GraphDataSetEdits.RemoveIntendedSource(provider.Object, new GraphIntendedSourceRouteRequest { Name = "GasPrices", SourceId = gas.Id }, NullLogger<GraphDataSetNoteRoutesTests>.Instance, Ct);
 
         unknown.Code.ShouldBeOfType<GraphDataSetIntendedSourceNotFoundCode>();
         removed.IsSuccess.ShouldBeTrue();

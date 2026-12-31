@@ -19,7 +19,7 @@ public sealed class QueuedRunStream : IQueuedRunStream
     private readonly RunStream _direct;
     private readonly RunPieceQueues _queues;
     private readonly IRunPieceFailures? _failures;
-    private readonly ILogger _logger;
+    private readonly ILogger<QueuedRunStream> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="QueuedRunStream"/> class.</summary>
     /// <param name="direct">Writes and reads the pieces.</param>
@@ -42,14 +42,20 @@ public sealed class QueuedRunStream : IQueuedRunStream
         _failures is { } failures ? _queues.Open(executionId, closed => new RunPieceQueue(_direct, failures, settings, closed, _logger)) : null;
 
     /// <inheritdoc />
-    public Task<IGenericResult> Write(FlowRunIdentity identity, string kind, string? step, string? text, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Write(FlowRunIdentity identity, string kind, string? step, string? text, CancellationToken cancellationToken = default) =>
         Write(new RunPieceToWrite(identity, kind, step, text), cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult> WriteForPersonAlone(FlowRunIdentity identity, string kind, string? step, string? text, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> WriteForPersonAlone(FlowRunIdentity identity, string kind, string? step, string? text, CancellationToken cancellationToken = default) =>
         Write(new RunPieceToWrite(identity, kind, step, text, ForPersonAlone: true), cancellationToken);
 
-    private async Task<IGenericResult> Write(RunPieceToWrite piece, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Write(RunPieceToWrite piece, CancellationToken cancellationToken)
     {
         if (piece.Identity.PersonId is not null && _queues.Of(piece.Identity.ExecutionId) is { } queue
             && await queue.Take(piece, cancellationToken).ConfigureAwait(false) is { } taken)
@@ -61,18 +67,22 @@ public sealed class QueuedRunStream : IQueuedRunStream
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult> Settled(Guid executionId, CancellationToken cancellationToken = default) =>
-        _queues.Of(executionId) is { } queue ? queue.Settled(cancellationToken) : Task.FromResult(GenericResult.Success());
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Settled(Guid executionId, CancellationToken cancellationToken = default) =>
+        _queues.Of(executionId) is { } queue ? queue.Settled(cancellationToken) : Task.FromResult(Result.Succeeded());
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<RunStreamPiece>>> ReadAfter(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<RunStreamPiece>>> ReadAfter(
         Guid tenantId, Guid person, Guid executionId, long afterSequence, int? take, CancellationToken cancellationToken = default)
     {
         // Why a wait that failed fails the read: a run that reads what it has said would otherwise say it again.
         var settled = await Settled(executionId, cancellationToken).ConfigureAwait(false);
-        if (settled.IsFailure)
+        if (!settled.IsSuccess)
         {
-            return settled.ToNewResult<IReadOnlyList<RunStreamPiece>>();
+            return settled.PassUp<IReadOnlyList<RunStreamPiece>>();
         }
 
         return await _direct.ReadAfter(tenantId, person, executionId, afterSequence, take, cancellationToken).ConfigureAwait(false);

@@ -74,12 +74,14 @@ public abstract class DataVaultBase : IDataVault, IDisposable
     bool IPlatformService.IsAvailable => true;
 
     /// <inheritdoc />
-    Task<IGenericResult<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
-        => Task.FromResult(GenericResult<T>.Failure(DataVaultLog.GenericCommandRejected(_logger, _vaultName)));
+    [ReturnsResultCodes(90004)]
+    Task<Result<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
+        => Task.FromResult<Result<T>>(Failure.From(DataVaultLog<DataVaultBase>.GenericCommandRejected(_logger, _vaultName)));
 
     /// <inheritdoc />
-    Task<IGenericResult> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
-        => Task.FromResult<IGenericResult>(GenericResult.Failure(DataVaultLog.GenericCommandRejected(_logger, _vaultName)));
+    [ReturnsResultCodes(90004)]
+    Task<Result> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
+        => Task.FromResult<Result>(Failure.From(DataVaultLog<DataVaultBase>.GenericCommandRejected(_logger, _vaultName)));
 
     // ── Protected primitives (the ONLY surface a concrete vault uses) ──────────
 
@@ -91,8 +93,9 @@ public abstract class DataVaultBase : IDataVault, IDisposable
     /// connection is set at construction and never null; this is the (non-secret) transport — the
     /// pepper is never exposed.
     /// </summary>
-    protected IGenericResult<IDataConnection> RequireConnection()
-        => GenericResult<IDataConnection>.Success(_connection);
+    [ReturnsResultCodes]
+    protected Result<IDataConnection> RequireConnection()
+        => Result<IDataConnection>.Succeeded(_connection);
 
     /// <summary>
     /// Runs a parameterized read and returns the scalar value as <typeparamref name="T"/> (the first
@@ -103,7 +106,9 @@ public abstract class DataVaultBase : IDataVault, IDisposable
     /// <param name="sql">Parameterized SQL with named parameters only.</param>
     /// <param name="cancellationToken">Propagated cancellation token.</param>
     /// <param name="parameters">Named parameter name/value pairs bound as DB parameters.</param>
-    protected abstract Task<IGenericResult<T>> Query<T>(string sql, CancellationToken cancellationToken, params (string name, object? value)[] parameters);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<T>> Query<T>(string sql, CancellationToken cancellationToken, params (string name, object? value)[] parameters);
 
     /// <summary>
     /// Runs a parameterized non-query and returns rows affected. DB-specific — implemented by a
@@ -112,7 +117,9 @@ public abstract class DataVaultBase : IDataVault, IDisposable
     /// <param name="sql">Parameterized SQL with named parameters only.</param>
     /// <param name="cancellationToken">Propagated cancellation token.</param>
     /// <param name="parameters">Named parameter name/value pairs bound as DB parameters.</param>
-    protected abstract Task<IGenericResult<int>> NonQuery(string sql, CancellationToken cancellationToken, params (string name, object? value)[] parameters);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<int>> NonQuery(string sql, CancellationToken cancellationToken, params (string name, object? value)[] parameters);
 
     /// <summary>
     /// Applies the pepper to a derived hash: <c>HMAC-SHA256(derivedHash, pepper)</c>. The pepper

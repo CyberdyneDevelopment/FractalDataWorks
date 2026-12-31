@@ -23,19 +23,21 @@ namespace Fdw.Services.Workspaces;
 /// not it exists elsewhere.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IWorkspaceReadService
 {
     /// <summary>Gets every workspace the calling user may read.</summary>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The readable workspaces, or the failure reading them.</returns>
-    Task<IGenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>> Readable(
+    Task<Result<IReadOnlyList<IWorkspaceImplementationConfiguration>>> Readable(
         CancellationToken cancellationToken = default);
 
     /// <summary>Gets one workspace by name, when the calling user may read it.</summary>
     /// <param name="workspaceName">The workspace's name.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The workspace, or <c>WorkspaceNotReadable</c> whether it is absent or refused.</returns>
-    Task<IGenericResult<IWorkspaceImplementationConfiguration>> Readable(
+    Task<Result<IWorkspaceImplementationConfiguration>> Readable(
         string workspaceName, CancellationToken cancellationToken = default);
 
     /// <summary>Gets every data set attached to a workspace the caller may read.</summary>
@@ -46,7 +48,7 @@ public interface IWorkspaceReadService
     /// An attachment that cannot be loaded is logged and left out, so one broken data set does not hide
     /// every other one; asking for it by name reports its own failure.
     /// </remarks>
-    Task<IGenericResult<IReadOnlyList<ReadableDataSet>>> DataSets(
+    Task<Result<IReadOnlyList<ReadableDataSet>>> DataSets(
         IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default);
 
     /// <summary>Gets the data set a name reaches through a workspace the caller may read.</summary>
@@ -54,6 +56,6 @@ public interface IWorkspaceReadService
     /// <param name="dataSetName">The name the data set is attached under.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The data set and the data set its query runs, or the refusal.</returns>
-    Task<IGenericResult<ReadableDataSet>> DataSet(
+    Task<Result<ReadableDataSet>> DataSet(
         string workspaceName, string dataSetName, CancellationToken cancellationToken = default);
 }

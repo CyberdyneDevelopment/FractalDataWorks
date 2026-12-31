@@ -14,13 +14,15 @@ namespace Fdw.Services.TokenManagers.Abstractions;
 /// same shape <c>JwtIssuanceResolver</c> already uses for issuance. There is exactly one kind of
 /// token this host mints (<c>JwtTokenIssuer</c>), so there is nothing to select between.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ITokenRevocationStore
 {
     /// <summary>Deny-lists a token so it is rejected on every future presentation.</summary>
     /// <param name="jti">The token's <c>jti</c> claim.</param>
     /// <param name="expiresAt">When the token itself expires, for later housekeeping.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    Task<IGenericResult> Revoke(Guid jti, DateTimeOffset expiresAt, CancellationToken cancellationToken = default);
+    Task<Result> Revoke(Guid jti, DateTimeOffset expiresAt, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Ends every live session of <paramref name="userId"/>: each token issued to them at or before
@@ -35,7 +37,7 @@ public interface ITokenRevocationStore
     /// first is stored, so that a credential issued while it was being written is refused too (FDW-8503): a sign-in made while a user's
     /// sign-ins are being ended may be refused, and made again.
     /// </remarks>
-    Task<IGenericResult> RevokeAll(Guid userId, DateTimeOffset revokedAt, CancellationToken cancellationToken = default);
+    Task<Result> RevokeAll(Guid userId, DateTimeOffset revokedAt, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Returns whether a token has been revoked, either by its own <c>jti</c> or by a
@@ -51,7 +53,7 @@ public interface ITokenRevocationStore
     /// (FDW-5655).
     /// </param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    Task<IGenericResult<bool>> IsRevoked(Guid jti, Guid userId, DateTimeOffset issuedAt, CancellationToken cancellationToken = default);
+    Task<Result<bool>> IsRevoked(Guid jti, Guid userId, DateTimeOffset issuedAt, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Returns whether a <see cref="RevokeAll"/> cut-off for <paramref name="userId"/> is at or after <paramref name="since"/>: whether
@@ -60,5 +62,5 @@ public interface ITokenRevocationStore
     /// <param name="userId">The user, as carried in their tokens' <c>sub</c> claim.</param>
     /// <param name="since">The moment asked about, floored to the finest precision it is held with and never rounded up.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    Task<IGenericResult<bool>> EndedSince(Guid userId, DateTimeOffset since, CancellationToken cancellationToken = default);
+    Task<Result<bool>> EndedSince(Guid userId, DateTimeOffset since, CancellationToken cancellationToken = default);
 }

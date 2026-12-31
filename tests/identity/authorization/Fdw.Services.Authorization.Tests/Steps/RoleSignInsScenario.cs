@@ -169,17 +169,16 @@ internal sealed class RoleSignInsScenario
         role.SetupGet(r => r.IsTenantScoped).Returns(!Shared);
         var roles = new Mock<IRoleConfigurationProvider>();
         roles.Setup(r => r.Get(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync((string name, CancellationToken _) =>
-            GenericResult<IRoleImplementationConfiguration>.Success(
-                RoleExists && string.Equals(name, _roleName, StringComparison.Ordinal) ? role.Object : default!));
+            (RoleExists && string.Equals(name, _roleName, StringComparison.Ordinal) ? Result<IRoleImplementationConfiguration>.Succeeded(role.Object) : Result<IRoleImplementationConfiguration>.NoValue()));
         roles.Setup(r => r.Delete(_roleId, It.IsAny<CancellationToken>())).ReturnsAsync(() =>
         {
             if (DeleteRefused)
-                return GenericResult.Failure(new GenericMessage(MessageSeverity.Error, "the store refused the write", "STORE-100010"));
+                return Failure.From(new GenericMessage(MessageSeverity.Error, "the store refused the write", "STORE-100010"));
 
             // The role provider removes the role's assignments with it.
             RoleExists = false;
             _assignments.Clear();
-            return GenericResult.Success();
+            return Result.Succeeded();
         });
         return roles.Object;
     }
@@ -189,14 +188,14 @@ internal sealed class RoleSignInsScenario
         var assignments = new Mock<IUserRoleConfigurationProvider>();
         assignments.Setup(p => p.Find(It.IsAny<Func<UserRoleImplementationConfiguration, bool>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Func<UserRoleImplementationConfiguration, bool> match, CancellationToken _) =>
-                GenericResult<IReadOnlyList<UserRoleImplementationConfiguration>>.Success([.. _assignments.Where(match)]));
+                Result<IReadOnlyList<UserRoleImplementationConfiguration>>.Succeeded([.. _assignments.Where(match)]));
         assignments.Setup(p => p.Find(It.IsAny<Func<IUserRoleImplementationConfiguration, bool>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Func<IUserRoleImplementationConfiguration, bool> match, CancellationToken _) =>
-                GenericResult<IReadOnlyList<IUserRoleImplementationConfiguration>>.Success([.. _assignments.Where(match)]));
+                Result<IReadOnlyList<IUserRoleImplementationConfiguration>>.Succeeded([.. _assignments.Where(match)]));
         assignments.Setup(p => p.Delete(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((Guid id, CancellationToken _) =>
         {
             _assignments.RemoveAll(held => held.Id == id);
-            return GenericResult.Success();
+            return Result.Succeeded();
         });
         return assignments.Object;
     }
@@ -205,7 +204,7 @@ internal sealed class RoleSignInsScenario
     {
         var users = new Mock<IUserConfigurationProvider>();
         users.Setup(u => u.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((Guid id, CancellationToken _) =>
-            GenericResult<IUserImplementationConfiguration>.Success(Mock.Of<IUserImplementationConfiguration>(user => user.Id == id)));
+            Result<IUserImplementationConfiguration>.Succeeded(Mock.Of<IUserImplementationConfiguration>(user => user.Id == id)));
         return users.Object;
     }
 
@@ -213,10 +212,10 @@ internal sealed class RoleSignInsScenario
     {
         var mappings = new Mock<IRolePermissionConfigurationProvider>();
         mappings.Setup(p => p.Find(It.IsAny<Func<IRolePermissionImplementationConfiguration, bool>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IRolePermissionImplementationConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<IRolePermissionImplementationConfiguration>>.Succeeded([]));
         mappings.Setup(p => p.ReplacePermissions(
                 It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<IReadOnlyList<IRolePermissionImplementationConfiguration>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         return mappings.Object;
     }
 
@@ -225,7 +224,7 @@ internal sealed class RoleSignInsScenario
         var permission = Mock.Of<IPermissionImplementationConfiguration>(p => p.Id == Guid.CreateVersion7() && p.Name == PermissionName);
         var permissions = new Mock<IPermissionConfigurationProvider>();
         permissions.Setup(p => p.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IPermissionImplementationConfiguration>>.Success([permission]));
+            .ReturnsAsync(Result<IReadOnlyList<IPermissionImplementationConfiguration>>.Succeeded([permission]));
         return permissions.Object;
     }
 
@@ -236,10 +235,10 @@ internal sealed class RoleSignInsScenario
             .ReturnsAsync((Guid userId, DateTimeOffset _, CancellationToken _) =>
             {
                 if (SignInsUnendable || (UnendableOnceDeleted && !RoleExists))
-                    return GenericResult.Failure(new GenericMessage(MessageSeverity.Error, "the revocation store did not take the cut-off", "TOKENMANAGER-91207"));
+                    return Failure.From(new GenericMessage(MessageSeverity.Error, "the revocation store did not take the cut-off", "TOKENMANAGER-71009"));
 
                 Ended.Add(userId);
-                return GenericResult.Success();
+                return Result.Succeeded();
             });
         return revocations.Object;
     }
@@ -251,20 +250,20 @@ internal sealed class RoleSignInsScenario
                 [new Claim("sub", Guid.CreateVersion7().ToString()), new Claim(ClaimDefinitions.tenantId.Name, _tenantId.ToString())], "test"));
             context.Response.Body = new MemoryStream();
             var grants = new Mock<IGrantRule>();
-            grants.Setup(g => g.CanGive(It.IsAny<IReadOnlyList<string>>(), _tenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-            grants.Setup(g => g.CanDefine(It.IsAny<IReadOnlyList<string>>(), _tenantId)).Returns(GenericResult.Success());
+            grants.Setup(g => g.CanGive(It.IsAny<IReadOnlyList<string>>(), _tenantId, It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
+            grants.Setup(g => g.CanDefine(It.IsAny<IReadOnlyList<string>>(), _tenantId)).Returns(Result.Succeeded());
             var guard = new Mock<IPlatformAdministratorGuard>();
-            guard.Setup(g => g.CanRemove(It.IsAny<Guid>(), It.IsAny<string>(), _tenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-            guard.Setup(g => g.CanDeleteRole(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+            guard.Setup(g => g.CanRemove(It.IsAny<Guid>(), It.IsAny<string>(), _tenantId, It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
+            guard.Setup(g => g.CanDeleteRole(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
             var audit = new Mock<IAdministrativeAudit>();
             audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((AdministrativeChangeEntry entry, CancellationToken _) =>
                 {
                     if (Unrecordable)
-                        return GenericResult.Failure(new GenericMessage(MessageSeverity.Error, "the audit did not take the record", "OPERATIONS-72700"));
+                        return Failure.From(new GenericMessage(MessageSeverity.Error, "the audit did not take the record", "OPERATIONS-72700"));
 
                     Recorded.Add(entry.ChangeKind);
-                    return GenericResult.Success();
+                    return Result.Succeeded();
                 });
             var caller = new Mock<IAuthenticationContextAccessor>();
             var acting = ActsInAnotherTenant ? Guid.CreateVersion7() : _tenantId;
@@ -283,7 +282,7 @@ internal sealed class RoleSignInsScenario
 
     private sealed class RevokeUserRole(
         IRoleConfigurationProvider roles, IUserRoleConfigurationProvider assignments, IUserConfigurationProvider users, ITokenRevocationStore revocations)
-        : RevokeUserRoleEndpointBase(NullLogger.Instance, roles, assignments, users, revocations)
+        : RevokeUserRoleEndpointBase(NullLogger<RevokeUserRoleEndpointBase>.Instance, roles, assignments, users, revocations)
     {
         protected override void ConfigureEndpoint()
         {
@@ -293,7 +292,7 @@ internal sealed class RoleSignInsScenario
     private sealed class SetRolePermissions(
         IRolePermissionConfigurationProvider mappings, IRoleConfigurationProvider roles, IPermissionConfigurationProvider permissions,
         ISystemRoleConfiguration systemRoles, IUserRoleConfigurationProvider assignments, ITokenRevocationStore revocations)
-        : SetRolePermissionsEndpointBase(NullLogger.Instance, mappings, roles, permissions, systemRoles, assignments, revocations)
+        : SetRolePermissionsEndpointBase(NullLogger<SetRolePermissionsEndpointBase>.Instance, mappings, roles, permissions, systemRoles, assignments, revocations)
     {
         protected override void ConfigureEndpoint()
         {
@@ -301,7 +300,7 @@ internal sealed class RoleSignInsScenario
     }
 
     private sealed class DeleteRole(IRoleConfigurationProvider roles, IUserRoleConfigurationProvider assignments, ITokenRevocationStore revocations)
-        : DeleteRoleEndpointBase(NullLogger.Instance, roles, assignments, revocations)
+        : DeleteRoleEndpointBase(NullLogger<DeleteRoleEndpointBase>.Instance, roles, assignments, revocations)
     {
         protected override void ConfigureEndpoint()
         {

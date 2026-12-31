@@ -58,18 +58,18 @@ public sealed class TagOwnersTests
         var organizations = new Mock<IDomainRecordProvider<OrganizationDomainConfiguration>>(MockBehavior.Strict);
         organizations
             .Setup(o => o.Get(It.Is<DomainQuery>(q => q.Skip == 0 && q.Take == 100 && q.Filter != null && q.Filter.Root is IFilterCondition && ((IFilterCondition)q.Filter.Root).PropertyName == "TenantId"), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConfigurationPage<OrganizationDomainConfiguration>>.Success(new ConfigurationPage<OrganizationDomainConfiguration>(
+            .ReturnsAsync(Result<ConfigurationPage<OrganizationDomainConfiguration>>.Succeeded(new ConfigurationPage<OrganizationDomainConfiguration>(
                 0, 100, false, _ => Rows(new OrganizationDomainConfiguration { Id = new Guid("22222222-0000-0000-0000-000000000001"), Name = "Finance" }))));
         var workspaces = new Mock<IWorkspaceConfigurationProvider>(MockBehavior.Strict);
         workspaces
             .Setup(w => w.Get(It.IsAny<int>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Success(
+            .ReturnsAsync(Result<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Succeeded(
                 [new WorkspaceConfiguration { Id = new Guid("33333333-0000-0000-0000-000000000001"), Name = "AFC" }]));
 
         var listed = await new TagOwners(context.Object, organizations.Object, workspaces.Object, new ReadSize(100)).List(TestContext.Current.CancellationToken);
 
-        listed.IsSuccess.ShouldBeTrue();
-        listed.Value!.Select(owner => $"{owner.Kind}:{owner.Name}").ShouldBe(["Tenant:AFC", "Organization:Finance", "Workspace:AFC"]);
+        listed.HasSucceeded(out var listedValue).ShouldBeTrue();
+        listedValue!.Select(owner => $"{owner.Kind}:{owner.Name}").ShouldBe(["Tenant:AFC", "Organization:Finance", "Workspace:AFC"]);
     }
 
     // FDW-4828: the tenant schema has no row-level security, so the list must narrow itself to the caller's tenant. The provider here holds the organizations of two tenants and answers a page
@@ -94,17 +94,16 @@ public sealed class TagOwnersTests
         var organizations = new Mock<IDomainRecordProvider<OrganizationDomainConfiguration>>(MockBehavior.Strict);
         organizations
             .Setup(o => o.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DomainQuery query, CancellationToken _) => GenericResult<ConfigurationPage<OrganizationDomainConfiguration>>.Success(
-                new ConfigurationPage<OrganizationDomainConfiguration>(query.Skip, query.Take, false, _ => Rows([.. all.Where(row => query.Filter?.Root is not IFilterCondition { PropertyName: "TenantId" } condition || Equals(condition.Value, row.TenantId))]))));
+            .ReturnsAsync((DomainQuery query, CancellationToken _) => Result<ConfigurationPage<OrganizationDomainConfiguration>>.Succeeded(new ConfigurationPage<OrganizationDomainConfiguration>(query.Skip, query.Take, false, _ => Rows([.. all.Where(row => query.Filter?.Root is not IFilterCondition { PropertyName: "TenantId" } condition || Equals(condition.Value, row.TenantId))]))));
         var workspaces = new Mock<IWorkspaceConfigurationProvider>(MockBehavior.Strict);
         workspaces
             .Setup(w => w.Get(It.IsAny<int>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Succeeded([]));
 
         var listed = await new TagOwners(context.Object, organizations.Object, workspaces.Object, new ReadSize(100)).List(TestContext.Current.CancellationToken);
 
-        listed.IsSuccess.ShouldBeTrue();
-        listed.Value!.Select(owner => $"{owner.Kind}:{owner.Name}").ShouldBe(["Tenant:AFC", "Organization:Finance"]);
+        listed.HasSucceeded(out var listedValue).ShouldBeTrue();
+        listedValue!.Select(owner => $"{owner.Kind}:{owner.Name}").ShouldBe(["Tenant:AFC", "Organization:Finance"]);
     }
 
     // FDW-6737: the read size is a setting the host states, not a value in code; one that is not set, or is below one, refuses the list and names it, and a tenant with more organizations than
@@ -142,7 +141,7 @@ public sealed class TagOwnersTests
         var organizations = new Mock<IDomainRecordProvider<OrganizationDomainConfiguration>>(MockBehavior.Strict);
         organizations
             .Setup(o => o.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConfigurationPage<OrganizationDomainConfiguration>>.Success(new ConfigurationPage<OrganizationDomainConfiguration>(
+            .ReturnsAsync(Result<ConfigurationPage<OrganizationDomainConfiguration>>.Succeeded(new ConfigurationPage<OrganizationDomainConfiguration>(
                 0, 1, true, _ => Rows(new OrganizationDomainConfiguration { Id = new Guid("22222222-0000-0000-0000-000000000001"), Name = "Finance" }))));
 
         var listed = await new TagOwners(context.Object, organizations.Object, new Mock<IWorkspaceConfigurationProvider>(MockBehavior.Strict).Object, new ReadSize(1)).List(TestContext.Current.CancellationToken);
@@ -154,13 +153,10 @@ public sealed class TagOwnersTests
     private sealed class ReadSize(int? size) : Fdw.Services.Settings.IEffectiveSettingsProvider
     {
 
-        public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
-            => Task.FromResult(Read<T>(settingName, tenantId, roleName));
-
-        public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
-            => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)
-                ? GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Of(value))
-                : GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Nothing);
+        public Task<Result<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null, CancellationToken cancellationToken = default)
+            => Task.FromResult(TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)
+                ? Result<StatedSetting<T>>.Succeeded(StatedSetting<T>.Of(value))
+                : Result<StatedSetting<T>>.Succeeded(StatedSetting<T>.Nothing));
 
         public bool TryGetEffectiveValue<T>(string settingName, out T value, Guid? tenantId = null, string? roleName = null)
         {

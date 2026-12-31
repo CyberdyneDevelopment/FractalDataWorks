@@ -32,5 +32,7 @@ public interface IStrandHandler : ITypeOption<int, StrandHandlerBase>
     /// <param name="strand">The strand to carry out.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A result indicating whether the strand's work succeeded.</returns>
-    Task<IGenericResult> Handle(IDevSession session, StrandInfo strand, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result> Handle(IDevSession session, StrandInfo strand, CancellationToken cancellationToken = default);
 }

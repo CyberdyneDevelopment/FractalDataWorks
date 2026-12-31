@@ -42,6 +42,7 @@ public sealed class SchemaDiscoveryNotifier
         return BroadcastToGroups(
             evt,
             (client, e) => client.DiscoveryStarted(e),
+            ct,
             $"discovery:{discoveryId}",
             $"user:{requestedBy}",
             "all-discoveries");
@@ -67,7 +68,7 @@ public sealed class SchemaDiscoveryNotifier
         return BroadcastToGroup(
             evt,
             (client, e) => client.DiscoveryProgress(e),
-            $"discovery:{discoveryId}");
+            $"discovery:{discoveryId}", ct);
     }
 
     /// <inheritdoc/>
@@ -90,7 +91,7 @@ public sealed class SchemaDiscoveryNotifier
         return BroadcastToGroup(
             evt,
             (client, e) => client.ObjectDiscovered(e),
-            $"discovery:{discoveryId}");
+            $"discovery:{discoveryId}", ct);
     }
 
     /// <inheritdoc/>
@@ -108,6 +109,7 @@ public sealed class SchemaDiscoveryNotifier
         return BroadcastToGroups(
             evt,
             (client, e) => client.DiscoveryCompleted(e),
+            ct,
             $"discovery:{discoveryId}",
             "all-discoveries");
     }
@@ -131,6 +133,7 @@ public sealed class SchemaDiscoveryNotifier
         return BroadcastToGroups(
             evt,
             (client, e) => client.DiscoveryFailed(e),
+            ct,
             $"discovery:{discoveryId}",
             "all-discoveries");
     }

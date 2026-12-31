@@ -41,10 +41,10 @@ public class McpServerHostExtensionsTests
     [Trait("Category", "CoreFramework")]
     public void AddFdwMcpServerComposesDeclaredToolsAndSucceeds()
     {
-        var result = new ServiceCollection().AddFdwMcpServer();
+        var result = new ServiceCollection().AddFdwMcpServer<McpServerHostExtensionsTests>();
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
     }
 
     [Fact]
@@ -53,7 +53,7 @@ public class McpServerHostExtensionsTests
     public void AddFdwMcpServerRegistersTheToolsOfDeclaredClasses()
     {
         var services = new ServiceCollection();
-        services.AddFdwMcpServer().IsSuccess.ShouldBeTrue();
+        services.AddFdwMcpServer<McpServerHostExtensionsTests>().IsSuccess.ShouldBeTrue();
 
         using var provider = services.BuildServiceProvider();
 

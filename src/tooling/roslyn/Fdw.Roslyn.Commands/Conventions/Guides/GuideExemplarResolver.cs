@@ -52,7 +52,7 @@ internal static class GuideExemplarResolver
 
     private static Document? FindDocument(Solution solution, string cite)
     {
-        var colon = cite.LastIndexOf(':');
+        var colon = cite.AsSpan().LastIndexOf(':');
         var path = (colon < 0 ? cite : cite[..colon]).Replace('\\', '/');
         var firstSlash = path.IndexOf('/', StringComparison.Ordinal);
         var suffix = "/" + (firstSlash < 0 ? path : path[(firstSlash + 1)..]);

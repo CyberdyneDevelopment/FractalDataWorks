@@ -20,7 +20,7 @@ public sealed class GraphShapeValidatorTests
     {
         var graph = Graph([DataSetSource("src"), Mapped("map", ("A", "B"))], [Link("src", "map")], Dropped("map"));
 
-        GraphShapeValidator.Problems(graph, NullLogger.Instance).ShouldBeEmpty();
+        GraphShapeValidator.Problems(graph, NullLogger<GraphShapeValidatorTests>.Instance).ShouldBeEmpty();
     }
 
     [Fact]
@@ -33,10 +33,10 @@ public sealed class GraphShapeValidatorTests
         source.Stage = 1;
         map.Stage = 2;
         var forward = Graph([source, map], [Link("src", "map")], Dropped("map"));
-        GraphShapeValidator.Problems(forward, NullLogger.Instance).ShouldBeEmpty();
+        GraphShapeValidator.Problems(forward, NullLogger<GraphShapeValidatorTests>.Instance).ShouldBeEmpty();
 
         source.Stage = 3;
-        var back = GraphShapeValidator.Problems(forward, NullLogger.Instance);
+        var back = GraphShapeValidator.Problems(forward, NullLogger<GraphShapeValidatorTests>.Instance);
 
         back.Select(problem => problem.Reason).ShouldContain(reason => reason.Contains("runs from stage 3 to stage 2", System.StringComparison.Ordinal));
     }
@@ -51,7 +51,7 @@ public sealed class GraphShapeValidatorTests
         var graph = Graph([source, Mapped("map", ("A", "B"))], []);
         graph.LinkCapacity = 0;
 
-        var problems = GraphShapeValidator.Problems(graph, NullLogger.Instance);
+        var problems = GraphShapeValidator.Problems(graph, NullLogger<GraphShapeValidatorTests>.Instance);
 
         problems.Select(Path).ShouldContain("linkCapacity");
         problems.Select(Path).ShouldContain("components/src/settings/batchSize");
@@ -69,7 +69,7 @@ public sealed class GraphShapeValidatorTests
         graph.MaxParallelRuns = 0;
         graph.OverflowBehavior = "Delay";
 
-        var problems = GraphShapeValidator.Problems(graph, NullLogger.Instance);
+        var problems = GraphShapeValidator.Problems(graph, NullLogger<GraphShapeValidatorTests>.Instance);
 
         problems.Select(Path).ShouldContain("maxParallelRuns");
         problems.Select(Path).ShouldContain("overflowBehavior");
@@ -84,7 +84,7 @@ public sealed class GraphShapeValidatorTests
         graph.MaxParallelRuns = 5;
         graph.OverflowBehavior = "Refuse";
 
-        var problems = GraphShapeValidator.Problems(graph, NullLogger.Instance);
+        var problems = GraphShapeValidator.Problems(graph, NullLogger<GraphShapeValidatorTests>.Instance);
 
         problems.Select(Path).ShouldNotContain("maxParallelRuns");
         problems.Select(Path).ShouldNotContain("overflowBehavior");
@@ -97,7 +97,7 @@ public sealed class GraphShapeValidatorTests
     {
         var graph = Graph([DataSetSource("src")], [Link("src", "ghost")], Dropped("src"));
 
-        var problems = GraphShapeValidator.Problems(graph, NullLogger.Instance);
+        var problems = GraphShapeValidator.Problems(graph, NullLogger<GraphShapeValidatorTests>.Instance);
 
         problems.Select(Path).ShouldContain("links/0");
     }
@@ -110,7 +110,7 @@ public sealed class GraphShapeValidatorTests
         var split = new PipelineComponentConfiguration { Name = "split", ComponentType = "ConditionalSplit" };
         var graph = Graph([DataSetSource("src"), split], [Link("src", "split")]);
 
-        var problems = GraphShapeValidator.Problems(graph, NullLogger.Instance);
+        var problems = GraphShapeValidator.Problems(graph, NullLogger<GraphShapeValidatorTests>.Instance);
 
         problems.Select(Path).ShouldContain("components/split/settings/outputs");
         problems.Select(Path).ShouldNotContain(path => path.StartsWith("components/split/outputs", System.StringComparison.Ordinal));
@@ -124,7 +124,7 @@ public sealed class GraphShapeValidatorTests
         var thing = new PipelineComponentConfiguration { Name = "thing", ComponentType = "Teleport" };
         var graph = Graph([thing], []);
 
-        var problems = GraphShapeValidator.Problems(graph, NullLogger.Instance);
+        var problems = GraphShapeValidator.Problems(graph, NullLogger<GraphShapeValidatorTests>.Instance);
 
         problems.Count(problem => Path(problem) == "components/thing").ShouldBe(1);
     }
@@ -140,7 +140,7 @@ public sealed class GraphShapeValidatorTests
             Dropped("mapA"),
             Dropped("mapB"));
 
-        GraphShapeValidator.Problems(graph, NullLogger.Instance).ShouldBeEmpty();
+        GraphShapeValidator.Problems(graph, NullLogger<GraphShapeValidatorTests>.Instance).ShouldBeEmpty();
     }
 
     [Fact]
@@ -153,7 +153,7 @@ public sealed class GraphShapeValidatorTests
             [Link("src", "map"), Link("map", "src", "done", "after")],
             Dropped("map"));
 
-        var problems = GraphShapeValidator.Problems(graph, NullLogger.Instance);
+        var problems = GraphShapeValidator.Problems(graph, NullLogger<GraphShapeValidatorTests>.Instance);
 
         problems.Select(Path).ShouldContain("links/1");
         problems.Select(problem => problem.Reason).ShouldContain(reason => reason.Contains("run together", System.StringComparison.Ordinal));
@@ -178,7 +178,7 @@ public sealed class GraphShapeValidatorTests
             Dropped("mapA"),
             Dropped("mapB"));
 
-        var problems = GraphShapeValidator.Problems(graph, NullLogger.Instance);
+        var problems = GraphShapeValidator.Problems(graph, NullLogger<GraphShapeValidatorTests>.Instance);
 
         problems.Select(Path).ShouldContain("links/2");
         problems.Select(problem => problem.Reason).ShouldContain(reason => reason.Contains("runs from stage 2 to stage 1", System.StringComparison.Ordinal));
@@ -191,7 +191,7 @@ public sealed class GraphShapeValidatorTests
     {
         var graph = Graph([DataSetSource("src"), Mapped("map", ("A", "B"))], [Link("src", "map"), Link("map", "nowhere", "done", "after")], Dropped("map"));
 
-        GraphShapeValidator.Problems(graph, NullLogger.Instance).Select(Path).ShouldContain("links/1");
+        GraphShapeValidator.Problems(graph, NullLogger<GraphShapeValidatorTests>.Instance).Select(Path).ShouldContain("links/1");
     }
 
     [Fact]
@@ -206,7 +206,7 @@ public sealed class GraphShapeValidatorTests
             [Link("src", "split"), Link("split", "mapRest", "rest")],
             Dropped("mapRest"));
 
-        var problems = GraphShapeValidator.Problems(graph, NullLogger.Instance);
+        var problems = GraphShapeValidator.Problems(graph, NullLogger<GraphShapeValidatorTests>.Instance);
 
         problems.Select(Path).ShouldContain("components/split");
         problems.Select(problem => problem.Reason).ShouldContain(reason => reason.Contains("output named 'done'", System.StringComparison.Ordinal));

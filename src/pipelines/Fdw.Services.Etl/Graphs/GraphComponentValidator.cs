@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using Fdw.Data.Abstractions;
 using Fdw.Data.Transformations;
+using Fdw.MessageLogging;
+using Fdw.Results;
 using Fdw.Services.Etl.Abstractions.AnswerRequests;
 using Fdw.Services.Etl.Abstractions.Flow;
 using Fdw.Services.Etl.Abstractions.OptionTypes;
@@ -34,11 +36,12 @@ public static class GraphComponentValidator
     private const int UnstagedStage = 0;
 
     /// <summary>Lists what is wrong with the graph's variables and components.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="graph">The stored graph.</param>
     /// <param name="broken">Receives the names of the components that have a problem of their own.</param>
     /// <param name="logger">The logger a condition's refusal is written to.</param>
     /// <returns>The problems, each with its path.</returns>
-    public static IReadOnlyList<GraphProblem> Problems(IGraphPipelineConfiguration graph, HashSet<string> broken, ILogger logger)
+    public static IReadOnlyList<GraphProblem> Problems<TOwner>(IGraphPipelineConfiguration graph, HashSet<string> broken, ILogger<TOwner> logger)
     {
         var problems = new List<GraphProblem>();
         problems.AddRange(ParameterProblems(graph));
@@ -289,7 +292,7 @@ public static class GraphComponentValidator
 
     // The outputs the graph gives back (FDW-6136): each is named once, is kept in a variable the graph declares and has the type of that variable, which is a data type. Nothing is read from the variable's type:
     // the output states its own, so a variable whose type changes later is a problem here and not a surprise in the run that reads it.
-    private static IEnumerable<GraphProblem> OutputProblems(IGraphPipelineConfiguration graph, ILogger logger)
+    private static IEnumerable<GraphProblem> OutputProblems<TOwner>(IGraphPipelineConfiguration graph, ILogger<TOwner> logger)
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var output in graph.Outputs)
@@ -297,15 +300,15 @@ public static class GraphComponentValidator
             var variable = graph.Variables.FirstOrDefault(declared => string.Equals(declared.Name, output.VariableName, StringComparison.OrdinalIgnoreCase));
             if (!names.Add(output.Name))
             {
-                yield return new GraphProblem(["outputs", output.Name], PipelineOutputLog.OutputNameDuplicate(logger, graph.Name, output.Name).Message);
+                yield return new GraphProblem(["outputs", output.Name], PipelineOutputLog<TOwner>.OutputNameDuplicate(logger, graph.Name, output.Name).Message);
             }
             else if (variable is null)
             {
-                yield return new GraphProblem(["outputs", output.Name, "variable"], PipelineOutputLog.OutputVariableUnknown(logger, graph.Name, output.Name, output.VariableName).Message);
+                yield return new GraphProblem(["outputs", output.Name, "variable"], PipelineOutputLog<TOwner>.OutputVariableUnknown(logger, graph.Name, output.Name, output.VariableName).Message);
             }
             else if (ReferenceEquals(DataTypes.ByName(output.DataType), DataTypes.NotFound) || !string.Equals(variable.DataType, output.DataType, StringComparison.OrdinalIgnoreCase))
             {
-                yield return new GraphProblem(["outputs", output.Name, "dataType"], PipelineOutputLog.OutputTypeMismatch(logger, graph.Name, output.Name, output.DataType, variable.Name, variable.DataType).Message);
+                yield return new GraphProblem(["outputs", output.Name, "dataType"], PipelineOutputLog<TOwner>.OutputTypeMismatch(logger, graph.Name, output.Name, output.DataType, variable.Name, variable.DataType).Message);
             }
         }
     }
@@ -393,7 +396,7 @@ public static class GraphComponentValidator
     }
 
     // What a kind's settings mean together, judged with the variables the component can see.
-    private static IEnumerable<GraphProblem> KindProblems(IGraphPipelineConfiguration graph, PipelineComponentConfiguration component, ILogger logger)
+    private static IEnumerable<GraphProblem> KindProblems<TOwner>(IGraphPipelineConfiguration graph, PipelineComponentConfiguration component, ILogger<TOwner> logger)
     {
         var scope = VariablesInScope(graph, component);
         string[] settings = ["components", component.Name, "settings"];
@@ -414,8 +417,8 @@ public static class GraphComponentValidator
             .Concat(TargetKindProblems(component, scope, Problem));
     }
 
-    private static IEnumerable<GraphProblem> LoopProblems(
-        PipelineComponentConfiguration component, VariableScope scope, ILogger logger, Func<string, string, GraphProblem> problem)
+    private static IEnumerable<GraphProblem> LoopProblems<TOwner>(
+        PipelineComponentConfiguration component, VariableScope scope, ILogger<TOwner> logger, Func<string, string, GraphProblem> problem)
     {
         if (component.ComponentType.Equals("ForLoop", StringComparison.OrdinalIgnoreCase) && component.StepValue == 0)
         {
@@ -591,7 +594,7 @@ public static class GraphComponentValidator
     }
 
     // A Send component's payload (FDW-6138): its type is one of NotificationPayloadTypes, its fields are the type's and every field the type requires is stated.
-    private static IEnumerable<GraphProblem> SendProblems(PipelineComponentConfiguration component, ILogger logger, Func<string, string, GraphProblem> problem)
+    private static IEnumerable<GraphProblem> SendProblems<TOwner>(PipelineComponentConfiguration component, ILogger<TOwner> logger, Func<string, string, GraphProblem> problem)
     {
         if (!component.ComponentType.Equals("Send", StringComparison.OrdinalIgnoreCase))
         {
@@ -603,7 +606,7 @@ public static class GraphComponentValidator
         {
             if (component.Parameters.Count > 0)
             {
-                yield return problem(SendComponentType.FieldsSetting, FlowLog.NotificationFieldsNeedAType(logger, component.Name).Message);
+                yield return problem(SendComponentType.FieldsSetting, FlowLog<TOwner>.NotificationFieldsNeedAType(logger, component.Name).Message);
             }
 
             yield break;
@@ -612,33 +615,33 @@ public static class GraphComponentValidator
         var found = NotificationPayloadTypes.ByName(type);
         if (ReferenceEquals(found, NotificationPayloadTypes.NotFound))
         {
-            yield return problem(SendComponentType.PayloadTypeSetting, FlowLog.NotificationPayloadTypeUnknown(logger, component.Name, type).Message);
+            yield return problem(SendComponentType.PayloadTypeSetting, FlowLog<TOwner>.NotificationPayloadTypeUnknown(logger, component.Name, type).Message);
             yield break;
         }
 
         foreach (var parameter in component.Parameters.Where(parameter => !found.Fields.Any(field => string.Equals(field.Name, parameter.ParameterName, StringComparison.Ordinal))))
         {
-            yield return problem(SendComponentType.FieldsSetting, FlowLog.NotificationPayloadFieldUnknown(logger, component.Name, parameter.ParameterName, found.Name).Message);
+            yield return problem(SendComponentType.FieldsSetting, FlowLog<TOwner>.NotificationPayloadFieldUnknown(logger, component.Name, parameter.ParameterName, found.Name).Message);
         }
 
         foreach (var field in found.Fields.Where(field => field.IsRequired && !component.Parameters.Any(parameter => string.Equals(parameter.ParameterName, field.Name, StringComparison.Ordinal))))
         {
-            yield return problem(SendComponentType.FieldsSetting, FlowLog.NotificationPayloadFieldMissing(logger, component.Name, field.Name, found.Name).Message);
+            yield return problem(SendComponentType.FieldsSetting, FlowLog<TOwner>.NotificationPayloadFieldMissing(logger, component.Name, field.Name, found.Name).Message);
         }
     }
 
     // The claim of an answered step (FDW-6142) is made under a component name that starts with AnswerRequests.ClaimNamePrefix, in the claims of the asking run's chain: a component of any graph named so
     // could have its own claim taken for it, so the name is refused.
-    private static IEnumerable<GraphProblem> ReservedNameProblems(PipelineComponentConfiguration component, ILogger logger)
+    private static IEnumerable<GraphProblem> ReservedNameProblems<TOwner>(PipelineComponentConfiguration component, ILogger<TOwner> logger)
     {
         if (component.Name.StartsWith(AnswerRequests.ClaimNamePrefix, StringComparison.OrdinalIgnoreCase))
         {
-            yield return new GraphProblem(["components", component.Name], AnswerRequestLog.ComponentNameReserved(logger, component.Name, AnswerRequests.ClaimNamePrefix).Message);
+            yield return new GraphProblem(["components", component.Name], AnswerRequestLog<TOwner>.ComponentNameReserved(logger, component.Name, AnswerRequests.ClaimNamePrefix).Message);
         }
     }
 
     // An Ask component's request (FDW-6142): its kind is one of the answer request kinds, a choice states options and a question states none, and no argument is named like the parameter the answer goes to.
-    private static IEnumerable<GraphProblem> AskProblems(PipelineComponentConfiguration component, ILogger logger, Func<string, string, GraphProblem> problem)
+    private static IEnumerable<GraphProblem> AskProblems<TOwner>(PipelineComponentConfiguration component, ILogger<TOwner> logger, Func<string, string, GraphProblem> problem)
     {
         if (!component.ComponentType.Equals("Ask", StringComparison.OrdinalIgnoreCase))
         {
@@ -650,19 +653,19 @@ public static class GraphComponentValidator
             var found = AnswerRequestKinds.ByName(kind);
             if (ReferenceEquals(found, AnswerRequestKinds.NotFound))
             {
-                yield return problem(AskComponentType.KindSetting, AnswerRequestLog.KindUnknown(logger, component.Name, kind).Message);
+                yield return problem(AskComponentType.KindSetting, AnswerRequestLog<TOwner>.KindUnknown(logger, component.Name, kind).Message);
             }
             else
             {
                 var options = DecisionTests.StatedText(component, AskComponentType.OptionsSetting) is { } listed ? AskComponentType.OptionsOf(listed).Count : 0;
                 if (found.AnswerMustBeAnOption && options == 0)
                 {
-                    yield return problem(AskComponentType.OptionsSetting, AnswerRequestLog.ChoiceNeedsOptions(logger, component.Name).Message);
+                    yield return problem(AskComponentType.OptionsSetting, AnswerRequestLog<TOwner>.ChoiceNeedsOptions(logger, component.Name).Message);
                 }
 
                 if (!found.AnswerMustBeAnOption && options > 0)
                 {
-                    yield return problem(AskComponentType.OptionsSetting, AnswerRequestLog.QuestionTakesNoOptions(logger, component.Name).Message);
+                    yield return problem(AskComponentType.OptionsSetting, AnswerRequestLog<TOwner>.QuestionTakesNoOptions(logger, component.Name).Message);
                 }
             }
         }
@@ -670,7 +673,7 @@ public static class GraphComponentValidator
         var answerParameter = DecisionTests.StatedText(component, AskComponentType.AnswerParameterSetting);
         foreach (var parameter in component.Parameters.Where(parameter => answerParameter is not null && string.Equals(parameter.ParameterName, answerParameter, StringComparison.OrdinalIgnoreCase)))
         {
-            yield return problem(AskComponentType.ArgumentsSetting, AnswerRequestLog.ArgumentNamedLikeTheAnswer(logger, component.Name, parameter.ParameterName).Message);
+            yield return problem(AskComponentType.ArgumentsSetting, AnswerRequestLog<TOwner>.ArgumentNamedLikeTheAnswer(logger, component.Name, parameter.ParameterName).Message);
         }
     }
 
@@ -681,23 +684,23 @@ public static class GraphComponentValidator
             : $"the pipeline the variable '{DecisionTests.StatedText(component, ExecutePipelineComponentType.TargetVariableSetting)}' names";
 
     // The pipeline is stated once: by its author or by a variable, and a variable names one of a list the component states.
-    private static IEnumerable<GraphProblem> TargetProblems(PipelineComponentConfiguration component, ILogger logger, Func<string, string, GraphProblem> problem)
+    private static IEnumerable<GraphProblem> TargetProblems<TOwner>(PipelineComponentConfiguration component, ILogger<TOwner> logger, Func<string, string, GraphProblem> problem)
     {
         var variable = DecisionTests.StatedText(component, ExecutePipelineComponentType.TargetVariableSetting);
         if ((component.TargetPipeline is { Length: > 0 }) == (variable is not null))
         {
-            yield return problem("pipeline", FlowLog.ExecutePipelineTargetAmbiguous(logger, component.Name, variable is null ? "neither" : "both").Message);
+            yield return problem("pipeline", FlowLog<TOwner>.ExecutePipelineTargetAmbiguous(logger, component.Name, variable is null ? "neither" : "both").Message);
         }
         else if (variable is not null && DecisionTests.StatedText(component, ExecutePipelineComponentType.TargetsSetting) is null)
         {
-            yield return problem(ExecutePipelineComponentType.TargetsSetting, FlowLog.ExecutePipelineTargetsMissing(logger, component.Name).Message);
+            yield return problem(ExecutePipelineComponentType.TargetsSetting, FlowLog<TOwner>.ExecutePipelineTargetsMissing(logger, component.Name).Message);
         }
     }
 
     // The outputs of the started pipeline an Execute pipeline step reads into variables (FDW-6136): each line is an output name and a variable, the variable is one in scope, and the step waits for the pipeline.
     // The output's own type is the started pipeline's to state; it is checked against the variable's when the step runs.
-    private static IEnumerable<GraphProblem> ExecuteOutputProblems(
-        PipelineComponentConfiguration component, VariableScope scope, ILogger logger, Func<string, string, GraphProblem> problem)
+    private static IEnumerable<GraphProblem> ExecuteOutputProblems<TOwner>(
+        PipelineComponentConfiguration component, VariableScope scope, ILogger<TOwner> logger, Func<string, string, GraphProblem> problem)
     {
         if (DecisionTests.StatedText(component, ExecutePipelineComponentType.OutputsSetting) is not { } mapped)
         {
@@ -706,13 +709,13 @@ public static class GraphComponentValidator
 
         if (!ExecutePipelineComponentType.TryReadOutputs(mapped, out var map))
         {
-            yield return problem(ExecutePipelineComponentType.OutputsSetting, PipelineOutputLog.OutputMapMalformed(logger, component.Name, mapped).Message);
+            yield return problem(ExecutePipelineComponentType.OutputsSetting, PipelineOutputLog<TOwner>.OutputMapMalformed(logger, component.Name, mapped).Message);
             yield break;
         }
 
         if (map.Count > 0 && component.AwaitCompletion is not true)
         {
-            yield return problem(ExecutePipelineComponentType.OutputsSetting, PipelineOutputLog.OutputsNeedAwait(logger, component.Name).Message);
+            yield return problem(ExecutePipelineComponentType.OutputsSetting, PipelineOutputLog<TOwner>.OutputsNeedAwait(logger, component.Name).Message);
         }
 
         foreach (var pair in map.Where(pair => !scope.Contains(pair.Value)))
@@ -738,8 +741,8 @@ public static class GraphComponentValidator
         }
     }
 
-    private static IEnumerable<GraphProblem> ExecuteProblems(
-        PipelineComponentConfiguration component, VariableScope scope, ILogger logger, Func<string, string, GraphProblem> problem)
+    private static IEnumerable<GraphProblem> ExecuteProblems<TOwner>(
+        PipelineComponentConfiguration component, VariableScope scope, ILogger<TOwner> logger, Func<string, string, GraphProblem> problem)
     {
         if (!component.ComponentType.Equals("ExecutePipeline", StringComparison.OrdinalIgnoreCase))
         {
@@ -805,11 +808,14 @@ public static class GraphComponentValidator
             yield return problem("destination", $"'{component.Name}' reads '{name}' in its destination, which is not a parameter or variable in scope");
         }
 
-        if (builder.FirstProblem(component, logger) is { } found)
+        var settings = builder.Check(component, logger.ForOwner<FlowBuildContext>());
+        if (!settings.IsSuccess)
         {
-            yield return new GraphProblem(["components", component.Name], found.Message);
+            yield return Refused(component, settings);
         }
     }
+
+    private static GraphProblem Refused(PipelineComponentConfiguration component, Result refusal) => new(["components", component.Name], refusal.Messages[0].Message);
 
     private static IEnumerable<GraphProblem> ExecuteSqlProblems(
         PipelineComponentConfiguration component, VariableScope scope, Func<string, string, GraphProblem> problem)
@@ -952,11 +958,12 @@ public static class GraphComponentValidator
         component.SettingBindings.Any(binding => string.Equals(binding.SettingName, setting, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Lists what a kind's settings mean together, judged with the component's real names: the check a run makes after it has put the values of its parameters on the component.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="graph">The stored graph.</param>
     /// <param name="component">The component as the run builds it, with its bound settings given their values.</param>
     /// <param name="logger">The logger a condition's refusal is written to.</param>
     /// <returns>The problems, each with its path.</returns>
-    public static IReadOnlyList<GraphProblem> ComponentProblems(IGraphPipelineConfiguration graph, PipelineComponentConfiguration component, ILogger logger)
+    public static IReadOnlyList<GraphProblem> ComponentProblems<TOwner>(IGraphPipelineConfiguration graph, PipelineComponentConfiguration component, ILogger<TOwner> logger)
     {
         return [.. KindProblems(graph, component, logger)];
     }

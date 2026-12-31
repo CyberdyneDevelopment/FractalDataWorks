@@ -52,8 +52,8 @@ public class BusImpl
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var mutation = result.Value.ShouldBeOfType<MutationResult<MoveTypesToNamespaceData>>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var mutation = resultValue.ShouldBeOfType<MutationResult<MoveTypesToNamespaceData>>();
 
         mutation.Data.ReferencesFollowed.ShouldBeGreaterThan(0);
 
@@ -94,8 +94,8 @@ public class Helper
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var mutation = result.Value.ShouldBeOfType<MutationResult<MoveTypesToNamespaceData>>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var mutation = resultValue.ShouldBeOfType<MutationResult<MoveTypesToNamespaceData>>();
 
         var helper = mutation.NewSolution.GetProject(projectId).ShouldNotBeNull()
             .Documents.Single(d => d.Name == "Helper.cs");
@@ -134,8 +134,8 @@ public class User
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var mutation = result.Value.ShouldBeOfType<MutationResult<MoveTypesToNamespaceData>>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var mutation = resultValue.ShouldBeOfType<MutationResult<MoveTypesToNamespaceData>>();
 
         var user = mutation.NewSolution.GetProject(projectId).ShouldNotBeNull()
             .Documents.Single(d => d.Name == "User.cs");
@@ -173,8 +173,8 @@ public class Other
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var mutation = result.Value.ShouldBeOfType<MutationResult<MoveTypesToNamespaceData>>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var mutation = resultValue.ShouldBeOfType<MutationResult<MoveTypesToNamespaceData>>();
 
         var other = mutation.NewSolution.GetProject(projectId).ShouldNotBeNull()
             .Documents.Single(d => d.Name == "Other.cs");

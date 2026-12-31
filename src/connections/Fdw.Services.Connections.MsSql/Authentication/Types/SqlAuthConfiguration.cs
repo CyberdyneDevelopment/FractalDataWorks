@@ -34,7 +34,8 @@ public sealed class SqlAuthConfiguration : MsSqlAuthenticationConfiguration
     }
 
     /// <inheritdoc/>
-    public override IGenericResult Validate(IReadOnlyDictionary<string, string?> values, ILogger logger)
+    [ReturnsResultCodes(21037)]
+    public override Result Validate(IReadOnlyDictionary<string, string?> values, ILogger logger)
     {
         var errors = new List<string>();
         values.TryGetValue("Username", out var username);
@@ -46,17 +47,19 @@ public sealed class SqlAuthConfiguration : MsSqlAuthenticationConfiguration
 
         return errors.Count == 0
             ? ValidateNames(values, logger)
-            : GenericResult.Failure(
+            : Failure.From(
                 MsSqlResultCodes.ByName("AuthenticationValidationFailed"), logger,
                 ResultDetails.Create("ValidationErrors", string.Join("; ", errors)));
     }
 
     /// <inheritdoc/>
-    public override IGenericResult ValidateNames(IReadOnlyDictionary<string, string?> values, ILogger logger)
+    [ReturnsResultCodes(21037)]
+    public override Result ValidateNames(IReadOnlyDictionary<string, string?> values, ILogger logger)
         => ConnectionValueSyntax.RefuseUnlessPlainName(values, "Username", MsSqlResultCodes.ByName("AuthenticationValidationFailed"), logger);
 
     /// <inheritdoc/>
-    public override IGenericResult ApplyAuthentication(SqlConnectionStringBuilder builder, IReadOnlyDictionary<string, string?> values, string? resolvedPassword, ILogger logger)
+    [ReturnsResultCodes(21037)]
+    public override Result ApplyAuthentication(SqlConnectionStringBuilder builder, IReadOnlyDictionary<string, string?> values, string? resolvedPassword, ILogger logger)
     {
         // Only the name is checked here: the key that names the password is set by the server after a save, so a connection asked about before then
         // has none yet, and the factory validates the whole set before it builds.
@@ -70,7 +73,7 @@ public sealed class SqlAuthConfiguration : MsSqlAuthenticationConfiguration
         if (!string.IsNullOrEmpty(resolvedPassword))
             builder.Password = resolvedPassword;
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <inheritdoc/>
@@ -80,27 +83,28 @@ public sealed class SqlAuthConfiguration : MsSqlAuthenticationConfiguration
     /// than accepting one is also what makes a silent credential substitution impossible: the
     /// provider reads the store this connection declared and has no way to prefer a different one.
     /// </remarks>
-    public override IGenericResult<SecretRequirement> RequiredSecret(IReadOnlyDictionary<string, string?> values, ILogger logger)
+    [ReturnsResultCodes(21037, 60010, 91010)]
+    public override Result<SecretRequirement> RequiredSecret(IReadOnlyDictionary<string, string?> values, ILogger logger)
     {
         var validation = Validate(values, logger);
         if (!validation.IsSuccess)
-            return validation.ToNewResult<SecretRequirement>();
+            return validation.PassUp<SecretRequirement>();
 
         // A login with no password is never built (FDW-6360): this method requires a secret, so a connection that names no key is refused. Validate
         // above refuses it first; this refusal states the same rule where the answer is given, so it does not depend on the order of the two.
         values.TryGetValue("SecretKeyName", out var secretKeyName);
         if (string.IsNullOrEmpty(secretKeyName))
         {
-            return GenericResult<SecretRequirement>.Failure(
+            return Failure.From(
                 MsSqlResultCodes.ByName("AuthenticationValidationFailed"), logger,
                 ResultDetails.Create("ValidationErrors", "SecretKeyName is required for SqlAuth"));
         }
 
         // A declared key with no store to read it from is a configuration defect, not "no secret".
         var declared = GetValue(values, "SecretManagerName", logger);
-        return declared.IsSuccess
-            ? GenericResult<SecretRequirement>.Success(new SecretRequirement(declared.Value!, secretKeyName!))
-            : declared.ToNewResult<SecretRequirement>();
+        return declared.HasSucceeded(out var declaredValue)
+            ? Result<SecretRequirement>.Succeeded(new SecretRequirement(declaredValue!, secretKeyName!))
+            : declared.PassUp<SecretRequirement>();
     }
 
     /// <inheritdoc />

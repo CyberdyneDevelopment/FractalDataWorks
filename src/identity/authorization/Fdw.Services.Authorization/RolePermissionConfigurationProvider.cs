@@ -34,20 +34,22 @@ public sealed class RolePermissionConfigurationProvider
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> ReplacePermissions(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> ReplacePermissions(
         IReadOnlyList<Guid> retiring,
         IReadOnlyList<IRolePermissionImplementationConfiguration> mappings,
         CancellationToken cancellationToken = default)
     {
         var scope = await BeginWriteScope(cancellationToken).ConfigureAwait(false);
-        if (scope.IsFailure) return scope;
+        if (!scope.HasSucceeded(out var scopeValue)) return scope.PassUp();
 
-        await using var unit = scope.Value!;
+        await using var unit = scopeValue!;
 
         for (var i = 0; i < retiring.Count; i++)
         {
             var removed = await Delete(retiring[i], unit, cancellationToken).ConfigureAwait(false);
-            if (removed.IsFailure)
+            if (!removed.IsSuccess)
             {
                 await unit.Rollback(cancellationToken).ConfigureAwait(false);
                 return removed;
@@ -58,7 +60,7 @@ public sealed class RolePermissionConfigurationProvider
         {
             var saved = await Save(mappings[i], DomainName, DomainName, mappings[i].Name, unit, cancellationToken)
                 .ConfigureAwait(false);
-            if (saved.IsFailure)
+            if (!saved.IsSuccess)
             {
                 await unit.Rollback(cancellationToken).ConfigureAwait(false);
                 return saved;
@@ -69,19 +71,21 @@ public sealed class RolePermissionConfigurationProvider
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<int>> RemoveGrantsOf(Guid roleId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<int>> RemoveGrantsOf(Guid roleId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
         var granted = await Find<IRolePermissionImplementationConfiguration>(grant => grant.RoleId == roleId, cancellationToken).ConfigureAwait(false);
-        if (granted.IsFailure) return granted.ToNewResult<int>();
+        if (!granted.HasSucceeded(out var grantedValue) || grantedValue is null) return granted.PassUp<int>();
 
-        var grants = granted.Value ?? [];
+        var grants = grantedValue;
         for (var i = 0; i < grants.Count; i++)
         {
             var removed = await Delete(grants[i].Id, unit, cancellationToken).ConfigureAwait(false);
-            if (removed.IsFailure) return removed.ToNewResult<int>();
+            if (!removed.IsSuccess) return removed.PassUp<int>();
         }
 
-        return GenericResult<int>.Success(grants.Count);
+        return Result<int>.Succeeded(grants.Count);
     }
 
     // The domain and the implementation are both named for the record itself; the endpoint used to

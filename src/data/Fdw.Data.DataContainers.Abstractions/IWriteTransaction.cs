@@ -14,6 +14,8 @@ namespace Fdw.Data.DataContainers.Abstractions;
 /// ensuring that either all operations within the transaction succeed or
 /// all are rolled back in case of failure.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IWriteTransaction : IDisposable
 {
     /// <summary>
@@ -37,7 +39,7 @@ public interface IWriteTransaction : IDisposable
     /// This method makes all changes within the transaction permanent.
     /// Once committed, the transaction becomes inactive and cannot be used further.
     /// </remarks>
-    Task<IGenericResult> Commit(CancellationToken cancellationToken = default);
+    Task<Result> Commit(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Rolls back all operations performed within this transaction.
@@ -48,5 +50,5 @@ public interface IWriteTransaction : IDisposable
     /// This method discards all changes made within the transaction.
     /// Once rolled back, the transaction becomes inactive and cannot be used further.
     /// </remarks>
-    Task<IGenericResult> Rollback(CancellationToken cancellationToken = default);
+    Task<Result> Rollback(CancellationToken cancellationToken = default);
 }

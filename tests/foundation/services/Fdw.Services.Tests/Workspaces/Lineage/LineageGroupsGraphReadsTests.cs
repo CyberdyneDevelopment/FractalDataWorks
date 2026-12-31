@@ -34,7 +34,7 @@ public class LineageGroupsGraphReadsTests
         return edge;
     }
 
-    private static LineageGraph Graph(List<MapNodeDto> nodes, List<MapEdgeDto> edges) => LineageProjection.Of(nodes, edges, null, NullLogger.Instance).Value!;
+    private static LineageGraph Graph(List<MapNodeDto> nodes, List<MapEdgeDto> edges) => LineageProjection.Of(nodes, edges, null, NullLogger.Instance).ShouldHaveSucceeded()!;
 
     private static LineageGroupsQuery ByCategory(string? path) => new(LineageGroups.ByCategory, path, null, NoTags, false, NoTags, PipelinesPerLine);
 

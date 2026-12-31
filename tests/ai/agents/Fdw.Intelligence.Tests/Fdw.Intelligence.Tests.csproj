@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\..\src\ai\agents\Fdw.Intelligence\Fdw.Intelligence.csproj" />
+  </ItemGroup>
+</Project>

@@ -61,8 +61,17 @@ Feature: Evaluating a run
     Given a component that reads 3 rows, passes 2 on and rejects 1
     When the component is evaluated
     Then the evaluation succeeds
+    And the answer is that every rule is met
     And the component reported 3 rows in, 2 rows out and 1 rejected
     And the component reported no result code
+
+  @FDW-7475
+  Scenario: A component whose rule is not met answers that, and it is not an error
+    Given a component that reads 3 rows, passes 2 on and rejects 1
+    And the component "check" has an evaluation that is not met
+    When the component is evaluated
+    Then the answer is that the rule of "watch" is not met
+    And the evaluation succeeds
 
   Scenario: A component whose figures cannot be judged still succeeds and says so
     Given a component that reads 3 rows, passes 2 on and rejects 1
@@ -76,8 +85,16 @@ Feature: Evaluating a run
     And the component "check" has an evaluation on that result code
     When the component is evaluated
     Then the evaluation fails with that code
+    And the answer is a failure
     And the component reported that result code
     And the failure lists the unmet rule
+
+  Scenario: A component evaluated on its own that its caller cancels answers the cancel and carries no findings
+    Given a component whose call answers a cancel
+    When the component is evaluated by a caller that has cancelled
+    Then the evaluation is cancelled, not failed
+    And the answer is a cancel
+    And the cancel carries no findings
 
   Scenario: An Evaluate that is refused answers what Execute answers
     Given a graph pipeline

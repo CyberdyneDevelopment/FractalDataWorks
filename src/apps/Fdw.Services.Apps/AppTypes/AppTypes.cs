@@ -42,7 +42,7 @@ public partial class AppTypes : ServiceTypeCollectionBase<AppTypeBase, IAppType>
         Registration((builder, loggerFactory) =>
         {
             var registered = registerOptions(builder, loggerFactory);
-            if (registered.IsFailure)
+            if (!registered.IsSuccess)
                 return registered;
 
             builder.Services.TryAddSingleton<AppImplementationConfigurationProvider>(sp => new AppImplementationConfigurationProvider(
@@ -77,9 +77,9 @@ public partial class AppTypes : ServiceTypeCollectionBase<AppTypeBase, IAppType>
                 new AppLinkTables(ConfigurationConnection, "app", "AppResource", "TenantApp"),
                 sp.GetRequiredService<IAuthenticationContextAccessor>(), sp.GetRequiredService<ILogger<AppLinks>>()));
 
-            AppLog.DomainProviderRegistered(
+            AppLog<AppTypes>.DomainProviderRegistered(
                 loggerFactory?.CreateLogger<AppTypes>() ?? NullLogger<AppTypes>.Instance, string.Join(", ", Options.Select(type => type.Name)));
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
     }
 }

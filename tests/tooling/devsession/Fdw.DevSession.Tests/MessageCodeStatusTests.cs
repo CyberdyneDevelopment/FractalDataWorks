@@ -16,11 +16,11 @@ public sealed class MessageCodeStatusTests
     private static int StatusOf(IGenericMessage message)
     {
         var code = message.Code.ShouldNotBeNull();
-        return ResultCategories.ById(int.Parse(code[(code.LastIndexOf('-') + 1)..], NumberStyles.None, CultureInfo.InvariantCulture) / 10000).HttpStatus;
+        return ResultCategories.ById(int.Parse(code[(code.AsSpan().LastIndexOf('-') + 1)..], NumberStyles.None, CultureInfo.InvariantCulture) / 10000).HttpStatus;
     }
 
     [Fact]
     [Trait("Priority", "P1")]
     public void AnUnknownSessionAnswersNotFound()
-        => StatusOf(DevSessionManagerLog.SessionNotFoundById(NullLogger.Instance, Guid.Empty)).ShouldBe(404);
+        => StatusOf(DevSessionManagerLog<MessageCodeStatusTests>.SessionNotFoundById(NullLogger<MessageCodeStatusTests>.Instance, Guid.Empty)).ShouldBe(404);
 }

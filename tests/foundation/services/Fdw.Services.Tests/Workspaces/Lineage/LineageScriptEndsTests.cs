@@ -22,7 +22,7 @@ public class LineageScriptEndsTests
     {
         var store = new Mock<IDataStoreImplementationConfiguration>();
         store.SetupGet(s => s.Implementation).Returns(kind);
-        store.SetupGet(s => s.Paths).Returns([new DataPathConfiguration { Name = "NflData", Containers = [new DataContainerConfiguration { Name = "Team" }] }]);
+        store.SetupGet(s => s.Paths).Returns([new DataPathConfiguration { Name = "NflData", PathValue = "NflData", Containers = [new DataContainerConfiguration { Name = "Team" }] }]);
         return store.Object;
     }
 
@@ -32,7 +32,7 @@ public class LineageScriptEndsTests
     public void AScriptDrawsTheTablesItReadsAndTheTablesItWrites()
     {
         var ends = LineageScriptEnds.Of(
-            PipelineId, new GraphScript("load", "NflDb", "INSERT INTO NflData.Game (Id) SELECT Id FROM NflData.Team"), Store("MsSql"), NullLogger.Instance);
+            PipelineId, new GraphScript("load", "NflDb", "INSERT INTO NflData.Game (Id) SELECT Id FROM NflData.Team"), Store("MsSql"), NullLogger<LineageScriptEndsTests>.Instance);
 
         ends.ShouldBe(
         [
@@ -46,7 +46,7 @@ public class LineageScriptEndsTests
     [Trait("Category", "Etl")]
     public void AStoredScriptThatDoesNotParseDrawsNothingAndDoesNotFail()
     {
-        LineageScriptEnds.Of(PipelineId, new GraphScript("load", "NflDb", "INSERT INTO NflData.Game SELEC"), Store("MsSql"), NullLogger.Instance)
+        LineageScriptEnds.Of(PipelineId, new GraphScript("load", "NflDb", "INSERT INTO NflData.Game SELEC"), Store("MsSql"), NullLogger<LineageScriptEndsTests>.Instance)
             .ShouldBeEmpty();
     }
 
@@ -55,7 +55,7 @@ public class LineageScriptEndsTests
     [Trait("Category", "Etl")]
     public void AStoredScriptOnAStoreWhoseKindHasNoReaderDrawsNothing()
     {
-        LineageScriptEnds.Of(PipelineId, new GraphScript("load", "Files", "SELECT Id FROM Team"), Store("FileSystem"), NullLogger.Instance)
+        LineageScriptEnds.Of(PipelineId, new GraphScript("load", "Files", "SELECT Id FROM Team"), Store("FileSystem"), NullLogger<LineageScriptEndsTests>.Instance)
             .ShouldBeEmpty();
     }
 

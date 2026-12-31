@@ -64,12 +64,14 @@ public abstract class CreateDataViewEndpointBase : CrudCreateEndpointBase<Create
     protected override string GetResourceName(CreateDataViewRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<bool>> CheckExists(CreateDataViewRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExists(CreateDataViewRequest request, CancellationToken ct)
     {
         var result = await _variations.Get(request.Name, ct).ConfigureAwait(false);
-        return result.IsFailure
-            ? result.ToNewResult<bool>()
-            : GenericResult<bool>.Success(result.Value is not null);
+        return !result.HasSucceeded(out var resultValue)
+            ? result.PassUp<bool>()
+            : Result<bool>.Succeeded(resultValue is not null);
     }
 
     /// <inheritdoc />
@@ -77,46 +79,46 @@ public abstract class CreateDataViewEndpointBase : CrudCreateEndpointBase<Create
     /// The name is letters, digits and dashes, which keeps it from ever meeting the <c>workspace/name</c> form a variation a
     /// workspace owns is keyed by.
     /// </remarks>
-    protected override async Task<IGenericResult> ValidateCreate(CreateDataViewRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result> ValidateCreate(CreateDataViewRequest request, CancellationToken ct)
     {
         var refusals = new DataViewRefusals(request.Name, Logger, "DataViewSpecInvalid");
         if (!Regex.IsMatch(request.Name, NamePattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)))
-            return refusals.Invalid<bool>("the name is 2 to 63 letters, digits and dashes, starting with a letter or digit");
+            return refusals.Invalid<bool>("the name is 2 to 63 letters, digits and dashes, starting with a letter or digit").WithoutValue();
 
         // A name that is a data set and a view cannot be resolved to one thing (FDW-2390), so a view never takes a data set's name.
         var taken = await _dataSets.Get(request.Name, Fdw.Services.Abstractions.ConfigurationLevels.RecordOnly, ct).ConfigureAwait(false);
-        if (taken.IsFailure)
-            return taken;
+        if (!taken.HasSucceeded(out var takenValue))
+            return taken.PassUp();
 
-        return taken.Value is null
-            ? GenericResult.Success()
-            : refusals.Invalid<bool>($"a data set already has the name '{request.Name}'");
+        return takenValue is null
+            ? Result.Succeeded()
+            : refusals.Invalid<bool>($"a data set already has the name '{request.Name}'").WithoutValue();
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<DataViewResponse>> Create(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<DataViewResponse>> Create(
         CreateDataViewRequest request, CancellationToken ct)
     {
         if (_authContext.Current is not { } caller)
         {
-            return GenericResult<DataViewResponse>.Failure(
-                WorkspacesResultCodes.ByName("WorkspaceOwnerUnresolved"), Logger,
-                ResultDetails.Create("name", request.Name, "reason", "no authentication context"));
+            return Failure.From(WorkspacesResultCodes.ByName("WorkspaceOwnerUnresolved"), Logger, ResultDetails.Create("name", request.Name, "reason", "no authentication context"));
         }
 
         if (!Guid.TryParse(caller.UserId, out var ownerUserId))
         {
-            return GenericResult<DataViewResponse>.Failure(
-                WorkspacesResultCodes.ByName("WorkspaceOwnerUnresolved"), Logger,
-                ResultDetails.Create("name", request.Name, "reason", "UserId is not a Guid"));
+            return Failure.From(WorkspacesResultCodes.ByName("WorkspaceOwnerUnresolved"), Logger, ResultDetails.Create("name", request.Name, "reason", "UserId is not a Guid"));
         }
 
         var refusals = new DataViewRefusals(request.Name, Logger, "DataViewSpecInvalid");
         var based = await Based(request, refusals, ct).ConfigureAwait(false);
-        if (based.IsFailure) return based.ToNewResult<DataViewResponse>();
+        if (!based.HasSucceeded(out var basedValue)) return based.PassUp<DataViewResponse>();
 
-        var refused = await Refusal(request, based.Value.Main, refusals, ct).ConfigureAwait(false);
-        if (refused is not null) return refused;
+        var refused = await Refusal(request, basedValue.Main, refusals, ct).ConfigureAwait(false);
+        if (!refused.IsSuccess) return refused.PassUp<DataViewResponse>();
 
         var view = new VariationDataSetConfiguration
         {
@@ -126,8 +128,8 @@ public abstract class CreateDataViewEndpointBase : CrudCreateEndpointBase<Create
             Description = request.Description ?? string.Empty,
             OwnerUserId = ownerUserId,
             // The ROOT data set whatever the parent is, so every view of a data set lists with it and a view of a view runs it.
-            BaseDataSetId = based.Value.Main.Id,
-            ParentVariationId = based.Value.ParentId,
+            BaseDataSetId = basedValue.Main.Id,
+            ParentVariationId = basedValue.ParentId,
             Encoding = DataViewChart.Given(request.Encoding),
             StoredFilters = request.Filters,
             ChartType = DataViewChart.Given(request.ChartType),
@@ -141,12 +143,12 @@ public abstract class CreateDataViewEndpointBase : CrudCreateEndpointBase<Create
         // A workspace the request states owns the view, in the unit that makes it, as a DataView (FDW-9475); with none stated it is made in no workspace, as before.
         using var stated = StatedPlacement.State(request.OwningWorkspace, "DataView");
         var saved = await _variations.Create(view, view.Name, ct).ConfigureAwait(false);
-        if (saved.IsFailure) return saved.ToNewResult<DataViewResponse>();
+        if (!saved.IsSuccess) return saved.PassUp<DataViewResponse>();
 
         var parentName = await DataViewStore.ParentName(_variations, view, Logger, ct).ConfigureAwait(false);
-        return parentName.IsFailure
-            ? parentName.ToNewResult<DataViewResponse>()
-            : GenericResult<DataViewResponse>.Success(DataViewResponseMapper.ToResponse(view, parentName.Value));
+        return !parentName.HasSucceeded(out var parentNameValue)
+            ? parentName.PassUp<DataViewResponse>()
+            : Result<DataViewResponse>.Succeeded(DataViewResponseMapper.ToResponse(view, parentNameValue));
     }
 
     /// <summary>What the new view is a view of: the root data set, and the parent view when it has one.</summary>
@@ -154,54 +156,58 @@ public abstract class CreateDataViewEndpointBase : CrudCreateEndpointBase<Create
     /// A data set by id, or a view by name whose root data set it then shares. A request that names both must name the same
     /// data set. The chain may not pass <see cref="DataSetVariationChain.MaxDepth"/> views, the new one included.
     /// </remarks>
-    private async Task<IGenericResult<(IDataSetImplementationConfiguration Main, Guid? ParentId)>> Based(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<(IDataSetImplementationConfiguration Main, Guid? ParentId)>> Based(
         CreateDataViewRequest request, DataViewRefusals refusals, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(request.ParentName))
         {
             var named = await _dataSets.Get(request.SubjectDataSetId, ct).ConfigureAwait(false);
-            if (named.IsFailure) return named.ToNewResult<(IDataSetImplementationConfiguration, Guid?)>();
+            if (!named.HasSucceeded(out var namedValue)) return named.PassUp<(IDataSetImplementationConfiguration, Guid?)>();
             // A variation is a data set too (FDW-3638), but the subject is always the root data set: a view of a view names its parent view.
-            if (named.Value is IDataSetVariationImplementationConfiguration)
+            if (namedValue is IDataSetVariationImplementationConfiguration)
                 return refusals.Invalid<(IDataSetImplementationConfiguration, Guid?)>($"{request.SubjectDataSetId} is itself a variation; name it as parentName, not as the subject data set");
 
-            return named.Value is { } dataSet
-                ? GenericResult<(IDataSetImplementationConfiguration, Guid?)>.Success((dataSet, null))
+            return namedValue is { } dataSet
+                ? Result<(IDataSetImplementationConfiguration, Guid?)>.Succeeded((dataSet, null))
                 : refusals.Invalid<(IDataSetImplementationConfiguration, Guid?)>($"the subject data set {request.SubjectDataSetId} does not exist");
         }
 
         var parent = await _variations.Get(request.ParentName, ct).ConfigureAwait(false);
-        if (parent.IsFailure) return parent.ToNewResult<(IDataSetImplementationConfiguration, Guid?)>();
-        if (parent.Value is not { } view)
+        if (!parent.HasSucceeded(out var parentValue)) return parent.PassUp<(IDataSetImplementationConfiguration, Guid?)>();
+        if (parentValue is not { } view)
             return refusals.Invalid<(IDataSetImplementationConfiguration, Guid?)>($"'{request.ParentName}' is not a view this caller can read");
 
         var ancestors = await DataSetVariationChain.Ancestors(_variations, view.ParentVariationId, request.ParentName, Logger, ct).ConfigureAwait(false);
-        if (ancestors.IsFailure) return ancestors.ToNewResult<(IDataSetImplementationConfiguration, Guid?)>();
-        if (ancestors.Value!.Count + 2 > DataSetVariationChain.MaxDepth)
+        if (!ancestors.HasSucceeded(out var ancestorsValue)) return ancestors.PassUp<(IDataSetImplementationConfiguration, Guid?)>();
+        if (ancestorsValue!.Count + 2 > DataSetVariationChain.MaxDepth)
             return refusals.Invalid<(IDataSetImplementationConfiguration, Guid?)>($"a chain of views holds at most {DataSetVariationChain.MaxDepth}, and this one would hold more");
         if (request.SubjectDataSetId != Guid.Empty && request.SubjectDataSetId != view.BaseDataSetId)
             return refusals.Invalid<(IDataSetImplementationConfiguration, Guid?)>($"subjectDataSetId is not the data set of its parent view '{request.ParentName}'");
 
         var main = await _dataSets.Get(view.BaseDataSetId, ct).ConfigureAwait(false);
-        if (main.IsFailure) return main.ToNewResult<(IDataSetImplementationConfiguration, Guid?)>();
-        return main.Value is { } root
-            ? GenericResult<(IDataSetImplementationConfiguration, Guid?)>.Success((root, view.Id))
+        if (!main.HasSucceeded(out var mainValue)) return main.PassUp<(IDataSetImplementationConfiguration, Guid?)>();
+        return mainValue is { } root
+            ? Result<(IDataSetImplementationConfiguration, Guid?)>.Succeeded((root, view.Id))
             : refusals.Invalid<(IDataSetImplementationConfiguration, Guid?)>($"the data set of its parent view '{request.ParentName}' no longer exists");
     }
 
-    /// <summary>The refusal a view whose chart cannot be drawn is answered with, or null when it can.</summary>
+    /// <summary>The refusal a view whose chart cannot be drawn is answered with, or a success when it can.</summary>
     /// <remarks>
     /// Checked against the root data set as it is now: a field the data set later loses leaves the view saved and the chart
     /// refused when it is queried, by the data route, which names the field.
     /// </remarks>
-    private async Task<IGenericResult<DataViewResponse>?> Refusal(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Refusal(
         CreateDataViewRequest request, IDataSetImplementationConfiguration main, DataViewRefusals refusals, CancellationToken ct)
     {
         var fields = main.Fields.Where(f => f.IsCurrent && !f.IsDeleted).ToList();
         var reason = DataViewChart.Reason(request.ChartType, request.Encoding, fields);
-        if (reason is not null) return refusals.Invalid<DataViewResponse>(reason);
+        if (reason is not null) return refusals.Invalid<DataViewResponse>(reason).WithoutValue();
 
         var filter = await DataViewFilter.Translate(request.Filters, fields, refusals, _calculations, ct).ConfigureAwait(false);
-        return filter.IsFailure ? filter.ToNewResult<DataViewResponse>() : null;
+        return filter.WithoutValue();
     }
 }

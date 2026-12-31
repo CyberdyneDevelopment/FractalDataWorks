@@ -40,7 +40,8 @@ public abstract class ListGraphComponentTypesEndpointBase : CrudListEndpointBase
         "Lists the component types of a graph pipeline minus those a Graph data set refuses: destinations, actions and loops.";
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<List<GraphComponentTypePayload>>> LoadItems(CancellationToken ct) =>
-        Task.FromResult(GenericResult<List<GraphComponentTypePayload>>.Success(
-            [.. ComponentTypes.All().Where(type => GraphDataSetRefusals.FamilyOf(type.Name) is null).Select(type => new GraphComponentTypePayload { Name = type.Name })]));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<List<GraphComponentTypePayload>>> LoadItems(CancellationToken ct) =>
+        Task.FromResult(Result<List<GraphComponentTypePayload>>.Succeeded([.. ComponentTypes.All().Where(type => GraphDataSetRefusals.FamilyOf(type.Name) is null).Select(type => new GraphComponentTypePayload { Name = type.Name })]));
 }

@@ -43,7 +43,7 @@ public abstract class GetDataTestRunEndpointBase : Endpoint<GetDataTestRunReques
     public override async Task HandleAsync(GetDataTestRunRequest req, CancellationToken ct)
     {
         var read = await _runs.Read(req.Id, ct).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } run)
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } run)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(read, HttpContext)).ConfigureAwait(false);
             return;

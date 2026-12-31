@@ -34,46 +34,40 @@ public sealed class MoveTypesToNamespaceTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<IRoslynCommandResult>> Translate(
+    [ReturnsResultCodes(21000, 21007, 31023, 41001)]
+    [ReturnsResultCodeRange(31030, 31032)]
+    public override async Task<Result<IRoslynCommandResult>> Translate(
         MoveTypesToNamespaceCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
         if (command is null)
-            return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("CommandCannotBeNull"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("CommandCannotBeNull"), Logger);
 
-        MoveCommandLog.MoveStarting(Logger, "MoveTypesToNamespace",
+        MoveCommandLog<MoveTypesToNamespaceTranslator>.MoveStarting(Logger, "MoveTypesToNamespace",
             string.Join(", ", command.FilePaths), command.DryRun);
 
         if (string.IsNullOrWhiteSpace(command.NewNamespace))
-            return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("NamespaceRequired"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("NamespaceRequired"), Logger);
 
         var generated = new List<string>();
         var selected = await SelectDocuments(solution, command, generated, cancellationToken).ConfigureAwait(false);
 
-        MoveCommandLog.SelectionResolved(Logger, "MoveTypesToNamespace", selected.Count, generated.Count);
+        MoveCommandLog<MoveTypesToNamespaceTranslator>.SelectionResolved(Logger, "MoveTypesToNamespace", selected.Count, generated.Count);
 
         if (generated.Count > 0)
-            return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("SelectorMatchedGeneratedFile"),
-                Logger,
-                ResultDetails.Create().With("FilePath", generated[0]));
+            return Failure.From(RoslynResultCodes.ByName("SelectorMatchedGeneratedFile"),
+                Logger, ResultDetails.Create().With("FilePath", generated[0]));
 
         if (selected.Count == 0)
-            return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("NoTypesMatchedSelector"), Logger,
-                ResultDetails.Create().With("Selector", string.Join(", ", command.FilePaths)));
+            return Failure.From(RoslynResultCodes.ByName("NoTypesMatchedSelector"), Logger, ResultDetails.Create().With("Selector", string.Join(", ", command.FilePaths)));
 
         var moving = selected
             .Where(s => !string.Equals(s.Namespace, command.NewNamespace, StringComparison.Ordinal))
             .ToList();
 
         if (moving.Count == 0)
-            return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("TargetSameAsCurrent"), Logger,
-                ResultDetails.Create().With("Namespace", command.NewNamespace));
+            return Failure.From(RoslynResultCodes.ByName("TargetSameAsCurrent"), Logger, ResultDetails.Create().With("Namespace", command.NewNamespace));
 
         var outcome = await Rewrite(solution, moving, command, cancellationToken).ConfigureAwait(false);
 
@@ -91,16 +85,14 @@ public sealed class MoveTypesToNamespaceTranslator
 
         var unverifiable = probed.Where(b => string.Equals(b.Kind, "ProbeUnavailable", StringComparison.Ordinal)).ToList();
         foreach (var u in unverifiable)
-            MoveCommandLog.ProjectUnverifiable(Logger, u.FilePath);
+            MoveCommandLog<MoveTypesToNamespaceTranslator>.ProjectUnverifiable(Logger, u.FilePath);
 
         if (unverifiable.Count > 0 && command.AcceptUnverified)
-            MoveCommandLog.ProceedingUnverified(Logger, "MoveTypesToNamespace", command.Reason ?? RoslynReportPlaceholders.NoReasonGiven);
+            MoveCommandLog<MoveTypesToNamespaceTranslator>.ProceedingUnverified(Logger, "MoveTypesToNamespace", command.Reason ?? RoslynReportPlaceholders.NoReasonGiven);
 
         if (!command.DryRun && !command.AcceptUnverified && unverifiable.Count > 0)
         {
-            return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("ChangeCannotBeVerified"),
-                Logger,
+            return Failure.From(RoslynResultCodes.ByName("ChangeCannotBeVerified"), Logger,
                 ResultDetails.Create()
                     .With("ProjectCount", unverifiable.Count.ToString(System.Globalization.CultureInfo.InvariantCulture))
                     .With("Detail", unverifiable[0].Detail));
@@ -110,9 +102,7 @@ public sealed class MoveTypesToNamespaceTranslator
         var unresolved = probed.Count(b => string.Equals(b.Kind, "UnresolvedReference", StringComparison.Ordinal));
 
         if (!command.DryRun && !command.AcceptUnverified && probed.Count > 0)
-            return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("ChangeWouldNotCompile"), Logger,
-                ResultDetails.Create()
+            return Failure.From(RoslynResultCodes.ByName("ChangeWouldNotCompile"), Logger, ResultDetails.Create()
                     .With("CollisionCount", collisions.ToString(System.Globalization.CultureInfo.InvariantCulture))
                     .With("UnresolvedCount", unresolved.ToString(System.Globalization.CultureInfo.InvariantCulture))
                     .With("First", probed[0].Detail));
@@ -124,15 +114,13 @@ public sealed class MoveTypesToNamespaceTranslator
             $"'{command.NewNamespace}'; {outcome.ReferencesFollowed} reference(s) followed, " +
             $"{data.TypesLeftBehind} type(s) left in place, {probed.Count} problem(s)";
 
-        MoveCommandLog.MoveComplete(Logger, "MoveTypesToNamespace",
+        MoveCommandLog<MoveTypesToNamespaceTranslator>.MoveComplete(Logger, "MoveTypesToNamespace",
             data.AffectedFiles.Count, data.ReferencesFollowed);
 
         if (command.DryRun)
-            return GenericResult<IRoslynCommandResult>.Success(
-                new QueryResult<MoveTypesToNamespaceData>(summary, data));
+            return Result<IRoslynCommandResult>.Succeeded(new QueryResult<MoveTypesToNamespaceData>(summary, data));
 
-        return GenericResult<IRoslynCommandResult>.Success(
-            new MutationResult<MoveTypesToNamespaceData>(
+        return Result<IRoslynCommandResult>.Succeeded(new MutationResult<MoveTypesToNamespaceData>(
                 summary,
                 outcome.Solution,
                 outcome.ChangedFiles,

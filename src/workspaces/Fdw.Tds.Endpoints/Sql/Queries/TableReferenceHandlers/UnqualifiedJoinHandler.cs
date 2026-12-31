@@ -18,7 +18,9 @@ public sealed class UnqualifiedJoinHandler : TableReferenceHandlerBase<Unqualifi
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<SqlRowSet> Handle(UnqualifiedJoin reference, SqlScope outer)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected override Result<SqlRowSet> Handle(UnqualifiedJoin reference, SqlScope outer)
         => reference.UnqualifiedJoinType == UnqualifiedJoinType.CrossJoin
             ? InMemorySelect.Cross(reference, outer)
             : InMemorySelect.Unsupported(reference, outer);

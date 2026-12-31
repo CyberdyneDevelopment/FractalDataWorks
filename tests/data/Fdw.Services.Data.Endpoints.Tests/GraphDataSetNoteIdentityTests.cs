@@ -36,7 +36,7 @@ public sealed class GraphDataSetNoteIdentityTests
 
     private static GraphFieldOutRequest Field(params GraphFieldNoteRequest[] notes) => new() { Name = "Amount", IsNullable = false, IsFilterable = true, Notes = [.. notes] };
 
-    private static Fdw.Results.IGenericResult Replace(GraphDataSetConfiguration graph, GraphFieldOutRequest field, GraphDataSetStamp stamp)
+    private static Fdw.Results.Result Replace(GraphDataSetConfiguration graph, GraphFieldOutRequest field, GraphDataSetStamp stamp)
         => GraphDataSetDefinitions.Fields(graph, [field], new DataSetRequestValues("GasPrices", NullLogger.Instance), stamp, NullLogger.Instance);
 
     [Fact]
@@ -152,7 +152,7 @@ public sealed class GraphDataSetNoteIdentityTests
         var result = await GraphDataSetDefinitions.Intents(
             graph,
             [new GraphIntendedSourceRequest { Id = stored.Id, Kind = "DataStore", DataStore = "Gas", Note = "prices" }, new GraphIntendedSourceRequest { Kind = "DataStore", DataStore = "Power" }],
-            new Mock<IDataSetConfigurationProvider>().Object, stamp, NullLogger.Instance, TestContext.Current.CancellationToken);
+            new Mock<IDataSetConfigurationProvider>().Object, stamp, NullLogger<GraphDataSetNoteIdentityTests>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         graph.Intents[0].Id.ShouldBe(stored.Id);
@@ -171,7 +171,7 @@ public sealed class GraphDataSetNoteIdentityTests
 
         var result = await GraphDataSetDefinitions.Intents(
             graph, [new GraphIntendedSourceRequest { Id = Guid.CreateVersion7(), Kind = "DataStore", DataStore = "Gas" }],
-            new Mock<IDataSetConfigurationProvider>().Object, GraphDataSetStamp.Saving(Ann), NullLogger.Instance, TestContext.Current.CancellationToken);
+            new Mock<IDataSetConfigurationProvider>().Object, GraphDataSetStamp.Saving(Ann), NullLogger<GraphDataSetNoteIdentityTests>.Instance, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
         result.Code.ShouldBeOfType<GraphDataSetIntendedSourceNotFoundCode>();

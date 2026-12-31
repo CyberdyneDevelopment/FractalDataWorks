@@ -40,7 +40,7 @@ public sealed class UserRolesHeldTests
 
     // The reader as a host that changes nothing gets it: the authorization option's declared MaxRoleAssignments (FDW-7103).
     private static UserRolesHeld Reader(InMemoryConfigurationStore store)
-        => Reader(store, DeclaredSetting.Count(new DefaultAuthorizationServiceType(), "MaxRoleAssignments", null).Value);
+        => Reader(store, DeclaredSetting.Count<UserRolesHeldTests>(new DefaultAuthorizationServiceType(), "MaxRoleAssignments", null).ShouldHaveSucceeded());
 
     private static UserRolesHeld Reader(InMemoryConfigurationStore store, int maxAssignments)
         => new(store.Gateways, "PlatformConfiguration", "authz", maxAssignments, NullLogger<UserRolesHeld>.Instance);
@@ -61,8 +61,8 @@ public sealed class UserRolesHeldTests
 
         var held = await Reader(store).Get(Person, TestContext.Current.CancellationToken);
 
-        held.IsSuccess.ShouldBeTrue(held.CurrentMessage);
-        held.Value!.ToArray().ShouldBe(new[] { new HeldRole(Admin, Tenant, null), new HeldRole(Viewer, Tenant, expires) });
+        held.HasSucceeded(out var heldValue).ShouldBeTrue(held.CurrentMessage);
+        heldValue!.ToArray().ShouldBe(new[] { new HeldRole(Admin, Tenant, null), new HeldRole(Viewer, Tenant, expires) });
     }
 
     [Fact]
@@ -76,7 +76,7 @@ public sealed class UserRolesHeldTests
 
         var held = await Reader(store).Get(Person, TestContext.Current.CancellationToken);
 
-        held.Value!.Count.ShouldBe(2);
+        held.ShouldHaveSucceeded()!.Count.ShouldBe(2);
         // The person's two assignments, their two domain rows, then the two roles they name: nothing of the 5000 others.
         store.RowsReturned.ShouldBe(6);
         store.Queries.ToArray().ShouldBe(new[] { "UserRoleConfiguration", "UserRole", "Role" });
@@ -95,7 +95,7 @@ public sealed class UserRolesHeldTests
 
         var held = await Reader(store).Get(Person, TestContext.Current.CancellationToken);
 
-        held.Value!.ShouldHaveSingleItem().RoleId.ShouldBe(Admin);
+        held.ShouldHaveSucceeded()!.ShouldHaveSingleItem().RoleId.ShouldBe(Admin);
     }
 
     [Fact]
@@ -107,7 +107,7 @@ public sealed class UserRolesHeldTests
 
         var held = await Reader(store).Get(Person, TestContext.Current.CancellationToken);
 
-        held.Value!.ShouldBeEmpty();
+        held.ShouldHaveSucceeded()!.ShouldBeEmpty();
     }
 
     [Fact]
@@ -120,7 +120,7 @@ public sealed class UserRolesHeldTests
 
         var held = await Reader(store).Get(Person, TestContext.Current.CancellationToken);
 
-        held.Value!.ShouldHaveSingleItem().RoleId.ShouldBe(Viewer);
+        held.ShouldHaveSucceeded()!.ShouldHaveSingleItem().RoleId.ShouldBe(Viewer);
     }
 
     [Fact]
@@ -132,7 +132,7 @@ public sealed class UserRolesHeldTests
 
         var held = await Reader(store).Get(Person, TestContext.Current.CancellationToken);
 
-        held.Value!.ShouldBeEmpty();
+        held.ShouldHaveSucceeded()!.ShouldBeEmpty();
     }
 
     [Fact]
@@ -144,7 +144,7 @@ public sealed class UserRolesHeldTests
 
         var held = await Reader(store).Get(Person, TestContext.Current.CancellationToken);
 
-        held.Value!.ShouldBeEmpty();
+        held.ShouldHaveSucceeded()!.ShouldBeEmpty();
         store.Queries.ToArray().ShouldBe(new[] { "UserRoleConfiguration" });
     }
 
@@ -217,7 +217,7 @@ public sealed class UserRolesHeldTests
 
         var held = await Reader(store).Get(Person, TestContext.Current.CancellationToken);
 
-        held.Value!.ShouldHaveSingleItem().RoleId.ShouldBe(Admin);
+        held.ShouldHaveSucceeded()!.ShouldHaveSingleItem().RoleId.ShouldBe(Admin);
         store.RowsReturned.ShouldBe(3);
     }
 }

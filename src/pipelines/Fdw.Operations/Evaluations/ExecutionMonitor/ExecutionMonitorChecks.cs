@@ -21,10 +21,11 @@ internal static class ExecutionMonitorChecks
     /// <param name="configuration">The evaluation's configuration.</param>
     /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>The source; <c>EvaluationConfigurationInvalid</c> when it is not an option of <see cref="ExpectationSources"/>.</returns>
-    public static IGenericResult<IExpectationSource> Source(ExecutionMonitorEvaluationConfiguration configuration, ILogger logger)
+    [ReturnsResultCodes(20020)]
+    public static Result<IExpectationSource> Source(ExecutionMonitorEvaluationConfiguration configuration, ILogger logger)
         => ExpectationSources.All().FirstOrDefault(source => string.Equals(source.Name, configuration.ExpectationSource, StringComparison.Ordinal)) is { } source
-            ? GenericResult<IExpectationSource>.Success(source)
-            : GenericResult<IExpectationSource>.Failure(
+            ? Result<IExpectationSource>.Succeeded(source)
+            : Failure.From(
                 OperationsResultCodes.ByName("EvaluationConfigurationInvalid"),
                 logger,
                 ResultDetails.Create("Evaluation", configuration.Name).With("EvaluationType", "ExecutionMonitor").With("Member", nameof(ExecutionMonitorEvaluationConfiguration.ExpectationSource))
@@ -35,7 +36,8 @@ internal static class ExecutionMonitorChecks
     /// <param name="source">Its expectation source.</param>
     /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>Success; or <c>ExpectationInvalid</c> (OPS-20028) with every fault in its reason.</returns>
-    public static IGenericResult Fits(ExecutionMonitorEvaluationConfiguration configuration, IExpectationSource source, ILogger logger)
+    [ReturnsResultCodes(20028)]
+    public static Result Fits(ExecutionMonitorEvaluationConfiguration configuration, IExpectationSource source, ILogger logger)
     {
         var faults = new List<string>(source.Faults(configuration));
         if (configuration.StartWithinSeconds is <= 0)
@@ -44,27 +46,28 @@ internal static class ExecutionMonitorChecks
         }
 
         return faults.Count > 0
-            ? GenericResult.Failure(
+            ? Failure.From(
                 OperationsResultCodes.ByName("ExpectationInvalid"),
                 logger,
                 ResultDetails.Create("Evaluation", configuration.Name).With("ExpectationSource", source.Name).With("Reason", string.Join("; ", faults)))
-            : GenericResult.Success();
+            : Result.Succeeded();
     }
 
     /// <summary>Whether an evaluation's source is an option and its members fit it.</summary>
     /// <param name="configuration">The evaluation's configuration.</param>
     /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>The source; the refusal of <see cref="Source"/> or <see cref="Fits"/>.</returns>
-    public static IGenericResult<IExpectationSource> Expectation(ExecutionMonitorEvaluationConfiguration configuration, ILogger logger)
+    [ReturnsResultCodes(20020, 20028, 91010)]
+    public static Result<IExpectationSource> Expectation(ExecutionMonitorEvaluationConfiguration configuration, ILogger logger)
     {
         var source = Source(configuration, logger);
-        if (source.IsFailure || source.Value is not { } found)
+        if (!source.HasSucceeded(out var sourceValue) || sourceValue is not { } found)
         {
             return source;
         }
 
         var fits = Fits(configuration, found, logger);
-        return fits.IsFailure ? fits.ToNewResult<IExpectationSource>() : source;
+        return !fits.IsSuccess ? fits.PassUp<IExpectationSource>() : source;
     }
 
     /// <summary>The DateWindow evaluation an evaluation's window refers to, read and found well formed.</summary>
@@ -77,42 +80,39 @@ internal static class ExecutionMonitorChecks
     /// The window; <c>WindowEvaluationNotFound</c> (OPS-31011) when no evaluation has the Id, <c>WindowEvaluationNotDateWindow</c> (OPS-20029) when it is of another type,
     /// or the DateWindow refusal of a window that is not well formed.
     /// </returns>
-    public static async Task<IGenericResult<ExecutionMonitorWindow>> Window(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<ExecutionMonitorWindow>> Window(
         ExecutionMonitorEvaluationConfiguration configuration, Guid windowId, IEvaluationConfigurationProvider evaluations, ILogger logger, CancellationToken cancellationToken)
     {
-        var read = await evaluations.Get(windowId, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
+        var read = (await evaluations.Get(windowId, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false)).WhenAbsent(() => Failure.From(
+            OperationsResultCodes.ByName("WindowEvaluationNotFound"), logger,
+            ResultDetails.Create("Evaluation", configuration.Name).With("WindowEvaluationId", windowId.ToString("D"))));
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
         {
-            return read.ToNewResult<ExecutionMonitorWindow>();
+            return read.PassUp<ExecutionMonitorWindow>();
         }
 
-        if (read.Value is null)
+        if (readValue is not DateWindowEvaluationConfiguration window)
         {
-            return GenericResult<ExecutionMonitorWindow>.Failure(
-                OperationsResultCodes.ByName("WindowEvaluationNotFound"), logger,
-                ResultDetails.Create("Evaluation", configuration.Name).With("WindowEvaluationId", windowId.ToString("D")));
-        }
-
-        if (read.Value is not DateWindowEvaluationConfiguration window)
-        {
-            return GenericResult<ExecutionMonitorWindow>.Failure(
+            return Failure.From(
                 OperationsResultCodes.ByName("WindowEvaluationNotDateWindow"), logger,
-                ResultDetails.Create("Evaluation", configuration.Name).With("Window", read.Value.Name).With("WindowType", read.Value.Implementation));
+                ResultDetails.Create("Evaluation", configuration.Name).With("Window", readValue.Name).With("WindowType", readValue.Implementation));
         }
 
         var zone = DateEvaluationChecks.Zone(window.Name, window.TimeZone, logger);
-        if (zone.IsFailure || zone.Value is not { } found)
+        if (!zone.HasSucceeded(out var zoneValue) || zoneValue is not { } found)
         {
-            return zone.ToNewResult<ExecutionMonitorWindow>();
+            return zone.PassUp<ExecutionMonitorWindow>();
         }
 
         var kind = DateEvaluationChecks.Kind(window, logger);
-        if (kind.IsFailure || kind.Value is not { } shape)
+        if (!kind.HasSucceeded(out var kindValue) || kindValue is not { } shape)
         {
-            return kind.ToNewResult<ExecutionMonitorWindow>();
+            return kind.PassUp<ExecutionMonitorWindow>();
         }
 
         var checkedShape = DateEvaluationChecks.Shape(window, shape, logger);
-        return checkedShape.IsFailure ? checkedShape.ToNewResult<ExecutionMonitorWindow>() : GenericResult<ExecutionMonitorWindow>.Success(new ExecutionMonitorWindow(window, found, shape));
+        return checkedShape.IsSuccess ? Result<ExecutionMonitorWindow>.Succeeded(new ExecutionMonitorWindow(window, found, shape)) : checkedShape.PassUp<ExecutionMonitorWindow>();
     }
 }

@@ -37,7 +37,7 @@ public sealed class ContainerPagingEndpointsTests
         {
         }
 
-        public Task<IGenericResult<DataStoreContainerPagingDto?>> Find(SetDataStoreContainerPagingRequest request, CancellationToken ct) => FindForUpdate(request, ct);
+        public Task<Result<DataStoreContainerPagingDto?>> Find(SetDataStoreContainerPagingRequest request, CancellationToken ct) => FindForUpdate(request, ct);
     }
 
     private sealed class AddEndpoint : AddDataStoreContainerEndpointBase
@@ -51,7 +51,7 @@ public sealed class ContainerPagingEndpointsTests
         {
         }
 
-        public Task<IGenericResult<DataStoreContainerResponse>> Add(AddDataStoreContainerRequest request, CancellationToken ct) => Create(request, ct);
+        public Task<Result<DataStoreContainerResponse>> Add(AddDataStoreContainerRequest request, CancellationToken ct) => Create(request, ct);
     }
 
     private static DataStoreImplementationConfiguration OtherTenantsStore() => new()
@@ -61,17 +61,17 @@ public sealed class ContainerPagingEndpointsTests
         Domain = "DataStore",
         Implementation = "MsSql",
         ConnectionId = Guid.CreateVersion7(),
-        Paths = [new DataPathConfiguration { Name = "dbo", Containers = [new DataContainerConfiguration { Id = ContainerId, Name = "orders" }] }],
+        Paths = [new DataPathConfiguration { Name = "dbo", PathValue = "dbo", Containers = [new DataContainerConfiguration { Id = ContainerId, Name = "orders" }] }],
     };
 
     // The provider holds a store the caller's tenant may not change: the policy refuses the write, and anything else asked of the store would answer.
     private static Mock<IDataStoreConfigurationProvider> RefusingProvider()
     {
-        IGenericResult refused = GenericResult.Failure(CrossTenantChangeLog.Refused(NullLogger.Instance, "CrossTenantDataStoreWrite", Guid.NewGuid(), Guid.NewGuid()));
+        Result refused = Failure.From(CrossTenantChangeLog<ContainerPagingEndpointsTests>.Refused(NullLogger<ContainerPagingEndpointsTests>.Instance, "CrossTenantDataStoreWrite", Guid.NewGuid(), Guid.NewGuid()));
         var provider = new Mock<IDataStoreConfigurationProvider>();
         provider
             .Setup(p => p.Get("Crm", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(OtherTenantsStore()));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(OtherTenantsStore()));
         provider.Setup(p => p.PermitWrite(StoreId, It.IsAny<CancellationToken>())).ReturnsAsync(refused);
         return provider;
     }
@@ -110,8 +110,7 @@ public sealed class ContainerPagingEndpointsTests
     [Trait("Priority", "P1")]
     public void AStoreThatDoesNotPageItsContainersAnswersBadRequest()
     {
-        var failure = GenericResult<int>.Failure(
-            DataServiceResultCodes.ByName("ContainerPagingNotForStore"), NullLogger.Instance, ResultDetails.Create("container", "orders"));
+        var failure = Failure.From(DataServiceResultCodes.ByName("ContainerPagingNotForStore"), NullLogger.Instance, ResultDetails.Create("container", "orders"));
 
         var (status, body) = ResultHttpStatusMapper.Map(failure, new DefaultHttpContext());
 
@@ -123,12 +122,71 @@ public sealed class ContainerPagingEndpointsTests
     [Trait("Priority", "P1")]
     public void ARequestThatNamesNoPagingStyleAnswersBadRequest()
     {
-        var failure = GenericResult<int>.Failure(
-            DataServiceResultCodes.ByName("ContainerPagingNothingStated"), NullLogger.Instance, ResultDetails.Create("container", "orders"));
+        var failure = Failure.From(DataServiceResultCodes.ByName("ContainerPagingNothingStated"), NullLogger.Instance, ResultDetails.Create("container", "orders"));
 
         var (status, body) = ResultHttpStatusMapper.Map(failure, new DefaultHttpContext());
 
         status.ShouldBe(400);
         body.Extensions["code"].ShouldBe("DATA-21081");
+    }
+
+    // FDW-7096: a cancel answered by the store read or the tenant check comes back from the paging lookup and the container add as that cancel,
+    // and nothing after it is asked (the connection stand-in is strict and holds no answers).
+    private static Mock<IDataStoreConfigurationProvider> CancellingProvider(bool cancelRead)
+    {
+        var provider = new Mock<IDataStoreConfigurationProvider>(MockBehavior.Strict);
+        provider
+            .Setup(p => p.Get("Crm", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(cancelRead
+                ? Cancels.Of<IDataStoreImplementationConfiguration>()
+                : Result<IDataStoreImplementationConfiguration>.Succeeded(OtherTenantsStore()));
+        provider.Setup(p => p.PermitWrite(StoreId, It.IsAny<CancellationToken>())).ReturnsAsync(Cancels.Plain());
+        return provider;
+    }
+
+    [Fact]
+    public async Task FindingAContainersPagingWhoseStoreReadWasCancelledPassesTheCancelUp()
+    {
+        var connections = new Mock<IConnectionConfigurationProvider>(MockBehavior.Strict);
+        var endpoint = new SetEndpoint(CancellingProvider(cancelRead: true).Object, connections.Object);
+
+        Cancels.ShouldBeTheCancel((await endpoint.Find(
+            new SetDataStoreContainerPagingRequest { Name = "Crm", ContainerId = ContainerId, PagingStyle = "LinkHeader" }, TestContext.Current.CancellationToken)).WithoutValue());
+        connections.VerifyNoOtherCalls();
+    }
+
+    // The lookup reads PermitWrite by IsFailure, so a cancel there goes on to read the store's connection.
+    [Fact]
+    public async Task FindingAContainersPagingWhoseTenantCheckWasCancelledPassesTheCancelUpAndReadsNoConnection()
+    {
+        var connections = new Mock<IConnectionConfigurationProvider>(MockBehavior.Strict);
+        var endpoint = new SetEndpoint(CancellingProvider(cancelRead: false).Object, connections.Object);
+
+        Cancels.ShouldBeTheCancel((await endpoint.Find(
+            new SetDataStoreContainerPagingRequest { Name = "Crm", ContainerId = ContainerId, PagingStyle = "LinkHeader" }, TestContext.Current.CancellationToken)).WithoutValue());
+        connections.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task AddingAContainerWhoseStoreReadWasCancelledPassesTheCancelUpNotDataStoreNotFound()
+    {
+        var connections = new Mock<IConnectionConfigurationProvider>(MockBehavior.Strict);
+        var endpoint = new AddEndpoint(CancellingProvider(cancelRead: true).Object, connections.Object);
+
+        Cancels.ShouldBeTheCancel((await endpoint.Add(
+            new AddDataStoreContainerRequest { Name = "Crm", PathName = "dbo", ContainerName = "invoices", PagingStyle = "LinkHeader" }, TestContext.Current.CancellationToken)).WithoutValue());
+        connections.VerifyNoOtherCalls();
+    }
+
+    // WritableStore reads PermitWrite by IsFailure, so a cancel there answers the store as writable and the add goes on.
+    [Fact]
+    public async Task AddingAContainerWhoseTenantCheckWasCancelledPassesTheCancelUp()
+    {
+        var connections = new Mock<IConnectionConfigurationProvider>(MockBehavior.Strict);
+        var endpoint = new AddEndpoint(CancellingProvider(cancelRead: false).Object, connections.Object);
+
+        Cancels.ShouldBeTheCancel((await endpoint.Add(
+            new AddDataStoreContainerRequest { Name = "Crm", PathName = "dbo", ContainerName = "invoices", PagingStyle = "LinkHeader" }, TestContext.Current.CancellationToken)).WithoutValue());
+        connections.VerifyNoOtherCalls();
     }
 }

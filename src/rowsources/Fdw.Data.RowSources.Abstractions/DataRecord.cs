@@ -13,7 +13,7 @@ namespace Fdw.Data.RowSources.Abstractions;
 /// <remarks>
 /// Why a <see langword="readonly struct"/> (and not a <c>ref struct</c>): a record must be usable as the
 /// generic argument <c>T</c> of <see cref="IRecordSource{T}"/> (the no-DTO source is
-/// <c>IRecordSource&lt;DataRecord&gt;</c>) and must flow through <c>IGenericResult&lt;DataRecord&gt;</c>
+/// <c>IRecordSource&lt;DataRecord&gt;</c>) and must flow through <c>Result&lt;DataRecord&gt;</c>
 /// and <c>IAsyncEnumerable&lt;...&gt;</c>. A <c>ref struct</c> cannot be a type argument, so a true
 /// <c>ReadOnlySpan&lt;object?&gt;</c>-backed record cannot itself be the record type. The chosen design is a
 /// <see langword="readonly struct"/> that <em>wraps</em> the value array (a flyweight schema + one

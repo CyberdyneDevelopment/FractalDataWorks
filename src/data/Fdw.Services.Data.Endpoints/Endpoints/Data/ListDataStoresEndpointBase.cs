@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Connections;
@@ -73,7 +74,7 @@ public abstract class ListDataStoresEndpointBase
         _tags = tags;
         _dataStoreProvider = dataStoreProvider;
         _configurationGateways = configurationGateways;
-        _connectionNames = new ConnectionNames(connectionProvider, authorization, logger);
+        _connectionNames = new ConnectionNames(connectionProvider, authorization, logger.ForOwner<ConnectionNames>());
     }
 
     /// <summary>Gets the resource name used for route and policy generation.</summary>
@@ -89,35 +90,37 @@ public abstract class ListDataStoresEndpointBase
     protected override bool Searchable => true;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<ConfigurationPage<DataStoreDomainConfiguration>>> LoadPage(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<ConfigurationPage<DataStoreDomainConfiguration>>> LoadPage(
         PaginatedListRequest paging, CancellationToken ct)
     {
         var selection = await TagSelection.Read(TaggedWith, _tags, "DataStore", Logger, ct).ConfigureAwait(false);
-        if (selection.IsFailure || selection.Value is null)
-            return selection.ToNewResult<ConfigurationPage<DataStoreDomainConfiguration>>();
+        if (!selection.HasSucceeded(out var selectionValue) || selectionValue is null)
+            return selection.PassUp<ConfigurationPage<DataStoreDomainConfiguration>>();
 
         var hostDeclared = HostDeclaredDataStores.Names(_configurationGateways);
-        if (hostDeclared.IsFailure || hostDeclared.Value is null)
-            return hostDeclared.ToNewResult<ConfigurationPage<DataStoreDomainConfiguration>>();
+        if (!hostDeclared.HasSucceeded(out var hostDeclaredValue) || hostDeclaredValue is null)
+            return hostDeclared.PassUp<ConfigurationPage<DataStoreDomainConfiguration>>();
 
-        var page = await _dataStoreProvider.Get(Query(paging, selection.Value, hostDeclared.Value), ct).ConfigureAwait(false);
-        if (!page.IsSuccess)
+        var page = await _dataStoreProvider.Get(Query(paging, selectionValue, hostDeclaredValue), ct).ConfigureAwait(false);
+        if (!page.HasSucceeded(out var pageValue))
             return page;
 
         // The rows are already read; a page is at most one page of them. Their connections are named in one query.
-        var stores = await page.Value!.Items.ToListAsync(ct).ConfigureAwait(false);
-        if (page.Value.Outcome.IsFailure)
-            return page.Value.Outcome.ToNewResult<ConfigurationPage<DataStoreDomainConfiguration>>();
+        var stores = await pageValue!.Items.ToListAsync(ct).ConfigureAwait(false);
+        if (!pageValue.Outcome.IsSuccess)
+            return pageValue.Outcome.PassUp<ConfigurationPage<DataStoreDomainConfiguration>>();
 
         var names = await _connectionNames.Read(
             stores.Select(store => store.ConnectionId).OfType<Guid>().ToList(), HttpContext.User, ct).ConfigureAwait(false);
-        if (!names.IsSuccess)
-            return names.ToNewResult<ConfigurationPage<DataStoreDomainConfiguration>>();
+        if (!names.HasSucceeded(out var namesValue))
+            return names.PassUp<ConfigurationPage<DataStoreDomainConfiguration>>();
 
-        _connectionNameLookup = names.Value;
+        _connectionNameLookup = namesValue;
 
-        return GenericResult<ConfigurationPage<DataStoreDomainConfiguration>>.Success(new ConfigurationPage<DataStoreDomainConfiguration>(
-            page.Value.Skip, page.Value.Take, page.Value.HasMore, _ => stores.ToAsyncEnumerable(), page.Value.Total));
+        return Result<ConfigurationPage<DataStoreDomainConfiguration>>.Succeeded(new ConfigurationPage<DataStoreDomainConfiguration>(
+            pageValue.Skip, pageValue.Take, pageValue.HasMore, _ => stores.ToAsyncEnumerable(), pageValue.Total));
     }
 
     // The page's query: the stores the list shows, narrowed to the identities and tags the request names (FDW-3816) and searched for its text. A page
@@ -154,12 +157,14 @@ public abstract class ListDataStoresEndpointBase
     /// and the row is visible to them, and is left out otherwise. A connection that could not be READ failed
     /// the page before it started (see <see cref="LoadPage"/>) rather than listing a store with an empty name.
     /// </remarks>
-    protected override Task<IGenericResult<DataStoreSummaryResponse>> ToSummary(DataStoreDomainConfiguration item, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<DataStoreSummaryResponse>> ToSummary(DataStoreDomainConfiguration item, CancellationToken ct)
     {
         var names = _connectionNameLookup
             ?? throw new InvalidOperationException("A data store summary was written before its page was loaded.");
 
-        return Task.FromResult(GenericResult<DataStoreSummaryResponse>.Success(new DataStoreSummaryResponse
+        return Task.FromResult(Result<DataStoreSummaryResponse>.Succeeded(new DataStoreSummaryResponse
         {
             Id = item.Id,
             Name = item.Name,

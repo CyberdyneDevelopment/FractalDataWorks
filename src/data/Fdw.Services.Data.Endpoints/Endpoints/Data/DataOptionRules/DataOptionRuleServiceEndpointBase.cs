@@ -19,7 +19,7 @@ public abstract class DataOptionRuleServiceEndpointBase<TRequest, TResponse> : D
 {
     /// <summary>Initializes a new instance of the <see cref="DataOptionRuleServiceEndpointBase{TRequest,TResponse}"/> class.</summary>
     /// <param name="logger">The logger of the concrete endpoint.</param>
-    protected DataOptionRuleServiceEndpointBase(ILogger? logger)
+    protected DataOptionRuleServiceEndpointBase(ILogger<DataOptionRuleServiceEndpointBase<TRequest, TResponse>>? logger)
         : base(logger)
     {
     }
@@ -33,7 +33,9 @@ public abstract class DataOptionRuleServiceEndpointBase<TRequest, TResponse> : D
     /// <param name="request">The request.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <returns>The answer; or why there is none.</returns>
-    protected abstract Task<IGenericResult<TResponse>> Run(TRequest request, CancellationToken cancellationToken);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<TResponse>> Run(TRequest request, CancellationToken cancellationToken);
 
     /// <summary>
     /// Works out the window of a list from the request's page and page size with the shared page resolver, which sizes it from the pagination settings and refuses a page or size
@@ -43,20 +45,22 @@ public abstract class DataOptionRuleServiceEndpointBase<TRequest, TResponse> : D
     /// <param name="pageSize">The page size the request asks for.</param>
     /// <param name="cancellationToken">Cancels the read of the paging settings.</param>
     /// <returns>The window; or why the request cannot have one.</returns>
-    protected async Task<IGenericResult<DataOptionRulePageWindow>> Window(int? page, int? pageSize, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected async Task<Result<DataOptionRulePageWindow>> Window(int? page, int? pageSize, CancellationToken cancellationToken = default)
     {
         var asked = page is { } number ? number : FirstPage;
         var paging = await PaginationQuery.ResolvePage(HttpContext, EndpointLogger, asked, pageSize, cancellationToken).ConfigureAwait(false);
-        return paging.IsSuccess && paging.Value is { } resolved
-            ? GenericResult<DataOptionRulePageWindow>.Success(new DataOptionRulePageWindow(resolved.Skip, resolved.Take, asked))
-            : paging.ToNewResult<DataOptionRulePageWindow>();
+        return paging.HasSucceeded(out var pagingValue) && pagingValue is { } resolved
+            ? Result<DataOptionRulePageWindow>.Succeeded(new DataOptionRulePageWindow(resolved.Skip, resolved.Take, asked))
+            : paging.PassUp<DataOptionRulePageWindow>();
     }
 
     /// <inheritdoc />
     public sealed override async Task HandleAsync(TRequest req, CancellationToken ct)
     {
         var result = await Run(req, ct).ConfigureAwait(false);
-        if (result.IsFailure || result.Value is not { } answer)
+        if (!result.HasSucceeded(out var resultValue) || resultValue is not { } answer)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
             return;

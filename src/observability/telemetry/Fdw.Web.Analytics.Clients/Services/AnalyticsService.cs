@@ -37,9 +37,11 @@ public sealed class AnalyticsService : IAnalyticsService
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult> RecordExecution(CalculationExecutionRecord record, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> RecordExecution(CalculationExecutionRecord record, CancellationToken cancellationToken = default)
     {
-        AnalyticsLog.RecordExecutionEntering(_logger, record.CalculationType);
+        AnalyticsLog<AnalyticsService>.RecordExecutionEntering(_logger, record.CalculationType);
 
         try
         {
@@ -71,37 +73,36 @@ public sealed class AnalyticsService : IAnalyticsService
                 Interlocked.Increment(ref _cacheMisses);
             }
 
-            AnalyticsLog.PerformanceRecorded(_logger, record.CalculationType, record.DurationMs);
-            AnalyticsLog.RecordExecutionCompleted(_logger, record.CalculationType);
+            AnalyticsLog<AnalyticsService>.PerformanceRecorded(_logger, record.CalculationType, record.DurationMs);
+            AnalyticsLog<AnalyticsService>.RecordExecutionCompleted(_logger, record.CalculationType);
 
-            return Task.FromResult(GenericResult.Success());
+            return Task.FromResult(Result.Succeeded());
         }
         catch (ArgumentException ex)
         {
-            return Task.FromResult(GenericResult.Failure(
-                AnalyticsLog.InvalidArgument(_logger, ex, nameof(RecordExecution), ex.Message)));
+            return Task.FromResult<Result>(Failure.From(AnalyticsLog<AnalyticsService>.InvalidArgument(_logger, ex, nameof(RecordExecution), ex.Message)));
         }
         catch (InvalidOperationException ex)
         {
-            return Task.FromResult(GenericResult.Failure(
-                AnalyticsLog.InvalidOperation(_logger, ex, nameof(RecordExecution), ex.Message)));
+            return Task.FromResult<Result>(Failure.From(AnalyticsLog<AnalyticsService>.InvalidOperation(_logger, ex, nameof(RecordExecution), ex.Message)));
         }
         catch (OperationCanceledException) { throw; }
         catch (OutOfMemoryException) { throw; }
         catch (Exception ex)
         {
-            return Task.FromResult(GenericResult.Failure(
-                ExceptionResultExtensions.FlattenException(ex)));
+            return Task.FromResult<Result>(Failure.From(ExceptionResultExtensions.FlattenException(ex)));
         }
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<AnalyticsResponse>> GetAnalytics(AnalyticsRequest request, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<AnalyticsResponse>> GetAnalytics(AnalyticsRequest request, CancellationToken cancellationToken = default)
     {
         var startStr = request.StartDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         var endStr = request.EndDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
-        AnalyticsLog.GetAnalyticsEntering(_logger, startStr, endStr);
+        AnalyticsLog<AnalyticsService>.GetAnalyticsEntering(_logger, startStr, endStr);
 
         try
         {
@@ -115,8 +116,8 @@ public sealed class AnalyticsService : IAnalyticsService
             var timeSeries = BuildTimeSeries(entries, request.StartDate, request.EndDate);
             var topCalcs = byType.OrderByDescending(x => x.ExecutionCount).Take(5).ToList();
 
-            AnalyticsLog.AnalyticsRetrieved(_logger, startStr, endStr);
-            AnalyticsLog.GetAnalyticsCompleted(_logger, entries.Count);
+            AnalyticsLog<AnalyticsService>.AnalyticsRetrieved(_logger, startStr, endStr);
+            AnalyticsLog<AnalyticsService>.GetAnalyticsCompleted(_logger, entries.Count);
 
             var response = new AnalyticsResponse
             {
@@ -126,37 +127,35 @@ public sealed class AnalyticsService : IAnalyticsService
                 TopCalculations = topCalcs
             };
 
-            return Task.FromResult(GenericResult<AnalyticsResponse>.Success(response));
+            return Task.FromResult(Result<AnalyticsResponse>.Succeeded(response));
         }
         catch (ArgumentException ex)
         {
-            return Task.FromResult(GenericResult<AnalyticsResponse>.Failure(
-                AnalyticsLog.InvalidArgument(_logger, ex, nameof(GetAnalytics), ex.Message)));
+            return Task.FromResult<Result<AnalyticsResponse>>(Failure.From(AnalyticsLog<AnalyticsService>.InvalidArgument(_logger, ex, nameof(GetAnalytics), ex.Message)));
         }
         catch (InvalidOperationException ex)
         {
-            return Task.FromResult(GenericResult<AnalyticsResponse>.Failure(
-                AnalyticsLog.InvalidOperation(_logger, ex, nameof(GetAnalytics), ex.Message)));
+            return Task.FromResult<Result<AnalyticsResponse>>(Failure.From(AnalyticsLog<AnalyticsService>.InvalidOperation(_logger, ex, nameof(GetAnalytics), ex.Message)));
         }
         catch (OverflowException ex)
         {
-            return Task.FromResult(GenericResult<AnalyticsResponse>.Failure(
-                AnalyticsLog.ArithmeticOverflow(_logger, ex, nameof(GetAnalytics), ex.Message)));
+            return Task.FromResult<Result<AnalyticsResponse>>(Failure.From(AnalyticsLog<AnalyticsService>.ArithmeticOverflow(_logger, ex, nameof(GetAnalytics), ex.Message)));
         }
         catch (OperationCanceledException) { throw; }
         catch (OutOfMemoryException) { throw; }
         catch (Exception ex)
         {
-            AnalyticsLog.GetAnalyticsFailed(_logger, ex, startStr, endStr, ex.Message);
-            return Task.FromResult(GenericResult<AnalyticsResponse>.Failure(
-                ExceptionResultExtensions.FlattenException(ex)));
+            AnalyticsLog<AnalyticsService>.GetAnalyticsFailed(_logger, ex, startStr, endStr, ex.Message);
+            return Task.FromResult<Result<AnalyticsResponse>>(Failure.From(ExceptionResultExtensions.FlattenException(ex)));
         }
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<TopCalculationsResponse>> GetTopCalculations(TopCalculationsRequest request, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<TopCalculationsResponse>> GetTopCalculations(TopCalculationsRequest request, CancellationToken cancellationToken = default)
     {
-        AnalyticsLog.GetTopCalculationsEntering(_logger, request.Count);
+        AnalyticsLog<AnalyticsService>.GetTopCalculationsEntering(_logger, request.Count);
 
         try
         {
@@ -169,33 +168,28 @@ public sealed class AnalyticsService : IAnalyticsService
                 .Take(request.Count)
                 .ToArray();
 
-            AnalyticsLog.GetTopCalculationsCompleted(_logger, byType.Length);
+            AnalyticsLog<AnalyticsService>.GetTopCalculationsCompleted(_logger, byType.Length);
 
-            return Task.FromResult(GenericResult<TopCalculationsResponse>.Success(
-                new TopCalculationsResponse { Calculations = byType }));
+            return Task.FromResult(Result<TopCalculationsResponse>.Succeeded(new TopCalculationsResponse { Calculations = byType }));
         }
         catch (ArgumentException ex)
         {
-            return Task.FromResult(GenericResult<TopCalculationsResponse>.Failure(
-                AnalyticsLog.InvalidArgument(_logger, ex, nameof(GetTopCalculations), ex.Message)));
+            return Task.FromResult<Result<TopCalculationsResponse>>(Failure.From(AnalyticsLog<AnalyticsService>.InvalidArgument(_logger, ex, nameof(GetTopCalculations), ex.Message)));
         }
         catch (InvalidOperationException ex)
         {
-            return Task.FromResult(GenericResult<TopCalculationsResponse>.Failure(
-                AnalyticsLog.InvalidOperation(_logger, ex, nameof(GetTopCalculations), ex.Message)));
+            return Task.FromResult<Result<TopCalculationsResponse>>(Failure.From(AnalyticsLog<AnalyticsService>.InvalidOperation(_logger, ex, nameof(GetTopCalculations), ex.Message)));
         }
         catch (OverflowException ex)
         {
-            return Task.FromResult(GenericResult<TopCalculationsResponse>.Failure(
-                AnalyticsLog.ArithmeticOverflow(_logger, ex, nameof(GetTopCalculations), ex.Message)));
+            return Task.FromResult<Result<TopCalculationsResponse>>(Failure.From(AnalyticsLog<AnalyticsService>.ArithmeticOverflow(_logger, ex, nameof(GetTopCalculations), ex.Message)));
         }
         catch (OperationCanceledException) { throw; }
         catch (OutOfMemoryException) { throw; }
         catch (Exception ex)
         {
-            AnalyticsLog.GetTopCalculationsFailed(_logger, ex, ex.Message);
-            return Task.FromResult(GenericResult<TopCalculationsResponse>.Failure(
-                ExceptionResultExtensions.FlattenException(ex)));
+            AnalyticsLog<AnalyticsService>.GetTopCalculationsFailed(_logger, ex, ex.Message);
+            return Task.FromResult<Result<TopCalculationsResponse>>(Failure.From(ExceptionResultExtensions.FlattenException(ex)));
         }
     }
 
@@ -210,7 +204,7 @@ public sealed class AnalyticsService : IAnalyticsService
         var uniqueTypes = entries.Select(e => e.CalculationType).Distinct(StringComparer.Ordinal).Count();
         var uniqueUsers = entries.Where(e => !string.IsNullOrEmpty(e.UserId)).Select(e => e.UserId).Distinct(StringComparer.Ordinal).Count();
 
-        AnalyticsLog.UsageSummary(_logger, entries.Count, uniqueTypes, avgDuration);
+        AnalyticsLog<AnalyticsService>.UsageSummary(_logger, entries.Count, uniqueTypes, avgDuration);
 
         return new AnalyticsSummary
         {

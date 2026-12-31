@@ -70,11 +70,15 @@ public sealed class AuthenticationFlowConfigurationProvider
 
     /// <inheritdoc />
     /// <remarks>A save that states no text keeps the stored one; a stated blank removes it.</remarks>
-    public Task<IGenericResult> Written(IAuthenticationFlowImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Written(IAuthenticationFlowImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => _writer.DescribeWhenStated(OwnType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken);
 
     /// <inheritdoc />
     /// <remarks>A flow's descriptions name it, so they go with it, in every language, before it is retired.</remarks>
-    public Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => _writer.DeleteAbout(OwnType, memberId, unit, cancellationToken);
 }

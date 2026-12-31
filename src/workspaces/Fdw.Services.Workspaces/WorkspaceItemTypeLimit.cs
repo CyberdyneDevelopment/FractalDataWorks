@@ -20,18 +20,20 @@ internal sealed class WorkspaceItemTypeLimit(IInheritedSettings settings, ILogge
     /// <param name="itemTypes">The item types' names.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>Success, or <c>WorkspaceItemTypeOutsideTenantLimit</c> for the first one the tenant does not allow.</returns>
-    public async Task<IGenericResult> Check(string owner, Guid tenantId, IReadOnlyCollection<string> itemTypes, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Check(string owner, Guid tenantId, IReadOnlyCollection<string> itemTypes, CancellationToken cancellationToken = default)
     {
         const string name = SettingDefinitions.WorkspaceItemTypeLimit;
         var read = await settings.InForce(SettingScope.ForTenant(tenantId), [name], cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } inForce) return read;
-        if (inForce.Count == 0 || string.IsNullOrWhiteSpace(inForce[0].Value)) return GenericResult.Success();
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } inForce) return read.PassUp();
+        if (inForce.Count == 0 || string.IsNullOrWhiteSpace(inForce[0].Value)) return Result.Succeeded();
 
         var allowed = inForce[0].Value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         var outside = itemTypes.FirstOrDefault(itemType => !allowed.Contains(itemType, StringComparer.Ordinal));
         return outside is null
-            ? GenericResult.Success()
-            : GenericResult.Failure(
+            ? Result.Succeeded()
+            : Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceItemTypeOutsideTenantLimit"), logger,
                 ResultDetails.Create("name", owner, "itemType", outside, "allowed", string.Join(", ", allowed)));
     }

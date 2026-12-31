@@ -57,7 +57,7 @@ public sealed class PipelineEventRelayFlusherTests
         var client = new Mock<IPipelineEventBatchClient>(MockBehavior.Strict);
         client.Setup(c => c.RelayBatch(It.IsAny<PipelineEventBatchRequest>(), It.IsAny<CancellationToken>()))
             .Callback<PipelineEventBatchRequest, CancellationToken>((r, _) => sent.Add(r))
-            .ReturnsAsync(GenericResult<PipelineEventBatchResponse>.Success(new PipelineEventBatchResponse { Relayed = 3 }));
+            .ReturnsAsync(Result<PipelineEventBatchResponse>.Succeeded(new PipelineEventBatchResponse { Relayed = 3 }));
         var (flusher, buffer, logger) = Build(client.Object);
         var events = new[] { Status("Running"), Status("Paused"), Status("Completed") };
         foreach (var e in events)
@@ -91,7 +91,7 @@ public sealed class PipelineEventRelayFlusherTests
     {
         var client = new Mock<IPipelineEventBatchClient>(MockBehavior.Strict);
         client.Setup(c => c.RelayBatch(It.IsAny<PipelineEventBatchRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<PipelineEventBatchResponse>.Failure(new GenericMessage("403")));
+            .ReturnsAsync(Failure.From(new GenericMessage("403")));
         var (flusher, buffer, logger) = Build(client.Object);
         buffer.Add(Status("Running"));
 
@@ -139,8 +139,8 @@ public sealed class PipelineEventRelayFlusherTests
 
         var result = await client.Relay(request, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Kind.ShouldBe("StatusChanged");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Kind.ShouldBe("StatusChanged");
         buffer.Drain().ShouldBe([request]);
     }
 }

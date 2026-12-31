@@ -77,15 +77,15 @@ public sealed class GraphDataSetSoundnessTests
             return false;
         }
 
-        var intents = await GraphDataSetDefinitions.Intents(graph, request.IntendedSources, new Mock<IDataSetConfigurationProvider>().Object, GraphDataSetStamp.Checking, NullLogger.Instance, TestContext.Current.CancellationToken);
-        return intents.IsSuccess && (await GraphDataSetSoundness.Judge(graph, Sources(), NullLogger.Instance, TestContext.Current.CancellationToken)).IsSuccess;
+        var intents = await GraphDataSetDefinitions.Intents(graph, request.IntendedSources, new Mock<IDataSetConfigurationProvider>().Object, GraphDataSetStamp.Checking, NullLogger<GraphDataSetSoundnessTests>.Instance, TestContext.Current.CancellationToken);
+        return intents.IsSuccess && (await GraphDataSetSoundness.Judge(graph, Sources(), NullLogger<GraphDataSetSoundnessTests>.Instance, TestContext.Current.CancellationToken)).IsSuccess;
     }
 
     [Theory]
     [MemberData(nameof(Bodies))]
     public async Task SaveAcceptsExactlyWhatValidateCallsSound(string body, bool sound)
     {
-        var validated = (await GraphDataSetValidator.Validate(Body(body), Sources(), NullLogger.Instance, TestContext.Current.CancellationToken)).Value!;
+        var validated = (await GraphDataSetValidator.Validate(Body(body), Sources(), NullLogger<ValidateGraphDataSetEndpointBase>.Instance, TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!;
         var saved = await SaveAccepts(Body(body));
 
         validated.IsValid.ShouldBe(sound, string.Join("; ", validated.Problems.Select(problem => $"{problem.Code} {string.Join('/', problem.Path)}")));
@@ -99,7 +99,7 @@ public sealed class GraphDataSetSoundnessTests
         var graph = new GraphDataSetConfiguration { Name = request.Name, Implementation = GraphDataSetConfiguration.ImplementationName };
         GraphDataSetDefinitions.Apply(graph, request, new DataSetRequestValues(request.Name, NullLogger.Instance), GraphDataSetStamp.Checking, NullLogger.Instance).IsSuccess.ShouldBeTrue();
 
-        var refused = await GraphDataSetSoundness.Judge(graph, Sources(), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var refused = await GraphDataSetSoundness.Judge(graph, Sources(), NullLogger<GraphDataSetSoundnessTests>.Instance, TestContext.Current.CancellationToken);
 
         refused.IsFailure.ShouldBeTrue();
         refused.Code.ShouldBeOfType<GraphDataSetDraftNotSoundCode>();

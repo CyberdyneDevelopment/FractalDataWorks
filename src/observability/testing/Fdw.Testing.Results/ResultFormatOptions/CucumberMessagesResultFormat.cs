@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Testing.Results.Abstractions;
 using Fdw.Testing.Results.Abstractions.ResultFormatOptions;
@@ -20,5 +21,7 @@ public sealed class CucumberMessagesResultFormat : ResultFormatBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<RunReading> Read(string content, ILogger logger) => CucumberMessagesReader.Read(content, Wording, logger);
+    [ReturnsResultCodes(20010, 91010)]
+    [ReturnsResultCodeRange(20002, 20008)]
+    public override Result<RunReading> Read(string content, ILogger logger) => CucumberMessagesReader.Read(content, Wording, logger.ForOwner<CucumberMessagesResultFormat>());
 }

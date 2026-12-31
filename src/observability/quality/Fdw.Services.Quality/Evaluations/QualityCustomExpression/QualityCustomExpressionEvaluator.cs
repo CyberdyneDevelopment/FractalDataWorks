@@ -14,7 +14,7 @@ public sealed class QualityCustomExpressionEvaluator : QualityEvaluatorBase<Qual
     /// <summary>Initializes a new instance of the <see cref="QualityCustomExpressionEvaluator"/> class.</summary>
     /// <param name="configuration">The evaluation's configuration.</param>
     /// <param name="logger">The logger.</param>
-    public QualityCustomExpressionEvaluator(QualityCustomExpressionEvaluationConfiguration configuration, ILogger logger)
+    public QualityCustomExpressionEvaluator(QualityCustomExpressionEvaluationConfiguration configuration, ILogger<QualityCustomExpressionEvaluator> logger)
         : base(configuration, logger)
     {
     }

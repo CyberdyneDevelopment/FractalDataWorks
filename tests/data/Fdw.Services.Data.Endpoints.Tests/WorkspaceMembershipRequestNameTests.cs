@@ -40,9 +40,8 @@ public sealed class WorkspaceMembershipRequestNameTests
         var read = await _world.RoutesAs(OwnedWorkspaceCaller.Member).ListingRequests()
             .Requests(new WorkspaceNameRequest { Name = Name }, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
         // The subject of the first request and the reviewer of the last have no account; nobody has reviewed the first.
-        read.Value!.Select(request => (request.SubjectType, request.RequestedByName, request.SubjectName, request.ReviewedByName)).ShouldBe(
+        read.ShouldHaveSucceeded().Select(request => (request.SubjectType, request.RequestedByName, request.SubjectName, request.ReviewedByName)).ShouldBe(
             [("User", "consumer", null, null), ("Role", "consumer", "Analysts", "owner"), ("User", "consumer", "consumer", null)]);
         _world.UserReads.ShouldHaveSingleItem().Count.ShouldBe(4);
     }

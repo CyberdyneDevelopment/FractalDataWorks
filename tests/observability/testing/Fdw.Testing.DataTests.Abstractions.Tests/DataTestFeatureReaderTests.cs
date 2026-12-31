@@ -149,7 +149,7 @@ public sealed class DataTestFeatureReaderTests
     [InlineData("no two rows of the container \"Warehouse/dbo/Orders\" share \"OrderId,\"", "DATATEST-21014")]
     public void AnAddressOrFieldsThatCannotBeReadAreRefused(string text, string code)
     {
-        var parsed = DataTestKeywords.ByName("Then").Parse(new DataTestStepText(text, null, null), NullLogger.Instance);
+        var parsed = DataTestKeywords.ByName("Then").Parse(new DataTestStepText(text, null, null), NullLogger<DataTestFeatureReaderTests>.Instance);
 
         parsed.IsSuccess.ShouldBeFalse();
         parsed.Messages[parsed.Messages.Count - 1].Code.ShouldBe(code);
@@ -290,7 +290,7 @@ public sealed class DataTestFeatureReaderTests
     [Fact]
     public void ATextThatIsNotGherkinIsRefused()
     {
-        var read = DataTestFeatureReader.Read(Vocabulary(), new DataTestSource("bad.feature", "Scenario: no feature above me", "en"), NullLogger.Instance);
+        var read = DataTestFeatureReader.Read(Vocabulary(), new DataTestSource("bad.feature", "Scenario: no feature above me", "en"), NullLogger<DataTestFeatureReaderTests>.Instance);
 
         read.IsSuccess.ShouldBeFalse();
         read.Messages[read.Messages.Count - 1].Code.ShouldBe("DATATEST-21102");
@@ -299,7 +299,7 @@ public sealed class DataTestFeatureReaderTests
     [Fact]
     public void AFeatureInALanguageNoKeywordStatesWordsForIsRefused()
     {
-        var read = DataTestFeatureReader.Read(Vocabulary(), new DataTestSource("fr.feature", "Fonctionnalité: f", "fr"), NullLogger.Instance);
+        var read = DataTestFeatureReader.Read(Vocabulary(), new DataTestSource("fr.feature", "Fonctionnalité: f", "fr"), NullLogger<DataTestFeatureReaderTests>.Instance);
 
         read.IsSuccess.ShouldBeFalse();
         read.Messages[read.Messages.Count - 1].Code.ShouldBe("DATATEST-21101");
@@ -317,15 +317,15 @@ public sealed class DataTestFeatureReaderTests
 
     private static DataTestDocument Read(string feature)
     {
-        var read = DataTestFeatureReader.Read(Vocabulary(), new DataTestSource("test.feature", feature, "en"), NullLogger.Instance);
+        var read = DataTestFeatureReader.Read(Vocabulary(), new DataTestSource("test.feature", feature, "en"), NullLogger<DataTestFeatureReaderTests>.Instance);
         read.IsSuccess.ShouldBeTrue();
-        return read.Value!;
+        return read.ShouldHaveSucceeded();
     }
 
     private static DataTestVocabulary Vocabulary()
     {
-        var vocabulary = DataTestVocabulary.FromKeywords(NullLogger.Instance);
+        var vocabulary = DataTestVocabulary.FromKeywords(NullLogger<DataTestFeatureReaderTests>.Instance);
         vocabulary.IsSuccess.ShouldBeTrue();
-        return vocabulary.Value!;
+        return vocabulary.ShouldHaveSucceeded();
     }
 }

@@ -25,11 +25,13 @@ public sealed class NonePostgreSqlAuthentication : PostgreSqlAuthenticationConfi
     }
 
     /// <inheritdoc/>
-    public override IGenericResult Validate(IReadOnlyDictionary<string, string?> values, ILogger logger) => GenericResult.Success();
+    [ReturnsResultCodes]
+    public override Result Validate(IReadOnlyDictionary<string, string?> values, ILogger logger) => Result.Succeeded();
 
     /// <inheritdoc/>
-    public override IGenericResult ApplyAuthentication(NpgsqlConnectionStringBuilder builder, IReadOnlyDictionary<string, string?> values, string? resolvedPassword, ILogger logger)
-        => GenericResult.Success();
+    [ReturnsResultCodes]
+    public override Result ApplyAuthentication(NpgsqlConnectionStringBuilder builder, IReadOnlyDictionary<string, string?> values, string? resolvedPassword, ILogger logger)
+        => Result.Succeeded();
 
     /// <inheritdoc />
     /// <remarks>Carries no stored credential.</remarks>

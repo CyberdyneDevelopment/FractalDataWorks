@@ -28,7 +28,8 @@ public sealed class RefNode : CalculationNodeBase
     public override IReadOnlyList<string> Members { get; } = new[] { "name" };
 
     /// <inheritdoc />
-    public override IGenericResult Check(CalculationNode node, ICalculationScope scope)
+    [ReturnsResultCodes(22012, 22014)]
+    public override Result Check(CalculationNode node, ICalculationScope scope)
     {
         if (node.Name is null || string.IsNullOrWhiteSpace(node.Name))
         {
@@ -37,14 +38,12 @@ public sealed class RefNode : CalculationNodeBase
 
         if (!scope.IsDefined(node.Name))
         {
-            return GenericResult.Failure(
-                CalculationTreeResultCodes.ByName("ForwardReference"),
-                scope.Logger,
-                ResultDetails.Create("node", node.Describe(), "reason", $"'{node.Name}' is not a result defined before this one"));
+            return Failure.From(CalculationTreeResultCodes.ByName("ForwardReference"),
+                scope.Logger, ResultDetails.Create("node", node.Describe(), "reason", $"'{node.Name}' is not a result defined before this one"));
         }
 
         return scope.TypeOf(node.Name) == typeof(decimal)
-            ? GenericResult.Success()
+            ? Result.Succeeded()
             : Invalid(node, scope, $"a Ref reads a number, and result '{node.Name}' is {(CalculationCoercion.IsDate(scope.TypeOf(node.Name)!) ? "a date" : "a date-time")}");
     }
 

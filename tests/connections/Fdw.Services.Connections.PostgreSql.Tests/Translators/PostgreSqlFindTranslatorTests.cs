@@ -25,7 +25,7 @@ public sealed class PostgreSqlFindTranslatorTests
 
         var mockSchema = new Mock<IContainerSchema>();
         mockSchema.Setup(s => s.Fields).Returns(fields ?? Array.Empty<IField>());
-        mockSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields ?? Array.Empty<IField>());
+        mockSchema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields ?? Array.Empty<IField>());
 
         var mockContainer = new Mock<IStorageContainer>();
         mockContainer.Setup(c => c.Name).Returns(tableName);
@@ -68,9 +68,9 @@ public sealed class PostgreSqlFindTranslatorTests
 
         var result = await _sut.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("ILIKE @searchTerm");
-        result.Value.CommandText.ShouldNotContain("COLLATE");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("ILIKE @searchTerm");
+        resultValue.CommandText.ShouldNotContain("COLLATE");
     }
 
     [Fact]
@@ -86,10 +86,10 @@ public sealed class PostgreSqlFindTranslatorTests
 
         var result = await _sut.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("LIKE @searchTerm");
-        result.Value.CommandText.ShouldNotContain("ILIKE");
-        result.Value.CommandText.ShouldNotContain("COLLATE");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("LIKE @searchTerm");
+        resultValue.CommandText.ShouldNotContain("ILIKE");
+        resultValue.CommandText.ShouldNotContain("COLLATE");
     }
 
     [Fact]
@@ -105,8 +105,8 @@ public sealed class PostgreSqlFindTranslatorTests
 
         var result = await _sut.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("\"sales\".\"orders\"");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("\"sales\".\"orders\"");
     }
 
     [Fact]
@@ -123,9 +123,9 @@ public sealed class PostgreSqlFindTranslatorTests
 
         var result = await _sut.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("WHERE FALSE");
-        result.Value.CommandText.ShouldNotContain("1 = 0");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("WHERE FALSE");
+        resultValue.CommandText.ShouldNotContain("1 = 0");
     }
 
     [Fact]
@@ -147,8 +147,8 @@ public sealed class PostgreSqlFindTranslatorTests
 
         var result = await _sut.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var sql = resultValue!.CommandText;
         var whereClause = sql.Substring(sql.IndexOf("WHERE", StringComparison.Ordinal));
         whereClause.ShouldContain("\"name\"");
         whereClause.ShouldContain("\"email\"");
@@ -170,8 +170,8 @@ public sealed class PostgreSqlFindTranslatorTests
 
         var result = await _sut.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var sql = resultValue!.CommandText;
         sql.ShouldContain("\"name\"");
         sql.ShouldContain("\"email\"");
         var whereClause = sql.Substring(sql.IndexOf("WHERE", StringComparison.Ordinal));
@@ -193,8 +193,8 @@ public sealed class PostgreSqlFindTranslatorTests
 
         var result = await _sut.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var sql = resultValue!.CommandText;
         sql.ShouldContain("\"name\"");
         sql.ShouldContain("\"description\"");
         sql.ShouldContain("\"email\"");
@@ -230,8 +230,8 @@ public sealed class PostgreSqlFindTranslatorTests
 
         var result = await _sut.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("LIMIT 25");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("LIMIT 25");
     }
 
     [Fact]
@@ -247,8 +247,8 @@ public sealed class PostgreSqlFindTranslatorTests
 
         var result = await _sut.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldNotContain("LIMIT");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldNotContain("LIMIT");
     }
 
     [Fact]
@@ -264,8 +264,8 @@ public sealed class PostgreSqlFindTranslatorTests
 
         var result = await _sut.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldNotContain("TOP");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldNotContain("TOP");
     }
 
     [Fact]
@@ -283,8 +283,8 @@ public sealed class PostgreSqlFindTranslatorTests
 
         var result = await _sut.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var sql = resultValue!.CommandText;
         var select = sql.Substring(0, sql.IndexOf(" FROM ", StringComparison.Ordinal));
         select.ShouldContain("CASE WHEN \"name\" ILIKE @searchTerm THEN 1 ELSE 0 END AS \"__fdw_match_name\"");
         select.ShouldContain("CASE WHEN \"email\" ILIKE @searchTerm THEN 1 ELSE 0 END AS \"__fdw_match_email\"");
@@ -304,8 +304,8 @@ public sealed class PostgreSqlFindTranslatorTests
 
         var result = await _sut.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var sql = resultValue!.CommandText;
         sql.ShouldContain("CASE WHEN \"name\" LIKE @searchTerm THEN 1 ELSE 0 END AS \"__fdw_match_name\"");
         sql.ShouldNotContain("ILIKE");
     }
@@ -323,7 +323,7 @@ public sealed class PostgreSqlFindTranslatorTests
 
         var result = await _sut.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldNotContain("__fdw_match_");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldNotContain("__fdw_match_");
     }
 }

@@ -37,20 +37,20 @@ public sealed class HttpPagedConnectionCreateThenPatchTests
                   "authentication": { "PagingOffsetParameter": "offset", "PagingLimitParameter": "limit", "PagingPageSize": "50" } }
                 """),
             behavior, Option(), new Lazy<IEffectiveSettingsProvider>(() => new Mock<IEffectiveSettingsProvider>(MockBehavior.Strict).Object),
-            Guid.Empty, "Walk", NullLogger.Instance, TestContext.Current.CancellationToken);
-        filled.IsSuccess.ShouldBeTrue(filled.CurrentMessage);
-        var created = behavior.Bind(filled.Value, NullLogger.Instance);
-        created.IsSuccess.ShouldBeTrue(created.CurrentMessage);
-        Valid(created.Value!);
+            Guid.Empty, "Walk", NullLogger<HttpPagedConnectionCreateThenPatchTests>.Instance, TestContext.Current.CancellationToken);
+        filled.HasSucceeded(out var filledValue).ShouldBeTrue(filled.CurrentMessage);
+        var created = behavior.Bind(filledValue, NullLogger.Instance);
+        created.HasSucceeded(out var createdValue).ShouldBeTrue(created.CurrentMessage);
+        Valid(createdValue!);
 
         // Stored and read back: there is no Lifetime column, so it comes back empty.
-        var stored = created.Value.ShouldBeOfType<HttpConnectionConfiguration>();
+        var stored = createdValue.ShouldBeOfType<HttpConnectionConfiguration>();
         stored.Lifetime = string.Empty;
 
         // An edit that keeps the style.
         var edited = behavior.Merge(Json("""{ "timeoutSeconds": 40 }"""), stored, NullLogger.Instance);
-        edited.IsSuccess.ShouldBeTrue(edited.CurrentMessage);
-        Valid(edited.Value!);
+        edited.HasSucceeded(out var editedValue).ShouldBeTrue(edited.CurrentMessage);
+        Valid(editedValue!);
 
         // The console's style change: the new style, and the old style's settings it does not read sent blank.
         var changed = behavior.Merge(
@@ -59,10 +59,10 @@ public sealed class HttpPagedConnectionCreateThenPatchTests
                   "authentication": { "PagingOffsetParameter": "", "PagingLimitParameter": "",
                                       "PagingPageNumberParameter": "page", "PagingPageSizeParameter": "size", "PagingFirstPageNumber": "1" } }
                 """),
-            edited.Value!, NullLogger.Instance);
-        changed.IsSuccess.ShouldBeTrue(changed.CurrentMessage);
-        changed.Value.ShouldBeOfType<HttpConnectionConfiguration>().PagingStyle.ShouldBe("PageNumber");
-        Valid(changed.Value!);
+            editedValue!, NullLogger.Instance);
+        changed.HasSucceeded(out var changedValue).ShouldBeTrue(changed.CurrentMessage);
+        changedValue.ShouldBeOfType<HttpConnectionConfiguration>().PagingStyle.ShouldBe("PageNumber");
+        Valid(changedValue!);
     }
 
     // The write validator a save runs (HttpConnectionConfigurationValidation).

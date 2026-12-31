@@ -24,13 +24,17 @@ public abstract class StandInHandlerBase : TypeOptionBase<StandInHandlerBase>, I
     }
 
     /// <inheritdoc />
-    public abstract IGenericResult Validate(string dataSetName, string fieldName, SetDataSetFieldStandInRequest request, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result Validate(string dataSetName, string fieldName, SetDataSetFieldStandInRequest request, ILogger logger);
 
     /// <inheritdoc />
     public abstract string? Generate(SetDataSetFieldStandInRequest request, Random random, int ordinal, IReadOnlyList<string>? drawFromDataSetCandidates);
 
     /// <inheritdoc />
-    public abstract Task<IGenericResult<Dictionary<string, object?>>> Write(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<Dictionary<string, object?>>> Write(
         IDataGateway gateway, string dataStoreName, string pathName,
         DataSetFieldStandInConfiguration standIn, SetDataSetFieldStandInRequest request, DateTimeOffset now, CancellationToken cancellationToken);
 
@@ -41,11 +45,10 @@ public abstract class StandInHandlerBase : TypeOptionBase<StandInHandlerBase>, I
     /// <param name="present">Whether the request supplies them.</param>
     /// <param name="logger">The logger the failure is written to.</param>
     /// <returns>The result.</returns>
-    protected static IGenericResult Require(string dataSetName, string fieldName, string parameterNames, bool present, ILogger logger) =>
+    [ReturnsResultCodes(20008)]
+    protected static Result Require(string dataSetName, string fieldName, string parameterNames, bool present, ILogger logger) =>
         present
-            ? GenericResult.Success()
-            : GenericResult.Failure(
-                DataSetsResultCodes.ByName("StandInParameterMissing"),
-                logger,
-                ResultDetails.Create("name", $"{dataSetName}.{fieldName}", "field", parameterNames));
+            ? Result.Succeeded()
+            : Failure.From(DataSetsResultCodes.ByName("StandInParameterMissing"),
+                logger, ResultDetails.Create("name", $"{dataSetName}.{fieldName}", "field", parameterNames));
 }

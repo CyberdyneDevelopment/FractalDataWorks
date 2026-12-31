@@ -15,7 +15,8 @@ public sealed class ParameterStepExecutor : DataTestStepExecutorBase
         : base("Parameter", typeof(DataTestParameterStep)) { }
 
     /// <inheritdoc />
-    public override Task<IGenericResult> Execute(IDataTestStep step, DataTestRunContext context, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(22015, 22016)]
+    public override Task<Result> Execute(IDataTestStep step, DataTestRunContext context, CancellationToken cancellationToken = default)
     {
         var typed = (DataTestParameterStep)step;
         return Task.FromResult(context.Give(typed.Parameter, typed.Value));

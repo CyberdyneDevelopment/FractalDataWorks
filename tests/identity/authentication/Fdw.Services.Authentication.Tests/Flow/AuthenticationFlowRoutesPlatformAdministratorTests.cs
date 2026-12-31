@@ -46,13 +46,13 @@ public sealed class AuthenticationFlowRoutesPlatformAdministratorTests
     };
 
     private sealed class SwitchRoute(IAuthenticationFlowAdministration administration)
-        : UpdateAuthenticationFlowEndpointBase(NullLogger.Instance, administration);
+        : UpdateAuthenticationFlowEndpointBase(NullLogger<UpdateAuthenticationFlowEndpointBase>.Instance, administration);
 
     private sealed class RequireRoute(IAuthenticationFlowAdministration administration)
-        : SetAuthenticationFlowPermissionEndpointBase(NullLogger.Instance, administration);
+        : SetAuthenticationFlowPermissionEndpointBase(NullLogger<SetAuthenticationFlowPermissionEndpointBase>.Instance, administration);
 
     private sealed class DropRoute(IAuthenticationFlowAdministration administration)
-        : RemoveAuthenticationFlowPermissionEndpointBase(NullLogger.Instance, administration);
+        : RemoveAuthenticationFlowPermissionEndpointBase(NullLogger<RemoveAuthenticationFlowPermissionEndpointBase>.Instance, administration);
 
     // The caller as the token makes it: the admin role of the tenant the token was issued for, and the globalTenant claim only a token for the global tenant has.
     // A tenant administrator holds settings/server:write through the role, which is why the permission alone cannot tell the platform administrator.
@@ -80,11 +80,11 @@ public sealed class AuthenticationFlowRoutesPlatformAdministratorTests
     {
         var administration = new Mock<IAuthenticationFlowAdministration>();
         administration.Setup(a => a.SetEnabled(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<AuthenticationFlowAdministrator>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<AuthenticationFlowState>.Success(State));
+            .ReturnsAsync(Result<AuthenticationFlowState>.Succeeded(State));
         administration.Setup(a => a.RequirePermission(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<AuthenticationFlowAdministrator>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<AuthenticationFlowState>.Success(State));
+            .ReturnsAsync(Result<AuthenticationFlowState>.Succeeded(State));
         administration.Setup(a => a.Open(It.IsAny<string>(), It.IsAny<AuthenticationFlowAdministrator>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<AuthenticationFlowState>.Success(State));
+            .ReturnsAsync(Result<AuthenticationFlowState>.Succeeded(State));
         return administration;
     }
 

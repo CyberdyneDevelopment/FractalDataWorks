@@ -15,15 +15,17 @@ internal static class PipelineEntries
     /// <param name="provider">The pipeline configuration provider.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The entries, or the failure of the read.</returns>
-    internal static async Task<IGenericResult<List<CatalogEntryDto>>> Read(IPipelineConfigurationProvider provider, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<List<CatalogEntryDto>>> Read(IPipelineConfigurationProvider provider, CancellationToken cancellationToken)
     {
         var read = await provider.Get(ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
+        if (!read.HasSucceeded(out var readValue))
         {
-            return read.ToNewResult<List<CatalogEntryDto>>();
+            return read.PassUp<List<CatalogEntryDto>>();
         }
 
-        return GenericResult<List<CatalogEntryDto>>.Success(read.Value!
+        return Result<List<CatalogEntryDto>>.Succeeded(readValue!
             .Select(pipeline => new CatalogEntryDto
             {
                 EntityType = CatalogKinds.Pipeline,

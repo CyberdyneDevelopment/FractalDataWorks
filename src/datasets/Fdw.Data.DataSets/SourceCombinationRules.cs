@@ -49,45 +49,39 @@ public static class SourceCombinationRules
     /// for a name no option has or one that takes a single source, <c>SourceCombinationJoinsMismatch</c> for a join with no joins or a union
     /// with joins, and <c>UnionFieldNotMapped</c> for a field a source of a union does not map.
     /// </returns>
-    public static IGenericResult Validate(IJoinedDataSetConfiguration dataSet, ILogger logger)
+    [ReturnsResultCodeRange(20033, 20036)]
+    public static Result Validate(IJoinedDataSetConfiguration dataSet, ILogger logger)
     {
         var combinations = string.Join(", ", DataSetCompositionTypes.All().Where(option => option.AllowsMultipleSources).Select(option => option.Name));
         if (string.IsNullOrWhiteSpace(dataSet.SourceCombination))
         {
             return dataSet.Sources.Count > 1
-                ? GenericResult.Failure(
-                    DataSetsResultCodes.ByName("SourceCombinationMissing"), logger,
-                    ResultDetails.Create("name", dataSet.Name, "sourceCount", dataSet.Sources.Count, "combinations", combinations))
-                : GenericResult.Success();
+                ? Failure.From(DataSetsResultCodes.ByName("SourceCombinationMissing"), logger, ResultDetails.Create("name", dataSet.Name, "sourceCount", dataSet.Sources.Count, "combinations", combinations))
+                : Result.Succeeded();
         }
 
         var stated = Stated(dataSet);
         if (ReferenceEquals(stated, DataSetCompositionTypes.NotFound) || !stated.AllowsMultipleSources)
-            return GenericResult.Failure(
-                DataSetsResultCodes.ByName("SourceCombinationNotFound"), logger,
-                ResultDetails.Create("name", dataSet.Name, "combination", dataSet.SourceCombination, "combinations", combinations));
+            return Failure.From(DataSetsResultCodes.ByName("SourceCombinationNotFound"), logger, ResultDetails.Create("name", dataSet.Name, "combination", dataSet.SourceCombination, "combinations", combinations));
 
         if (stated.RequiresJoins != (dataSet.Joins.Count > 0))
-            return GenericResult.Failure(
-                DataSetsResultCodes.ByName("SourceCombinationJoinsMismatch"), logger,
-                ResultDetails.Create("name", dataSet.Name, "combination", stated.Name, "joinCount", dataSet.Joins.Count));
+            return Failure.From(DataSetsResultCodes.ByName("SourceCombinationJoinsMismatch"), logger, ResultDetails.Create("name", dataSet.Name, "combination", stated.Name, "joinCount", dataSet.Joins.Count));
 
-        return stated.RequiresJoins ? GenericResult.Success() : UnionFields(dataSet, logger);
+        return stated.RequiresJoins ? Result.Succeeded() : UnionFields(dataSet, logger);
     }
 
     // Every source of a union maps every stored field: the rows are stacked in the data set's field order, so a field one source leaves out
     // would read as null for its rows. Calculated fields have no column; they are applied after the read.
-    private static IGenericResult UnionFields(IJoinedDataSetConfiguration dataSet, ILogger logger)
+    [ReturnsResultCodes(20036)]
+    private static Result UnionFields(IJoinedDataSetConfiguration dataSet, ILogger logger)
     {
         foreach (var field in dataSet.Fields.Where(f => f.IsCurrent && !f.IsDeleted && !f.IsCalculated))
         {
             var unmapped = dataSet.Sources.FirstOrDefault(source => !source.FieldMappings.ContainsKey(field.Name));
             if (unmapped is not null)
-                return GenericResult.Failure(
-                    DataSetsResultCodes.ByName("UnionFieldNotMapped"), logger,
-                    ResultDetails.Create("name", dataSet.Name, "source", unmapped.SourceName, "field", field.Name));
+                return Failure.From(DataSetsResultCodes.ByName("UnionFieldNotMapped"), logger, ResultDetails.Create("name", dataSet.Name, "source", unmapped.SourceName, "field", field.Name));
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

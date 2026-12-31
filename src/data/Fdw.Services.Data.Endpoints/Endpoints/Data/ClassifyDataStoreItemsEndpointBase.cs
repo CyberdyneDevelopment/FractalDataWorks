@@ -57,21 +57,25 @@ public abstract class ClassifyDataStoreItemsEndpointBase
     protected override string GetResourceIdentifier(ClassifyDataStoreItemsRequest request) => request.Name;
 
     /// <summary>Finds the named items; a store that does not exist answers 404, an item it lacks refuses the request.</summary>
-    protected override async Task<IGenericResult<List<ClassifiedItemResponse>?>> FindForUpdate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<List<ClassifiedItemResponse>?>> FindForUpdate(
         ClassifyDataStoreItemsRequest request, CancellationToken ct)
     {
         var store = await PermittedDataStore.Find(_dataStoreProvider, request.Name, ct).ConfigureAwait(false);
-        if (store.IsFailure) return store.ToNewResult<List<ClassifiedItemResponse>?>();
-        if (store.Value is null) return GenericResult<List<ClassifiedItemResponse>?>.Success(null);
+        if (!store.HasSucceeded(out var storeValue)) return store.PassUp<List<ClassifiedItemResponse>?>();
+        if (storeValue is null) return Result<List<ClassifiedItemResponse>?>.NoValue();
 
-        var items = Find(store.Value, request);
-        return items.IsFailure
-            ? items.ToNewResult<List<ClassifiedItemResponse>?>()
-            : GenericResult<List<ClassifiedItemResponse>?>.Success(items.Value!.Select(Describe).ToList());
+        var items = Find(storeValue, request);
+        return !items.HasSucceeded(out var itemsValue)
+            ? items.PassUp<List<ClassifiedItemResponse>?>()
+            : Result<List<ClassifiedItemResponse>?>.Succeeded(itemsValue!.Select(Describe).ToList());
     }
 
     /// <summary>Refuses a classification that names no level.</summary>
-    protected override Task<IGenericResult> ValidateUpdate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result> ValidateUpdate(
         ClassifyDataStoreItemsRequest request, List<ClassifiedItemResponse> existing, CancellationToken ct)
         => Task.FromResult(DataClassificationValidator.Validate(request.ClassificationId, Logger));
 
@@ -81,49 +85,49 @@ public abstract class ClassifyDataStoreItemsEndpointBase
     /// gateway's cached ones. A save that fails puts every old value back, so the cache is left holding
     /// what is stored rather than what was refused.
     /// </remarks>
-    protected override async Task<IGenericResult<List<ClassifiedItemResponse>>> Update(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<List<ClassifiedItemResponse>>> Update(
         ClassifyDataStoreItemsRequest request, List<ClassifiedItemResponse> existing, CancellationToken ct)
     {
         var store = await PermittedDataStore.Find(_dataStoreProvider, request.Name, ct).ConfigureAwait(false);
-        if (store.IsFailure) return store.ToNewResult<List<ClassifiedItemResponse>>();
-        if (store.Value is not { } current)
-            return GenericResult<List<ClassifiedItemResponse>>.Failure(
-                DataStoreEndpointLog.DataStoreNotFound(Logger, request.Name));
+        if (!store.HasSucceeded(out var storeValue)) return store.PassUp<List<ClassifiedItemResponse>>();
+        if (storeValue is not { } current)
+            return Failure.From(DataStoreEndpointLog<CrudUpdateEndpointBase<ClassifyDataStoreItemsRequest, List<ClassifiedItemResponse>>>.DataStoreNotFound(Logger, request.Name));
 
         var items = Find(current, request);
-        if (items.IsFailure) return items.ToNewResult<List<ClassifiedItemResponse>>();
+        if (!items.HasSucceeded(out var itemsValue)) return items.PassUp<List<ClassifiedItemResponse>>();
 
-        var previous = items.Value!.Select(item => (item, item.ClassificationId())).ToList();
-        foreach (var item in items.Value!)
+        var previous = itemsValue!.Select(item => (item, item.ClassificationId())).ToList();
+        foreach (var item in itemsValue!)
             item.SetClassificationId(request.ClassificationId);
 
         var saved = await Resolve<IDataStoreWrites>().UpdateStore(current, ct).ConfigureAwait(false);
-        if (saved.IsFailure)
+        if (!saved.IsSuccess)
         {
             foreach (var (item, classificationId) in previous)
                 item.SetClassificationId(classificationId);
-            return saved.ToNewResult<List<ClassifiedItemResponse>>();
+            return saved.PassUp<List<ClassifiedItemResponse>>();
         }
 
-        return GenericResult<List<ClassifiedItemResponse>>.Success(items.Value!.Select(Describe).ToList());
+        return Result<List<ClassifiedItemResponse>>.Succeeded(itemsValue!.Select(Describe).ToList());
     }
 
     // Every item the request names, or the failure naming the ones the store does not have. Ids are
     // unique across the store's tree; a repeated id is one item.
-    private IGenericResult<IReadOnlyList<StoreItem>> Find(IDataStoreImplementationConfiguration store, ClassifyDataStoreItemsRequest request)
+    [ReturnsResultCodes(20000, 31008)]
+    private Result<IReadOnlyList<StoreItem>> Find(IDataStoreImplementationConfiguration store, ClassifyDataStoreItemsRequest request)
     {
         var wanted = request.ItemIds.Distinct().ToList();
         if (wanted.Count == 0)
-            return GenericResult<IReadOnlyList<StoreItem>>.Failure(
-                DataStoreEndpointLog.BulkTargetsMissing(Logger, "classify", "path, container or field", store.Name));
+            return Failure.From(DataStoreEndpointLog<CrudUpdateEndpointBase<ClassifyDataStoreItemsRequest, List<ClassifiedItemResponse>>>.BulkTargetsMissing(Logger, "classify", "path, container or field", store.Name));
 
         var byId = Items(store).ToDictionary(item => item.Id);
         var missing = wanted.Where(id => !byId.ContainsKey(id)).ToList();
         if (missing.Count > 0)
-            return GenericResult<IReadOnlyList<StoreItem>>.Failure(
-                DataStoreEndpointLog.BulkTargetsNotFound(Logger, "classify", store.Name, "path, container or field", string.Join(", ", missing)));
+            return Failure.From(DataStoreEndpointLog<CrudUpdateEndpointBase<ClassifyDataStoreItemsRequest, List<ClassifiedItemResponse>>>.BulkTargetsNotFound(Logger, "classify", store.Name, "path, container or field", string.Join(", ", missing)));
 
-        return GenericResult<IReadOnlyList<StoreItem>>.Success(wanted.Select(id => byId[id]).ToList());
+        return Result<IReadOnlyList<StoreItem>>.Succeeded(wanted.Select(id => byId[id]).ToList());
     }
 
     private static IEnumerable<StoreItem> Items(IDataStoreImplementationConfiguration store)

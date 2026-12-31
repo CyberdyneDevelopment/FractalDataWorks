@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Fdw.Collections.Attributes;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Messages;
+using Fdw.Results;
 
 namespace Fdw.Commands.Data;
 
@@ -37,6 +38,9 @@ public sealed class RebuildIndexesCommand : TableMaintenanceCommandBase
     public int MinimumPages { get; }
 
     /// <inheritdoc />
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
     public override IGenericMessage? FirstProblem()
     {
         if (ReorganizePercent < 0 || RebuildPercent > 100 || ReorganizePercent > RebuildPercent)

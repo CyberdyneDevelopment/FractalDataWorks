@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Operations.Execution;
 using Fdw.Results;
@@ -42,7 +43,9 @@ public sealed class HeldTrackingPassOnASwitchedOffConnectionTests
         var tracker = new ExecutionTrackingService(store.Gateways, NullLoggerFactory.Instance, accessor.Object, new ExecutionReachStore().Scopes(accessor.Object), "OpsDb", 3);
         var log = new FlowReportLog();
         using var writer = new BufferedFlowReporter(
-            new ExecutionFlowReporter(tracker, run.Id, Tenant, log), new BufferedWriterOptions(FullQueueRules.Wait, 100, TimeSpan.FromSeconds(30)), log);
+            new ExecutionFlowReporter(tracker, run.Id, Tenant, log.ForOwner<GraphPipeline>()),
+            new BufferedWriterOptions(FullQueueRules.Wait, 100, TimeSpan.FromSeconds(30)),
+            log.ForOwner<BufferedFlowReporter>());
 
         // The generated writer implements the reporter explicitly, so the run's calls go through the interface, as GraphPipeline's do.
         IFlowReporter reporter = writer;
@@ -69,9 +72,9 @@ public sealed class HeldTrackingPassOnASwitchedOffConnectionTests
         {
             reporter.StepStarting(a, "a", null, ct),
             reporter.StepStarting(b, "b", a, ct),
-            reporter.StepFinished(b, GenericResult.Success(), Ended, ct),
-            reporter.StepFinished(a, GenericResult.Success(), Ended, ct),
-            reporter.StepFinished(stage, GenericResult.Success(), Ended, ct),
+            reporter.StepFinished(b, Result.Succeeded(), Ended, ct),
+            reporter.StepFinished(a, Result.Succeeded(), Ended, ct),
+            reporter.StepFinished(stage, Result.Succeeded(), Ended, ct),
         };
         release.SetResult();
         await Task.WhenAll([first, .. queued]);

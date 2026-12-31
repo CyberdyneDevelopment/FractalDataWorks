@@ -25,52 +25,58 @@ public sealed class UpdateLoadStepCommandBuilder : LoadStepCommandBuilderBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<IReadOnlyList<IDataCommand>> Build(LoadCommandInput input)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<IReadOnlyList<IDataCommand>> Build(LoadCommandInput input)
     {
         if (input.Rows.Count == 0)
             return Built();
 
         var bindings = ValueBindings.Build(input.Row.ValueSources, input.Owner, input.Logger);
-        if (bindings.IsFailure)
-            return bindings.ToNewResult<IReadOnlyList<IDataCommand>>();
-        var values = ValueBindings.RowValues(bindings.Value!, input.Owner, LoadKind, replacesRows: true, input.Now, input.Logger);
-        if (values.IsFailure)
-            return values.ToNewResult<IReadOnlyList<IDataCommand>>();
+        if (!bindings.HasSucceeded(out var bindingsValue))
+            return bindings.PassUp<IReadOnlyList<IDataCommand>>();
+        var values = ValueBindings.RowValues(bindingsValue!, input.Owner, LoadKind, replacesRows: true, input.Now, input.Logger);
+        if (!values.HasSucceeded(out var valuesValue))
+            return values.PassUp<IReadOnlyList<IDataCommand>>();
 
         var soft = SoftDelete(input);
-        if (soft.IsFailure)
-            return soft.ToNewResult<IReadOnlyList<IDataCommand>>();
+        if (!soft.HasSucceeded(out var softValue))
+            return soft.PassUp<IReadOnlyList<IDataCommand>>();
 
         // Each row carries its keys and the columns it writes; the batch is one set-based update (FDW-4953).
         var keys = LoadColumns.Keys(input.Row);
         var writes = LoadColumns.Writes(input.Row);
-        var shaped = LoadRows.Shape(input.Owner, input.Rows, Staged(keys, writes), values.Value!, input.Logger);
-        if (shaped.IsFailure)
-            return shaped.ToNewResult<IReadOnlyList<IDataCommand>>();
-        var present = LoadKeyFilters.KeysPresent(input.Owner, keys, shaped.Value!, input.Logger);
-        if (present.IsFailure)
-            return present.ToNewResult<IReadOnlyList<IDataCommand>>();
+        var shaped = LoadRows.Shape(input.Owner, input.Rows, Staged(keys, writes), valuesValue!, input.Logger);
+        if (!shaped.HasSucceeded(out var shapedValue))
+            return shaped.PassUp<IReadOnlyList<IDataCommand>>();
+        var present = LoadKeyFilters.KeysPresent(input.Owner, keys, shapedValue!, input.Logger);
+        if (!present.IsSuccess)
+            return present.PassUp<IReadOnlyList<IDataCommand>>();
 
-        var options = new Fdw.Commands.Data.Updates.BulkUpdateOptions(keys, [.. writes, .. values.Value!.Select(value => value.Key)]);
+        var options = new Fdw.Commands.Data.Updates.BulkUpdateOptions(keys, [.. writes, .. valuesValue!.Select(value => value.Key)]);
+        // The command layer's own coded message is the cause, passed up whole; the load's message after it says where (FDW-6952).
         var problem = options.FirstProblem();
         if (problem is not null)
-            return GenericResult<IReadOnlyList<IDataCommand>>.Failure(PipelineRunLog.LoadOptionsRefused(input.Logger, input.Owner, LoadKind, problem.Message));
+            return Failure.From(problem).Caused(PipelineRunLog<PipelineLoadExecutor>.LoadOptionsRefused(input.Logger, input.Owner, LoadKind));
 
-        return Built(new BulkUpdateCommand<IDictionary<string, object?>>(shaped.Value!, options) { SoftDelete = soft.Value, UnmatchedKeySample = input.UnmatchedKeySample });
+        return Built(new BulkUpdateCommand<IDictionary<string, object?>>(shapedValue!, options) { SoftDelete = softValue, UnmatchedKeySample = input.UnmatchedKeySample });
     }
 
     // The key columns, then the write columns that are not keys: a write column that is also a key is matched on, never set.
     private static List<string> Staged(IReadOnlyList<string> keys, IReadOnlyList<string> writes)
         => [.. keys, .. writes.Where(write => !keys.Contains(write, StringComparer.OrdinalIgnoreCase))];
 
-    private static IGenericResult<Fdw.Commands.Data.SoftDeletes.SoftDeleteOptions?> SoftDelete(LoadCommandInput input)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<Fdw.Commands.Data.SoftDeletes.SoftDeleteOptions?> SoftDelete(LoadCommandInput input)
     {
         if (string.IsNullOrWhiteSpace(input.Row.SoftDeleteMode))
-            return GenericResult<Fdw.Commands.Data.SoftDeletes.SoftDeleteOptions?>.Success(null);
+            return Result<Fdw.Commands.Data.SoftDeletes.SoftDeleteOptions?>.NoValue();
         var soft = LoadSoftDeletes.Create(input, LoadKind, absentAllowed: false, markerAllowed: true, absent: null);
-        return soft.IsFailure
-            ? soft.ToNewResult<Fdw.Commands.Data.SoftDeletes.SoftDeleteOptions?>()
-            : GenericResult<Fdw.Commands.Data.SoftDeletes.SoftDeleteOptions?>.Success(soft.Value);
+        return !soft.HasSucceeded(out var softValue)
+            ? soft.PassUp<Fdw.Commands.Data.SoftDeletes.SoftDeleteOptions?>()
+            : softValue is null ? Result<Fdw.Commands.Data.SoftDeletes.SoftDeleteOptions?>.NoValue() : Result<Fdw.Commands.Data.SoftDeletes.SoftDeleteOptions?>.Succeeded(softValue);
     }
 
     /// <inheritdoc/>

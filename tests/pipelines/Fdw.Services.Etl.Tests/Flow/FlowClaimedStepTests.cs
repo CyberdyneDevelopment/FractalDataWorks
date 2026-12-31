@@ -23,13 +23,13 @@ public sealed class FlowClaimedStepTests
     private static readonly Guid FirstRun = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001");
     private static readonly Guid SecondRun = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000002");
 
-    private sealed class CountingStep(string name, IGenericResult answer) : IFlowStep
+    private sealed class CountingStep(string name, Result answer) : IFlowStep
     {
         public int Acted { get; private set; }
 
         public string Name => name;
 
-        public Task<IGenericResult> Run(FlowStepContext context, CancellationToken cancellationToken = default)
+        public Task<Result> Run(FlowStepContext context, CancellationToken cancellationToken = default)
         {
             Acted++;
             return Task.FromResult(answer);
@@ -39,7 +39,7 @@ public sealed class FlowClaimedStepTests
     private static FlowStepContext Context(Guid run, Guid? continues = null) =>
         new(new FlowVariables(), new FlowRunTally(new FlowExecutor()), Options(), null, new FlowRunIdentity(run, Tenant, ["etl-runner"]) { ContinuesRun = continues });
 
-    private static FlowClaimedStep Claimed(CountingStep inner, InMemoryStepClaims claims) => new(inner, claims, NullLogger.Instance);
+    private static FlowClaimedStep Claimed(CountingStep inner, InMemoryStepClaims claims) => new(inner, claims, NullLogger<Etl.Graphs.Building.FlowBuildContext>.Instance);
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -47,7 +47,7 @@ public sealed class FlowClaimedStepTests
     public async Task ANewClaimLetsTheStepActAndRecordsHowItEnded()
     {
         var claims = new InMemoryStepClaims();
-        var inner = new CountingStep("send", GenericResult.Success());
+        var inner = new CountingStep("send", Result.Succeeded());
 
         var ran = await Claimed(inner, claims).Run(Context(FirstRun), TestContext.Current.CancellationToken);
 
@@ -62,12 +62,12 @@ public sealed class FlowClaimedStepTests
     public async Task AStepThatFailedKeepsItsClaimAndFailsAgainWithoutActing()
     {
         var claims = new InMemoryStepClaims();
-        var failing = new CountingStep("send", GenericResult.Failure(new GenericMessage("the mail server refused")));
+        var failing = new CountingStep("send", Failure.From(new GenericMessage("the mail server refused")));
         var first = await Claimed(failing, claims).Run(Context(FirstRun), TestContext.Current.CancellationToken);
         first.IsFailure.ShouldBeTrue();
         claims.OutcomeOf(FirstRun, "send", 0).ShouldBe(StepClaimOutcomes.Failed);
 
-        var restarted = new CountingStep("send", GenericResult.Success());
+        var restarted = new CountingStep("send", Result.Succeeded());
         var again = await Claimed(restarted, claims).Run(Context(SecondRun, continues: FirstRun), TestContext.Current.CancellationToken);
 
         again.IsFailure.ShouldBeTrue();
@@ -81,9 +81,9 @@ public sealed class FlowClaimedStepTests
     public async Task ARestartedRunTakesAFinishedStepAsDoneAndDoesNotActAgain()
     {
         var claims = new InMemoryStepClaims();
-        await Claimed(new CountingStep("send", GenericResult.Success()), claims).Run(Context(FirstRun), TestContext.Current.CancellationToken);
+        await Claimed(new CountingStep("send", Result.Succeeded()), claims).Run(Context(FirstRun), TestContext.Current.CancellationToken);
 
-        var restarted = new CountingStep("send", GenericResult.Success());
+        var restarted = new CountingStep("send", Result.Succeeded());
         var again = await Claimed(restarted, claims).Run(Context(SecondRun, continues: FirstRun), TestContext.Current.CancellationToken);
 
         again.IsSuccess.ShouldBeTrue(again.CurrentMessage);
@@ -97,7 +97,7 @@ public sealed class FlowClaimedStepTests
     {
         var claims = new InMemoryStepClaims();
         claims.Seed(Tenant, FirstRun, "send", 0, FirstRun, outcome: null);
-        var restarted = new CountingStep("send", GenericResult.Success());
+        var restarted = new CountingStep("send", Result.Succeeded());
 
         var again = await Claimed(restarted, claims).Run(Context(SecondRun, continues: FirstRun), TestContext.Current.CancellationToken);
 
@@ -112,7 +112,7 @@ public sealed class FlowClaimedStepTests
     public async Task AStepInALoopIsClaimedOnceForEachRound()
     {
         var claims = new InMemoryStepClaims();
-        var inner = new CountingStep("send", GenericResult.Success());
+        var inner = new CountingStep("send", Result.Succeeded());
         var step = Claimed(inner, claims);
         var context = Context(FirstRun);
 
@@ -129,10 +129,10 @@ public sealed class FlowClaimedStepTests
     public async Task ARestartedLoopTakesTheRoundsTheFirstRunFinishedAndActsOnTheNextOne()
     {
         var claims = new InMemoryStepClaims();
-        var firstRun = Claimed(new CountingStep("send", GenericResult.Success()), claims);
+        var firstRun = Claimed(new CountingStep("send", Result.Succeeded()), claims);
         await firstRun.Run(Context(FirstRun), TestContext.Current.CancellationToken);
 
-        var restarted = new CountingStep("send", GenericResult.Success());
+        var restarted = new CountingStep("send", Result.Succeeded());
         var step = Claimed(restarted, claims);
         await step.Run(Context(SecondRun, continues: FirstRun), TestContext.Current.CancellationToken);
         await step.Run(Context(SecondRun, continues: FirstRun), TestContext.Current.CancellationToken);
@@ -146,7 +146,7 @@ public sealed class FlowClaimedStepTests
     public async Task AnOutcomeThatCannotBeRecordedFailsTheStepEvenThoughItActed()
     {
         var claims = new InMemoryStepClaims { RecordFails = true };
-        var inner = new CountingStep("send", GenericResult.Success());
+        var inner = new CountingStep("send", Result.Succeeded());
 
         var ran = await Claimed(inner, claims).Run(Context(FirstRun), TestContext.Current.CancellationToken);
 
@@ -159,7 +159,7 @@ public sealed class FlowClaimedStepTests
     [Trait("Category", "DataIntegrity")]
     public async Task ARunWithNoIdentityHasNothingToClaimUnderAndTheStepDoesNotAct()
     {
-        var inner = new CountingStep("send", GenericResult.Success());
+        var inner = new CountingStep("send", Result.Succeeded());
         var untracked = new FlowStepContext(new FlowVariables(), new FlowRunTally(new FlowExecutor()), Options(), null, null);
 
         var ran = await Claimed(inner, new InMemoryStepClaims()).Run(untracked, TestContext.Current.CancellationToken);

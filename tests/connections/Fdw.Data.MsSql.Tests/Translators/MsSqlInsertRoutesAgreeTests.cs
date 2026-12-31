@@ -43,7 +43,7 @@ public sealed class MsSqlInsertRoutesAgreeTests
     {
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns("Brewery");
@@ -83,17 +83,17 @@ public sealed class MsSqlInsertRoutesAgreeTests
         var insertable = fields.Where(f => !f.IsIdentity).ToList();
 
         var serial = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
-        var plan = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger.Instance);
+        var plan = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger<MsSqlInsertTranslator>.Instance);
 
-        serial.IsSuccess.ShouldBeTrue();
-        plan.IsSuccess.ShouldBeTrue();
-        plan.Value!.Rows.Rows.Count.ShouldBe(rows.Count);
+        serial.HasSucceeded(out var serialValue).ShouldBeTrue();
+        plan.HasSucceeded(out var planValue).ShouldBeTrue();
+        planValue!.Rows.Rows.Count.ShouldBe(rows.Count);
         for (var row = 0; row < rows.Count; row++)
         {
             for (var column = 0; column < insertable.Count; column++)
             {
-                var bound = serial.Value!.Parameters[$"@p{(row * insertable.Count) + column}"].Value;
-                var copied = plan.Value.Rows.Rows[row][insertable[column].Name];
+                var bound = serialValue!.Parameters[$"@p{(row * insertable.Count) + column}"].Value;
+                var copied = planValue.Rows.Rows[row][insertable[column].Name];
                 copied.ShouldBe(bound, $"row {row}, column {insertable[column].Name}");
             }
         }
@@ -124,11 +124,11 @@ public sealed class MsSqlInsertRoutesAgreeTests
 
         var result = await _sut.Translate(CreateCommand(DictionaryRows()).Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Parameters["@p0"].Value.ShouldBe("b-1");
-        result.Value.Parameters["@p1"].Value.ShouldBe("One");
-        result.Value.Parameters["@p2"].Value.ShouldBe(1);
-        result.Value.Parameters["@p4"].Value.ShouldBe(DBNull.Value);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Parameters["@p0"].Value.ShouldBe("b-1");
+        resultValue.Parameters["@p1"].Value.ShouldBe("One");
+        resultValue.Parameters["@p2"].Value.ShouldBe(1);
+        resultValue.Parameters["@p4"].Value.ShouldBe(DBNull.Value);
     }
 
     [Fact]
@@ -141,9 +141,9 @@ public sealed class MsSqlInsertRoutesAgreeTests
 
         var result = await _sut.Translate(CreateCommand(rows).Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Parameters["@p1"].SqlDbType.ShouldBe(SqlDbType.VarBinary);
-        result.Value.Parameters["@p1"].Value.ShouldBe(DBNull.Value);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Parameters["@p1"].SqlDbType.ShouldBe(SqlDbType.VarBinary);
+        resultValue.Parameters["@p1"].Value.ShouldBe(DBNull.Value);
     }
 
     [Fact]
@@ -179,7 +179,7 @@ public sealed class MsSqlInsertRoutesAgreeTests
 
         var result = await _sut.Translate(CreateCommand(rows).Object, CreateContainer(fields).Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Parameters.Count.ShouldBe(2100);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Parameters.Count.ShouldBe(2100);
     }
 }

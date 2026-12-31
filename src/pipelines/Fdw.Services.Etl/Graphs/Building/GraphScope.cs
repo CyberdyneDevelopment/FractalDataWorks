@@ -32,12 +32,14 @@ public static class GraphScope
     }
 
     /// <summary>Makes the values a source or destination setting renders from: the run's parameters and the starting values of the variables no step changes.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="graph">The stored graph.</param>
     /// <param name="parameters">The run's typed values by parameter name.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The values by name, or the failure that names the variable whose starting value is not a value of its type.</returns>
-    public static IGenericResult<IReadOnlyDictionary<string, object?>> RenderValues(
-        IGraphPipelineConfiguration graph, IReadOnlyDictionary<string, object?> parameters, ILogger logger)
+    [ReturnsResultCodes(20966)]
+    public static Result<IReadOnlyDictionary<string, object?>> RenderValues<TOwner>(
+        IGraphPipelineConfiguration graph, IReadOnlyDictionary<string, object?> parameters, ILogger<TOwner> logger)
     {
         var values = new Dictionary<string, object?>(parameters, StringComparer.OrdinalIgnoreCase);
         var assigned = AssignedVariables(graph);
@@ -45,7 +47,7 @@ public static class GraphScope
         {
             if (!GraphValues.TryRead(variable.DataType, variable.ValueText, out var value))
             {
-                return GenericResult<IReadOnlyDictionary<string, object?>>.Failure(GraphLog.VariableInvalid(
+                return Failure.From(GraphLog<TOwner>.VariableInvalid(
                     logger, graph.Name, variable.Name, $"'{variable.ValueText}' is not a value of the type '{variable.DataType}'"));
             }
 
@@ -53,6 +55,6 @@ public static class GraphScope
             values.TryAdd(variable.Name, value);
         }
 
-        return GenericResult<IReadOnlyDictionary<string, object?>>.Success(values);
+        return Result<IReadOnlyDictionary<string, object?>>.Succeeded(values);
     }
 }

@@ -28,6 +28,5 @@ public sealed class DescriptiveDatumType : DatumTypeBase
     }
 
     /// <inheritdoc />
-    /// <remarks>Only when the query includes descriptions.</remarks>
-    public override bool IsReturned(bool includeMetadata, bool includeDescriptions, bool includeKeys, bool includePrivileged) => includeDescriptions;
+    public override bool IsDefaultResult => false;
 }

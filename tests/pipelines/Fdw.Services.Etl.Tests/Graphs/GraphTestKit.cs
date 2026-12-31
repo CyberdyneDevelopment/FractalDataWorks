@@ -161,6 +161,9 @@ internal static class GraphTestKit
         return component;
     }
 
+    /// <summary>The tenant a run of the kit belongs to.</summary>
+    public static readonly Guid RunTenant = Guid.Parse("00000000-0000-0000-0000-0000000000a1");
+
     /// <summary>What a built pipeline runs against: the variables it declared and an executor that counts rows.</summary>
     public static FlowStepContext StepContext(FlowVariables variables, FlowRunTally tally) =>
         new(variables, tally, new FlowRunOptions { LinkCapacity = 2 }, null, new FlowRunIdentity(Guid.NewGuid(), Guid.NewGuid(), []));
@@ -194,15 +197,15 @@ internal static class GraphTestKit
             graph.Id,
             Guid.NewGuid(),
             dataGateway,
-            new PipelineLoadExecutor(new LoadTargetResolver(null, null), null, null, NullLogger.Instance),
+            new PipelineLoadExecutor(new LoadTargetResolver(null, null), null, null, NullLogger<PipelineLoadExecutor>.Instance),
             null,
             DateTimeOffset.UtcNow,
             parameters ?? new Dictionary<string, object?>(),
             [],
-            NullLogger.Instance,
+            NullLogger<FlowBuildContext>.Instance,
             TimeSpan.Zero,
             10,
-            GenericResult<bool>.Success(true),
+            Result<bool>.Succeeded(true),
             FlowBuildContributions.None,
             etlGateway,
             notifier,
@@ -211,5 +214,6 @@ internal static class GraphTestKit
             test)
         {
             StepClaims = new InMemoryStepClaims(),
+            TenantId = RunTenant,
         };
 }

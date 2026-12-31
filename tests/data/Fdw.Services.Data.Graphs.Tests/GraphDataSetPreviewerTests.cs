@@ -43,11 +43,11 @@ public sealed class GraphDataSetPreviewerTests
         var gateway = new Mock<IDataGateway>();
         gateway
             .Setup(g => g.OpenRecordSource(It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()))
-            .Returns(() => Task.FromResult(GenericResult<IRecordSource<DataRecord>>.Success(new RowListRecordSource(RowListRecordSource.SchemaOfRows(rows), rows))));
+            .Returns(() => Task.FromResult(Result<IRecordSource<DataRecord>>.Succeeded(new RowListRecordSource(RowListRecordSource.SchemaOfRows(rows), rows))));
         return gateway.Object;
     }
 
-    private static Task<IGenericResult<IReadOnlyList<IDictionary<string, object?>>>> Preview(
+    private static Task<Result<IReadOnlyList<IDictionary<string, object?>>>> Preview(
         GraphDataSetPreviewer previewer, GraphDataSetConfiguration draft, GraphPreviewRequest request, int rows = 10) =>
         previewer.Preview(ServingRows(rows), draft, request, TestContext.Current.CancellationToken);
 
@@ -58,8 +58,8 @@ public sealed class GraphDataSetPreviewerTests
     {
         var result = await Preview(Previewer(rowsPerSource: 5), Draft(), new GraphPreviewRequest(3, null, null));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Count.ShouldBe(3);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Count.ShouldBe(3);
     }
 
     [Fact]
@@ -69,8 +69,8 @@ public sealed class GraphDataSetPreviewerTests
     {
         var result = await Preview(Previewer(rowsPerSource: 4), Draft(), new GraphPreviewRequest(null, null, null));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Count.ShouldBe(4);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Count.ShouldBe(4);
     }
 
     [Theory]
@@ -113,8 +113,8 @@ public sealed class GraphDataSetPreviewerTests
     {
         var result = await Preview(Previewer(), Draft(null, null), new GraphPreviewRequest(3, "src", "output"));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Count.ShouldBe(3);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Count.ShouldBe(3);
     }
 
     [Theory]

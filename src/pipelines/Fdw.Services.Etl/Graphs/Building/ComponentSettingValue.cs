@@ -1,5 +1,6 @@
 using System;
 using Fdw.Data.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions.Flow;
 using Fdw.Services.Etl.Graphs.Logging;
@@ -14,19 +15,19 @@ namespace Fdw.Services.Etl.Graphs.Building;
 /// </summary>
 public sealed class ComponentSettingValue
 {
-    private readonly Func<FlowVariables, ILogger, IGenericResult<object>> _read;
+    private readonly Func<FlowVariables, ILogger, Result<object>> _read;
 
     internal ComponentSettingValue(string name, object stated)
     {
         Name = name;
-        _read = (_, _) => GenericResult<object>.Success(stated);
+        _read = (_, _) => Result<object>.Succeeded(stated);
     }
 
     internal ComponentSettingValue(string component, string name, IDataType type, string text)
     {
         Name = name;
         ReadsWhenStepRuns = true;
-        _read = (variables, logger) => Rendered(variables, logger, component, name, type, text);
+        _read = (variables, logger) => Rendered(variables, logger.ForOwner<ComponentSettingValue>(), component, name, type, text);
     }
 
     /// <summary>Gets the setting's name, as the component type declares it.</summary>
@@ -39,10 +40,13 @@ public sealed class ComponentSettingValue
     /// <param name="variables">The variables the step can see when it runs.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The value, or ComponentSettingVariableMissing or ComponentSettingRenderedUnreadable.</returns>
-    public IGenericResult<object> Read(FlowVariables variables, ILogger logger) => _read(variables, logger);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Result<object> Read(FlowVariables variables, ILogger logger) => _read(variables, logger);
 
     // Why the exception is caught: VariableText throws for a variable not in scope or a parameter the run left blank, and every step that renders text turns it into a coded failure.
-    private static IGenericResult<object> Rendered(FlowVariables variables, ILogger logger, string component, string name, IDataType type, string text)
+    [ReturnsResultCodes(20371, 30370)]
+    private static Result<object> Rendered(FlowVariables variables, ILogger<ComponentSettingValue> logger, string component, string name, IDataType type, string text)
     {
         object? value;
         try
@@ -51,11 +55,11 @@ public sealed class ComponentSettingValue
         }
         catch (InvalidOperationException exception)
         {
-            return GenericResult<object>.Failure(GraphLog.ComponentSettingVariableMissing(logger, exception, component, name, text, exception.Message));
+            return Failure.From(GraphLog<ComponentSettingValue>.ComponentSettingVariableMissing(logger, exception, component, name, text, exception.Message));
         }
 
         return type.Reads(value, out var converted)
-            ? GenericResult<object>.Success(converted)
-            : GenericResult<object>.Failure(GraphLog.ComponentSettingRenderedUnreadable(logger, component, name, text, type.Name));
+            ? Result<object>.Succeeded(converted)
+            : Failure.From(GraphLog<ComponentSettingValue>.ComponentSettingRenderedUnreadable(logger, component, name, text, type.Name));
     }
 }

@@ -17,6 +17,8 @@ namespace Fdw.Services.Authorization.Abstractions;
 /// The rule that a caller may give only what they hold still applies to every role copied and every role given.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IOrganizationBootstrap
 {
     /// <summary>Gives an organization a copy of the roles of another organization of the same tenant.</summary>
@@ -25,7 +27,7 @@ public interface IOrganizationBootstrap
     /// <param name="toOrganizationId">The organization that receives them.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>The roles the organization now has, or the reason none were copied.</returns>
-    Task<IGenericResult<IReadOnlyList<OrganizationRoleView>>> CopyRoles(
+    Task<Result<IReadOnlyList<OrganizationRoleView>>> CopyRoles(
         Guid tenantId, Guid fromOrganizationId, Guid toOrganizationId, CancellationToken cancellationToken = default);
 
     /// <summary>Gives a person a role the organization has, making them a member of it.</summary>
@@ -35,7 +37,7 @@ public interface IOrganizationBootstrap
     /// <param name="roleName">The role.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>The role the person now holds, or the reason it was not given.</returns>
-    Task<IGenericResult<OrganizationMemberChange>> GiveRole(
+    Task<Result<OrganizationMemberChange>> GiveRole(
         Guid tenantId, Guid organizationId, Guid userId, string roleName, CancellationToken cancellationToken = default);
 
     /// <summary>Removes every role and every member an organization has, to undo a start that could not be finished.</summary>
@@ -43,5 +45,5 @@ public interface IOrganizationBootstrap
     /// <param name="organizationId">The organization.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>Success, or the reason something was left behind.</returns>
-    Task<IGenericResult> Clear(Guid tenantId, Guid organizationId, CancellationToken cancellationToken = default);
+    Task<Result> Clear(Guid tenantId, Guid organizationId, CancellationToken cancellationToken = default);
 }

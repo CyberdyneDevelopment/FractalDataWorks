@@ -33,14 +33,14 @@ public abstract class DecideExecutionEndpointBase : Endpoint<ExecutionStateReque
     /// <summary>Initializes a new instance of the <see cref="DecideExecutionEndpointBase"/> class.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="tracker">Reads and moves the executions.</param>
-    protected DecideExecutionEndpointBase(ILogger logger, IExecutionTracker tracker)
+    protected DecideExecutionEndpointBase(ILogger<DecideExecutionEndpointBase> logger, IExecutionTracker tracker)
     {
         EndpointLogger = logger;
         _tracker = tracker;
     }
 
     /// <summary>Gets the logger.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<DecideExecutionEndpointBase> EndpointLogger { get; }
 
     /// <summary>Gets the route verb of the decision, for the route and the summary: <c>approve</c> or <c>deny</c>.</summary>
     protected abstract string Decision { get; }
@@ -75,63 +75,85 @@ public abstract class DecideExecutionEndpointBase : Endpoint<ExecutionStateReque
         if (string.IsNullOrWhiteSpace(actor))
         {
             OnCallerUnknown(req.Id, Decision);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.DecideExecutionNotSignedIn(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OperationsEndpointLog<DecideExecutionEndpointBase>.DecideExecutionNotSignedIn(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         OnDeciding(req.Id, Decision, actor);
         var found = await _tracker.GetItem(req.Id, ct).ConfigureAwait(false);
-        if (found.IsFailure)
+        if (!found.HasSucceeded(out var foundValue))
         {
             OnExecutionNotFound(req.Id);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(found, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (found.Value is null)
+        if (foundValue is null)
         {
             OnExecutionNotFound(req.Id);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.DecideExecutionExecutionNotFound(EndpointLogger, req.Id)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OperationsEndpointLog<DecideExecutionEndpointBase>.DecideExecutionExecutionNotFound(EndpointLogger, req.Id)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var execution = found.Value;
+        var execution = foundValue;
         if (!string.Equals(execution.State.Name, ExecutionStateTypes.AwaitingApproval.Name, StringComparison.Ordinal))
         {
             OnNotAwaitingApproval(req.Id, execution.State.Name);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.DecideExecutionNotAwaitingApproval(EndpointLogger, req.Id, execution.State.Name)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OperationsEndpointLog<DecideExecutionEndpointBase>.DecideExecutionNotAwaitingApproval(EndpointLogger, req.Id, execution.State.Name)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var moved = await _tracker.TransitionState(req.Id, Target, req.Message, actor, ct).ConfigureAwait(false);
+        if (moved.IsCancelled)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(moved, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
         if (moved.IsFailure)
         {
-            // The run was waiting a moment ago; the only way the move is refused is that someone decided it first.
+            // The run was waiting a moment ago: a move refused as a conflict means that someone decided it first. Any other failure is the store's.
             OnDecisionRefused(req.Id, moved.CurrentMessage);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.DecideExecutionDecidedByAnother(EndpointLogger, req.Id)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(
+                FailureCategory.IsConflict(moved) ? moved.Caused(OperationsEndpointLog<DecideExecutionEndpointBase>.DecideExecutionDecidedByAnother(EndpointLogger, req.Id)) : moved,
+                HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var released = await Release(execution, ct).ConfigureAwait(false);
-        if (released.IsFailure)
+        if (!released.IsSuccess)
         {
-            OnReleaseFailed(req.Id, released.CurrentMessage);
-            await ReturnToWaiting(req.Id, actor, ct).ConfigureAwait(false);
+            // Why a cancel goes back to waiting too, on None (FDW-6067): a run moved to its decision whose release did not happen must not stay decided with nobody
+            // running it, and putting it back is not the caller's to cancel. The cancel is then answered whole; only a real failure is reported as one.
+            if (released.IsFailure)
+            {
+                OnReleaseFailed(req.Id, released.CurrentMessage);
+            }
+
+            await ReturnToWaiting(req.Id, actor, released.IsFailure ? ct : CancellationToken.None).ConfigureAwait(false);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(released, HttpContext)).ConfigureAwait(false);
             return;
         }
 
         OnDecided(req.Id, Decision, actor);
         var updated = await _tracker.GetItem(req.Id, ct).ConfigureAwait(false);
-        await Send.OkAsync(ExecutionDetails.Of(updated.IsSuccess && updated.Value is not null ? updated.Value : execution), ct).ConfigureAwait(false);
+        if (!updated.HasSucceeded(out var updatedValue) || updatedValue is null)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(updated.PassUp(), HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        await Send.OkAsync(ExecutionDetails.Of(updatedValue), ct).ConfigureAwait(false);
     }
 
     /// <summary>Carries out what the decision means for the run once it has moved (approve queues it). Nothing by default.</summary>
     /// <param name="execution">The run as it was when it was waiting.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>Success, or the failure that puts the run back to waiting.</returns>
-    protected virtual Task<IGenericResult> Release(IExecutionItem execution, CancellationToken ct) =>
-        Task.FromResult<IGenericResult>(GenericResult.Success());
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected virtual Task<Result> Release(IExecutionItem execution, CancellationToken ct) =>
+        Task.FromResult<Result>(Result.Succeeded());
 
     // A run whose release failed is not left approved with nobody running it: it goes back to waiting, so the decision can be made again.
     private async Task ReturnToWaiting(Guid id, string actor, CancellationToken ct)
@@ -139,6 +161,8 @@ public abstract class DecideExecutionEndpointBase : Endpoint<ExecutionStateReque
         var back = await _tracker.TransitionState(id, ExecutionStateTypes.AwaitingApproval, "Returned to waiting: the decision could not be carried out", actor, ct).ConfigureAwait(false);
         if (back.IsFailure)
         {
+            // The release's own failure is the answer to the caller.
+            back.LogAndEnd(reason => OperationsEndpointLog<DecideExecutionEndpointBase>.DecideExecutionNotReturnedToWaiting(EndpointLogger, id, reason.Message));
             OnReturnToWaitingFailed(id, back.CurrentMessage);
         }
     }

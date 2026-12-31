@@ -19,7 +19,7 @@ public sealed class QualityMatchesPatternEvaluator : QualityEvaluatorBase<Qualit
     /// <summary>Initializes a new instance of the <see cref="QualityMatchesPatternEvaluator"/> class.</summary>
     /// <param name="configuration">The evaluation's configuration.</param>
     /// <param name="logger">The logger.</param>
-    public QualityMatchesPatternEvaluator(QualityMatchesPatternEvaluationConfiguration configuration, ILogger logger)
+    public QualityMatchesPatternEvaluator(QualityMatchesPatternEvaluationConfiguration configuration, ILogger<QualityMatchesPatternEvaluator> logger)
         : base(configuration, logger)
     {
         _pattern = new Regex(configuration.Pattern, RegexOptions.None, MatchTimeout(configuration));

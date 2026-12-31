@@ -21,7 +21,8 @@ internal static class HomePageBody
     /// <param name="body">The page as JSON.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>Success when it is a page; otherwise the refusal, which says what is wrong.</returns>
-    internal static IGenericResult Check(string body, ILogger logger)
+    [ReturnsResultCodes(22902)]
+    internal static Result Check(string body, ILogger<HomePages> logger)
     {
         if (string.IsNullOrWhiteSpace(body))
             return Refuse(logger, "the page is empty");
@@ -37,7 +38,7 @@ internal static class HomePageBody
                 return Refuse(logger, $"the page needs \"version\": {Version}");
 
             return root.TryGetProperty("cards", out var cards) && cards.ValueKind == JsonValueKind.Array
-                ? GenericResult.Success()
+                ? Result.Succeeded()
                 : Refuse(logger, "the page needs a \"cards\" list");
         }
         catch (JsonException ex)
@@ -46,5 +47,6 @@ internal static class HomePageBody
         }
     }
 
-    private static IGenericResult Refuse(ILogger logger, string reason) => GenericResult.Failure(HomePagesLog.BodyInvalid(logger, reason));
+    [ReturnsResultCodes(22902)]
+    private static Result Refuse(ILogger<HomePages> logger, string reason) => Failure.From(HomePagesLog<HomePages>.BodyInvalid(logger, reason));
 }

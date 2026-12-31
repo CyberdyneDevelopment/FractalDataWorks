@@ -23,12 +23,12 @@ public sealed class BuiltTransformationKindSetTests
     private static TransformationKindContext Context()
     {
         var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationResults, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(500)));
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationNodes, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(20000)));
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationDepth, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(32)));
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxSetOutputRows, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(1000)));
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxSetLookupRows, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(1000)));
-        return new TransformationKindContext(settings.Object, NullLogger.Instance);
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationResults, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(500)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationNodes, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(20000)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationDepth, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(32)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxSetOutputRows, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(1000)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxSetLookupRows, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(1000)));
+        return new TransformationKindContext(settings.Object, NullLogger<TransformationKindContext>.Instance);
     }
 
     private static BuiltFormulaNodePayload Field(string name) => new() { Op = "Field", Name = name };
@@ -62,8 +62,8 @@ public sealed class BuiltTransformationKindSetTests
     {
         var prepared = await new BuiltTransformationKind().Prepare(Create(), Context(), TestContext.Current.CancellationToken);
 
-        prepared.IsSuccess.ShouldBeTrue(prepared.CurrentMessage);
-        var built = prepared.Value.ShouldBeOfType<BuiltTransformationConfiguration>();
+        prepared.HasSucceeded(out var preparedValue).ShouldBeTrue(prepared.CurrentMessage);
+        var built = preparedValue.ShouldBeOfType<BuiltTransformationConfiguration>();
         built.TableInputs.Single().Name.ShouldBe("Trades");
         built.TableOutputs.Single().Name.ShouldBe("Fees");
         built.Outputs.ShouldBeEmpty();
@@ -106,12 +106,12 @@ public sealed class BuiltTransformationKindSetTests
     public async Task AChangeThatLeavesOutTheSetKeepsTheStoredOne()
     {
         var kind = new BuiltTransformationKind();
-        var stored = (await kind.Prepare(Create(), Context(), TestContext.Current.CancellationToken)).Value!;
+        var stored = (await kind.Prepare(Create(), Context(), TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!;
 
         var changed = await kind.PrepareUpdate(new UpdateTransformationRequest { Description = "Fees at one percent" }, stored, Context(), TestContext.Current.CancellationToken);
 
-        changed.IsSuccess.ShouldBeTrue(changed.CurrentMessage);
-        var built = changed.Value.ShouldBeOfType<BuiltTransformationConfiguration>();
+        changed.HasSucceeded(out var changedValue).ShouldBeTrue(changed.CurrentMessage);
+        var built = changedValue.ShouldBeOfType<BuiltTransformationConfiguration>();
         built.Description.ShouldBe("Fees at one percent");
         built.TableOutputs.Single().Name.ShouldBe("Fees");
         built.TableInputs.Single().Name.ShouldBe("Trades");
@@ -121,7 +121,7 @@ public sealed class BuiltTransformationKindSetTests
     public async Task AReadDescribesTheStoredSetAsTheWirePayloads()
     {
         var kind = new BuiltTransformationKind();
-        var stored = (await kind.Prepare(Create(), Context(), TestContext.Current.CancellationToken)).Value!;
+        var stored = (await kind.Prepare(Create(), Context(), TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!;
         var payload = new TransformationPayload();
 
         var detailed = await kind.Detail(stored, payload, Context(), TestContext.Current.CancellationToken);

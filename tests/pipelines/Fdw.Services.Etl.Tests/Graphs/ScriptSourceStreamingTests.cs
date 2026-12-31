@@ -64,7 +64,7 @@ public sealed class ScriptSourceStreamingTests
     [Trait("Category", "DataIntegrity")]
     public async Task AFailurePartWayFailsTheRunWithItsCauseAndReleasesTheReader()
     {
-        var cause = ScriptedRowsLog.ReadFailedPartWay(NullLogger.Instance, 2);
+        var cause = ScriptedRowsLog<ScriptSourceStreamingTests>.ReadFailedPartWay(NullLogger<ScriptSourceStreamingTests>.Instance, 2);
         var script = new StreamedScript(Rows(5), failAfter: 2, failure: cause);
         var (sink, _) = Sink("dst");
         var graph = Graph([new FlowScriptSource("src", new ScriptingGateway([], stream: script).Gateway, "Warehouse", "SELECT Id FROM dbo.T", [], 10, 2), sink], [Link("src", "dst")]);
@@ -82,7 +82,7 @@ public sealed class ScriptSourceStreamingTests
     [Trait("Category", "DataIntegrity")]
     public async Task AFailurePartWayHasAlreadySentTheBatchesBeforeItAndTheSourceStillFails()
     {
-        var script = new StreamedScript(Rows(5), failAfter: 3, failure: ScriptedRowsLog.ReadFailedPartWay(NullLogger.Instance, 3));
+        var script = new StreamedScript(Rows(5), failAfter: 3, failure: ScriptedRowsLog<ScriptSourceStreamingTests>.ReadFailedPartWay(NullLogger<ScriptSourceStreamingTests>.Instance, 3));
         var (ports, batches) = Ports();
         var source = new FlowScriptSource("src", new ScriptingGateway([], stream: script).Gateway, "Warehouse", "SELECT Id FROM dbo.T", [], 10, 2);
 
@@ -139,7 +139,7 @@ public sealed class ScriptSourceStreamingTests
 
         result.IsFailure.ShouldBeTrue();
         result.FirstFailureMessage().ShouldNotBeNull().Message.Code
-            .ShouldBe(FlowScriptLog.TooManyRows(NullLogger.Instance, "src", "Warehouse", 3).Code);
+            .ShouldBe(FlowScriptLog<ScriptSourceStreamingTests>.TooManyRows(NullLogger<ScriptSourceStreamingTests>.Instance, "src", "Warehouse", 3).Code);
         script.Released.ShouldBeTrue();
     }
 
@@ -148,7 +148,7 @@ public sealed class ScriptSourceStreamingTests
     [Trait("Category", "Etl")]
     public async Task AScriptSourceOnAConnectionThatDoesNotStreamFailsTheRunSayingWhatToChangeAndNamingTheStore()
     {
-        var refusal = ScriptedCommandsLog.StreamNotRouted(NullLogger.Instance);
+        var refusal = ScriptedCommandsLog<ScriptSourceStreamingTests>.StreamNotRouted(NullLogger<ScriptSourceStreamingTests>.Instance);
         var (sink, _) = Sink("dst");
         var graph = Graph([new FlowScriptSource("src", new ScriptingGateway([], fails: true, failure: [refusal]).Gateway, "Warehouse", "SELECT Id FROM dbo.T", [], 10, 2), sink], [Link("src", "dst")]);
 

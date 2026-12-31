@@ -297,7 +297,8 @@ namespace Fdw.MessageLogging.Generators
                                         Severity = severity,
                                         AutoMapSeverity = autoMapSeverity,
                                         ClientMessage = string.IsNullOrEmpty(clientMessage) ? null : clientMessage,
-                                        TypeCode = resolvedTypeCode
+                                        TypeCode = resolvedTypeCode,
+                                        EventIdSupplied = suppliedEventId
                                     };
 
                                     bool keepMethod = unstatedParts == 0;   // whether or not we want to keep the method definition or if it's got errors making it so we should discard it instead
@@ -1054,6 +1055,10 @@ namespace Fdw.MessageLogging.Generators
             public bool AutoMapSeverity = true;
             public string? ClientMessage;
             public string TypeCode = string.Empty;
+
+            // Whether the declaration stated its EventId. When it did not, EventId is a hash of the method's name: a number nobody
+            // chose, so the message carries no result code (FDW-5688).
+            public bool EventIdSupplied;
         }
 
         /// <summary>

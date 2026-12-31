@@ -11,6 +11,9 @@ namespace Fdw.Services.Authentication.Abstractions.Steps;
 /// given set of methods is worth is a deployment's decision: NIST SP 800-63 defines the ladder, and the
 /// <see cref="AssuranceLevels"/> a deployment declares are the rungs it recognises.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(60000, 69999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IAcrPolicy
 {
     /// <summary>Returns the value of the highest level <paramref name="achievedMethods"/> reach, or null when they reach none.</summary>
@@ -21,5 +24,5 @@ public interface IAcrPolicy
     /// <param name="achieved">The level reached, or null when none was.</param>
     /// <param name="required">The level the flow demands, or null if it demands none.</param>
     /// <returns>Whether the level is met, or a failure when a level names nothing the deployment declared.</returns>
-    IGenericResult<bool> Meets(string? achieved, string? required);
+    Result<bool> Meets(string? achieved, string? required);
 }

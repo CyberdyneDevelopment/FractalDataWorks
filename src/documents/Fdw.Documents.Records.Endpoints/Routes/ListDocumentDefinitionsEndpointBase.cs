@@ -44,17 +44,17 @@ public abstract class ListDocumentDefinitionsEndpointBase : Endpoint<DocumentDef
     public override async Task HandleAsync(DocumentDefinitionsRequest req, CancellationToken ct)
     {
         var found = await _stores.For(req.OrganizationId, ct).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is null)
+        if (!found.HasSucceeded(out var foundValue) || foundValue is null)
         {
-            await Send.ResultAsync(DocumentRecordsProblem.Of(found, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(DocumentRecordsProblem.Of(found.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var store = found.Value;
+        var store = foundValue;
         var kind = ((DocumentDefinitionKindBase)DocumentDefinitionKinds.ByName(req.Kind));
         if (ReferenceEquals(kind, DocumentDefinitionKinds.NotFound))
         {
-            var unknown = GenericResult.Failure(
+            var unknown = Failure.From(
                 Abstractions.Results.DocumentRecordResultCodes.ByName("DocumentDefinitionKindUnknown"),
                 EndpointLogger,
                 ResultDetails.Create("Kind", req.Kind, "Kinds", string.Join(", ", DocumentDefinitionKinds.All().Select(option => option.Name))));
@@ -63,12 +63,12 @@ public abstract class ListDocumentDefinitionsEndpointBase : Endpoint<DocumentDef
         }
 
         var read = await kind.Read(store, EndpointLogger, ct).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is null)
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
         {
-            await Send.ResultAsync(DocumentRecordsProblem.Of(read, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(DocumentRecordsProblem.Of(read.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(new DocumentDefinitionsResponse { Kind = kind.Name, Definitions = read.Value }, ct).ConfigureAwait(false);
+        await Send.OkAsync(new DocumentDefinitionsResponse { Kind = kind.Name, Definitions = readValue }, ct).ConfigureAwait(false);
     }
 }

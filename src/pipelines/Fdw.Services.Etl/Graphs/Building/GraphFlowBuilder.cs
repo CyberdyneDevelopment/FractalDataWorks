@@ -37,13 +37,14 @@ public static class GraphFlowBuilder
     /// and its builder says how its step is made, joined by the name. Each component type has exactly one builder, a step builder for an action and a
     /// component builder otherwise, and each builder names a component type.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="types">The component types.</param>
     /// <param name="steps">The builders of the action and loop types.</param>
     /// <param name="components">The builders of the types that move rows.</param>
     /// <param name="logger">The logger each mismatch is written to.</param>
     /// <returns>One ComponentTypeHasNoBuilder, ComponentTypeHasTwoBuilders or BuilderNamesNoComponentType for each mismatch; empty when they match.</returns>
-    public static IReadOnlyList<IGenericMessage> TypeBuilderMismatches(
-        IEnumerable<IComponentType> types, IEnumerable<IFlowStepBuilder> steps, IEnumerable<IFlowComponentBuilder> components, ILogger logger)
+    public static IReadOnlyList<IGenericMessage> TypeBuilderMismatches<TOwner>(
+        IEnumerable<IComponentType> types, IEnumerable<IFlowStepBuilder> steps, IEnumerable<IFlowComponentBuilder> components, ILogger<TOwner> logger)
     {
         List<IComponentType> typeList = [.. types];
         List<(string Name, string Collection)> builders =
@@ -56,16 +57,16 @@ public static class GraphFlowBuilder
             var wanted = type.IsAction ? StepBuilder : ComponentBuilder;
             if (named.Count > 1)
             {
-                messages.Add(GraphLog.ComponentTypeHasTwoBuilders(logger, type.Name, named.Count));
+                messages.Add(GraphLog<TOwner>.ComponentTypeHasTwoBuilders(logger, type.Name, named.Count));
             }
             else if (!named.Exists(builder => string.Equals(builder.Collection, wanted, StringComparison.Ordinal)))
             {
-                messages.Add(GraphLog.ComponentTypeHasNoBuilder(logger, type.Name, wanted));
+                messages.Add(GraphLog<TOwner>.ComponentTypeHasNoBuilder(logger, type.Name, wanted));
             }
         }
 
         messages.AddRange(builders.Where(builder => !typeNames.Contains(builder.Name))
-            .Select(builder => GraphLog.BuilderNamesNoComponentType(logger, builder.Name, builder.Collection)));
+            .Select(builder => GraphLog<TOwner>.BuilderNamesNoComponentType(logger, builder.Name, builder.Collection)));
         return messages;
     }
 
@@ -73,7 +74,9 @@ public static class GraphFlowBuilder
     /// <param name="graph">The stored graph.</param>
     /// <param name="context">What the run builds with.</param>
     /// <returns>The pipeline, or the failure that names the first component that cannot be built.</returns>
-    public static IGenericResult<FlowPipeline> Build(IGraphPipelineConfiguration graph, FlowBuildContext context) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Result<FlowPipeline> Build(IGraphPipelineConfiguration graph, FlowBuildContext context) =>
         Build(graph, context, null, GraphPushdownPlan.None, null);
 
     /// <summary>
@@ -84,7 +87,9 @@ public static class GraphFlowBuilder
     /// <param name="context">What the run builds with.</param>
     /// <param name="terminal">Where the rows end.</param>
     /// <returns>The pipeline, or the failure that names the first component that cannot be built.</returns>
-    public static IGenericResult<FlowPipeline> BuildRead(IGraphPipelineConfiguration graph, FlowBuildContext context, GraphReadTerminal terminal) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Result<FlowPipeline> BuildRead(IGraphPipelineConfiguration graph, FlowBuildContext context, GraphReadTerminal terminal) =>
         Build(graph, context, terminal, GraphPushdownPlan.None, null);
 
     /// <summary>
@@ -96,7 +101,9 @@ public static class GraphFlowBuilder
     /// <param name="terminal">Where the rows end.</param>
     /// <param name="plan">The planner's answer for the graph.</param>
     /// <returns>The pipeline, or the failure that names the first component that cannot be built.</returns>
-    public static IGenericResult<FlowPipeline> BuildRead(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Result<FlowPipeline> BuildRead(
         IGraphPipelineConfiguration graph, FlowBuildContext context, GraphReadTerminal terminal, GraphPushdownPlan plan) =>
         Build(graph, context, terminal, plan, null);
 
@@ -110,16 +117,20 @@ public static class GraphFlowBuilder
     /// <param name="plan">The planner's answer for the graph.</param>
     /// <param name="gate">The gate the federated reads wait at.</param>
     /// <returns>The pipeline, or the failure that names the first component that cannot be built.</returns>
-    public static IGenericResult<FlowPipeline> BuildRead(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Result<FlowPipeline> BuildRead(
         IGraphPipelineConfiguration graph, FlowBuildContext context, GraphReadTerminal terminal, GraphPushdownPlan plan, FlowReadGate gate) =>
         Build(graph, context, terminal, plan, gate);
 
-    private static IGenericResult<FlowPipeline> Build(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static Result<FlowPipeline> Build(
         IGraphPipelineConfiguration graph, FlowBuildContext context, GraphReadTerminal? terminal, GraphPushdownPlan plan, FlowReadGate? gate)
     {
         if (graph.Components.Count == 0)
         {
-            return GenericResult<FlowPipeline>.Failure(GraphLog.GraphEmpty(context.Logger, graph.Name));
+            return Failure.From(GraphLog<FlowBuildContext>.GraphEmpty(context.Logger, graph.Name));
         }
 
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -127,25 +138,25 @@ public static class GraphFlowBuilder
         {
             if (!seen.Add(component.Name))
             {
-                return GenericResult<FlowPipeline>.Failure(GraphLog.ComponentNameRepeated(context.Logger, graph.Name, component.Name));
+                return Failure.From(GraphLog<FlowBuildContext>.ComponentNameRepeated(context.Logger, graph.Name, component.Name));
             }
         }
 
         if (terminal is not null && !seen.Add(GraphEnd.ReaderName))
         {
-            return GenericResult<FlowPipeline>.Failure(GraphLog.ComponentNameRepeated(context.Logger, graph.Name, GraphEnd.ReaderName));
+            return Failure.From(GraphLog<FlowBuildContext>.ComponentNameRepeated(context.Logger, graph.Name, GraphEnd.ReaderName));
         }
 
         var unmet = UnmetNeeds(graph, context);
         if (unmet.Count > 0)
         {
-            return GenericResult<FlowPipeline>.Failure(unmet);
+            return Failure.From(unmet);
         }
 
         var top = BuildLevel(graph, null, graph.Name, context, terminal, plan, gate);
-        return top.IsFailure || top.Value is null
-            ? top.ToNewResult<FlowPipeline>()
-            : GenericResult<FlowPipeline>.Success(new FlowPipeline(graph.Name, [top.Value]));
+        return !top.HasSucceeded(out var topValue) || topValue is null
+            ? top.PassUp<FlowPipeline>()
+            : Result<FlowPipeline>.Succeeded(new FlowPipeline(graph.Name, [topValue]));
     }
 
     // Why every component is judged here and not only as it is built (FDW-6132): a component built when its stage starts would otherwise find a missing
@@ -157,7 +168,10 @@ public static class GraphFlowBuilder
             .SelectMany(judged => judged.Messages)];
 
     // One level: the components that share a parent, wired by the links between them, as a flow graph the engine runs until every component has finished.
-    private static IGenericResult<IFlowStep> BuildLevel(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<IFlowStep> BuildLevel(
         IGraphPipelineConfiguration graph, string? parent, string name, FlowBuildContext context, GraphReadTerminal? terminal = null, GraphPushdownPlan? plan = null, FlowReadGate? gate = null,
         IReadOnlySet<string>? only = null)
     {
@@ -168,9 +182,9 @@ public static class GraphFlowBuilder
             .ToList();
         if (members.Count == 0)
         {
-            return GenericResult<IFlowStep>.Failure(parent is null
-                ? GraphLog.GraphEmpty(context.Logger, graph.Name)
-                : GraphLog.ComponentInvalid(context.Logger, parent, graph.Components.First(c => string.Equals(c.Name, parent, StringComparison.OrdinalIgnoreCase)).ComponentType, "has no components in its body, so there is nothing to run"));
+            return Failure.From(parent is null
+                ? GraphLog<FlowBuildContext>.GraphEmpty(context.Logger, graph.Name)
+                : GraphLog<FlowBuildContext>.ComponentInvalid(context.Logger, parent, graph.Components.First(c => string.Equals(c.Name, parent, StringComparison.OrdinalIgnoreCase)).ComponentType, "has no components in its body, so there is nothing to run"));
         }
 
         var inLevel = new HashSet<string>(members.Select(member => member.Name), StringComparer.OrdinalIgnoreCase);
@@ -187,12 +201,12 @@ public static class GraphFlowBuilder
             }
 
             var one = BuildComponent(graph, stored, context, flowContext, links, levelLinks);
-            if (one.IsFailure || one.Value is null)
+            if (!one.HasSucceeded(out var oneValue) || oneValue is null)
             {
-                return one.ToNewResult<IFlowStep>();
+                return one.PassUp<IFlowStep>();
             }
 
-            built.Add(Gated(one.Value, plan, gate));
+            built.Add(Gated(oneValue, plan, gate));
         }
 
         var flow = new FlowGraph(
@@ -201,7 +215,7 @@ public static class GraphFlowBuilder
             [.. graph.DroppedOutputs.Where(output => inLevel.Contains(output.ComponentName)).Select(output => new FlowDroppedOutput(output.ComponentName, output.OutputName))],
             ComponentStages.Of(members),
             [.. CompletionLines.Completions(levelLinks, graph.Components).Select(CompletionLines.ToCompletion)]);
-        return GenericResult<IFlowStep>.Success(new FlowStageStep(name, flow, context.Logger));
+        return Result<IFlowStep>.Succeeded(new FlowStageStep(name, flow, context.Logger));
     }
 
     // A read the plan names as feeding a join, lookup or union across data stores waits at the federation strategy's gate (FDW-6970); every other
@@ -219,7 +233,10 @@ public static class GraphFlowBuilder
         return terminal is null ? stored : [.. stored, terminal.End.ToReader()];
     }
 
-    private static IGenericResult<IFlowComponent> BuildComponent(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<IFlowComponent> BuildComponent(
         IGraphPipelineConfiguration graph,
         PipelineComponentConfiguration stored,
         FlowBuildContext context,
@@ -230,109 +247,118 @@ public static class GraphFlowBuilder
         var kind = ComponentTypes.ByName(stored.ComponentType);
         if (ReferenceEquals(kind, ComponentTypes.NotFound))
         {
-            return GenericResult<IFlowComponent>.Failure(GraphLog.ComponentKindNotRunnable(context.Logger, stored.Name, stored.ComponentType));
+            return Failure.From(GraphLog<FlowBuildContext>.ComponentKindNotRunnable(context.Logger, stored.Name, stored.ComponentType));
         }
 
         return kind.IsAction ? BuildAction(graph, stored, kind, context, levelLinks) : BuildRows(graph, stored, context, flowContext, links);
     }
 
     // An action or a loop: its settings against its kind, the body of a loop built first, the settings a run supplies applied, then the engine step.
-    private static IGenericResult<IFlowComponent> BuildAction(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<IFlowComponent> BuildAction(
         IGraphPipelineConfiguration graph, PipelineComponentConfiguration stored, IComponentType kind, FlowBuildContext context, IReadOnlyList<PipelineLinkConfiguration> levelLinks)
     {
         var builder = FlowStepBuilders.ByName(stored.ComponentType);
         if (ReferenceEquals(builder, FlowStepBuilders.NotFound))
         {
-            return GenericResult<IFlowComponent>.Failure(GraphLog.StepKindNotRunnable(context.Logger, stored.Name, stored.ComponentType));
+            return Failure.From(GraphLog<FlowBuildContext>.StepKindNotRunnable(context.Logger, stored.Name, stored.ComponentType));
         }
 
         var settings = ComponentSettings.Problems(stored);
         if (settings.Count > 0)
         {
-            return GenericResult<IFlowComponent>.Failure(GraphLog.StepInvalid(context.Logger, stored.Name, stored.ComponentType, settings[0].Reason));
+            return Failure.From(GraphLog<FlowBuildContext>.StepInvalid(context.Logger, stored.Name, stored.ComponentType, settings[0].Reason));
         }
 
         var body = BuildBody(graph, stored, kind, context);
-        if (body.IsFailure || body.Value is null)
+        if (!body.HasSucceeded(out var bodyValue) || bodyValue is null)
         {
-            return body.ToNewResult<IFlowComponent>();
+            return body.PassUp<IFlowComponent>();
         }
 
         // Why bound here: one place gives every action the values its bound settings take from the run's parameters (FDW-1722).
         var bound = BoundSettings.Apply(stored, context);
-        if (bound.IsFailure || bound.Value is null)
+        if (!bound.HasSucceeded(out var boundValue) || boundValue is null)
         {
-            return bound.ToNewResult<IFlowComponent>();
+            return bound.PassUp<IFlowComponent>();
         }
 
         // Why the kind check again: a variable name chosen by the run could not be judged when the graph was saved; it is judged now, with its real name.
-        if (stored.SettingBindings.Count > 0 && GraphComponentValidator.ComponentProblems(graph, bound.Value, context.Logger) is { Count: > 0 } problems)
+        if (stored.SettingBindings.Count > 0 && GraphComponentValidator.ComponentProblems(graph, boundValue, context.Logger) is { Count: > 0 } problems)
         {
-            return GenericResult<IFlowComponent>.Failure(GraphLog.StepInvalid(context.Logger, stored.Name, stored.ComponentType, problems[0].Reason));
+            return Failure.From(GraphLog<FlowBuildContext>.StepInvalid(context.Logger, stored.Name, stored.ComponentType, problems[0].Reason));
         }
 
-        var step = builder.Build(bound.Value, body.Value, context);
-        if (step.IsFailure || step.Value is null)
+        var step = builder.Build(boundValue, bodyValue, context);
+        if (!step.HasSucceeded(out var stepValue) || stepValue is null)
         {
-            return step.ToNewResult<IFlowComponent>();
+            return step.PassUp<IFlowComponent>();
         }
 
         // Why the lines are given to the component and not read from the step (FDW-6134): the lines are the graph's and a step knows only its settings; a gate reads them as values,
         // and any other component runs only when one of the outputs that lead to it fired.
         var signals = CompletionLines.SignalsInto(levelLinks, graph.Components, stored.Name);
-        if (step.Value is IFlowSignalReader reader)
+        if (stepValue is IFlowSignalReader reader)
         {
             var read = reader.ReadSignals(signals);
-            if (read.IsFailure)
+            if (!read.IsSuccess)
             {
-                return read.ToNewResult<IFlowComponent>();
+                return read.PassUp<IFlowComponent>();
             }
         }
 
-        return GenericResult<IFlowComponent>.Success(new FlowActionComponent(step.Value, signals, context.Logger));
+        return Result<IFlowComponent>.Succeeded(new FlowActionComponent(stepValue, signals, context.Logger));
     }
 
     // The body of a loop, built first (FDW-6134): the components it holds, and for a while loop the decisions of its test built a second time, because the loop judges its test before each round
     // and so runs them first, in a scope of their own. An action that holds nothing has no body.
-    private static IGenericResult<IReadOnlyList<IFlowStep>> BuildBody(IGraphPipelineConfiguration graph, PipelineComponentConfiguration stored, IComponentType kind, FlowBuildContext context)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<IReadOnlyList<IFlowStep>> BuildBody(IGraphPipelineConfiguration graph, PipelineComponentConfiguration stored, IComponentType kind, FlowBuildContext context)
     {
         if (!kind.HoldsComponents)
         {
-            return GenericResult<IReadOnlyList<IFlowStep>>.Success([]);
+            return Result<IReadOnlyList<IFlowStep>>.Succeeded([]);
         }
 
         var level = BuildLevel(graph, stored.Name, $"{stored.Name} body", context);
-        if (level.IsFailure || level.Value is null)
+        if (!level.HasSucceeded(out var levelValue) || levelValue is null)
         {
-            return level.ToNewResult<IReadOnlyList<IFlowStep>>();
+            return level.PassUp<IReadOnlyList<IFlowStep>>();
         }
 
         if (kind is WhileComponentType && DecisionTests.TestOutputOf(stored) is { } testOutput && FlowFired.Parse(testOutput) is { } test)
         {
             var decisions = BuildLevel(graph, stored.Name, $"{stored.Name} test", context, only: DecisionTests.ConeOf(graph, stored.Name, test.Component));
-            return decisions.IsFailure || decisions.Value is null
-                ? decisions.ToNewResult<IReadOnlyList<IFlowStep>>()
-                : GenericResult<IReadOnlyList<IFlowStep>>.Success([level.Value, new FlowLoopTest(decisions.Value)]);
+            return !decisions.HasSucceeded(out var decisionsValue) || decisionsValue is null
+                ? decisions.PassUp<IReadOnlyList<IFlowStep>>()
+                : Result<IReadOnlyList<IFlowStep>>.Succeeded([levelValue, new FlowLoopTest(decisionsValue)]);
         }
 
-        return GenericResult<IReadOnlyList<IFlowStep>>.Success([level.Value]);
+        return Result<IReadOnlyList<IFlowStep>>.Succeeded([levelValue]);
     }
 
     // A component that moves rows. Why built when its stage starts, for one that names a value a component of a lower stage calculates: a source that names its
     // physical path or name as {{Name}} reads it from the variables as the stages before it left them (FDW-1958); so does a script that names $(Name)
     // (FDW-1970), and a mapping whose constant names a value (FDW-2119). Every other component is built now, so what is wrong with it is found before any row moves.
-    private static IGenericResult<IFlowComponent> BuildRows(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<IFlowComponent> BuildRows(
         IGraphPipelineConfiguration graph, PipelineComponentConfiguration stored, FlowBuildContext context, FlowBuildContext flowContext, IReadOnlyList<PipelineLinkConfiguration> links)
     {
         if (ReferenceEquals(FlowComponentBuilders.ByName(stored.ComponentType), FlowComponentBuilders.NotFound))
         {
-            return GenericResult<IFlowComponent>.Failure(GraphLog.ComponentKindNotRunnable(context.Logger, stored.Name, stored.ComponentType));
+            return Failure.From(GraphLog<FlowBuildContext>.ComponentKindNotRunnable(context.Logger, stored.Name, stored.ComponentType));
         }
 
         var checkedSettings = ComponentSettings.Check(stored, context.Logger);
-        if (checkedSettings.IsFailure)
+        if (!checkedSettings.IsSuccess)
         {
-            return checkedSettings.ToNewResult<IFlowComponent>();
+            return checkedSettings.PassUp<IFlowComponent>();
         }
 
         if (!ParameterSettings.LateOf(stored).Any(setting => ParameterSettings.HoldsParameter(setting.Text)) && !ScriptTokens.Holds(stored.ScriptText)
@@ -342,7 +368,7 @@ public static class GraphFlowBuilder
         }
 
         var (inputs, outputs) = ComponentShapes.Of(stored, links, graph.Components);
-        return GenericResult<IFlowComponent>.Success(new FlowLazyComponent(
+        return Result<IFlowComponent>.Succeeded(new FlowLazyComponent(
             stored.Name, inputs, outputs, ComponentShapes.ErrorOutputsOf(stored, links, graph.Components), variables => Assemble(stored, context, flowContext, variables.Snapshot())));
     }
 
@@ -358,28 +384,31 @@ public static class GraphFlowBuilder
     internal static bool ReadsFilesFromVariable(PipelineComponentConfiguration stored, FlowBuildContext context) =>
         stored.FilesList is { } list && !context.Parameters.ContainsKey(list);
 
-    private static IGenericResult<IFlowComponent> Assemble(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<IFlowComponent> Assemble(
         PipelineComponentConfiguration stored, FlowBuildContext context, FlowBuildContext flowContext, IReadOnlyDictionary<string, object?>? runValues)
     {
         var builder = FlowComponentBuilders.ByName(stored.ComponentType);
 
         // Why rendered here: one place gives every source and destination its run parameters, so no builder reads them itself.
         var rendered = ComponentParameters.Render(stored, context);
-        if (rendered.IsFailure || rendered.Value is null)
+        if (!rendered.HasSucceeded(out var renderedValue) || renderedValue is null)
         {
-            return rendered.ToNewResult<IFlowComponent>();
+            return rendered.PassUp<IFlowComponent>();
         }
 
-        var current = rendered.Value;
+        var current = renderedValue;
         if (runValues is not null)
         {
             var late = ComponentParameters.RenderLate(current, runValues, context.Logger);
-            if (late.IsFailure || late.Value is null)
+            if (!late.HasSucceeded(out var lateValue) || lateValue is null)
             {
-                return late.ToNewResult<IFlowComponent>();
+                return late.PassUp<IFlowComponent>();
             }
 
-            current = late.Value;
+            current = lateValue;
         }
 
         return builder.Build(current, runValues is null ? flowContext : flowContext.WithValues(runValues));

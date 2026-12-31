@@ -30,15 +30,17 @@ public sealed class NoneSqliteAuthentication : SqliteAuthenticationConfiguration
     }
 
     /// <inheritdoc/>
-    public override IGenericResult Validate(IReadOnlyDictionary<string, string?> values, ILogger logger)
-        => GenericResult.Success();
+    [ReturnsResultCodes]
+    public override Result Validate(IReadOnlyDictionary<string, string?> values, ILogger logger)
+        => Result.Succeeded();
 
     /// <inheritdoc/>
     /// <inheritdoc/>
-    public override IGenericResult<SecretRequirement> RequiredSecret(
+    [ReturnsResultCodes]
+    public override Result<SecretRequirement> RequiredSecret(
         IReadOnlyDictionary<string, string?> values,
         ILogger logger)
-        => GenericResult<SecretRequirement>.Success(SecretRequirement.None);
+        => Result<SecretRequirement>.Succeeded(SecretRequirement.None);
 
     /// <inheritdoc />
     /// <remarks>Carries no stored credential.</remarks>

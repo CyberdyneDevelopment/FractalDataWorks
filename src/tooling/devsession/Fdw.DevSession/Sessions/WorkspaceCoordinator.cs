@@ -49,102 +49,106 @@ public sealed class WorkspaceCoordinator : IWorkspaceCoordinator
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<ScopeClaim>> FenceStrand(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(42050, 42051)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public async Task<Result<ScopeClaim>> FenceStrand(
         Guid sessionId,
         ScopeRequest request,
         CancellationToken cancellationToken = default)
     {
         var session = _sessions.Get(sessionId);
-        if (session.IsFailure) return session.ToNewResult<ScopeClaim>();
+        if (!session.HasSucceeded(out _)) return session.PassUp<ScopeClaim>();
 
         if (request.Paths.Count == 0)
         {
-            return GenericResult<ScopeClaim>.Failure(
-                WorkspaceCoordinatorLog.EmptyScope(_logger, request.StrandId));
+            return Failure.From(WorkspaceCoordinatorLog<WorkspaceCoordinator>.EmptyScope(_logger, request.StrandId));
         }
 
         var active = ActiveState();
         if (active is null)
         {
-            return GenericResult<ScopeClaim>.Failure(
-                WorkspaceCoordinatorLog.StrandStateNotRegistered(_logger, ActiveStateName));
+            return Failure.From(WorkspaceCoordinatorLog<WorkspaceCoordinator>.StrandStateNotRegistered(_logger, ActiveStateName));
         }
 
         var forSession = _strands.GetOrAdd(sessionId, _ => new ConcurrentDictionary<string, StrandInfo>(StringComparer.OrdinalIgnoreCase));
 
         if (forSession.ContainsKey(request.StrandId))
         {
-            return GenericResult<ScopeClaim>.Failure(
-                WorkspaceCoordinatorLog.StrandAlreadyFenced(_logger, request.StrandId, sessionId));
+            return Failure.From(WorkspaceCoordinatorLog<WorkspaceCoordinator>.StrandAlreadyFenced(_logger, request.StrandId, sessionId));
         }
 
         var conflict = forSession.Values.FirstOrDefault(existing =>
             !existing.State.IsTerminal && ScopePaths.Overlap(existing.Claim.Paths, request.Paths));
         if (conflict is not null)
         {
-            return GenericResult<ScopeClaim>.Failure(
-                WorkspaceCoordinatorLog.ScopeOverlap(_logger, request.StrandId, conflict.StrandId));
+            return Failure.From(WorkspaceCoordinatorLog<WorkspaceCoordinator>.ScopeOverlap(_logger, request.StrandId, conflict.StrandId));
         }
 
         var claim = new ScopeClaim(request.StrandId, sessionId, request.Paths, DateTimeOffset.UtcNow);
 
         if (!forSession.TryAdd(request.StrandId, new StrandInfo(request.StrandId, claim, active)))
         {
-            return GenericResult<ScopeClaim>.Failure(
-                WorkspaceCoordinatorLog.StrandAlreadyFenced(_logger, request.StrandId, sessionId));
+            return Failure.From(WorkspaceCoordinatorLog<WorkspaceCoordinator>.StrandAlreadyFenced(_logger, request.StrandId, sessionId));
         }
 
-        WorkspaceCoordinatorLog.StrandFenced(_logger, request.StrandId, sessionId, request.Paths.Count);
+        WorkspaceCoordinatorLog<WorkspaceCoordinator>.StrandFenced(_logger, request.StrandId, sessionId, request.Paths.Count);
         await Publish(sessionId, request.StrandId, DevSessionTopics.StrandFenced, cancellationToken).ConfigureAwait(false);
 
-        return GenericResult<ScopeClaim>.Success(claim);
+        return Result<ScopeClaim>.Succeeded(claim);
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<StrandInfo>>> ListStrands(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Task<Result<IReadOnlyList<StrandInfo>>> ListStrands(
         Guid sessionId,
         CancellationToken cancellationToken = default)
     {
         var session = _sessions.Get(sessionId);
-        if (session.IsFailure)
+        if (!session.HasSucceeded(out _))
         {
-            return Task.FromResult(session.ToNewResult<IReadOnlyList<StrandInfo>>());
+            return Task.FromResult(session.PassUp<IReadOnlyList<StrandInfo>>());
         }
 
         IReadOnlyList<StrandInfo> strands = _strands.TryGetValue(sessionId, out var forSession)
             ? forSession.Values.ToArray()
             : [];
 
-        return Task.FromResult(GenericResult<IReadOnlyList<StrandInfo>>.Success(strands));
+        return Task.FromResult(Result<IReadOnlyList<StrandInfo>>.Succeeded(strands));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Route(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Route(
         Guid sessionId,
         StrandInfo strand,
         CancellationToken cancellationToken = default)
     {
         var session = _sessions.Get(sessionId);
-        if (session.IsFailure) return session;
+        if (!session.HasSucceeded(out var sessionValue)) return session.PassUp();
 
         var handler = StrandHandlers.All().FirstOrDefault(h => h.CanHandle(strand));
         if (handler is null)
         {
-            return GenericResult.Failure(
-                WorkspaceCoordinatorLog.NoHandlerForStrand(_logger, strand.StrandId));
+            return Failure.From(WorkspaceCoordinatorLog<WorkspaceCoordinator>.NoHandlerForStrand(_logger, strand.StrandId));
         }
 
-        var handled = await handler.Handle(session.Value!, strand, cancellationToken).ConfigureAwait(false);
-        if (handled.IsFailure) return handled;
+        var handled = await handler.Handle(sessionValue!, strand, cancellationToken).ConfigureAwait(false);
+        if (!handled.IsSuccess) return handled;
 
-        WorkspaceCoordinatorLog.StrandRouted(_logger, strand.StrandId, handler.Name);
+        WorkspaceCoordinatorLog<WorkspaceCoordinator>.StrandRouted(_logger, strand.StrandId, handler.Name);
         await Publish(sessionId, strand.StrandId, DevSessionTopics.StrandRouted, cancellationToken).ConfigureAwait(false);
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<StrandInfo>> Reconcile(
+    [ReturnsResultCodes(42054)]
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public async Task<Result<StrandInfo>> Reconcile(
         Guid sessionId,
         string strandId,
         CancellationToken cancellationToken = default)
@@ -152,35 +156,32 @@ public sealed class WorkspaceCoordinator : IWorkspaceCoordinator
         if (string.IsNullOrWhiteSpace(strandId)) throw new ArgumentException("Strand id is required.", nameof(strandId));
 
         var session = _sessions.Get(sessionId);
-        if (session.IsFailure) return session.ToNewResult<StrandInfo>();
+        if (!session.HasSucceeded(out _)) return session.PassUp<StrandInfo>();
 
         if (!_strands.TryGetValue(sessionId, out var forSession)
             || !forSession.TryGetValue(strandId, out var strand))
         {
-            return GenericResult<StrandInfo>.Failure(
-                WorkspaceCoordinatorLog.StrandNotFound(_logger, strandId, sessionId));
+            return Failure.From(WorkspaceCoordinatorLog<WorkspaceCoordinator>.StrandNotFound(_logger, strandId, sessionId));
         }
 
         if (strand.State.IsTerminal)
         {
-            return GenericResult<StrandInfo>.Failure(
-                WorkspaceCoordinatorLog.StrandIsTerminal(_logger, strandId, strand.State.Name));
+            return Failure.From(WorkspaceCoordinatorLog<WorkspaceCoordinator>.StrandIsTerminal(_logger, strandId, strand.State.Name));
         }
 
         var reconciled = StrandStates.ByName(ReconciledStateName);
         if (reconciled == StrandStates.NotFound)
         {
-            return GenericResult<StrandInfo>.Failure(
-                WorkspaceCoordinatorLog.StrandStateNotRegistered(_logger, ReconciledStateName));
+            return Failure.From(WorkspaceCoordinatorLog<WorkspaceCoordinator>.StrandStateNotRegistered(_logger, ReconciledStateName));
         }
 
         var updated = new StrandInfo(strand.StrandId, strand.Claim, reconciled);
         forSession[strandId] = updated;
 
-        WorkspaceCoordinatorLog.StrandReconciled(_logger, strandId, sessionId);
+        WorkspaceCoordinatorLog<WorkspaceCoordinator>.StrandReconciled(_logger, strandId, sessionId);
         await Publish(sessionId, strandId, DevSessionTopics.StrandReconciled, cancellationToken).ConfigureAwait(false);
 
-        return GenericResult<StrandInfo>.Success(updated);
+        return Result<StrandInfo>.Succeeded(updated);
     }
 
     private const string ActiveStateName = "Active";

@@ -1,6 +1,8 @@
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Services.Quality.Logging;
 using Microsoft.Extensions.Logging;
+using Fdw.Results;
 
 namespace Fdw.Services.Quality.Evaluations.QualityNullPercentageBelow;
 
@@ -15,6 +17,7 @@ public sealed class QualityNullPercentageBelowEvaluatorFactory : QualityEvaluato
     }
 
     /// <inheritdoc/>
+    [ReturnsResultCodes(22002, 22009)]
     protected override IGenericMessage? Refusal(QualityNullPercentageBelowEvaluationConfiguration configuration)
     {
         if (FieldRefusal(configuration, configuration.FieldName) is { } field)
@@ -22,9 +25,9 @@ public sealed class QualityNullPercentageBelowEvaluatorFactory : QualityEvaluato
             return field;
         }
 
-        return configuration.MaxPercentage is < 0 or > 100 ? QualityEvaluationLog.PercentageOutOfRange(Logger, configuration.Name, configuration.MaxPercentage) : null;
+        return configuration.MaxPercentage is < 0 or > 100 ? QualityEvaluationLog<Operations.Evaluations.EvaluatorFactoryBase<QualityNullPercentageBelowEvaluator, QualityNullPercentageBelowEvaluationConfiguration>>.PercentageOutOfRange(Logger, configuration.Name, configuration.MaxPercentage) : null;
     }
 
     /// <inheritdoc/>
-    protected override QualityNullPercentageBelowEvaluator Build(QualityNullPercentageBelowEvaluationConfiguration configuration) => new(configuration, Logger);
+    protected override QualityNullPercentageBelowEvaluator Build(QualityNullPercentageBelowEvaluationConfiguration configuration) => new(configuration, Logger.ForOwner<QualityNullPercentageBelowEvaluator>());
 }

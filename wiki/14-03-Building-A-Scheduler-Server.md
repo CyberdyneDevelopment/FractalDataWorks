@@ -6,7 +6,7 @@ The canonical reference implementation of an FDW scheduler server lives in the *
 
 ## Required Steps
 
-1. **Create an ASP.NET Core project** (Microsoft.NET.Sdk.Web, target net10.0).
+1. **Create an ASP.NET Core project** (Microsoft.NET.Sdk.Web, target net11.0).
 2. **Reference the scheduling packages:**
    - `Fdw.Services.Scheduling` and `Fdw.Services.Scheduling.Abstractions`
    - Per-trigger-type packages (cron, interval, once, manual)

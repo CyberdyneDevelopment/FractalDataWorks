@@ -20,7 +20,7 @@ public abstract class UpdateAuthenticationFlowEndpointBase : AuthenticationFlowC
     /// <summary>Initializes a new instance of the <see cref="UpdateAuthenticationFlowEndpointBase"/> class.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="administration">Makes the change.</param>
-    protected UpdateAuthenticationFlowEndpointBase(ILogger logger, IAuthenticationFlowAdministration administration)
+    protected UpdateAuthenticationFlowEndpointBase(ILogger<UpdateAuthenticationFlowEndpointBase> logger, IAuthenticationFlowAdministration administration)
         : base(logger, administration)
     {
     }
@@ -42,11 +42,11 @@ public abstract class UpdateAuthenticationFlowEndpointBase : AuthenticationFlowC
     {
         if (req.IsEnabled is not { } isEnabled)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthenticationEndpointLog.UpdateAuthenticationFlowIsenabledIsRequiredItIs(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthenticationEndpointLog<AuthenticationFlowChangeEndpointBase<UpdateAuthenticationFlowRequest>>.UpdateAuthenticationFlowIsenabledIsRequiredItIs(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        AuthenticationEndpointLog.FlowChangeRequested(EndpointLogger, isEnabled ? "switch on" : "switch off", req.Name);
+        AuthenticationEndpointLog<AuthenticationFlowChangeEndpointBase<UpdateAuthenticationFlowRequest>>.FlowChangeRequested(EndpointLogger, isEnabled ? "switch on" : "switch off", req.Name);
         await SendChange(req.Name, administrator => Administration.SetEnabled(req.Name, isEnabled, administrator, ct), ct).ConfigureAwait(false);
     }
 }

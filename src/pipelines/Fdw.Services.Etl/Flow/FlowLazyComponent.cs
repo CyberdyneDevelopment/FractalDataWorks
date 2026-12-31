@@ -14,7 +14,7 @@ namespace Fdw.Services.Etl.Flow;
 /// </summary>
 public sealed class FlowLazyComponent : IFlowComponent, IFlowErrorOutputs, IFlowStepBound
 {
-    private readonly Func<FlowVariables, IGenericResult<IFlowComponent>> _build;
+    private readonly Func<FlowVariables, Result<IFlowComponent>> _build;
     private FlowStepContext? _context;
 
     /// <summary>Initializes a new instance of the <see cref="FlowLazyComponent"/> class.</summary>
@@ -28,7 +28,7 @@ public sealed class FlowLazyComponent : IFlowComponent, IFlowErrorOutputs, IFlow
         IReadOnlyList<string> inputs,
         IReadOnlyList<string> outputs,
         IReadOnlyList<string> errorOutputs,
-        Func<FlowVariables, IGenericResult<IFlowComponent>> build)
+        Func<FlowVariables, Result<IFlowComponent>> build)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         Name = name;
@@ -54,15 +54,17 @@ public sealed class FlowLazyComponent : IFlowComponent, IFlowErrorOutputs, IFlow
     void IFlowStepBound.Bind(FlowStepContext context) => _context = context;
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Run(IFlowPorts ports, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Run(IFlowPorts ports, CancellationToken cancellationToken = default)
     {
         var context = _context ?? throw new InvalidOperationException($"The component '{Name}' was run before the step it belongs to gave it a context.");
         var built = _build(context.Variables);
-        if (built.IsFailure || built.Value is null)
+        if (!built.HasSucceeded(out var builtValue) || builtValue is null)
         {
-            return built;
+            return built.PassUp();
         }
 
-        return await built.Value.Run(ports, cancellationToken).ConfigureAwait(false);
+        return await builtValue.Run(ports, cancellationToken).ConfigureAwait(false);
     }
 }

@@ -9,6 +9,8 @@ namespace Fdw.Services.Workspaces;
 /// Registered with <c>TryAddEnumerable</c>. A type that states <c>WorkspaceItemListing.FromSource</c> has exactly one, and any other type none; the host is refused at
 /// Initialize otherwise.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IWorkspaceItemSource
 {
     /// <summary>Gets the name of the item type whose items it lists.</summary>
@@ -18,5 +20,5 @@ public interface IWorkspaceItemSource
     /// <param name="asked">The workspace, the caller's rights on the type, and the page.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The page: only items the caller may see, each with what the caller may do with it. A read that fails is a failure and never a shorter page.</returns>
-    Task<IGenericResult<WorkspaceItemPage>> List(WorkspaceItemsAsked asked, CancellationToken cancellationToken = default);
+    Task<Result<WorkspaceItemPage>> List(WorkspaceItemsAsked asked, CancellationToken cancellationToken = default);
 }

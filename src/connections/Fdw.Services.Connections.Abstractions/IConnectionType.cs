@@ -22,6 +22,9 @@ namespace Fdw.Services.Connections.Abstractions;
 /// <typeparam name="TService">The connection service interface type.</typeparam>
 /// <typeparam name="TConfiguration">The configuration type for the connection service.</typeparam>
 /// <typeparam name="TFactory">The factory type for creating connection service instances.</typeparam>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(60000, 69999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IConnectionType<TService, TConfiguration, TFactory> : IServiceType<Guid, TService, TFactory, TConfiguration>, IConnectionType
     where TService : IGenericConnection
     where TConfiguration : IGenericConfiguration
@@ -32,6 +35,9 @@ public interface IConnectionType<TService, TConfiguration, TFactory> : IServiceT
 /// <summary>
 /// Non-generic interface for connection service types.
 /// </summary>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(60000, 69999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IConnectionType : IServiceType
 {
 
@@ -84,7 +90,7 @@ public interface IConnectionType : IServiceType
     /// </remarks>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The generator, or the <c>DdlDialectNotOffered</c> failure.</returns>
-    IGenericResult<IDdlGenerator> DdlGenerator(ILogger logger);
+    Result<IDdlGenerator> DdlGenerator(ILogger logger);
 
     /// <summary>
     /// Builds the provider of this kind that turns a connection's configuration into a connection, from the kind's factory and the secret
@@ -98,7 +104,7 @@ public interface IConnectionType : IServiceType
     /// One path for every host: the gateways a host opens before any configuration store exists and the connections it reads from that store are built by the same
     /// provider of the same kind. No kind has a default; each states how its provider is built.
     /// </remarks>
-    IGenericResult<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>> ImplementationProvider(
+    Result<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>> ImplementationProvider(
         IConnectionFactory factory, ISecretManagerProvider secretManagers, ILoggerFactory? loggerFactory);
 
     /// <summary>
@@ -146,7 +152,7 @@ public interface IConnectionType : IServiceType
     /// every connection it makes. A connection that acts as the host reaches whatever the host's identity reaches,
     /// so the connection endpoints let only a platform administrator create or change one (FDW-1068).
     /// </remarks>
-    IGenericResult<bool> UsesHostIdentity(IConnectionImplementationConfiguration configuration, ILogger logger);
+    Result<bool> UsesHostIdentity(IConnectionImplementationConfiguration configuration, ILogger logger);
 
     /// <summary>
     /// Reads the addresses a connection of this kind, configured as <paramref name="configuration"/>, would call: the http or https addresses a
@@ -162,7 +168,7 @@ public interface IConnectionType : IServiceType
     /// The connection endpoints ask the platform administrator's list of allowed addresses about each one before they save or test a connection,
     /// and the client the connection makes asks again where it connects. Each kind states its answer; there is none it inherits by saying nothing.
     /// </remarks>
-    IGenericResult<IReadOnlyList<Uri>> AddressesCalled(IConnectionImplementationConfiguration configuration, ILogger logger);
+    Result<IReadOnlyList<Uri>> AddressesCalled(IConnectionImplementationConfiguration configuration, ILogger logger);
 
     /// <summary>
     /// Reads which stored credentials a connection of this kind, configured as <paramref name="configuration"/>,
@@ -177,7 +183,7 @@ public interface IConnectionType : IServiceType
     /// <remarks>
     /// Names only, never values: a credential is written through the connection and never read back (FDW-1086).
     /// </remarks>
-    IGenericResult<ConnectionCredentialSlots> CredentialSlots(IConnectionImplementationConfiguration configuration, ILogger logger);
+    Result<ConnectionCredentialSlots> CredentialSlots(IConnectionImplementationConfiguration configuration, ILogger logger);
 
     /// <summary>
     /// Says whether a connection of this kind, configured as <paramref name="configuration"/>, reads a stored secret (FDW-6387, FDW-6331).
@@ -194,7 +200,7 @@ public interface IConnectionType : IServiceType
     /// credential slots. This is the question that check asks; <see cref="CredentialSlots"/> still refuses a connection that names no
     /// method, for the callers that save and read stored connections. No kind answers a missing method as a method named <c>None</c>.
     /// </remarks>
-    IGenericResult<bool> ReadsStoredSecret(IConnectionImplementationConfiguration configuration, ILogger logger);
+    Result<bool> ReadsStoredSecret(IConnectionImplementationConfiguration configuration, ILogger logger);
 
     /// <summary>
     /// Refuses a connection whose authentication method requires a secret that has not been set.
@@ -206,7 +212,11 @@ public interface IConnectionType : IServiceType
     /// connection and the missing credentials; or a <c>CredentialsUndetermined</c> failure when that cannot be told.
     /// </returns>
     /// <remarks>Asked before a connection is built, so nothing is sent to its target.</remarks>
-    IGenericResult RequireCredentials(IConnectionImplementationConfiguration configuration, ILogger logger);
+    [ReturnsResultCodes(120001)]
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result RequireCredentials(IConnectionImplementationConfiguration configuration, ILogger logger);
 
     /// <summary>
     /// Points a connection's credential fields at the secrets the server stored for it.
@@ -220,7 +230,7 @@ public interface IConnectionType : IServiceType
     /// Only the server calls this, after writing the values: a caller never chooses the secret manager or the
     /// secret a connection reads (FDW-1086).
     /// </remarks>
-    IGenericResult BindCredentials(
+    Result BindCredentials(
         IConnectionImplementationConfiguration configuration,
         string secretManagerName,
         IReadOnlyDictionary<string, string> secretKeyByField,

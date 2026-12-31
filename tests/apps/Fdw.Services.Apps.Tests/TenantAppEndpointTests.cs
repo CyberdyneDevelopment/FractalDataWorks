@@ -38,7 +38,7 @@ public sealed class TenantAppEndpointTests
         var audit = new Mock<IAdministrativeAudit>();
         audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.IsAny<CancellationToken>()))
             .Callback((AdministrativeChangeEntry entry, CancellationToken _) => _recorded.Add(entry))
-            .ReturnsAsync(recorded ? GenericResult.Success() : GenericResult.Failure(new GenericMessage("the audit store is down")));
+            .ReturnsAsync(recorded ? Result.Succeeded() : Failure.From(new GenericMessage("the audit store is down")));
         return Factory.Create<SetProbe>(_access.Object, audit.Object);
     }
 
@@ -46,7 +46,7 @@ public sealed class TenantAppEndpointTests
     [Trait("Priority", "P0")]
     public async Task ListsTheAppsOfTheTenantInTheRoute()
     {
-        _access.Setup(a => a.ForTenant(Tenant, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<AppState>>.Success([Portal]));
+        _access.Setup(a => a.ForTenant(Tenant, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IReadOnlyList<AppState>>.Succeeded([Portal]));
         var endpoint = Factory.Create<ListProbe>(_access.Object);
 
         await endpoint.HandleAsync(new TenantAppsRequest { TenantId = Tenant }, TestContext.Current.CancellationToken);
@@ -62,7 +62,7 @@ public sealed class TenantAppEndpointTests
     [Trait("Priority", "P0")]
     public async Task ASwitchIsAnsweredAndRecordedAtThePlatformLevel()
     {
-        _access.Setup(a => a.SetForTenant(Tenant, "data-portal", true, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<AppState>.Success(Portal));
+        _access.Setup(a => a.SetForTenant(Tenant, "data-portal", true, It.IsAny<CancellationToken>())).ReturnsAsync(Result<AppState>.Succeeded(Portal));
         var endpoint = Set();
 
         await endpoint.HandleAsync(new SetTenantAppRequest { TenantId = Tenant, App = "data-portal", Enabled = true }, TestContext.Current.CancellationToken);
@@ -93,7 +93,7 @@ public sealed class TenantAppEndpointTests
     public async Task ARefusedSwitchIsNotRecorded()
     {
         _access.Setup(a => a.SetForTenant(Tenant, "data-portal", true, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<AppState>.Failure(new GenericMessage("the caller holds no such right")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the caller holds no such right")));
         var endpoint = Set();
 
         await endpoint.HandleAsync(new SetTenantAppRequest { TenantId = Tenant, App = "data-portal", Enabled = true }, TestContext.Current.CancellationToken);
@@ -106,7 +106,7 @@ public sealed class TenantAppEndpointTests
     [Trait("Priority", "P0")]
     public async Task ASwitchThatCouldNotBeRecordedIsAnsweredAsAFailure()
     {
-        _access.Setup(a => a.SetForTenant(Tenant, "data-portal", true, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<AppState>.Success(Portal));
+        _access.Setup(a => a.SetForTenant(Tenant, "data-portal", true, It.IsAny<CancellationToken>())).ReturnsAsync(Result<AppState>.Succeeded(Portal));
         var endpoint = Set(recorded: false);
 
         await endpoint.HandleAsync(new SetTenantAppRequest { TenantId = Tenant, App = "data-portal", Enabled = true }, TestContext.Current.CancellationToken);

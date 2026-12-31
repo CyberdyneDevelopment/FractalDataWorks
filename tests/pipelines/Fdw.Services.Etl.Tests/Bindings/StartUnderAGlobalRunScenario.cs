@@ -18,5 +18,5 @@ internal sealed class StartUnderAGlobalRunScenario
     public PipelineExecutionRequest? Request { get; set; }
 
     /// <summary>Gets or sets the answer of the last call.</summary>
-    public IGenericResult? Last { get; set; }
+    public Result? Last { get; set; }
 }

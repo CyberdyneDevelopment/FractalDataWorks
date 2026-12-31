@@ -29,7 +29,7 @@ public sealed class MsSqlBulkUpdateTranslatorTests
             .Select(i => new Dictionary<string, object?> { ["Code"] = $"code_q{i}", ["Name"] = $"Name {i}", ["Status"] = "open" })
             .ToList();
 
-    private async Task<IGenericResult<SqlCommand>> Run(
+    private async Task<Result<SqlCommand>> Run(
         IEnumerable<Dictionary<string, object?>> rows, BulkUpdateOptions options, SoftDeleteOptions? soft = null, params string[] columns)
     {
         var container = TestContainers.Table("Customers", TestContainers.Columns(columns.Length == 0 ? ["Code", "Name", "Status"] : columns));
@@ -48,14 +48,14 @@ public sealed class MsSqlBulkUpdateTranslatorTests
         var result = await Run(Rows(500), new BulkUpdateOptions(["Code"], ["Name"]));
 
         // Assert
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var sql = resultValue!.CommandText;
         Count(sql, @"\bUPDATE t\b").ShouldBe(1);
         sql.ShouldContain("OPENJSON(@fdw_rows)");
         sql.ShouldContain("UPDATE t SET t.[Name] = s.[Name] FROM [dbo].[Customers] AS t INNER JOIN #fdw_");
         sql.ShouldContain("ON t.[Code] = s.[Code]");
         sql.ShouldNotContain("t.[Code] = s.[Code],");
-        ((string)result.Value.Parameters["@fdw_rows"].Value).ShouldContain("Name 500");
+        ((string)resultValue.Parameters["@fdw_rows"].Value).ShouldContain("Name 500");
     }
 
     [Fact]
@@ -65,8 +65,8 @@ public sealed class MsSqlBulkUpdateTranslatorTests
     {
         var result = await Run(Rows(2), new BulkUpdateOptions(["Code"], ["Name"]));
 
-        result.Value!.CommandText.ShouldNotContain("Name 1");
-        result.Value.CommandText.ShouldNotContain("code_q2");
+        result.ShouldHaveSucceeded()!.CommandText.ShouldNotContain("Name 1");
+        result.ShouldHaveSucceeded().CommandText.ShouldNotContain("code_q2");
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public sealed class MsSqlBulkUpdateTranslatorTests
         var result = await Run(rows, new BulkUpdateOptions(["Code"], ["Name"]));
 
         // Assert
-        var json = (string)result.Value!.Parameters["@fdw_rows"].Value;
+        var json = (string)result.ShouldHaveSucceeded()!.Parameters["@fdw_rows"].Value;
         json.ShouldContain("last");
         json.ShouldContain("other");
         json.ShouldNotContain("first");
@@ -99,7 +99,7 @@ public sealed class MsSqlBulkUpdateTranslatorTests
     {
         var result = await Run(Rows(2), new BulkUpdateOptions(["Code"], ["Name"]), null, "Code", "Name", "ModifyDate");
 
-        result.Value!.CommandText.ShouldContain("t.[ModifyDate] = SYSDATETIMEOFFSET()");
+        result.ShouldHaveSucceeded()!.CommandText.ShouldContain("t.[ModifyDate] = SYSDATETIMEOFFSET()");
     }
 
     [Fact]
@@ -109,8 +109,9 @@ public sealed class MsSqlBulkUpdateTranslatorTests
     {
         var result = await Run(Rows(2), new BulkUpdateOptions(["Code"], ["Missing"]));
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("Missing");
+        result.Messages.Select(m => m.Code).ShouldContain("CMDDATA-22074");
     }
 
     [Fact]
@@ -125,8 +126,8 @@ public sealed class MsSqlBulkUpdateTranslatorTests
         var result = await Run(Rows(3), new BulkUpdateOptions(["Code"], ["Name"]), soft, "Code", "Name", "Status", "IsDeleted");
 
         // Assert
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var sql = resultValue!.CommandText;
         Count(sql, @"\bUPDATE t\b").ShouldBe(1);
         sql.ShouldContain("t.[IsDeleted] = CASE WHEN t.[Status] = @fdw_sd_marker THEN @fdw_sd_flag ELSE t.[IsDeleted] END");
     }
@@ -144,6 +145,49 @@ public sealed class MsSqlBulkUpdateTranslatorTests
 
         var result = await Run(Rows(1), new BulkUpdateOptions(["Code"], ["Name"]), soft, "Code", "Name", "IsDeleted");
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
+        result.Messages.Select(m => m.Code).ShouldContain("CMDDATA-22099");
+    }
+
+    // FDW-6952: each reason the translator refuses a batch answers its own code; before, every reason was the text of MSSQL-21014.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AColumnNameThatIsNotSafeToQuoteAnswersItsOwnCode()
+    {
+        var rows = new List<Dictionary<string, object?>> { new() { ["Code"] = "code_q1", ["Name x"] = "n" } };
+
+        var result = await Run(rows, new BulkUpdateOptions(["Code"], ["Name x"]), null, "Code", "Name x");
+
+        result.HasSucceeded(out _).ShouldBeFalse();
+        result.Messages.Select(m => m.Code).ShouldContain("CMDDATA-22076");
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("Name x");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ASourceRowWithNoValueForAColumnAnswersItsOwnCode()
+    {
+        var rows = new List<Dictionary<string, object?>> { new() { ["Code"] = "code_q1" } };
+
+        var result = await Run(rows, new BulkUpdateOptions(["Code"], ["Name"]));
+
+        result.HasSucceeded(out _).ShouldBeFalse();
+        result.Messages.Select(m => m.Code).ShouldContain("MSSQL-21040");
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("Name");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ABinaryValueAnswersItsOwnCode()
+    {
+        var rows = new List<Dictionary<string, object?>> { new() { ["Code"] = "code_q1", ["Name"] = new byte[] { 1 } } };
+
+        var result = await Run(rows, new BulkUpdateOptions(["Code"], ["Name"]));
+
+        result.HasSucceeded(out _).ShouldBeFalse();
+        result.Messages.Select(m => m.Code).ShouldContain("MSSQL-21041");
     }
 }

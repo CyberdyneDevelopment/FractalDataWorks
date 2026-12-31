@@ -22,18 +22,19 @@ public static class ResiliencyPipelineExtensions
     /// <summary>
     /// Creates a Polly ResiliencePipeline from the resiliency policy configuration.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="policy">The resiliency policy configuration.</param>
     /// <param name="logger">Optional logger for pipeline events.</param>
     /// <param name="operationName">The operation name the log lines carry. Defaults to policy name.</param>
     /// <returns>A configured ResiliencePipeline instance.</returns>
-    public static ResiliencePipeline Create(
+    public static ResiliencePipeline Create<TOwner>(
         this IResiliencyPolicy policy,
         string operationName,
-        ILogger? logger = null)
+        ILogger<TOwner>? logger = null)
     {
         if (logger != null)
         {
-            ResiliencyLog.CreatingPipeline(logger, policy.Name);
+            ResiliencyLog<TOwner>.CreatingPipeline(logger, policy.Name);
         }
 
         var builder = new ResiliencePipelineBuilder()
@@ -45,7 +46,7 @@ public static class ResiliencyPipelineExtensions
 
         if (logger != null)
         {
-            ResiliencyLog.PolicyRegistered(logger, policy.Name, policy.MaxRetries);
+            ResiliencyLog<TOwner>.PolicyRegistered(logger, policy.Name, policy.MaxRetries);
         }
 
         return pipeline;
@@ -55,30 +56,31 @@ public static class ResiliencyPipelineExtensions
     /// Creates a generic Polly ResiliencePipeline{TResult} from the resiliency policy configuration.
     /// </summary>
     /// <typeparam name="TResult">The result type for the pipeline.</typeparam>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="policy">The resiliency policy configuration.</param>
     /// <param name="logger">Optional logger for pipeline events.</param>
     /// <param name="operationName">The operation name the log lines carry. Defaults to policy name.</param>
     /// <returns>A configured ResiliencePipeline{TResult} instance.</returns>
-    public static ResiliencePipeline<TResult> CreatePipeline<TResult>(
+    public static ResiliencePipeline<TResult> CreatePipeline<TResult, TOwner>(
         this IResiliencyPolicy policy,
         string operationName,
-        ILogger? logger = null)
+        ILogger<TOwner>? logger = null)
     {
         if (logger != null)
         {
-            ResiliencyLog.CreatingPipeline(logger, policy.Name);
+            ResiliencyLog<TOwner>.CreatingPipeline(logger, policy.Name);
         }
 
         var builder = new ResiliencePipelineBuilder<TResult>()
-            .AddRetry(CreateGenericRetryOptions<TResult>(policy, logger, operationName))
-            .AddCircuitBreaker(CreateGenericCircuitBreakerOptions<TResult>(policy, logger, operationName))
+            .AddRetry(CreateGenericRetryOptions<TResult, TOwner>(policy, logger, operationName))
+            .AddCircuitBreaker(CreateGenericCircuitBreakerOptions<TResult, TOwner>(policy, logger, operationName))
             .AddTimeout(CreateTimeoutOptions(policy, logger, operationName));
 
         var pipeline = builder.Build();
 
         if (logger != null)
         {
-            ResiliencyLog.PolicyRegistered(logger, policy.Name, policy.MaxRetries);
+            ResiliencyLog<TOwner>.PolicyRegistered(logger, policy.Name, policy.MaxRetries);
         }
 
         return pipeline;
@@ -88,72 +90,73 @@ public static class ResiliencyPipelineExtensions
     /// Executes an operation with resiliency using the policy configuration.
     /// </summary>
     /// <typeparam name="TResult">The result type.</typeparam>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="policy">The resiliency policy configuration.</param>
     /// <param name="operation">The operation to execute.</param>
     /// <param name="logger">Optional logger for pipeline events.</param>
     /// <param name="operationName">The operation name the log lines carry.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result containing the operation output or error information.</returns>
-    public static async Task<IGenericResult<TResult>> Execute<TResult>(
+    [ReturnsResultCodes(91000)]
+    public static async Task<Result<TResult>> Execute<TResult, TOwner>(
         this IResiliencyPolicy policy,
         Func<CancellationToken, Task<TResult>> operation,
         string operationName,
-        ILogger? logger = null,
+        ILogger<TOwner>? logger = null,
         CancellationToken cancellationToken = default)
     {
         try
         {
-            var pipeline = policy.CreatePipeline<TResult>(operationName, logger);
+            var pipeline = policy.CreatePipeline<TResult, TOwner>(operationName, logger);
             var result = await pipeline.ExecuteAsync(
                 async ct => await operation(ct).ConfigureAwait(false),
                 cancellationToken).ConfigureAwait(false);
 
             if (logger != null)
             {
-                ResiliencyLog.OperationSucceededAfterRetry(logger, operationName, 1);
+                ResiliencyLog<TOwner>.OperationSucceededAfterRetry(logger, operationName, 1);
             }
 
-            return GenericResult<TResult>.Success(result);
+            return result is null ? Result<TResult>.NoValue() : Result<TResult>.Succeeded(result);
         }
         catch (TimeoutRejectedException ex)
         {
-            var effectiveLogger = logger ?? NullLogger.Instance;
-            ResiliencyLog.OperationTimedOut(effectiveLogger, operationName, 30);
-            return GenericResult<TResult>.Failure(
-                ResiliencyLog.PipelineExecutionException(effectiveLogger, ex, operationName));
+            var effectiveLogger = logger ?? NullLogger<TOwner>.Instance;
+            ResiliencyLog<TOwner>.OperationTimedOut(effectiveLogger, operationName, 30);
+            return Failure.From(ResiliencyLog<TOwner>.PipelineExecutionException(effectiveLogger, ex, operationName));
         }
         catch (BrokenCircuitException ex)
         {
-            var effectiveLogger = logger ?? NullLogger.Instance;
-            ResiliencyLog.CircuitBreakerRejected(effectiveLogger, operationName);
-            return GenericResult<TResult>.Failure(
-                ResiliencyLog.PipelineExecutionException(effectiveLogger, ex, operationName));
+            var effectiveLogger = logger ?? NullLogger<TOwner>.Instance;
+            ResiliencyLog<TOwner>.CircuitBreakerRejected(effectiveLogger, operationName);
+            return Failure.From(ResiliencyLog<TOwner>.PipelineExecutionException(effectiveLogger, ex, operationName));
         }
         catch (Exception ex)
         {
-            var effectiveLogger = logger ?? NullLogger.Instance;
-            return GenericResult<TResult>.Failure(
-                ResiliencyLog.PipelineExecutionException(effectiveLogger, ex, operationName));
+            var effectiveLogger = logger ?? NullLogger<TOwner>.Instance;
+            return Failure.From(ResiliencyLog<TOwner>.PipelineExecutionException(effectiveLogger, ex, operationName));
         }
     }
 
     /// <summary>
     /// Executes an operation with resiliency using the policy configuration.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="policy">The resiliency policy configuration.</param>
     /// <param name="operation">The operation to execute.</param>
     /// <param name="logger">Optional logger for pipeline events.</param>
     /// <param name="operationName">The operation name the log lines carry.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result indicating success or error information.</returns>
-    public static async Task<IGenericResult> Execute(
+    [ReturnsResultCodes(91000)]
+    public static async Task<Result> Execute<TOwner>(
         this IResiliencyPolicy policy,
         Func<CancellationToken, Task> operation,
         string operationName,
-        ILogger? logger = null,
+        ILogger<TOwner>? logger = null,
         CancellationToken cancellationToken = default)
     {
-        var effectiveLogger = logger ?? NullLogger.Instance;
+        var effectiveLogger = logger ?? NullLogger<TOwner>.Instance;
 
         try
         {
@@ -165,25 +168,22 @@ public static class ResiliencyPipelineExtensions
                 },
                 cancellationToken).ConfigureAwait(false);
 
-            ResiliencyLog.OperationSucceededAfterRetry(effectiveLogger, operationName, 1);
-            return GenericResult.Success();
+            ResiliencyLog<TOwner>.OperationSucceededAfterRetry(effectiveLogger, operationName, 1);
+            return Result.Succeeded();
         }
         catch (TimeoutRejectedException ex)
         {
-            ResiliencyLog.OperationTimedOut(effectiveLogger, operationName, 30);
-            return GenericResult.Failure(
-                ResiliencyLog.PipelineExecutionException(effectiveLogger, ex, operationName));
+            ResiliencyLog<TOwner>.OperationTimedOut(effectiveLogger, operationName, 30);
+            return Failure.From(ResiliencyLog<TOwner>.PipelineExecutionException(effectiveLogger, ex, operationName));
         }
         catch (BrokenCircuitException ex)
         {
-            ResiliencyLog.CircuitBreakerRejected(effectiveLogger, operationName);
-            return GenericResult.Failure(
-                ResiliencyLog.PipelineExecutionException(effectiveLogger, ex, operationName));
+            ResiliencyLog<TOwner>.CircuitBreakerRejected(effectiveLogger, operationName);
+            return Failure.From(ResiliencyLog<TOwner>.PipelineExecutionException(effectiveLogger, ex, operationName));
         }
         catch (Exception ex)
         {
-            return GenericResult.Failure(
-                ResiliencyLog.PipelineExecutionException(effectiveLogger, ex, operationName));
+            return Failure.From(ResiliencyLog<TOwner>.PipelineExecutionException(effectiveLogger, ex, operationName));
         }
     }
 
@@ -191,9 +191,9 @@ public static class ResiliencyPipelineExtensions
     // Private Helper Methods
     // ═══════════════════════════════════════════════════════════════════════════
 
-    private static RetryStrategyOptions CreateRetryOptions(
+    private static RetryStrategyOptions CreateRetryOptions<TOwner>(
         IResiliencyPolicy policy,
-        ILogger? logger,
+        ILogger<TOwner>? logger,
         string operationName)
     {
         return new RetryStrategyOptions
@@ -207,9 +207,9 @@ public static class ResiliencyPipelineExtensions
         };
     }
 
-    private static RetryStrategyOptions<TResult> CreateGenericRetryOptions<TResult>(
+    private static RetryStrategyOptions<TResult> CreateGenericRetryOptions<TResult, TOwner>(
         IResiliencyPolicy policy,
-        ILogger? logger,
+        ILogger<TOwner>? logger,
         string operationName)
     {
         return new RetryStrategyOptions<TResult>
@@ -219,13 +219,13 @@ public static class ResiliencyPipelineExtensions
             MaxDelay = policy.MaxDelay,
             BackoffType = DelayBackoffType.Exponential,
             UseJitter = true,
-            OnRetry = CreateGenericRetryCallback<TResult>(logger, operationName, policy.MaxRetries)
+            OnRetry = CreateGenericRetryCallback<TResult, TOwner>(logger, operationName, policy.MaxRetries)
         };
     }
 
-    private static CircuitBreakerStrategyOptions CreateCircuitBreakerOptions(
+    private static CircuitBreakerStrategyOptions CreateCircuitBreakerOptions<TOwner>(
         IResiliencyPolicy policy,
-        ILogger? logger,
+        ILogger<TOwner>? logger,
         string operationName)
     {
         return new CircuitBreakerStrategyOptions
@@ -240,9 +240,9 @@ public static class ResiliencyPipelineExtensions
         };
     }
 
-    private static CircuitBreakerStrategyOptions<TResult> CreateGenericCircuitBreakerOptions<TResult>(
+    private static CircuitBreakerStrategyOptions<TResult> CreateGenericCircuitBreakerOptions<TResult, TOwner>(
         IResiliencyPolicy policy,
-        ILogger? logger,
+        ILogger<TOwner>? logger,
         string operationName)
     {
         return new CircuitBreakerStrategyOptions<TResult>
@@ -251,15 +251,15 @@ public static class ResiliencyPipelineExtensions
             MinimumThroughput = policy.CircuitBreakerThreshold,
             SamplingDuration = TimeSpan.FromSeconds(30),
             BreakDuration = policy.CircuitBreakerDuration,
-            OnOpened = CreateGenericCircuitOpenedCallback<TResult>(logger, operationName, policy.CircuitBreakerDuration),
-            OnClosed = CreateGenericCircuitClosedCallback<TResult>(logger, operationName),
-            OnHalfOpened = CreateGenericCircuitHalfOpenedCallback<TResult>(logger, operationName)
+            OnOpened = CreateGenericCircuitOpenedCallback<TResult, TOwner>(logger, operationName, policy.CircuitBreakerDuration),
+            OnClosed = CreateGenericCircuitClosedCallback<TResult, TOwner>(logger, operationName),
+            OnHalfOpened = CreateGenericCircuitHalfOpenedCallback<TResult, TOwner>(logger, operationName)
         };
     }
 
-    private static TimeoutStrategyOptions CreateTimeoutOptions(
+    private static TimeoutStrategyOptions CreateTimeoutOptions<TOwner>(
         IResiliencyPolicy policy,
-        ILogger? logger,
+        ILogger<TOwner>? logger,
         string operationName)
     {
         // Use a reasonable default timeout based on the policy's max delay and retries
@@ -267,7 +267,7 @@ public static class ResiliencyPipelineExtensions
 
         if (logger != null)
         {
-            ResiliencyLog.TimeoutConfigured(logger, (int)timeout.TotalSeconds, operationName);
+            ResiliencyLog<TOwner>.TimeoutConfigured(logger, (int)timeout.TotalSeconds, operationName);
         }
 
         return new TimeoutStrategyOptions
@@ -282,8 +282,8 @@ public static class ResiliencyPipelineExtensions
     // ═══════════════════════════════════════════════════════════════════════════
 
     [ExcludeFromCodeCoverage(Justification = "Retry callback - tested via integration tests")]
-    private static Func<OnRetryArguments<object>, ValueTask> CreateRetryCallback(
-        ILogger? logger,
+    private static Func<OnRetryArguments<object>, ValueTask> CreateRetryCallback<TOwner>(
+        ILogger<TOwner>? logger,
         string operationName,
         int maxRetries)
     {
@@ -291,16 +291,16 @@ public static class ResiliencyPipelineExtensions
         {
             if (logger != null)
             {
-                ResiliencyLog.RetryAttempt(logger, args.AttemptNumber, maxRetries, operationName);
-                ResiliencyLog.RetryDelayApplied(logger, args.RetryDelay.TotalMilliseconds, operationName);
+                ResiliencyLog<TOwner>.RetryAttempt(logger, args.AttemptNumber, maxRetries, operationName);
+                ResiliencyLog<TOwner>.RetryDelayApplied(logger, args.RetryDelay.TotalMilliseconds, operationName);
             }
             return ValueTask.CompletedTask;
         };
     }
 
     [ExcludeFromCodeCoverage(Justification = "Retry callback - tested via integration tests")]
-    private static Func<OnRetryArguments<TResult>, ValueTask> CreateGenericRetryCallback<TResult>(
-        ILogger? logger,
+    private static Func<OnRetryArguments<TResult>, ValueTask> CreateGenericRetryCallback<TResult, TOwner>(
+        ILogger<TOwner>? logger,
         string operationName,
         int maxRetries)
     {
@@ -308,16 +308,16 @@ public static class ResiliencyPipelineExtensions
         {
             if (logger != null)
             {
-                ResiliencyLog.RetryAttempt(logger, args.AttemptNumber, maxRetries, operationName);
-                ResiliencyLog.RetryDelayApplied(logger, args.RetryDelay.TotalMilliseconds, operationName);
+                ResiliencyLog<TOwner>.RetryAttempt(logger, args.AttemptNumber, maxRetries, operationName);
+                ResiliencyLog<TOwner>.RetryDelayApplied(logger, args.RetryDelay.TotalMilliseconds, operationName);
             }
             return ValueTask.CompletedTask;
         };
     }
 
     [ExcludeFromCodeCoverage(Justification = "Circuit breaker callback - tested via integration tests")]
-    private static Func<OnCircuitOpenedArguments<object>, ValueTask> CreateCircuitOpenedCallback(
-        ILogger? logger,
+    private static Func<OnCircuitOpenedArguments<object>, ValueTask> CreateCircuitOpenedCallback<TOwner>(
+        ILogger<TOwner>? logger,
         string operationName,
         TimeSpan duration)
     {
@@ -325,15 +325,15 @@ public static class ResiliencyPipelineExtensions
         {
             if (logger != null)
             {
-                ResiliencyLog.CircuitBreakerOpened(logger, operationName, (int)duration.TotalSeconds);
+                ResiliencyLog<TOwner>.CircuitBreakerOpened(logger, operationName, (int)duration.TotalSeconds);
             }
             return ValueTask.CompletedTask;
         };
     }
 
     [ExcludeFromCodeCoverage(Justification = "Circuit breaker callback - tested via integration tests")]
-    private static Func<OnCircuitOpenedArguments<TResult>, ValueTask> CreateGenericCircuitOpenedCallback<TResult>(
-        ILogger? logger,
+    private static Func<OnCircuitOpenedArguments<TResult>, ValueTask> CreateGenericCircuitOpenedCallback<TResult, TOwner>(
+        ILogger<TOwner>? logger,
         string operationName,
         TimeSpan duration)
     {
@@ -341,82 +341,82 @@ public static class ResiliencyPipelineExtensions
         {
             if (logger != null)
             {
-                ResiliencyLog.CircuitBreakerOpened(logger, operationName, (int)duration.TotalSeconds);
+                ResiliencyLog<TOwner>.CircuitBreakerOpened(logger, operationName, (int)duration.TotalSeconds);
             }
             return ValueTask.CompletedTask;
         };
     }
 
     [ExcludeFromCodeCoverage(Justification = "Circuit breaker callback - tested via integration tests")]
-    private static Func<OnCircuitClosedArguments<object>, ValueTask> CreateCircuitClosedCallback(
-        ILogger? logger,
+    private static Func<OnCircuitClosedArguments<object>, ValueTask> CreateCircuitClosedCallback<TOwner>(
+        ILogger<TOwner>? logger,
         string operationName)
     {
         return _ =>
         {
             if (logger != null)
             {
-                ResiliencyLog.CircuitBreakerClosed(logger, operationName);
+                ResiliencyLog<TOwner>.CircuitBreakerClosed(logger, operationName);
             }
             return ValueTask.CompletedTask;
         };
     }
 
     [ExcludeFromCodeCoverage(Justification = "Circuit breaker callback - tested via integration tests")]
-    private static Func<OnCircuitClosedArguments<TResult>, ValueTask> CreateGenericCircuitClosedCallback<TResult>(
-        ILogger? logger,
+    private static Func<OnCircuitClosedArguments<TResult>, ValueTask> CreateGenericCircuitClosedCallback<TResult, TOwner>(
+        ILogger<TOwner>? logger,
         string operationName)
     {
         return _ =>
         {
             if (logger != null)
             {
-                ResiliencyLog.CircuitBreakerClosed(logger, operationName);
+                ResiliencyLog<TOwner>.CircuitBreakerClosed(logger, operationName);
             }
             return ValueTask.CompletedTask;
         };
     }
 
     [ExcludeFromCodeCoverage(Justification = "Circuit breaker callback - tested via integration tests")]
-    private static Func<OnCircuitHalfOpenedArguments, ValueTask> CreateCircuitHalfOpenedCallback(
-        ILogger? logger,
+    private static Func<OnCircuitHalfOpenedArguments, ValueTask> CreateCircuitHalfOpenedCallback<TOwner>(
+        ILogger<TOwner>? logger,
         string operationName)
     {
         return _ =>
         {
             if (logger != null)
             {
-                ResiliencyLog.CircuitBreakerHalfOpen(logger, operationName);
+                ResiliencyLog<TOwner>.CircuitBreakerHalfOpen(logger, operationName);
             }
             return ValueTask.CompletedTask;
         };
     }
 
     [ExcludeFromCodeCoverage(Justification = "Circuit breaker callback - tested via integration tests")]
-    private static Func<OnCircuitHalfOpenedArguments, ValueTask> CreateGenericCircuitHalfOpenedCallback<TResult>(
-        ILogger? logger,
+    private static Func<OnCircuitHalfOpenedArguments, ValueTask> CreateGenericCircuitHalfOpenedCallback<TResult, TOwner>(
+        ILogger<TOwner>? logger,
         string operationName)
     {
         return _ =>
         {
             if (logger != null)
             {
-                ResiliencyLog.CircuitBreakerHalfOpen(logger, operationName);
+                ResiliencyLog<TOwner>.CircuitBreakerHalfOpen(logger, operationName);
             }
             return ValueTask.CompletedTask;
         };
     }
 
     [ExcludeFromCodeCoverage(Justification = "Timeout callback - tested via integration tests")]
-    private static Func<OnTimeoutArguments, ValueTask> CreateTimeoutCallback(
-        ILogger? logger,
+    private static Func<OnTimeoutArguments, ValueTask> CreateTimeoutCallback<TOwner>(
+        ILogger<TOwner>? logger,
         string operationName)
     {
         return args =>
         {
             if (logger != null)
             {
-                ResiliencyLog.OperationTimedOut(logger, operationName, (int)args.Timeout.TotalSeconds);
+                ResiliencyLog<TOwner>.OperationTimedOut(logger, operationName, (int)args.Timeout.TotalSeconds);
             }
             return ValueTask.CompletedTask;
         };

@@ -83,7 +83,7 @@ public class RecordWriterTypesMediaTypeTests
 
         foreach (var format in RecordWriterTypes.All())
         {
-            var options = format.CreateOptions(columns, TestRowFormats.Choices, "test").Value!;
+            var options = format.CreateOptions(columns, TestRowFormats.Choices, "test").ShouldHaveSucceeded()!;
 
             options.ShouldNotBeNull();
             options.Columns.ShouldBe(columns, $"{format.Format} dropped the column list");
@@ -99,7 +99,7 @@ public class RecordWriterTypesMediaTypeTests
         var delimited = RecordWriterTypes.ByName("Delimited");
         using var target = new StringWriter();
 
-        using var writer = delimited.CreateWriter(target, delimited.CreateOptions(["id", "name"], TestRowFormats.Choices, "test").Value!);
+        using var writer = delimited.CreateWriter(target, delimited.CreateOptions(["id", "name"], TestRowFormats.Choices, "test").ShouldHaveSucceeded()!);
 
         writer.ShouldNotBeNull();
     }

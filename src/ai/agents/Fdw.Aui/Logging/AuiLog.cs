@@ -9,8 +9,9 @@ namespace Fdw.Aui.Logging;
 /// MessageLogging for Agent User Interface (AUI) operations.
 /// EventId range: 7100-7199
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("AUI")]
-public static partial class AuiLog
+public static partial class AuiLog<T>
 {
     /// <summary> Logs that an AUI manifest was requested. </summary>
     [MessageLogging(
@@ -18,7 +19,7 @@ public static partial class AuiLog
         Level = LogLevel.Information,
         Message = "AUI manifest requested for route '{route}' by user '{userId}'")]
     public static partial IGenericMessage ManifestRequested(
-        ILogger logger,
+        ILogger<T> logger,
         string route,
         Guid userId);
 
@@ -28,7 +29,7 @@ public static partial class AuiLog
         Level = LogLevel.Information,
         Message = "AUI action '{actionName}' executed by user '{userId}'")]
     public static partial IGenericMessage ActionExecuted(
-        ILogger logger,
+        ILogger<T> logger,
         string actionName,
         Guid userId);
 
@@ -38,7 +39,7 @@ public static partial class AuiLog
         Level = LogLevel.Error,
         Message = "AUI operation failed: {errorMessage}")]
     public static partial IGenericMessage OperationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Exception ex,
         string errorMessage);
 
@@ -48,7 +49,7 @@ public static partial class AuiLog
         Level = LogLevel.Error,
         Message = "AUI provider '{providerName}' failed: {reason}")]
     public static partial IGenericMessage ProviderFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string providerName,
         string reason);
 
@@ -59,7 +60,7 @@ public static partial class AuiLog
         Message = "AUI manifest for '{path}' refused: the request carries no signed-in user",
         ClientMessage = "Sign in to read the agent interface")]
     public static partial IGenericMessage SignInRequired(
-        ILogger logger,
+        ILogger<T> logger,
         string path);
 
     /// <summary> Logs that an agent browser was detected. </summary>
@@ -68,6 +69,6 @@ public static partial class AuiLog
         Level = LogLevel.Debug,
         Message = "Agent browser detected. Intercepting request for '{path}'")]
     public static partial IGenericMessage AgentDetected(
-        ILogger logger,
+        ILogger<T> logger,
         string path);
 }

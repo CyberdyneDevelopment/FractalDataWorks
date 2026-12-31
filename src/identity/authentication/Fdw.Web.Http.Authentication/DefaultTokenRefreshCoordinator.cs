@@ -61,11 +61,11 @@ public sealed class DefaultTokenRefreshCoordinator : ITokenRefreshCoordinator, I
             var elapsed = DateTimeOffset.UtcNow - _lastRefreshAt;
             if (elapsed < _cooldownWindow)
             {
-                BearerTokenLog.RefreshSkippedRecentlyCompleted(_logger, (long)elapsed.TotalMilliseconds);
+                BearerTokenLog<DefaultTokenRefreshCoordinator>.RefreshSkippedRecentlyCompleted(_logger, (long)elapsed.TotalMilliseconds);
                 return true;
             }
 
-            BearerTokenLog.RefreshCoordinatorExecuting(_logger);
+            BearerTokenLog<DefaultTokenRefreshCoordinator>.RefreshCoordinatorExecuting(_logger);
 
             var result = await refreshFunc(cancellationToken).ConfigureAwait(false);
 

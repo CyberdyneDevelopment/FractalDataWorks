@@ -1,7 +1,9 @@
+using Fdw.Results;
 using System;
 using System.Collections.Generic;
 using Fdw.Collections;
 using Fdw.Messages;
+using Fdw.Results.Abstractions;
 using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.MsSql.ErrorHandlers;
@@ -29,12 +31,19 @@ public interface ISqlErrorHandler : ITypeOption<int, SqlErrorHandlerBase>
     bool IsRetryable { get; }
 
     /// <summary>
+    /// Gets the code the failure carries besides its messages, for a caller that acts on this error, or null when the messages say all there is.
+    /// </summary>
+    IResultCode? FailureCode { get; }
+
+    /// <summary>
     /// Creates a structured failure message for this SQL error, logging the error in the process.
     /// </summary>
     /// <param name="logger">The logger instance.</param>
     /// <param name="ex">The caught exception.</param>
     /// <param name="commandText">The SQL command text that failed.</param>
     /// <returns>A generic message describing the failure.</returns>
+    [ReturnsResultCodeRange(20000, 49999)]
+    [ReturnsResultCodeRange(60000, 119999)]
     IGenericMessage CreateFailureMessage(ILogger logger, Exception ex, string commandText);
 
     /// <summary>

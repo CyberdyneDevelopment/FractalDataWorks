@@ -17,6 +17,8 @@ namespace Fdw.Services.Resiliency.Abstractions;
 /// behavior per the resolved configuration. All retry intelligence is encapsulated here —
 /// the orchestrator simply calls Execute and waits for the result.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IResiliencyType : ITypeOption<int, IResiliencyType>
 {
     /// <summary>
@@ -27,8 +29,8 @@ public interface IResiliencyType : ITypeOption<int, IResiliencyType>
     /// <param name="ctx">Execution context carrying ExecutionId, StageId, and attempt metadata.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The aggregate result after applying the strategy (retries, backoff, fallback, etc.).</returns>
-    Task<IGenericResult> Execute(
-        Func<CancellationToken, Task<IGenericResult>> runStage,
+    Task<Result> Execute(
+        Func<CancellationToken, Task<Result>> runStage,
         IGenericConfiguration config,
         IResiliencyExecutionContext ctx,
         CancellationToken cancellationToken);

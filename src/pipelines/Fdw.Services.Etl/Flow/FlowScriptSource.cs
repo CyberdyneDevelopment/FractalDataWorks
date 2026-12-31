@@ -45,7 +45,7 @@ public sealed class FlowScriptSource : IFlowComponent
     private readonly int _maxRows;
     private readonly int? _rowCap;
     private readonly int _batchSize;
-    private readonly ILogger _logger;
+    private readonly ILogger<Graphs.Building.FlowBuildContext> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="FlowScriptSource"/> class.</summary>
     /// <param name="name">The component's name.</param>
@@ -65,7 +65,7 @@ public sealed class FlowScriptSource : IFlowComponent
         IReadOnlyList<ScriptParameter> parameters,
         int maxRows,
         int batchSize,
-        ILogger? logger = null,
+        ILogger<Graphs.Building.FlowBuildContext>? logger = null,
         int? rowCap = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -81,7 +81,7 @@ public sealed class FlowScriptSource : IFlowComponent
         _maxRows = maxRows;
         _batchSize = batchSize;
         _rowCap = rowCap;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<Graphs.Building.FlowBuildContext>.Instance;
     }
 
     /// <inheritdoc />
@@ -94,21 +94,28 @@ public sealed class FlowScriptSource : IFlowComponent
     public IReadOnlyList<string> Outputs => [OutputName];
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Run(IFlowPorts ports, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Run(IFlowPorts ports, CancellationToken cancellationToken = default)
     {
         // Why one more than the most: the row after the most is what shows the script selects too many; this source fails on it
         // with its own message, and the read's own limit is the guard behind it.
         var opened = await _gateway
             .Execute(new ScriptStreamCommand(_text, _parameters, _maxRows + 1), _dataStore, cancellationToken)
             .ConfigureAwait(false);
-        if (opened.IsFailure)
+        if (opened.IsCancelled)
         {
-            return FlowFailures.Caused(FlowScriptLog.ReadFailed(_logger, Name, _dataStore, FlowFailureReason.Of(opened, _logger, Name, _dataStore)), opened);
+            return opened.WithoutValue();
         }
 
-        if (opened.Value is not { } source)
+        if (!opened.HasSucceeded(out var openedValue))
         {
-            return GenericResult.Failure(FlowScriptLog.ReadReturnedNothing(_logger, Name, _dataStore));
+            return FlowFailures.Caused(FlowScriptLog<Graphs.Building.FlowBuildContext>.ReadFailed(_logger, Name, _dataStore, FlowFailureReason.Of(opened.WithoutValue(), _logger, Name, _dataStore)), opened.WithoutValue());
+        }
+
+        if (openedValue is not { } source)
+        {
+            return Failure.From(FlowScriptLog<Graphs.Building.FlowBuildContext>.ReadReturnedNothing(_logger, Name, _dataStore));
         }
 
         await using (source.ConfigureAwait(false))
@@ -119,24 +126,31 @@ public sealed class FlowScriptSource : IFlowComponent
 
     // Reads the rows and writes each batch as it fills. Why a test run stops at its cap rather than reading on: the first rows are
     // all it keeps, and stopping releases the reader.
-    private async Task<IGenericResult> Send(IRecordSource<DataRecord> source, IFlowOutput output, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Send(IRecordSource<DataRecord> source, IFlowOutput output, CancellationToken cancellationToken)
     {
         var read = 0;
         var batch = new List<IDictionary<string, object?>>(_batchSize);
         await foreach (var record in source.Read(cancellationToken).ConfigureAwait(false))
         {
-            if (record.IsFailure)
+            if (record.IsCancelled)
             {
-                return FlowFailures.Caused(FlowScriptLog.ReadFailed(_logger, Name, _dataStore, FlowFailureReason.Of(record, _logger, Name, _dataStore)), record);
+                return record.WithoutValue();
+            }
+
+            if (!record.HasSucceeded(out var recordValue))
+            {
+                return FlowFailures.Caused(FlowScriptLog<Graphs.Building.FlowBuildContext>.ReadFailed(_logger, Name, _dataStore, FlowFailureReason.Of(record.WithoutValue(), _logger, Name, _dataStore)), record.WithoutValue());
             }
 
             read++;
             if (read > _maxRows)
             {
-                return GenericResult.Failure(FlowScriptLog.TooManyRows(_logger, Name, _dataStore, _maxRows));
+                return Failure.From(FlowScriptLog<Graphs.Building.FlowBuildContext>.TooManyRows(_logger, Name, _dataStore, _maxRows));
             }
 
-            batch.Add(Row(record.Value));
+            batch.Add(Row(recordValue));
             if (batch.Count == _batchSize)
             {
                 await output.Write(new FlowBatch(batch), cancellationToken).ConfigureAwait(false);
@@ -154,7 +168,7 @@ public sealed class FlowScriptSource : IFlowComponent
             await output.Write(new FlowBatch(batch), cancellationToken).ConfigureAwait(false);
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // A record as the row a batch carries: its columns by name, matched without regard to case.

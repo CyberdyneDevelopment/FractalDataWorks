@@ -40,11 +40,11 @@ public sealed class MsSqlViewContainer : DataContainer
         IDataNodePath parent,
         IReadOnlyList<IMsSqlDataField> fields,
         IReadOnlyList<IContainerKey> keys,
-        IGenericResult<IReadOnlyList<ReferencingKeyBinding>> referencingKeys,
+        Result<IReadOnlyList<ReferencingKeyBinding>> referencingKeys,
         DatabasePath physicalPath,
         IFormatType format,
         IReadOnlyDictionary<string, object> metadata,
-        ILogger? logger = null)
+        ILogger<MsSqlViewContainer>? logger = null)
         : base(
             name,
             description,

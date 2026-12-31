@@ -21,7 +21,8 @@ public sealed class SendFlowStepBuilder : FlowStepBuilderBase
     public override bool HasOutsideEffect => true;
 
     /// <inheritdoc />
-    public override IGenericResult<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context)
+    [ReturnsResultCodes(20954, 20962, 21056)]
+    public override Result<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context)
     {
         if (component.NotificationRuleName is not { } rule || component.NotificationMessage is not { } message
             || DecisionTests.StatedText(component, SendComponentType.SubjectSetting) is not { } subject)
@@ -31,13 +32,13 @@ public sealed class SendFlowStepBuilder : FlowStepBuilderBase
 
         if (context.Notifier is not { } notifier)
         {
-            return GenericResult<IFlowStep>.Failure(GraphLog.RunDependencyMissing(context.Logger, context.PipelineName, "the notification service"));
+            return Failure.From(GraphLog<FlowBuildContext>.RunDependencyMissing(context.Logger, context.PipelineName, "the notification service"));
         }
 
         var payloadType = DecisionTests.StatedText(component, SendComponentType.PayloadTypeSetting);
         if (payloadType is not null && ReferenceEquals(NotificationPayloadTypes.ByName(payloadType), NotificationPayloadTypes.NotFound))
         {
-            return GenericResult<IFlowStep>.Failure(FlowLog.NotificationPayloadTypeUnknown(context.Logger, component.Name, payloadType));
+            return Failure.From(FlowLog<FlowBuildContext>.NotificationPayloadTypeUnknown(context.Logger, component.Name, payloadType));
         }
 
         List<FlowStepParameter> fields = [];
@@ -47,7 +48,7 @@ public sealed class SendFlowStepBuilder : FlowStepBuilderBase
             fields.Add(new FlowStepParameter(parameter.ParameterName, variables => VariableText.Render(text, variables)));
         }
 
-        return GenericResult<IFlowStep>.Success(new FlowSend(
-            component.Name, notifier, rule, subject, message, payloadType, fields, new FlowNotifyRun(context.PipelineId, context.PipelineName, context.ExecutionId, context.StartedAt), context.Logger));
+        return Result<IFlowStep>.Succeeded(new FlowSend(
+            component.Name, notifier, rule, subject, message, payloadType, fields, new FlowNotifyRun(context.PipelineId, context.PipelineName, context.ExecutionId, context.StartedAt) { TenantId = context.TenantId }, context.Logger));
     }
 }

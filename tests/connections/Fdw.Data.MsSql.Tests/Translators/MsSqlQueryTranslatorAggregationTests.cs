@@ -30,14 +30,14 @@ public sealed class MsSqlQueryTranslatorAggregationTests
         var fields = new[] { CreateField("grade"), CreateField("absences") };
         var containerSchema = new Mock<IContainerSchema>();
         containerSchema.Setup(s => s.Fields).Returns(fields);
-        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields);
 
         var container = new Mock<IDataContainer>();
         container.Setup(c => c.Name).Returns("Attendance");
         container.As<IStorageContainer>().Setup(c => c.Path).Returns(new DatabasePath(string.Empty, "dbo", "Attendance"));
         container.Setup(c => c.Schema).Returns(containerSchema.Object);
         container.Setup(c => c.ReferencingKeys)
-            .Returns(GenericResult<IReadOnlyList<ReferencingKeyBinding>>.Success([]));
+            .Returns(Result<IReadOnlyList<ReferencingKeyBinding>>.Succeeded([]));
         container.Setup(c => c.Keys).Returns(new List<IContainerKey>());
         return container;
     }
@@ -81,10 +81,10 @@ public sealed class MsSqlQueryTranslatorAggregationTests
         query.Setup(q => q.Paging).Returns(paging);
         query.Setup(q => q.Aggregation).Returns(aggregation);
 
-        var result = await _sut.Translate(query.Object, CreateContainer().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(query.Object, CreateContainer().Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        return result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        return resultValue!.CommandText;
     }
 
     [Fact]
@@ -184,8 +184,8 @@ public sealed class MsSqlQueryTranslatorAggregationTests
         query.Setup(q => q.Joins).Returns([]);
         query.Setup(q => q.Aggregation).Returns(aggregation);
 
-        var result = await _sut.Translate(query.Object, CreateContainer().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(query.Object, CreateContainer().Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 }

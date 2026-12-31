@@ -42,7 +42,7 @@ internal sealed class PipelineFailureReportSteps
     private readonly Mock<IExecutionTracker> _tracker = new();
     private GraphPipelineConfiguration? _pipeline;
     private IReadOnlyList<PipelineRunOutcome> _runs = [];
-    private IGenericResult? _result;
+    private Result? _result;
 
     public PipelineFailureReportSteps()
     {
@@ -53,29 +53,29 @@ internal sealed class PipelineFailureReportSteps
         item.SetupGet(i => i.CreatedAt).Returns(Now.AddMinutes(-5));
         item.SetupGet(i => i.StartedAt).Returns(Now.AddMinutes(-4));
         item.SetupGet(i => i.CompletedAt).Returns(Now.AddMinutes(-1));
-        _tracker.Setup(t => t.GetItem(Run, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IExecutionItem>.Success(item.Object));
+        _tracker.Setup(t => t.GetItem(Run, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IExecutionItem>.Succeeded(item.Object));
         var page = new Mock<IPagedResponse<IExecutionItem>>();
         page.SetupGet(p => p.Items).Returns([]);
         page.SetupGet(p => p.HasNext).Returns(false);
         _tracker
             .Setup(t => t.ListExecutions(
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<IExecutionItemType?>(), It.IsAny<IExecutionStateType?>(), It.IsAny<string?>(), Run, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPagedResponse<IExecutionItem>>.Success(page.Object));
+            .ReturnsAsync(Result<IPagedResponse<IExecutionItem>>.Succeeded(page.Object));
     }
 
     private sealed class Configurations(GraphPipelineConfiguration pipeline) : IPipelineFailureConfigurations
     {
-        public Task<IGenericResult<GraphPipelineConfiguration?>> Read(Guid pipelineId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IGenericResult<GraphPipelineConfiguration?>>(GenericResult<GraphPipelineConfiguration?>.Success(pipeline.Id == pipelineId ? pipeline : null));
+        public Task<Result<GraphPipelineConfiguration?>> Read(Guid pipelineId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Result<GraphPipelineConfiguration?>>(pipeline.Id == pipelineId ? Result<GraphPipelineConfiguration?>.Succeeded(pipeline) : Result<GraphPipelineConfiguration?>.NoValue());
 
-        public Task<IGenericResult> Disable(GraphPipelineConfiguration pipeline, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult.Failure(new GenericMessage("a report never disables a pipeline itself")));
+        public Task<Result> Disable(GraphPipelineConfiguration pipeline, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Result>(Failure.From(new GenericMessage("a report never disables a pipeline itself")));
     }
 
     private sealed class History(IReadOnlyList<PipelineRunOutcome> newestFirst) : IPipelineRunHistory
     {
-        public Task<IGenericResult<IReadOnlyList<PipelineRunOutcome>>> Page(Guid tenantId, string pipelineName, int skip, int take, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IGenericResult<IReadOnlyList<PipelineRunOutcome>>>(GenericResult<IReadOnlyList<PipelineRunOutcome>>.Success(tenantId == Tenant ? [.. newestFirst.Skip(skip).Take(take)] : []));
+        public Task<Result<IReadOnlyList<PipelineRunOutcome>>> Page(Guid tenantId, string pipelineName, int skip, int take, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Result<IReadOnlyList<PipelineRunOutcome>>>(Result<IReadOnlyList<PipelineRunOutcome>>.Succeeded(tenantId == Tenant ? [.. newestFirst.Skip(skip).Take(take)] : []));
     }
 
     // The policy every rule of these scenarios fires: a DisablePipeline policy that acts when fired, and fails to when a scenario says so.
@@ -85,20 +85,20 @@ internal sealed class PipelineFailureReportSteps
 
         public List<string> Acted { get; } = [];
 
-        public Task<IGenericResult> Act(Guid policyId, PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default)
+        public Task<Result> Act(Guid policyId, PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default)
         {
             Acted.Add(firing.EvaluationName);
-            return Task.FromResult(Fails ? GenericResult.Failure(new GenericMessage("the policy does not exist")) : GenericResult.Success());
+            return Task.FromResult(Fails ? Failure.From(new GenericMessage("the policy does not exist")) : Result.Succeeded());
         }
 
-        public Task<IGenericResult<Policy>> Get(Guid policyId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult<Policy>.Success(new Policy(policyId, "turn-it-off", PolicyTypes.ByName("DisablePipeline"), PolicyTypes.ByName("DisablePipeline").NewConfiguration())));
+        public Task<Result<Policy>> Get(Guid policyId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<Policy>.Succeeded(new Policy(policyId, "turn-it-off", PolicyTypes.ByName("DisablePipeline"), PolicyTypes.ByName("DisablePipeline").NewConfiguration())));
 
-        public Task<IGenericResult<IReadOnlyList<PolicyHold>>> HoldsAt(IEvaluationSubjectKind subjectKind, Guid subjectId, Guid tenantId, DateTimeOffset at, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult<IReadOnlyList<PolicyHold>>.Success([]));
+        public Task<Result<IReadOnlyList<PolicyHold>>> HoldsAt(IEvaluationSubjectKind subjectKind, Guid subjectId, Guid tenantId, DateTimeOffset at, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<PolicyHold>>.Succeeded([]));
 
-        public Task<IGenericResult> CheckRules(IEvaluationType type, string evaluationName, IReadOnlyList<Guid> rulePolicies, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult.Success());
+        public Task<Result> CheckRules(IEvaluationType type, string evaluationName, IReadOnlyList<Guid> rulePolicies, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result.Succeeded());
     }
 
     private sealed class FixedTime(DateTimeOffset now) : TimeProvider
@@ -157,15 +157,15 @@ internal sealed class PipelineFailureReportSteps
     }
 
     [Then("the report succeeds")]
-    public void TheReportSucceeds() => Assert.True(Assert.IsAssignableFrom<IGenericResult>(_result).IsSuccess, _result?.CurrentMessage);
+    public void TheReportSucceeds() => Assert.True(Assert.IsAssignableFrom<Result>(_result).IsSuccess, _result?.CurrentMessage);
 
     [Then("the report fails")]
-    public void TheReportFails() => Assert.True(Assert.IsAssignableFrom<IGenericResult>(_result).IsFailure);
+    public void TheReportFails() => Assert.True(Assert.IsAssignableFrom<Result>(_result).IsFailure);
 
     [Then("the report fails, stating {string}")]
     public void TheReportFailsStating(string text)
     {
-        var result = Assert.IsAssignableFrom<IGenericResult>(_result);
+        var result = Assert.IsAssignableFrom<Result>(_result);
         Assert.True(result.IsFailure);
         Assert.Contains(text, result.CurrentMessage ?? string.Empty, StringComparison.Ordinal);
     }

@@ -17,40 +17,42 @@ namespace Fdw.Services.Configuration;
 // the gathered columns, which fails the read when the parts are broken. A paged read takes the descriptions of its page's rows only (FDW-8146).
 internal static class ConfigurationOwnTextRows
 {
-    internal static async Task<IGenericResult<ConfigurationRowsWithText<TDomain>>> Read<TDomain>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<ConfigurationRowsWithText<TDomain>>> Read<TDomain, TOwner>(
         IConfigurationGateway gateway, IDataCommand joinedRows, DataStoreTarget target, IConfigurationListSearch declared, IJoinExpression join, int? pageSize,
-        ILogger logger, CancellationToken cancellationToken)
+        ILogger<TOwner> logger, CancellationToken cancellationToken)
         where TDomain : DomainConfiguration
     {
         var read = await gateway.Execute<IEnumerable<Dictionary<string, object?>>>(joinedRows, target, cancellationToken).ConfigureAwait(false);
-        if (!read.IsSuccess)
-            return read.ToNewResult<ConfigurationRowsWithText<TDomain>>();
-        if (read.Value is null)
-            return GenericResult<ConfigurationRowsWithText<TDomain>>.Success(new ConfigurationRowsWithText<TDomain>(null, null));
+        if (!read.HasSucceeded(out var readValue))
+            return read.PassUp<ConfigurationRowsWithText<TDomain>>();
+        if (readValue is null)
+            return Result<ConfigurationRowsWithText<TDomain>>.Succeeded(new ConfigurationRowsWithText<TDomain>(null, null));
 
         var mapper = PocoMapperCollection.ByName(typeof(TDomain).Name);
         if (mapper == PocoMapperCollection.NotFound)
-            return GenericResult<ConfigurationRowsWithText<TDomain>>.Failure(DefaultConfigurationProviderLog.DetachMapperMissing(logger, typeof(TDomain).Name));
+            return Failure.From(DefaultConfigurationProviderLog<TOwner>.DetachMapperMissing(logger, typeof(TDomain).Name));
 
         var records = new List<TDomain>();
         var texts = new Dictionary<Guid, string>();
-        foreach (var row in read.Value)
+        foreach (var row in readValue)
         {
             var mapped = mapper.MapFromDictionary(row, logger);
-            if (mapped.IsFailure || mapped.Value is not TDomain record)
-                return mapped.ToNewResult<ConfigurationRowsWithText<TDomain>>();
+            if (!mapped.HasSucceeded(out var mappedValue) || mappedValue is not TDomain record)
+                return mapped.PassUp<ConfigurationRowsWithText<TDomain>>();
 
             // The row a page reads past itself only says that another page follows: its description belongs to that page.
             if (pageSize is not { } size || records.Count < size)
             {
                 var taken = await declared.Descriptions.Take(row, join, declared.DescriptionType, record.Id, text => texts[record.Id] = text, cancellationToken).ConfigureAwait(false);
-                if (taken.IsFailure)
-                    return taken.ToNewResult<ConfigurationRowsWithText<TDomain>>();
+                if (!taken.IsSuccess)
+                    return taken.PassUp<ConfigurationRowsWithText<TDomain>>();
             }
 
             records.Add(record);
         }
 
-        return GenericResult<ConfigurationRowsWithText<TDomain>>.Success(new ConfigurationRowsWithText<TDomain>(records, texts));
+        return Result<ConfigurationRowsWithText<TDomain>>.Succeeded(new ConfigurationRowsWithText<TDomain>(records, texts));
     }
 }

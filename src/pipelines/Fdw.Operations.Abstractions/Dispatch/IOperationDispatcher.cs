@@ -29,5 +29,6 @@ public interface IOperationDispatcher
     /// <param name="execution">The execution item that has been accepted and is ready for dispatch.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result indicating whether the dispatch was successful.</returns>
-    Task<IGenericResult> Dispatch(IExecutionItem execution, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 129999)]
+    Task<Result> Dispatch(IExecutionItem execution, CancellationToken cancellationToken = default);
 }

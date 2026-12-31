@@ -38,13 +38,13 @@ public sealed class DescriptionFilterTests
         _descriptions
             .Setup(q => q.Describing(nameof(DomainConfiguration.Id), "PagedMember", It.IsAny<DomainSearch>(), It.IsAny<CancellationToken>()))
             .Callback<string, string, DomainSearch, CancellationToken>((_, _, search, _) => asked = search)
-            .ReturnsAsync(GenericResult<IFilterNode>.Success(written));
+            .ReturnsAsync(Result<IFilterNode>.Succeeded(written));
         var name = new FilterCondition { PropertyName = nameof(DomainConfiguration.Name), Operator = FilterOperators.ByName("Equal"), Value = "alpha" };
 
         var page = await Described().Get(
             Filtered(new FilterGroup { Operator = LogicalOperator.Or, Nodes = [name, Described("ledger", "StartsWith")] }), TestContext.Current.CancellationToken);
 
-        page.IsSuccess.ShouldBeTrue(page.CurrentMessage);
+        page.HasSucceeded(out _).ShouldBeTrue(page.CurrentMessage);
         var root = Asked().ShouldBeOfType<FilterGroup>();
         root.Operator.ShouldBe(LogicalOperator.Or);
         root.Nodes.ShouldBe(new IFilterNode[] { name, written });
@@ -69,7 +69,7 @@ public sealed class DescriptionFilterTests
     {
         _descriptions
             .Setup(q => q.Describing(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DomainSearch>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IFilterNode>.Failure(new GenericMessage("compared another way")));
+            .ReturnsAsync(Failure.From(new GenericMessage("compared another way")));
 
         var page = await Described().Get(
             Filtered(Described("ledger", "EndsWith")), TestContext.Current.CancellationToken);
@@ -86,7 +86,7 @@ public sealed class DescriptionFilterTests
 
         var page = await Described().Get(Filtered(name), TestContext.Current.CancellationToken);
 
-        page.IsSuccess.ShouldBeTrue(page.CurrentMessage);
+        page.HasSucceeded(out _).ShouldBeTrue(page.CurrentMessage);
         Asked().ShouldBe(name);
     }
 
@@ -131,21 +131,21 @@ public sealed class DescriptionFilterTests
         var path = new Mock<IDataNodePath>();
         path.SetupGet(p => p.Containers).Returns(containers);
         path.Setup(p => p.Container(It.IsAny<string>())).Returns((string name) => containers.FirstOrDefault(c => string.Equals(c.Name, name, System.StringComparison.Ordinal)) is { } found
-            ? GenericResult<IDataContainer>.Success(found)
-            : GenericResult<IDataContainer>.Failure(new GenericMessage($"no container {name}")));
+            ? Result<IDataContainer>.Succeeded(found)
+            : Failure.From(new GenericMessage($"no container {name}")));
         var store = new Mock<IDataStore>();
         store.SetupGet(s => s.Name).Returns(MemberPageStore.StoreName);
         store.SetupGet(s => s.Paths).Returns([path.Object]);
-        store.Setup(s => s.Path(MemberPageStore.SchemaName)).Returns(GenericResult<IDataNodePath>.Success(path.Object));
+        store.Setup(s => s.Path(MemberPageStore.SchemaName)).Returns(Result<IDataNodePath>.Succeeded(path.Object));
         var gateway = new Mock<IConfigurationGateway>();
         gateway.SetupGet(g => g.DataStores).Returns([store.Object]);
         gateway
             .Setup(g => g.Execute<IEnumerable<DomainConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback<IDataCommand, DataStoreTarget, CancellationToken>((command, _, _) => _sent.Add(command))
-            .ReturnsAsync(GenericResult<IEnumerable<DomainConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IEnumerable<DomainConfiguration>>.Succeeded([]));
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways.SetupGet(g => g.KeyChunkSize).Returns(100);
-        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         return gateways.Object;
     }
 }

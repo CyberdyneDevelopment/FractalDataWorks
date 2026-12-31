@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using Fdw.Data.DataSets.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization.Abstractions;
@@ -57,17 +58,18 @@ public static class PipelineExecutionRegistration
     /// <param name="services">The service collection.</param>
     /// <param name="loggerFactory">The logger factory the failure is logged through.</param>
     /// <returns>A failure when the host's pipeline runs were not registered; success otherwise.</returns>
-    public static IGenericResult RegisterPipelineExecutionQueue(IServiceCollection services, ILoggerFactory? loggerFactory = null)
+    [ReturnsResultCodes(61170)]
+    public static Result RegisterPipelineExecutionQueue(IServiceCollection services, ILoggerFactory? loggerFactory = null)
     {
         if (RegisteredHostPipelineRuns.Of(services) is not { } runs)
-            return GenericResult.Failure(PipelineTypesLog.HostPipelineRunsNotRegistered(
-                (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger(typeof(PipelineExecutionRegistration))));
+            return Failure.From(PipelineTypesLog<PipelineExecutionQueue>.HostPipelineRunsNotRegistered(
+                (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger(typeof(PipelineExecutionRegistration)).ForOwner<PipelineExecutionQueue>()));
 
         // The requests of the runs that wait for approval (FDW-1937), kept beside the queue they would have entered.
         services.TryAddSingleton<IPipelineRunHolds, PipelineRunHolds>();
 
         if (services.Any(d => d.ServiceType == typeof(IPipelineExecutionQueue)))
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         // Why only a host whose row says it carries out runs hosts the services that run pipelines (FDW-3975): the ETL host's row says so. A host that only sends runs
         // to it, the scheduler, states that it carries out none: it has no queue to consume, no stored requests to take up again (a second host taking up the ETL host's
@@ -167,7 +169,7 @@ public static class PipelineExecutionRegistration
 
         // The row-flow engine (FDW-1386). It holds no per-run state, so one executor serves every run.
         services.TryAddSingleton<Fdw.Services.Etl.Abstractions.Flow.IFlowExecutor, Fdw.Services.Etl.Flow.FlowExecutor>();
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>
@@ -285,6 +287,14 @@ public static class PipelineExecutionRegistration
         services.TryAddScoped<IPipelineStepClaims, PipelineStepClaims>();
     }
 
+    private static PipelineRunClaimService ClaimServiceOf(IServiceProvider provider, IHostPipelineRuns runs) => new(
+        provider.GetRequiredService<IDataGatewayProvider>().ByName(DataGatewayNames.HostServices),
+        runs.OperationalConnection,
+        provider.GetRequiredService<PipelineRunClaimSettingsHolder>(),
+        provider.GetRequiredService<RunTenantReach>(),
+        provider.GetService<ILogger<PipelineRunClaimService>>(),
+        provider.GetService<IPipelineLapsedClaims>());
+
     // The durable claim of runs and the hold on a key, in a method of their own so the registration of the queue stays within the method length the build allows.
     private static void RegisterRunClaims(IServiceCollection services, IHostPipelineRuns runs)
     {
@@ -301,13 +311,8 @@ public static class PipelineExecutionRegistration
             provider.GetRequiredService<PipelineRunClaimSettingsHolder>(),
             provider.GetRequiredService<RunTenantReach>(),
             provider.GetService<ILogger<PipelineKeyHoldService>>()));
-        services.TryAddScoped<IPipelineRunClaimService>(provider => new PipelineRunClaimService(
-            provider.GetRequiredService<IDataGatewayProvider>().ByName(DataGatewayNames.HostServices),
-            runs.OperationalConnection,
-            provider.GetRequiredService<PipelineRunClaimSettingsHolder>(),
-            provider.GetRequiredService<RunTenantReach>(),
-            provider.GetService<ILogger<PipelineRunClaimService>>(),
-            provider.GetService<IPipelineLapsedClaims>()));
+        services.TryAddScoped<IPipelineRunClaimService>(provider => ClaimServiceOf(provider, runs));
+        services.TryAddScoped<IPipelineRunClaimReader>(provider => ClaimServiceOf(provider, runs));
 
         // What the run code claims before a run starts, for both run modes (FDW-6939); scoped, because it reads through the run's own scope.
         services.TryAddScoped(provider => new PipelineRunClaiming(

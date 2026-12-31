@@ -24,22 +24,22 @@ public sealed class SingleUseUpdateFailureTests
 {
     private const string StoreDown = "TEST-81010";
 
-    private static readonly IGenericResult<int> Failed =
-        GenericResult<int>.Failure(new GenericMessage(MessageSeverity.Error, "the store is down", StoreDown, "Test"));
+    private static readonly Result<int> Failed =
+        Failure.From(new GenericMessage(MessageSeverity.Error, "the store is down", StoreDown, "Test"));
 
-    private static IConfigurationGatewayProvider Gateways(IGenericResult<int> updated)
+    private static IConfigurationGatewayProvider Gateways(Result<int> updated)
     {
         var gateway = new Mock<IConfigurationGateway>();
         gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>())).ReturnsAsync(updated);
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         return gateways.Object;
     }
 
-    private static DatabaseAuthorizationCodeStore Codes(IGenericResult<int> updated)
+    private static DatabaseAuthorizationCodeStore Codes(Result<int> updated)
         => new(Gateways(updated), new AuthenticationContextAccessor(), Mock.Of<IEncryptionCommandExecutor>(), Mock.Of<IAuthenticationFlowProvider>());
 
-    private static DatabaseExecutionStore Executions(IGenericResult<int> updated)
+    private static DatabaseExecutionStore Executions(Result<int> updated)
         => new(Gateways(updated), new AuthenticationContextAccessor(), Mock.Of<IEncryptionCommandExecutor>(), Mock.Of<IAuthenticationFlowProvider>());
 
     [Fact]
@@ -54,7 +54,7 @@ public sealed class SingleUseUpdateFailureTests
     [Fact]
     public async Task ACodeThatChangesNoRowCannotBeRedeemed()
     {
-        var redeemed = await Codes(GenericResult<int>.Success(0)).Redeem("a-code", TestContext.Current.CancellationToken);
+        var redeemed = await Codes(Result<int>.Succeeded(0)).Redeem("a-code", TestContext.Current.CancellationToken);
 
         redeemed.IsFailure.ShouldBeTrue();
         redeemed.CurrentMessage.ShouldNotBeNull().ShouldContain("No sign-in code can be redeemed");
@@ -72,7 +72,7 @@ public sealed class SingleUseUpdateFailureTests
     [Fact]
     public async Task ATokenThatChangesNoRowCannotBeResumed()
     {
-        var consumed = await Executions(GenericResult<int>.Success(0)).TryConsume("a-token", TestContext.Current.CancellationToken);
+        var consumed = await Executions(Result<int>.Succeeded(0)).TryConsume("a-token", TestContext.Current.CancellationToken);
 
         consumed.IsFailure.ShouldBeTrue();
         consumed.CurrentMessage.ShouldNotBeNull().ShouldContain("No suspended flow can be resumed");

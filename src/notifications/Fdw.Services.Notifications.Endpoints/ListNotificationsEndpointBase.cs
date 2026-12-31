@@ -48,10 +48,12 @@ public abstract class ListNotificationsEndpointBase : CrudPageEndpointBase<Notif
         "DescriptionSearchReach setting reaches; ?match= says how the text is compared; ?id= keeps those ids; ?total=true adds how many the selections keep in all. hasMore says whether another page follows.";
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<ConfigurationPage<NotificationDomainConfiguration>>> LoadPage(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<ConfigurationPage<NotificationDomainConfiguration>>> LoadPage(
         PaginatedListRequest paging, CancellationToken ct)
     {
-        NotificationEndpointLog.ListingNotifications(Logger);
+        NotificationEndpointLog<CrudPageEndpointBase<NotificationDomainConfiguration, NotificationSummaryDto>>.ListingNotifications(Logger);
         return _provider.Get(
             new DomainQuery(
                 Search.IdFilter(nameof(NotificationDomainConfiguration.Id)), null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search),
@@ -59,6 +61,8 @@ public abstract class ListNotificationsEndpointBase : CrudPageEndpointBase<Notif
     }
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<NotificationSummaryDto>> ToSummary(NotificationDomainConfiguration item, CancellationToken ct)
-        => Task.FromResult(GenericResult<NotificationSummaryDto>.Success(NotificationMapper.ToSummary(item)));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<NotificationSummaryDto>> ToSummary(NotificationDomainConfiguration item, CancellationToken ct)
+        => Task.FromResult(Result<NotificationSummaryDto>.Succeeded(NotificationMapper.ToSummary(item)));
 }

@@ -13,6 +13,7 @@ using Fdw.Web.RestEndpoints.ErrorMapping;
 using Fdw.Web.RestEndpoints.Security;
 using Microsoft.Extensions.Logging;
 using Fdw.Services.Connections.Results;
+using Microsoft.AspNetCore.Http;
 
 namespace Fdw.Services.Connections.Endpoints;
 
@@ -33,14 +34,14 @@ public abstract class TestConnectionConfigEndpointBase : Endpoint<CreateConnecti
     /// <summary>Initializes a new instance of the <see cref="TestConnectionConfigEndpointBase"/> class.</summary>
     /// <param name="logger">The endpoint's logger.</param>
     /// <param name="connectionProvider">Builds a connection from a configuration.</param>
-    protected TestConnectionConfigEndpointBase(ILogger logger, IAdministeredConnectionProvider connectionProvider)
+    protected TestConnectionConfigEndpointBase(ILogger<TestConnectionConfigEndpointBase> logger, IAdministeredConnectionProvider connectionProvider)
     {
         EndpointLogger = logger;
         _connectionProvider = connectionProvider;
     }
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<TestConnectionConfigEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc />
     public override void Configure()
@@ -62,7 +63,7 @@ public abstract class TestConnectionConfigEndpointBase : Endpoint<CreateConnecti
     /// <inheritdoc />
     public override async Task HandleAsync(CreateConnectionRequest req, CancellationToken ct)
     {
-        ConnectionEndpointLog.TestingConnectionConfig(EndpointLogger, req.Name);
+        ConnectionEndpointLog<TestConnectionConfigEndpointBase>.TestingConnectionConfig(EndpointLogger, req.Name);
 
         var tested = await Test(req, ct).ConfigureAwait(false);
         var response = new TestConnectionResponse
@@ -74,33 +75,35 @@ public abstract class TestConnectionConfigEndpointBase : Endpoint<CreateConnecti
         };
 
         if (response.Success)
-            ConnectionEndpointLog.ConnectionConfigTestSucceeded(EndpointLogger, req.Name);
+            ConnectionEndpointLog<TestConnectionConfigEndpointBase>.ConnectionConfigTestSucceeded(EndpointLogger, req.Name);
         else
-            ConnectionEndpointLog.ConnectionConfigTestFailed(EndpointLogger, req.Name, response.Message);
+            ConnectionEndpointLog<TestConnectionConfigEndpointBase>.ConnectionConfigTestFailed(EndpointLogger, req.Name, response.Message);
 
-        await Send.OkAsync(response, ct).ConfigureAwait(false);
+        await Send.ResponseAsync(response, response.Success ? StatusCodes.Status200OK : ResultHttpStatusMapper.Map(tested, HttpContext).StatusCode, ct).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult> Test(CreateConnectionRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Test(CreateConnectionRequest request, CancellationToken ct)
     {
         var connectionType = ConnectionTypes.ByName(request.ServiceType);
         if (ReferenceEquals(connectionType, ConnectionTypes.NotFound))
-            return GenericResult.Failure(ConnectionEndpointLog.ConnectionTypeNotFound(EndpointLogger, request.ServiceType));
+            return Failure.From(ConnectionEndpointLog<TestConnectionConfigEndpointBase>.ConnectionTypeNotFound(EndpointLogger, request.ServiceType));
 
         // What the request leaves out takes the caller's tenant's setting, as a create does (FDW-3580).
         var body = await ConnectionCreateDefaults.Fill(
             ConnectionRequestBody.ForCreate(request), connectionType.EndpointBehavior, connectionType, Resolve<Lazy<IEffectiveSettingsProvider>>(),
             new ClaimsPrincipalAuthenticationContext(User).ActiveTenantId, request.Name, EndpointLogger, ct).ConfigureAwait(false);
-        if (body.IsFailure)
-            return body;
+        if (!body.HasSucceeded(out var bodyValue))
+            return body.PassUp();
 
-        var bound = connectionType.EndpointBehavior.Bind(body.Value, EndpointLogger);
-        if (bound.IsFailure)
-            return bound;
+        var bound = connectionType.EndpointBehavior.Bind(bodyValue, EndpointLogger);
+        if (!bound.HasSucceeded(out var boundValue))
+            return bound.PassUp();
 
         // Why stamp these: nothing is saved, so no save stamps them, and Implementation is what selects
         // the factory that builds the connection.
-        var configuration = bound.Value!;
+        var configuration = boundValue!;
         configuration.Name = request.Name;
         configuration.Implementation = connectionType.Name;
 
@@ -108,12 +111,12 @@ public abstract class TestConnectionConfigEndpointBase : Endpoint<CreateConnecti
         // the body names. The same rule as saving one applies (FDW-1068).
         var admitted = HostIdentityGate.Admit(
             connectionType, configuration, Resolve<ISystemRoleConfiguration>().IsPlatformAdmin(User), EndpointLogger);
-        if (admitted.IsFailure)
+        if (!admitted.IsSuccess)
             return admitted;
 
         // Testing calls the address the body states from the host: only one the platform administrator allows (FDW-9221).
         var reachable = await OutboundAddressGate.Admit(connectionType, configuration, Resolve<IOutboundAddressPolicy>(), EndpointLogger, ct).ConfigureAwait(false);
-        if (reachable.IsFailure)
+        if (!reachable.IsSuccess)
             return reachable;
 
         // An unsaved connection has no stored credentials, and its body may not name one unless the caller is a platform
@@ -121,31 +124,31 @@ public abstract class TestConnectionConfigEndpointBase : Endpoint<CreateConnecti
         // (FDW-1086, FDW-1327).
         if (request.Credentials is { Count: > 0 })
         {
-            return GenericResult.Failure(
+            return Failure.From(
                 ConnectionsResultCodes.ByName("CredentialTestNotSupported"), EndpointLogger, ResultDetails.Create("name", request.Name));
         }
 
         var references = ConnectionCredentialStore.RefuseCallerReferences(
             connectionType, before: null, configuration, Resolve<ISystemRoleConfiguration>().IsPlatformAdmin(User), EndpointLogger);
-        if (references.IsFailure)
+        if (!references.IsSuccess)
             return references;
 
         // The body's own stamp is never trusted: an administrator who names an external reference tests it as stated by them; no one else may name one (FDW-9302).
         var stamped = ConnectionCredentialStore.Stamp(
             request.Name, connectionType, before: null, beforeStatedBy: null, configuration, statedByRequest: true,
             Resolve<ISystemRoleConfiguration>().IsPlatformAdmin(User), SecretReferenceRoute.CallerId(User), EndpointLogger);
-        if (stamped.IsFailure)
+        if (!stamped.IsSuccess)
             return stamped;
 
         var built = await _connectionProvider.Get(configuration, ct).ConfigureAwait(false);
-        if (built.IsFailure)
-            return built;
+        if (!built.HasSucceeded(out var builtValue))
+            return built.PassUp();
 
-        using var connection = built.Value!;
+        using var connection = builtValue!;
         return await connection.TestConnection(ct).ConfigureAwait(false);
     }
 
     // The failure's own messages, most recent last: every failure here carries at least one.
-    private static string Reason(IGenericResult result) =>
+    private static string Reason(Result result) =>
         string.Join("; ", result.Messages.Select(message => message.Message));
 }

@@ -16,6 +16,8 @@ using Fdw.Services.Pipelines.Webhooks;
 using Fdw.ServiceTypes;
 using Fdw.ServiceTypes.Logging;
 using Microsoft.Extensions.DependencyInjection;
+using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.Pipelines.Abstractions.Rights;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -66,7 +68,7 @@ public partial class PipelineServiceTypes : ServiceTypeCollectionBase<PipelineSe
         Initialization((host, loggerFactory) =>
         {
             var initialized = initializeOptions(host, loggerFactory);
-            if (initialized.IsFailure)
+            if (!initialized.HasSucceeded(out _))
                 return initialized;
 
             var queries = host.Services.GetRequiredService<IDescriptionQueries>();
@@ -74,7 +76,7 @@ public partial class PipelineServiceTypes : ServiceTypeCollectionBase<PipelineSe
             if (declared.IsSuccess)
                 declared = queries.DeclaredBeside(ConfigurationConnection, "WebhookTrigger");
 
-            return declared.IsFailure ? declared.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+            return !declared.IsSuccess ? declared.PassUp<IHost>() : Result<IHost>.Succeeded(host);
         });
 
         Registration((builder, loggerFactory) =>
@@ -128,17 +130,20 @@ public partial class PipelineServiceTypes : ServiceTypeCollectionBase<PipelineSe
                 return domain;
             });
             builder.Services.TryAddSingleton<IWebhookTriggerConfigurationProvider>(sp => sp.GetRequiredService<WebhookTriggerConfigurationProvider>());
+            // The webhooks that carry run roles, which a save of a pipeline is judged against (FDW-11040).
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IRunRightsHolders, WebhookRunRightsHolders>(sp => new WebhookRunRightsHolders(
+                sp.GetRequiredService<WebhookTriggerConfigurationProvider>(), sp.GetRequiredService<IAuthenticationContextAccessor>())));
             builder.Services.TryAddSingleton<IDomainConfigurationProvider<IWebhookTriggerImplementationConfiguration>>(
                 sp => sp.GetRequiredService<IWebhookTriggerConfigurationProvider>());
 
             foreach (var option in Options)
             {
                 var optionRegistered = option.Register(builder, loggerFactory);
-                if (optionRegistered.IsFailure)
+                if (!optionRegistered.HasSucceeded(out _))
                     return optionRegistered;
             }
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
     }
 }

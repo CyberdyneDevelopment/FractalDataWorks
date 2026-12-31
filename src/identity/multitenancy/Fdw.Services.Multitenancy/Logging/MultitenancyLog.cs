@@ -7,8 +7,9 @@ namespace Fdw.Services.Multitenancy.Logging;
 /// <summary>
 /// MessageLogging for the multitenancy domain (configuration lookup, option registration).
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("MULTITENANCY")]
-public static partial class MultitenancyLog
+public static partial class MultitenancyLog<T>
 {
     /// <summary>
     /// Logs when <c>ConfigurationSchema.Multitenancy</c> is null/whitespace — the host's
@@ -20,7 +21,7 @@ public static partial class MultitenancyLog
         Level = LogLevel.Critical,
         Message = "[Multitenancy] ConfigurationSchema.Multitenancy is required — none was found in configurationSchema.json")]
     public static partial IGenericMessage ChoiceMissing(
-        ILogger logger);
+        ILogger<T> logger);
 
     /// <summary>
     /// Logs when <c>ConfigurationSchema.Multitenancy</c> names a Implementation that does not match
@@ -31,6 +32,6 @@ public static partial class MultitenancyLog
         Level = LogLevel.Critical,
         Message = "[Multitenancy] ConfigurationSchema.Multitenancy '{choice}' does not match any registered Multitenancy option")]
     public static partial IGenericMessage ChoiceNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         string choice);
 }

@@ -62,17 +62,17 @@ public sealed class RunTrackingReaderTests
     private void Stages(IReadOnlyList<(Mock<IExecutionItem> Item, IReadOnlyList<IExecutionEvent> Events)> stages)
     {
         var run = Item(Run, "Nightly", Start, Start, Start.AddSeconds(10));
-        _tracker.Setup(t => t.GetItem(Run, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IExecutionItem>.Success(run.Object));
+        _tracker.Setup(t => t.GetItem(Run, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IExecutionItem>.Succeeded(run.Object));
         var page = new Mock<IPagedResponse<IExecutionItem>>();
         page.SetupGet(p => p.Items).Returns([.. stages.Select(stage => stage.Item.Object)]);
         page.SetupGet(p => p.HasNext).Returns(false);
         _tracker
             .Setup(t => t.ListExecutions(
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<IExecutionItemType?>(), It.IsAny<IExecutionStateType?>(), It.IsAny<string?>(), Run, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPagedResponse<IExecutionItem>>.Success(page.Object));
+            .ReturnsAsync(Result<IPagedResponse<IExecutionItem>>.Succeeded(page.Object));
         foreach (var (item, events) in stages)
         {
-            _tracker.Setup(t => t.GetEvents(item.Object.Id, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<IExecutionEvent>>.Success(events));
+            _tracker.Setup(t => t.GetEvents(item.Object.Id, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IReadOnlyList<IExecutionEvent>>.Succeeded(events));
         }
     }
 
@@ -99,8 +99,8 @@ public sealed class RunTrackingReaderTests
 
         var result = await RunTrackingReader.Read(_tracker.Object, Run, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var tracking = result.Value.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var tracking = resultValue.ShouldNotBeNull();
         tracking.RowsRead.ShouldBe(10L);
         tracking.RowsWritten.ShouldBe(8L);
         tracking.RowsRejected.ShouldBe(2L);
@@ -127,7 +127,7 @@ public sealed class RunTrackingReaderTests
 
         var result = await RunTrackingReader.Read(_tracker.Object, Run, TestContext.Current.CancellationToken);
 
-        var stage = result.Value.ShouldNotBeNull().Stages.ShouldHaveSingleItem();
+        var stage = result.ShouldHaveSucceeded().ShouldNotBeNull().Stages.ShouldHaveSingleItem();
         stage.StartedAt.ShouldBe(Start);
         stage.CompletedAt.ShouldBe(Start.AddSeconds(2));
         stage.RunTimeMs.ShouldBe(2_000L);
@@ -143,7 +143,7 @@ public sealed class RunTrackingReaderTests
 
         var result = await RunTrackingReader.Read(_tracker.Object, Run, TestContext.Current.CancellationToken);
 
-        var stage = result.Value.ShouldNotBeNull().Stages.ShouldHaveSingleItem();
+        var stage = result.ShouldHaveSucceeded().ShouldNotBeNull().Stages.ShouldHaveSingleItem();
         stage.StartedAt.ShouldBeNull();
         stage.CompletedAt.ShouldBeNull();
         stage.RunTimeMs.ShouldBeNull();
@@ -157,7 +157,7 @@ public sealed class RunTrackingReaderTests
         var one = Item(Guid.NewGuid(), "Stage 1", Start, Start, Start.AddSeconds(3));
         Stages([(one, [Event(ExecutionFlowReporter.ComponentEvent, new() { ["component"] = "src", ["rowsOut"] = 10L, ["succeeded"] = true })])]);
 
-        var tracking = (await RunTrackingReader.Read(_tracker.Object, Run, TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
+        var tracking = (await RunTrackingReader.Read(_tracker.Object, Run, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull();
 
         tracking.RowsRead.ShouldBeNull();
         tracking.BytesMoved.ShouldBeNull();
@@ -184,7 +184,7 @@ public sealed class RunTrackingReaderTests
         };
         Stages([(one, [Event(ExecutionFlowReporter.ComponentEvent, data)])]);
 
-        var tracking = (await RunTrackingReader.Read(_tracker.Object, Run, TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
+        var tracking = (await RunTrackingReader.Read(_tracker.Object, Run, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull();
 
         var stage = tracking.Stages.ShouldHaveSingleItem();
         stage.Number.ShouldBe(0);
@@ -200,7 +200,7 @@ public sealed class RunTrackingReaderTests
     [Trait("Category", "Etl")]
     public async Task ARunThatIsNotFoundFailsTheRead()
     {
-        _tracker.Setup(t => t.GetItem(Run, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IExecutionItem>.Failure(new Fdw.Messages.GenericMessage("not found")));
+        _tracker.Setup(t => t.GetItem(Run, It.IsAny<CancellationToken>())).ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("not found")));
 
         var result = await RunTrackingReader.Read(_tracker.Object, Run, TestContext.Current.CancellationToken);
 
@@ -234,7 +234,7 @@ public sealed class RunTrackingReaderTests
 
         var result = await RunTrackingReader.Read(_tracker.Object, Run, TestContext.Current.CancellationToken);
 
-        var components = result.Value.ShouldNotBeNull().Stages.ShouldHaveSingleItem().Components;
+        var components = result.ShouldHaveSucceeded().ShouldNotBeNull().Stages.ShouldHaveSingleItem().Components;
         var destination = components.Single(component => component.Name == "dst");
         destination.RowsCommitted.ShouldBe(200L);
         destination.TargetEmptied.ShouldBe(true);
@@ -255,7 +255,7 @@ public sealed class RunTrackingReaderTests
 
         var result = await RunTrackingReader.Read(_tracker.Object, Run, TestContext.Current.CancellationToken);
 
-        var component = result.Value.ShouldNotBeNull().Stages.ShouldHaveSingleItem().Components.ShouldHaveSingleItem();
+        var component = result.ShouldHaveSucceeded().ShouldNotBeNull().Stages.ShouldHaveSingleItem().Components.ShouldHaveSingleItem();
         component.Name.ShouldBe("dst");
         component.RowsCommitted.ShouldBe(40L);
         component.TargetEmptied.ShouldBe(false);

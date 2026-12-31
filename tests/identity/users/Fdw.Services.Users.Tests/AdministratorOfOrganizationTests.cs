@@ -33,19 +33,19 @@ public sealed class AdministratorOfOrganizationTests
     public AdministratorOfOrganizationTests()
     {
         _users.Setup(u => u.Get(Administrator, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IUserImplementationConfiguration>.Success(Mock.Of<IUserImplementationConfiguration>()));
-        _access.Setup(t => t.ValidateTenantAccess(Tenant, Administrator.ToString(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<bool>.Success(true));
+            .ReturnsAsync(Result<IUserImplementationConfiguration>.Succeeded(Mock.Of<IUserImplementationConfiguration>()));
+        _access.Setup(t => t.ValidateTenantAccess(Tenant, Administrator.ToString(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<bool>.Succeeded(true));
         Template(Tenant);
         _bootstrap.Setup(b => b.CopyRoles(Tenant, Finance, Legal, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<OrganizationRoleView>>.Success([new OrganizationRoleView("Administrator", null, true, ["organizations:write"])]));
+            .ReturnsAsync(Result<IReadOnlyList<OrganizationRoleView>>.Succeeded([new OrganizationRoleView("Administrator", null, true, ["organizations:write"])]));
         _bootstrap.Setup(b => b.GiveRole(Tenant, Legal, Administrator, "Administrator", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<OrganizationMemberChange>.Success(new OrganizationMemberChange(null, "Administrator")));
-        _bootstrap.Setup(b => b.Clear(Tenant, Legal, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result<OrganizationMemberChange>.Succeeded(new OrganizationMemberChange(null, "Administrator")));
+        _bootstrap.Setup(b => b.Clear(Tenant, Legal, It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
     }
 
     private void Template(Guid tenant)
         => _organizations.Setup(p => p.Get(Finance, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(Mock.Of<IOrganizationImplementationConfiguration>(o => o.Id == Finance && o.TenantId == tenant)));
+            .ReturnsAsync(Result<IOrganizationImplementationConfiguration>.Succeeded(Mock.Of<IOrganizationImplementationConfiguration>(o => o.Id == Finance && o.TenantId == tenant)));
 
     private AdministratorOfOrganization Part => new(_organizations.Object, _bootstrap.Object, _users.Object, _access.Object);
 
@@ -77,7 +77,7 @@ public sealed class AdministratorOfOrganizationTests
     [Fact]
     public async Task APersonWithNoAccountIsRefused()
     {
-        _users.Setup(u => u.Get(Administrator, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IUserImplementationConfiguration>.Success(null!));
+        _users.Setup(u => u.Get(Administrator, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IUserImplementationConfiguration>.NoValue());
 
         (await Part.Check(NewLegal(), Token)).CurrentMessage.ShouldNotBeNull().ShouldContain("has no account");
     }
@@ -86,7 +86,7 @@ public sealed class AdministratorOfOrganizationTests
     public async Task AnAccountWhoseReadFailsKeepsTheReadsOwnFailure()
     {
         _users.Setup(u => u.Get(Administrator, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IUserImplementationConfiguration>.Failure(new GenericMessage("the store is down")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the store is down")));
 
         (await Part.Check(NewLegal(), Token)).CurrentMessage.ShouldBe("the store is down");
     }
@@ -94,16 +94,16 @@ public sealed class AdministratorOfOrganizationTests
     [Fact]
     public async Task APersonWhoMayNotActInTheTenantIsRefused()
     {
-        _access.Setup(t => t.ValidateTenantAccess(Tenant, Administrator.ToString(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<bool>.Success(false));
+        _access.Setup(t => t.ValidateTenantAccess(Tenant, Administrator.ToString(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<bool>.Succeeded(false));
 
         (await Part.Check(NewLegal(), Token)).CurrentMessage.ShouldNotBeNull().ShouldContain("is not a member of tenant");
     }
 
     [Fact]
-    public async Task AMembershipThatCannotBeReadKeepsItsOwnFailure()
+    public async Task AMembershipThatCannotBeReadKeepsTheReadsOwnFailure()
     {
         _access.Setup(t => t.ValidateTenantAccess(Tenant, Administrator.ToString(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<bool>.Failure(new GenericMessage("the store is down")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the store is down")));
 
         (await Part.Check(NewLegal(), Token)).CurrentMessage.ShouldBe("the store is down");
     }
@@ -111,7 +111,7 @@ public sealed class AdministratorOfOrganizationTests
     [Fact]
     public async Task AnOrganizationToCopyThatDoesNotExistIsRefused()
     {
-        _organizations.Setup(p => p.Get(Finance, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(null!));
+        _organizations.Setup(p => p.Get(Finance, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IOrganizationImplementationConfiguration>.NoValue());
 
         (await Part.Check(NewLegal(), Token)).CurrentMessage.ShouldNotBeNull().ShouldContain("does not exist");
     }
@@ -120,7 +120,7 @@ public sealed class AdministratorOfOrganizationTests
     public async Task AnOrganizationToCopyThatCannotBeReadKeepsItsOwnReason()
     {
         _organizations.Setup(p => p.Get(Finance, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Failure(new GenericMessage("the store is down")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the store is down")));
 
         (await Part.Check(NewLegal(), Token)).CurrentMessage.ShouldBe("the store is down");
     }
@@ -137,7 +137,7 @@ public sealed class AdministratorOfOrganizationTests
     public async Task RolesThatCannotBeCopiedGiveNobodyARole()
     {
         _bootstrap.Setup(b => b.CopyRoles(Tenant, Finance, Legal, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<OrganizationRoleView>>.Failure(new GenericMessage("not copied")));
+            .ReturnsAsync(Failure.From(new GenericMessage("not copied")));
 
         (await Part.Make(NewLegal(), Legal, Token)).CurrentMessage.ShouldBe("not copied");
         _bootstrap.Verify(b => b.GiveRole(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);

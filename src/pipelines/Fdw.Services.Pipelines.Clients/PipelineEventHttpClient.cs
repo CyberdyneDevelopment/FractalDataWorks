@@ -20,14 +20,18 @@ public class PipelineEventHttpClient : ApiClientBase, IPipelineEventClient, IPip
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<PipelineEventResponse>> Relay(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<PipelineEventResponse>> Relay(
         PipelineEventRequest request, CancellationToken cancellationToken = default)
     {
         return Post<PipelineEventRequest, PipelineEventResponse>("pipelines/events", request, cancellationToken);
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<PipelineEventBatchResponse>> RelayBatch(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<PipelineEventBatchResponse>> RelayBatch(
         PipelineEventBatchRequest request, CancellationToken cancellationToken = default)
     {
         return Post<PipelineEventBatchRequest, PipelineEventBatchResponse>("pipelines/events/batch", request, cancellationToken);

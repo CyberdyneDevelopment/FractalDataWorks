@@ -74,10 +74,10 @@ public sealed class MsSqlDdlGeneratorGenerateCommandsTests
 
         var result = _sut.GenerateCommands(schema.Object, Options);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Count.ShouldBeGreaterThanOrEqualTo(1);
-        result.Value[0].ShouldBeOfType<CreateTableCommand>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Count.ShouldBeGreaterThanOrEqualTo(1);
+        resultValue[0].ShouldBeOfType<CreateTableCommand>();
     }
 
     [Fact]
@@ -111,9 +111,9 @@ public sealed class MsSqlDdlGeneratorGenerateCommandsTests
 
         var result = _sut.GenerateCommands(schema.Object, options);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        var createTable = result.Value[0].ShouldBeOfType<CreateTableCommand>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        var createTable = resultValue[0].ShouldBeOfType<CreateTableCommand>();
         createTable.SchemaName.ShouldBe("cfg");
     }
 
@@ -130,9 +130,9 @@ public sealed class MsSqlDdlGeneratorGenerateCommandsTests
 
         var result = _sut.GenerateCommands(schema.Object, Options);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        var createTable = result.Value[0].ShouldBeOfType<CreateTableCommand>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        var createTable = resultValue[0].ShouldBeOfType<CreateTableCommand>();
         createTable.TableName.ShouldBe("Connection");
     }
 
@@ -153,9 +153,9 @@ public sealed class MsSqlDdlGeneratorGenerateCommandsTests
 
         var result = _sut.GenerateCommands(schema.Object, Options);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        var createTable = result.Value[0].ShouldBeOfType<CreateTableCommand>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        var createTable = resultValue[0].ShouldBeOfType<CreateTableCommand>();
         createTable.PrimaryKeyName.ShouldBe("PK_TestTable");
         createTable.PrimaryKeyColumns.ShouldNotBeNull();
         createTable.PrimaryKeyColumns.ShouldContain("Id");
@@ -180,9 +180,9 @@ public sealed class MsSqlDdlGeneratorGenerateCommandsTests
 
         var result = _sut.GenerateCommands(schema.Object, Options);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        var createTable = result.Value[0].ShouldBeOfType<CreateTableCommand>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        var createTable = resultValue[0].ShouldBeOfType<CreateTableCommand>();
         createTable.PrimaryKeyColumns.ShouldNotBeNull();
         createTable.PrimaryKeyColumns.ShouldContain("RowId");
     }
@@ -212,9 +212,9 @@ public sealed class MsSqlDdlGeneratorGenerateCommandsTests
 
         var result = _sut.GenerateCommands(schema.Object, Options);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        var createTable = result.Value[0].ShouldBeOfType<CreateTableCommand>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        var createTable = resultValue[0].ShouldBeOfType<CreateTableCommand>();
         createTable.PrimaryKeyColumns.ShouldNotBeNull();
         createTable.PrimaryKeyColumns.ShouldContain("FirstName");
         createTable.PrimaryKeyColumns.ShouldContain("LastName");
@@ -242,9 +242,9 @@ public sealed class MsSqlDdlGeneratorGenerateCommandsTests
 
         var result = _sut.GenerateCommands(schema.Object, Options);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        var createTable = result.Value[0].ShouldBeOfType<CreateTableCommand>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        var createTable = resultValue[0].ShouldBeOfType<CreateTableCommand>();
         createTable.PrimaryKeyColumns.ShouldNotBeNull();
         createTable.PrimaryKeyColumns.ShouldContain("Id");
         createTable.PrimaryKeyColumns.ShouldNotContain("Name");
@@ -264,9 +264,9 @@ public sealed class MsSqlDdlGeneratorGenerateCommandsTests
 
         var result = _sut.GenerateCommands(schema.Object, Options);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        var createTable = result.Value[0].ShouldBeOfType<CreateTableCommand>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        var createTable = resultValue[0].ShouldBeOfType<CreateTableCommand>();
         createTable.PrimaryKeyColumns.ShouldBeNull();
     }
 
@@ -287,9 +287,9 @@ public sealed class MsSqlDdlGeneratorGenerateCommandsTests
 
         var result = _sut.GenerateCommands(schema.Object, Options);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        var createTable = result.Value[0].ShouldBeOfType<CreateTableCommand>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        var createTable = resultValue[0].ShouldBeOfType<CreateTableCommand>();
         createTable.Columns.ShouldContain(c => string.Equals(c.Name, "ConnectionName", StringComparison.Ordinal));
     }
 
@@ -311,9 +311,9 @@ public sealed class MsSqlDdlGeneratorGenerateCommandsTests
 
         var result = _sut.GenerateCommands(schema.Object, Options);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        var createTable = result.Value[0].ShouldBeOfType<CreateTableCommand>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        var createTable = resultValue[0].ShouldBeOfType<CreateTableCommand>();
 
         var idCol = createTable.Columns.First(c => string.Equals(c.Name, "Id", StringComparison.Ordinal));
         idCol.IsNullable.ShouldBeFalse();
@@ -336,9 +336,9 @@ public sealed class MsSqlDdlGeneratorGenerateCommandsTests
 
         var result = _sut.GenerateCommands(schema.Object, Options);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        var createTable = result.Value[0].ShouldBeOfType<CreateTableCommand>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        var createTable = resultValue[0].ShouldBeOfType<CreateTableCommand>();
         var rowIdCol = createTable.Columns.First(c => string.Equals(c.Name, "RowId", StringComparison.Ordinal));
     }
 
@@ -357,9 +357,9 @@ public sealed class MsSqlDdlGeneratorGenerateCommandsTests
 
         var result = _sut.GenerateCommands(schema.Object, Options);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        var createTable = result.Value[0].ShouldBeOfType<CreateTableCommand>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        var createTable = resultValue[0].ShouldBeOfType<CreateTableCommand>();
         var codeCol = createTable.Columns.First(c => string.Equals(c.Name, "Code", StringComparison.Ordinal));
     }
 
@@ -377,9 +377,9 @@ public sealed class MsSqlDdlGeneratorGenerateCommandsTests
 
         var result = _sut.GenerateCommands(schema.Object, Options);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        var createTable = result.Value[0].ShouldBeOfType<CreateTableCommand>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        var createTable = resultValue[0].ShouldBeOfType<CreateTableCommand>();
         var nameCol = createTable.Columns.First(c => string.Equals(c.Name, "Name", StringComparison.Ordinal));
     }
 
@@ -398,9 +398,9 @@ public sealed class MsSqlDdlGeneratorGenerateCommandsTests
 
         var result = _sut.GenerateCommands(schema.Object, Options);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        var createTable = result.Value[0].ShouldBeOfType<CreateTableCommand>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        var createTable = resultValue[0].ShouldBeOfType<CreateTableCommand>();
         var nameCol = createTable.Columns.First(c => string.Equals(c.Name, "Name", StringComparison.Ordinal));
     }
 
@@ -419,9 +419,9 @@ public sealed class MsSqlDdlGeneratorGenerateCommandsTests
 
         var result = _sut.GenerateCommands(schema.Object, Options);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        var createTable = result.Value[0].ShouldBeOfType<CreateTableCommand>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        var createTable = resultValue[0].ShouldBeOfType<CreateTableCommand>();
         var rowIdCol = createTable.Columns.First(c => string.Equals(c.Name, "RowId", StringComparison.Ordinal));
         rowIdCol.DefaultValue.ShouldBe("NEWSEQUENTIALID()");
     }
@@ -440,9 +440,9 @@ public sealed class MsSqlDdlGeneratorGenerateCommandsTests
 
         var result = _sut.GenerateCommands(schema.Object, Options);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        var createTable = result.Value[0].ShouldBeOfType<CreateTableCommand>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        var createTable = resultValue[0].ShouldBeOfType<CreateTableCommand>();
         var col = createTable.Columns.First(c => string.Equals(c.Name, "Col1", StringComparison.Ordinal));
         col.DefaultValue.ShouldBeNull();
     }
@@ -459,9 +459,9 @@ public sealed class MsSqlDdlGeneratorGenerateCommandsTests
 
         var result = _sut.GenerateCommands(schema.Object, Options);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        var createTable = result.Value[0].ShouldBeOfType<CreateTableCommand>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        var createTable = resultValue[0].ShouldBeOfType<CreateTableCommand>();
         var col = createTable.Columns.First(c => string.Equals(c.Name, "Col1", StringComparison.Ordinal));
         col.DefaultValue.ShouldBeNull();
     }
@@ -492,10 +492,10 @@ public sealed class MsSqlDdlGeneratorGenerateCommandsTests
 
         var result = _sut.GenerateCommands(schema.Object, options);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Count.ShouldBe(2); // CreateTable + CreateIndex
-        result.Value[1].ShouldBeOfType<CreateIndexCommand>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Count.ShouldBe(2); // CreateTable + CreateIndex
+        resultValue[1].ShouldBeOfType<CreateIndexCommand>();
     }
 
     [Fact]
@@ -520,9 +520,9 @@ public sealed class MsSqlDdlGeneratorGenerateCommandsTests
 
         var result = _sut.GenerateCommands(schema.Object, options);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Count.ShouldBe(1); // Only CreateTable
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Count.ShouldBe(1); // Only CreateTable
     }
 
     [Fact]
@@ -540,9 +540,9 @@ public sealed class MsSqlDdlGeneratorGenerateCommandsTests
 
         var result = _sut.GenerateCommands(schema.Object, options);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Count.ShouldBe(1); // Only CreateTable
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Count.ShouldBe(1); // Only CreateTable
     }
 
     [Fact]
@@ -567,9 +567,9 @@ public sealed class MsSqlDdlGeneratorGenerateCommandsTests
 
         var result = _sut.GenerateCommands(schema.Object, Options);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        var indexCmd = result.Value[1].ShouldBeOfType<CreateIndexCommand>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        var indexCmd = resultValue[1].ShouldBeOfType<CreateIndexCommand>();
         indexCmd.Definition.IsUnique.ShouldBeTrue();
         indexCmd.Definition.IsClustered.ShouldBeTrue();
         indexCmd.Definition.IncludeColumns.ShouldNotBeNull();
@@ -598,9 +598,9 @@ public sealed class MsSqlDdlGeneratorGenerateCommandsTests
 
         var result = _sut.GenerateCommands(schema.Object, options);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        var indexCmd = result.Value[1].ShouldBeOfType<CreateIndexCommand>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        var indexCmd = resultValue[1].ShouldBeOfType<CreateIndexCommand>();
         indexCmd.SchemaName.ShouldBe("etl");
         indexCmd.TableName.ShouldBe("TestTable");
     }
@@ -631,9 +631,9 @@ public sealed class MsSqlDdlGeneratorGenerateCommandsTests
 
         var result = _sut.GenerateCommands(schema.Object, Options);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Count.ShouldBe(3); // CreateTable + 2 CreateIndex
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Count.ShouldBe(3); // CreateTable + 2 CreateIndex
     }
 
     // --- Multiple Properties ---
@@ -673,9 +673,9 @@ public sealed class MsSqlDdlGeneratorGenerateCommandsTests
 
         var result = _sut.GenerateCommands(schema.Object, Options);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        var createTable = result.Value[0].ShouldBeOfType<CreateTableCommand>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        var createTable = resultValue[0].ShouldBeOfType<CreateTableCommand>();
         createTable.Columns.Count.ShouldBe(4);
         createTable.PrimaryKeyColumns.ShouldNotBeNull();
         createTable.PrimaryKeyColumns.ShouldContain("Id");
@@ -728,15 +728,15 @@ public sealed class MsSqlDdlGeneratorGenerateCommandsTests
         var options = new DdlGenerationOptions { SchemaName = "cfg", IfNotExists = true, IncludeIndexes = true, IncludeForeignKeys = true, IncludeDropStatements = false };
 
         var commandsResult = _sut.GenerateCommands(schema.Object, options);
-        commandsResult.IsSuccess.ShouldBeTrue();
-        commandsResult.Value.ShouldNotBeNull();
+        commandsResult.HasSucceeded(out var commands).ShouldBeTrue();
+        commands.ShouldNotBeNull();
 
-        var scriptResult = _sut.GenerateScript(commandsResult.Value);
-        scriptResult.IsSuccess.ShouldBeTrue();
-        scriptResult.Value.ShouldNotBeNull();
-        scriptResult.Value.ShouldContain("CREATE TABLE [cfg].[TestTable]");
-        scriptResult.Value.ShouldContain("PRIMARY KEY ([Id])");
-        scriptResult.Value.ShouldContain("GO");
+        var scriptResult = _sut.GenerateScript(commands);
+        scriptResult.HasSucceeded(out var script).ShouldBeTrue();
+        script.ShouldNotBeNull();
+        script.ShouldContain("CREATE TABLE [cfg].[TestTable]");
+        script.ShouldContain("PRIMARY KEY ([Id])");
+        script.ShouldContain("GO");
     }
 
     [Fact]
@@ -769,13 +769,13 @@ public sealed class MsSqlDdlGeneratorGenerateCommandsTests
         var options = new DdlGenerationOptions { SchemaName = "dbo", IncludeIndexes = true, IfNotExists = true, IncludeForeignKeys = true, IncludeDropStatements = false };
 
         var commandsResult = _sut.GenerateCommands(schema.Object, options);
-        commandsResult.IsSuccess.ShouldBeTrue();
-        commandsResult.Value.ShouldNotBeNull();
+        commandsResult.HasSucceeded(out var commands).ShouldBeTrue();
+        commands.ShouldNotBeNull();
 
-        var scriptResult = _sut.GenerateScript(commandsResult.Value);
-        scriptResult.IsSuccess.ShouldBeTrue();
-        scriptResult.Value.ShouldNotBeNull();
-        scriptResult.Value.ShouldContain("CREATE TABLE [dbo].[TestTable]");
-        scriptResult.Value.ShouldContain("CREATE NONCLUSTERED INDEX [IX_TestTable_Name] ON [dbo].[TestTable] ([Name])");
+        var scriptResult = _sut.GenerateScript(commands);
+        scriptResult.HasSucceeded(out var script).ShouldBeTrue();
+        script.ShouldNotBeNull();
+        script.ShouldContain("CREATE TABLE [dbo].[TestTable]");
+        script.ShouldContain("CREATE NONCLUSTERED INDEX [IX_TestTable_Name] ON [dbo].[TestTable] ([Name])");
     }
 }

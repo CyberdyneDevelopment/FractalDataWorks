@@ -41,8 +41,8 @@ public class GetDataSetLineageDownstreamConsumersTests
         ICalculationConfigurationProvider calculations, ILogger<GetDataSetLineageEndpointBase> logger)
         : GetDataSetLineageEndpointBase(dataSets, provider, calculations, logger)
     {
-        public Task<IReadOnlyList<LineageConsumerResponse>> InvokeBuildDownstreamConsumers(string dataSetName, CancellationToken ct) =>
-            BuildDownstreamConsumers(dataSetName, ct);
+        public async Task<IReadOnlyList<LineageConsumerResponse>> InvokeBuildDownstreamConsumers(string dataSetName, CancellationToken ct) =>
+            (await BuildDownstreamConsumers(dataSetName, ct)).ShouldHaveSucceeded();
     }
 
     private static GraphPipelineConfiguration ComposedPipeline(string name, string? reads, string? writes)
@@ -75,43 +75,41 @@ public class GetDataSetLineageDownstreamConsumersTests
         gateway
             .Setup(g => g.Execute<IEnumerable<PipelineDomainConfiguration>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<PipelineDomainConfiguration>>.Success(pipelines
+            .ReturnsAsync(Result<IEnumerable<PipelineDomainConfiguration>>.Succeeded(pipelines
                 .Select(p => new PipelineDomainConfiguration { Id = p.Id, Name = p.Name, Domain = "Pipeline", Implementation = "Graph" })
                 .ToList()));
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways
             .Setup(g => g.Get(It.IsAny<string>()))
-            .Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+            .Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
 
         var implementations = new Mock<IImplementationConfigurationProvider<IPipelineImplementationConfiguration>>();
         foreach (var pipeline in pipelines)
         {
             implementations
                 .Setup(i => i.Get(pipeline.Id, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(pipeline));
+                .ReturnsAsync(Result<IPipelineImplementationConfiguration>.Succeeded(pipeline));
 
             // A list read composes each member through the level-limited read (FDW-951).
             implementations
                 .Setup(i => i.Get(pipeline.Id, It.IsAny<int>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(pipeline));
+                .ReturnsAsync(Result<IPipelineImplementationConfiguration>.Succeeded(pipeline));
         }
 
         // A list read composes the members of a page as a set (FDW-3906).
         implementations
             .Setup(i => i.GetSet(It.IsAny<IEnumerable<Guid>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<Guid> ids, int _, CancellationToken _) =>
-                GenericResult<IReadOnlyDictionary<Guid, IPipelineImplementationConfiguration>>.Success(
-                    pipelines.Where(p => ids.Contains(p.Id)).ToDictionary(p => p.Id, p => (IPipelineImplementationConfiguration)p)));
+                Result<IReadOnlyDictionary<Guid, IPipelineImplementationConfiguration>>.Succeeded(pipelines.Where(p => ids.Contains(p.Id)).ToDictionary(p => p.Id, p => (IPipelineImplementationConfiguration)p)));
 
         var provider = new PipelineServiceConfigurationProvider(
             NullLogger<PipelineServiceConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "pipe", "Pipeline", new Fdw.Services.Configuration.UnavailablePlacement(),
-            PipelineDescriptionDoubles.Writer(), PipelineDescriptionDoubles.Reader(), new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object, [], new Fdw.Services.Configuration.UnavailableAppLinks());
+            PipelineDescriptionDoubles.Writer(), PipelineDescriptionDoubles.Reader(), new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object, [], new Fdw.Services.Configuration.UnavailableAppLinks(), new Mock<Fdw.Services.Pipelines.IPipelineChangeRight>(MockBehavior.Strict).Object, Mock.Of<Fdw.Services.Configuration.IRunContentSaveGate>(gate => gate.Admits(It.IsAny<Fdw.Services.Configuration.RunContentChange>(), It.IsAny<System.Threading.CancellationToken>()) == System.Threading.Tasks.Task.FromResult(Fdw.Results.Result.Succeeded())));
         provider.Register("Graph", implementations.Object);
 
         // A data set read fills its descriptions from the descriptions table (FDW-6208); this store holds none.
         var descriptions = new Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(MockBehavior.Strict);
-        var none = GenericResult<IReadOnlyDictionary<Guid, Fdw.Services.Descriptions.Abstractions.DescriptionEntry>>.Success(
-            new Dictionary<Guid, Fdw.Services.Descriptions.Abstractions.DescriptionEntry>());
+        var none = Result<IReadOnlyDictionary<Guid, Services.Descriptions.Abstractions.DescriptionEntry>>.Succeeded(new Dictionary<Guid, Fdw.Services.Descriptions.Abstractions.DescriptionEntry>());
         descriptions.Setup(d => d.ReadMany(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(none);
         descriptions.Setup(d => d.ReadOwnedBy(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(none);
 
@@ -126,7 +124,7 @@ public class GetDataSetLineageDownstreamConsumersTests
         var calculations = new Mock<ICalculationConfigurationProvider>();
         calculations
             .Setup(c => c.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<ICalculationEntityImplementationConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<ICalculationEntityImplementationConfiguration>>.Succeeded([]));
 
         return new TestableEndpoint(
             dataSets, provider, calculations.Object, NullLogger<GetDataSetLineageEndpointBase>.Instance);

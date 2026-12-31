@@ -40,23 +40,25 @@ public sealed class PipelineJobDispatchConfigurationProvider
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IPipelineJobDispatchImplementationConfiguration>> GetCurrent(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IPipelineJobDispatchImplementationConfiguration>> GetCurrent(CancellationToken cancellationToken = default)
     {
         var rows = await Get(cancellationToken).ConfigureAwait(false);
         // A read that failed keeps its own code; only a read that answered with nothing is reported here.
-        if (rows.IsFailure)
+        if (!rows.HasSucceeded(out var rowsValue))
         {
-            return rows.ToNewResult<IPipelineJobDispatchImplementationConfiguration>();
+            return rows.PassUp<IPipelineJobDispatchImplementationConfiguration>();
         }
 
-        if (rows.Value is not { } read)
+        if (rowsValue is not { } read)
         {
-            return GenericResult<IPipelineJobDispatchImplementationConfiguration>.Failure(
-                PipelineJobClientLog.DispatchUnreadable(_logger, rows.NoValueReason().Message));
+            return Failure.From(
+                PipelineJobClientLog<PipelineJobDispatchConfigurationProvider>.DispatchUnreadable(_logger, rows.NoValueReason().Message));
         }
 
         return read.Count == 1
-            ? GenericResult<IPipelineJobDispatchImplementationConfiguration>.Success(read[0])
-            : GenericResult<IPipelineJobDispatchImplementationConfiguration>.Failure(PipelineJobClientLog.DispatchRowCount(_logger, read.Count));
+            ? Result<IPipelineJobDispatchImplementationConfiguration>.Succeeded(read[0])
+            : Failure.From(PipelineJobClientLog<PipelineJobDispatchConfigurationProvider>.DispatchRowCount(_logger, read.Count));
     }
 }

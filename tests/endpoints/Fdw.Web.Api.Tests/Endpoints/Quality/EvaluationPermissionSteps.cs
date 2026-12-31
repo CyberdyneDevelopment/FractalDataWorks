@@ -27,7 +27,7 @@ namespace Fdw.Web.Api.Tests.Endpoints.Quality;
 internal sealed class EvaluationPermissionSteps
 {
     private readonly DefaultHttpContext _context = new();
-    private IGenericResult? _answer;
+    private Result? _answer;
 
     [Given("a caller who holds {string}")]
     public void ACallerWhoHolds(string held)
@@ -52,12 +52,12 @@ internal sealed class EvaluationPermissionSteps
 
     [Then("the call is admitted: {word}")]
     public void TheCallIsAdmitted(string admitted) =>
-        Assert.Equal(bool.Parse(admitted), Assert.IsAssignableFrom<IGenericResult>(_answer).IsSuccess);
+        Assert.Equal(bool.Parse(admitted), Assert.IsAssignableFrom<Result>(_answer).IsSuccess);
 
     [Then("the refusal states the permission {string} and is answered {int}")]
     public void TheRefusalStates(string permission, int status)
     {
-        var refused = Assert.IsAssignableFrom<IGenericResult>(_answer);
+        var refused = Assert.IsAssignableFrom<Result>(_answer);
         Assert.True(refused.IsFailure);
         var (answered, problem) = ResultHttpStatusMapper.Map(refused, _context);
         Assert.Equal(status, answered);
@@ -67,7 +67,7 @@ internal sealed class EvaluationPermissionSteps
     [Then("of the types {string} the caller reads {string}")]
     public async Task TheCallerReads(string types, string read)
     {
-        var held = await EvaluationAccess.TypesHeld(_context, Types(types), EvaluationPermissions.Read, NullLogger.Instance);
+        var held = await EvaluationAccess.TypesHeld(_context, Types(types), EvaluationPermissions.Read, NullLogger<EvaluationPermissionSteps>.Instance);
         Assert.Equal(read.Split(", ").Order(StringComparer.Ordinal), held.Order(StringComparer.Ordinal));
     }
 
@@ -87,7 +87,7 @@ internal sealed class EvaluationPermissionSteps
     [Then("the delete policy over the types {string} is {string}")]
     public static void TheDeletePolicy(string types, string policy) => Assert.Equal(policy, EvaluationPermissions.AnyOf(Types(types), EvaluationPermissions.Delete));
 
-    private async Task Asks(string type, string setting) => _answer = await EvaluationAccess.Require(_context, type, setting, NullLogger.Instance);
+    private async Task Asks(string type, string setting) => _answer = await EvaluationAccess.Require(_context, type, setting, NullLogger<EvaluationPermissionSteps>.Instance);
 
     private static IEvaluationType Type(string name) => Assert.IsAssignableFrom<IEvaluationType>(EvaluationTypes.ByName(name));
 
@@ -95,8 +95,8 @@ internal sealed class EvaluationPermissionSteps
 
     private static string Stated(IEvaluationType type, string setting)
     {
-        var stated = EvaluationPermissions.Of(type, setting, NullLogger.Instance);
+        var stated = EvaluationPermissions.Of(type, setting, NullLogger<EvaluationPermissionSteps>.Instance);
         Assert.True(stated.IsSuccess, stated.CurrentMessage);
-        return Assert.IsType<string>(stated.Value);
+        return stated.ShouldHaveSucceeded();
     }
 }

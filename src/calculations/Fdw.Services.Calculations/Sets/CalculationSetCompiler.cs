@@ -33,14 +33,16 @@ public sealed class CalculationSetCompiler
     /// <param name="limits">The limits on results, pieces and levels of any one formula.</param>
     /// <param name="setLimits">The limits on rows.</param>
     /// <returns>The compiled set, or the first coded refusal.</returns>
-    public IGenericResult<ICompiledCalculationSet> Compile(CalculationSetDefinition definition, CalculationLimits limits, SetLimits setLimits)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<ICompiledCalculationSet> Compile(CalculationSetDefinition definition, CalculationLimits limits, SetLimits setLimits)
     {
-        CalculationSetLog.CompileStarted(_logger, definition.Name, definition.Outputs.Count);
+        CalculationSetLog<CalculationSetCompiler>.CompileStarted(_logger, definition.Name, definition.Outputs.Count);
         var shape = CalculationSetChecker.Check(definition, _logger);
-        if (shape.IsFailure)
+        if (!shape.IsSuccess)
         {
-            CalculationSetLog.CompileRefused(_logger, definition.Name, shape.Code?.Name);
-            return shape.ToNewResult<ICompiledCalculationSet>();
+            CalculationSetLog<CalculationSetCompiler>.CompileRefused(_logger, definition.Name, shape.Code?.Name);
+            return shape.PassUp<ICompiledCalculationSet>();
         }
 
         var outputs = new List<CompiledOutput>(definition.Outputs.Count);
@@ -48,44 +50,48 @@ public sealed class CalculationSetCompiler
         foreach (var output in definition.Outputs)
         {
             var compiled = CompileOutput(definition, output, limits);
-            if (compiled.IsFailure)
+            if (!compiled.HasSucceeded(out var compiledValue))
             {
-                CalculationSetLog.CompileRefused(_logger, definition.Name, compiled.Code?.Name);
-                return compiled.ToNewResult<ICompiledCalculationSet>();
+                CalculationSetLog<CalculationSetCompiler>.CompileRefused(_logger, definition.Name, compiled.Code?.Name);
+                return compiled.PassUp<ICompiledCalculationSet>();
             }
 
-            outputs.Add(compiled.Value!);
+            outputs.Add(compiledValue!);
             formulaCount += output.Rows.Formulas.Count + output.Columns.Count(column => column.Formula is not null);
         }
 
-        CalculationSetLog.CompileCompleted(_logger, definition.Name, outputs.Count, formulaCount);
-        return GenericResult<ICompiledCalculationSet>.Success(new CompiledCalculationSet(definition.Name, outputs, setLimits, _logger));
+        CalculationSetLog<CalculationSetCompiler>.CompileCompleted(_logger, definition.Name, outputs.Count, formulaCount);
+        return Result<ICompiledCalculationSet>.Succeeded(new CompiledCalculationSet(definition.Name, outputs, setLimits, _logger));
     }
 
-    private IGenericResult<CompiledOutput> CompileOutput(CalculationSetDefinition definition, TableOutputDefinition output, CalculationLimits limits)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<CompiledOutput> CompileOutput(CalculationSetDefinition definition, TableOutputDefinition output, CalculationLimits limits)
     {
         var sources = new List<ICompiledCalculation>(output.Rows.Formulas.Count);
         foreach (var formula in output.Rows.Formulas)
         {
             var compiled = _formulas.Compile(formula, limits);
-            if (compiled.IsFailure)
+            if (!compiled.HasSucceeded(out var compiledValue))
             {
-                return compiled.ToNewResult<CompiledOutput>();
+                return compiled.PassUp<CompiledOutput>();
             }
 
-            sources.Add(compiled.Value!);
+            sources.Add(compiledValue!);
         }
 
         var columns = CompileColumns(output, limits);
-        if (columns.IsFailure)
+        if (!columns.HasSucceeded(out var columnsValue))
         {
-            return columns.ToNewResult<CompiledOutput>();
+            return columns.PassUp<CompiledOutput>();
         }
 
-        return GenericResult<CompiledOutput>.Success(new CompiledOutput(output, sources, columns.Value, Needed(definition, output)));
+        return Result<CompiledOutput>.Succeeded(new CompiledOutput(output, sources, columnsValue, Needed(definition, output)));
     }
 
-    private IGenericResult<ICompiledCalculation?> CompileColumns(TableOutputDefinition output, CalculationLimits limits)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<ICompiledCalculation?> CompileColumns(TableOutputDefinition output, CalculationLimits limits)
     {
         var results = output.Columns
             .Where(column => column.Formula is not null)
@@ -93,13 +99,13 @@ public sealed class CalculationSetCompiler
             .ToList();
         if (results.Count == 0)
         {
-            return GenericResult<ICompiledCalculation?>.Success(null);
+            return Result<ICompiledCalculation?>.NoValue();
         }
 
         var compiled = _formulas.Compile(new CalculationArrayDefinition(output.Name, results), limits);
-        return compiled.IsFailure
-            ? compiled.ToNewResult<ICompiledCalculation?>()
-            : GenericResult<ICompiledCalculation?>.Success(compiled.Value);
+        return !compiled.HasSucceeded(out var compiledValue)
+            ? compiled.PassUp<ICompiledCalculation?>()
+            : compiledValue is null ? Result<ICompiledCalculation?>.NoValue() : Result<ICompiledCalculation?>.Succeeded(compiledValue);
     }
 
     // Only the totals and lookups an output reads are worked out for it: a lookup that finds nothing must not stop an output that never uses it.

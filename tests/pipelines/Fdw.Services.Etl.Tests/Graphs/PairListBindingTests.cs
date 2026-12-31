@@ -86,12 +86,12 @@ public sealed class PairListBindingTests
 
         var applied = BoundSettings.Apply(stored, context);
 
-        applied.IsSuccess.ShouldBeTrue(applied.CurrentMessage);
-        var maps = applied.Value!.Fields.Where(field => field.SettingName == "mappings").OrderBy(field => field.Ordinal).ToList();
+        applied.HasSucceeded(out var appliedValue).ShouldBeTrue(applied.CurrentMessage);
+        var maps = appliedValue!.Fields.Where(field => field.SettingName == "mappings").OrderBy(field => field.Ordinal).ToList();
         maps.Select(field => (field.SourceField, field.TargetField)).ShouldBe([("Name", "BreweryName"), ("City", "Town")]);
         maps.ShouldAllBe(field => field.InputName == "input");
         maps.ShouldAllBe(field => field.ConstantType == null && field.ConstantText == null);
-        applied.Value.Fields.ShouldContain(field => field.SettingName == "other");
+        appliedValue.Fields.ShouldContain(field => field.SettingName == "other");
         stored.Fields.ShouldBeSameAs(storedFields);
         stored.Fields.ShouldHaveSingleItem().SettingName.ShouldBe("other");
     }

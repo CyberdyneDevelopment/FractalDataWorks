@@ -23,7 +23,7 @@ namespace Fdw.Services.Scheduling.Abstractions;
 /// </para>
 /// <para>
 /// The service follows the standard Fdw service patterns by inheriting from IFractalService and returning
-/// IGenericResult types for consistent error handling and result management across the framework.
+/// Result types for consistent error handling and result management across the framework.
 /// </para>
 /// <para>
 /// Every <c>scheduleId</c> of a stored schedule is its Id, as <see cref="ScheduleKeys"/> writes it (FDW-10876). A name is unique only within a tenant.
@@ -65,6 +65,8 @@ namespace Fdw.Services.Scheduling.Abstractions;
 /// }
 /// </code>
 /// </example>
+[ReturnsResultCodeRange(20000, 49999)]
+[ReturnsResultCodeRange(60000, 99999)]
 public interface IFrameworkSchedulingService : IServiceOption
 {
     /// <summary>
@@ -96,7 +98,7 @@ public interface IFrameworkSchedulingService : IServiceOption
     /// </para>
     /// </remarks>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="schedule"/> is null.</exception>
-    Task<IGenericResult> CreateSchedule(IGenericSchedule schedule, CancellationToken cancellationToken = default);
+    Task<Result> CreateSchedule(IGenericSchedule schedule, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Updates an existing schedule with new configuration.
@@ -116,7 +118,7 @@ public interface IFrameworkSchedulingService : IServiceOption
     /// </para>
     /// </remarks>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="schedule"/> is null.</exception>
-    Task<IGenericResult> UpdateSchedule(IGenericSchedule schedule, CancellationToken cancellationToken = default);
+    Task<Result> UpdateSchedule(IGenericSchedule schedule, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Deletes a schedule and removes it from the scheduling system.
@@ -136,7 +138,7 @@ public interface IFrameworkSchedulingService : IServiceOption
     /// </para>
     /// </remarks>
     /// <exception cref="ArgumentException">Thrown when <paramref name="scheduleId"/> is null or empty.</exception>
-    Task<IGenericResult> DeleteSchedule(string scheduleId, CancellationToken cancellationToken = default);
+    Task<Result> DeleteSchedule(string scheduleId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Pauses a schedule, preventing it from triggering new executions.
@@ -156,7 +158,7 @@ public interface IFrameworkSchedulingService : IServiceOption
     /// </para>
     /// </remarks>
     /// <exception cref="ArgumentException">Thrown when <paramref name="scheduleId"/> is null or empty.</exception>
-    Task<IGenericResult> PauseSchedule(string scheduleId, CancellationToken cancellationToken = default);
+    Task<Result> PauseSchedule(string scheduleId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Resumes a previously paused schedule, allowing it to trigger executions again.
@@ -174,7 +176,7 @@ public interface IFrameworkSchedulingService : IServiceOption
     /// </para>
     /// </remarks>
     /// <exception cref="ArgumentException">Thrown when <paramref name="scheduleId"/> is null or empty.</exception>
-    Task<IGenericResult> ResumeSchedule(string scheduleId, CancellationToken cancellationToken = default);
+    Task<Result> ResumeSchedule(string scheduleId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Triggers immediate execution of a scheduled process, bypassing normal schedule timing.
@@ -194,7 +196,7 @@ public interface IFrameworkSchedulingService : IServiceOption
     /// </para>
     /// </remarks>
     /// <exception cref="ArgumentException">Thrown when <paramref name="scheduleId"/> is null or empty.</exception>
-    Task<IGenericResult> TriggerSchedule(string scheduleId, CancellationToken cancellationToken = default);
+    Task<Result> TriggerSchedule(string scheduleId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Runs a schedule once for the fire times it missed while the scheduler was down (FDW-3788), when its missed-fire rule is FireOnce.
@@ -204,7 +206,7 @@ public interface IFrameworkSchedulingService : IServiceOption
     /// <param name="cancellationToken">Cancellation token to cancel the operation.</param>
     /// <returns>A task representing the result of the trigger operation.</returns>
     /// <remarks>The run goes through the same path as any other fire, is recorded with the trigger type Catchup, and states the time it was due as the time it was scheduled for.</remarks>
-    Task<IGenericResult> TriggerCatchup(string scheduleId, DateTimeOffset dueTime, CancellationToken cancellationToken = default);
+    Task<Result> TriggerCatchup(string scheduleId, DateTimeOffset dueTime, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Retrieves a specific schedule by its identifier.
@@ -224,7 +226,7 @@ public interface IFrameworkSchedulingService : IServiceOption
     /// </para>
     /// </remarks>
     /// <exception cref="ArgumentException">Thrown when <paramref name="scheduleId"/> is null or empty.</exception>
-    Task<IGenericResult<IGenericSchedule?>> GetSchedule(string scheduleId, CancellationToken cancellationToken = default);
+    Task<Result<IGenericSchedule?>> GetSchedule(string scheduleId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Retrieves all schedules currently managed by the scheduling system.
@@ -243,7 +245,7 @@ public interface IFrameworkSchedulingService : IServiceOption
     /// at the time of the query.
     /// </para>
     /// </remarks>
-    Task<IGenericResult<IReadOnlyCollection<IGenericSchedule>>> GetSchedules(bool includeInactive = true, CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyCollection<IGenericSchedule>>> GetSchedules(bool includeInactive = true, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Retrieves the execution history for a specific schedule.
@@ -266,7 +268,9 @@ public interface IFrameworkSchedulingService : IServiceOption
     /// </remarks>
     /// <exception cref="ArgumentException">Thrown when <paramref name="scheduleId"/> is null or empty.</exception>
     /// <exception cref="ArgumentException">Thrown when <paramref name="startDate"/> is greater than <paramref name="endDate"/>.</exception>
-    Task<IGenericResult<IReadOnlyCollection<IGenericScheduleExecutionHistory>>> GetScheduleHistory(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IReadOnlyCollection<IGenericScheduleExecutionHistory>>> GetScheduleHistory(
         string scheduleId,
         DateTime? startDate = null,
         DateTime? endDate = null,

@@ -12,18 +12,20 @@ namespace Fdw.Services.Pipelines.Endpoints;
 public static class GraphUpdateType
 {
     /// <summary>Chooses the type an update saves.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="requested">What the request states, or null when it leaves the type out.</param>
     /// <param name="stored">The stored pipeline's implementation.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The type to save as, or the coded refusal.</returns>
-    public static IGenericResult<string> Choose(string? requested, string stored, ILogger? logger = null)
+    [ReturnsResultCodes(20848)]
+    public static Result<string> Choose<TOwner>(string? requested, string stored, ILogger<TOwner>? logger = null)
     {
         // An absent type keeps the stored one: the same field of the stored record, which an update that omits a field keeps.
         if (string.IsNullOrWhiteSpace(requested))
-            return GenericResult<string>.Success(stored);
+            return Result<string>.Succeeded(stored);
 
         return string.Equals(requested, stored, StringComparison.Ordinal)
-            ? GenericResult<string>.Success(stored)
-            : GenericResult<string>.Failure(GraphImplementationLog.ImplementationChanged(logger ?? NullLogger.Instance, requested, stored));
+            ? Result<string>.Succeeded(stored)
+            : Failure.From(GraphImplementationLog<TOwner>.ImplementationChanged(logger ?? NullLogger<TOwner>.Instance, requested, stored));
     }
 }

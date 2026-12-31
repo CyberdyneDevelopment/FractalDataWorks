@@ -13,7 +13,7 @@ Yet most catch blocks treat all errors the same way:
 catch (SqlException ex)
 {
     _logger.LogError(ex, "SQL error occurred");
-    return GenericResult.Failure("Database operation failed");
+    return Failure.From(new GenericMessage("Database operation failed"));
 }
 ```
 
@@ -28,7 +28,7 @@ SqlException (error 229)
     --> SqlErrorHandlers.ByErrorNumber(229)
     --> PermissionDeniedHandler
     --> MsSqlConnectionLogger.PermissionDenied(logger, ex, commandText)
-    --> IGenericMessage (logged + returned in IGenericResult)
+    --> IGenericMessage (logged + returned in Result)
 ```
 
 ### Why TypeCollections
@@ -191,7 +191,7 @@ SqlException (error 229)
   --> SqlErrorHandlers.ByErrorNumber(229)           // TypeCollection dispatch
   --> PermissionDeniedHandler.CreateFailureMessage() // Log + structured message
   --> IGenericMessage                                // Returned to caller
-  --> IGenericResult (Failure)                       // Wrapped in result
+  --> Result (Failure)                       // Wrapped in result
   --> SendErrorResponse()                            // Endpoint maps to HTTP
   --> ErrorResponse DTO                              // Safe for client
   --> UI display                                     // User sees actionable message
@@ -207,7 +207,7 @@ catch (SqlException ex)
     MsSqlConnectionLogger.SqlExecutionError(Logger, command.CommandText, ex.Message, ex.Number);
 
     var handler = SqlErrorHandlers.ByErrorNumber(ex.Number);
-    return GenericResult<T>.Failure(handler.CreateFailureMessage(_logger, ex, command.CommandText));
+    return Failure.From(handler.CreateFailureMessage(_logger, ex, command.CommandText));
 }
 ```
 
@@ -218,7 +218,7 @@ The CRUD endpoint base classes in `src/endpoints/Fdw.Web.RestEndpoints/Crud/` ha
 From [`CrudGetEndpoint.cs`](../src/endpoints/Fdw.Web.RestEndpoints/Crud/CrudGetEndpoint.cs):
 
 ```csharp
-protected virtual async Task SendErrorResponse(IGenericResult result, CancellationToken ct)
+protected virtual async Task SendErrorResponse(Result result, CancellationToken ct)
 {
     var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(result, HttpContext);
     HttpContext.Response.StatusCode = statusCode;
@@ -295,7 +295,7 @@ if (!result.IsSuccess)
 The base `SendErrorResponse` handles most cases via `ResultHttpStatusMapper`. Override only when you need domain-specific behavior beyond the default mappings:
 
 ```csharp
-protected override async Task SendErrorResponse(IGenericResult result, CancellationToken ct)
+protected override async Task SendErrorResponse(Result result, CancellationToken ct)
 {
     var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(result, HttpContext);
 

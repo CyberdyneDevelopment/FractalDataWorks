@@ -18,7 +18,7 @@ namespace Reference.MessageLogging.Logging;
 /// MessageLogging for order processing operations.
 /// EventId range: 8000-8099
 /// </summary>
-public static partial class OrderLog
+public static partial class OrderLog<T>
 {
     // =========================================================================
     // DEBUG: Detailed internal operations
@@ -32,7 +32,7 @@ public static partial class OrderLog
         Level = LogLevel.Debug,
         Message = "Starting order processing for order '{orderId}'")]
     public static partial IGenericMessage ProcessingStarted(
-        ILogger logger,
+        ILogger<T> logger,
         string orderId);
 
     /// <summary>
@@ -43,7 +43,7 @@ public static partial class OrderLog
         Level = LogLevel.Debug,
         Message = "Order '{orderId}' validation complete")]
     public static partial IGenericMessage ValidationComplete(
-        ILogger logger,
+        ILogger<T> logger,
         string orderId);
 
     // ... additional methods organized by log level
@@ -52,10 +52,22 @@ public static partial class OrderLog
 
 ## Key Requirements
 
-1. **Static partial class** - Required for source generation
-2. **ILogger parameter** - First parameter must be `ILogger`
+1. **Static partial class, generic over its owner** - `OrderLog<T>`. `T` is the class that logs, written at each call: `OrderLog<OrderService>.OrderNotFound(_logger, id)`
+2. **Logger parameter** - First parameter must be `ILogger<T>` of the class's own `T`, so a call with another class's logger does not compile (FDW087). The owner is a class, never `object` or an interface (FDW088)
 3. **Return IGenericMessage** - Return type must be `IGenericMessage`
 4. **Partial method** - Method must be declared partial
+
+## Which Class Is the Owner
+
+| Where the logger is held | Its type |
+|---|---|
+| A class's field, property or constructor parameter | `ILogger<TheClass>` |
+| A base class | `ILogger<TheBase>`; it takes the logger of a derived class, and the lines keep the derived class's category |
+| A static method that several classes call | a type parameter on the method: `Check<TOwner>(ILogger<TOwner> logger)` |
+| An interface member, or a method that overrides one | `ILogger`; the class that logs writes `logger.ForOwner<TheStep>()` |
+| A static class that logs for itself | the class whose work it does |
+
+`ForOwner<T>()` gives a logger the type `ILogger<T>` and does not change its category.
 
 ## Naming Conventions
 
@@ -88,4 +100,4 @@ Logging/
 ## Next Steps
 
 - [IGenericMessage](07-04-IGenericMessage.md) - Understanding the message interface
-- [Result Integration](07-05-Result-Integration.md) - Using messages with GenericResult
+- [Result Integration](07-05-Result-Integration.md) - Using messages with Result

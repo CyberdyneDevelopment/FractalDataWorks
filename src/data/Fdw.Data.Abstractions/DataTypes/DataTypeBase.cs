@@ -70,10 +70,11 @@ public abstract class DataTypeBase : TypeOptionBase<DataTypeBase>, IDataType
     public abstract object? Parse(string text);
 
     /// <inheritdoc />
-    public IGenericResult<object> Convert(object? value, ILogger logger) =>
+    [ReturnsResultCodes(21003)]
+    public Result<object> Convert(object? value, ILogger logger) =>
         Reads(value, out var read)
-            ? GenericResult<object>.Success(read)
-            : GenericResult<object>.Failure(
+            ? Result<object>.Succeeded(read)
+            : Failure.From(
                 DataStoresResultCodes.ByName("DataValueNotConvertible"),
                 logger,
                 ResultDetails.Create("DataType", Name, "ValueType", value is null ? "null" : value.GetType().Name));

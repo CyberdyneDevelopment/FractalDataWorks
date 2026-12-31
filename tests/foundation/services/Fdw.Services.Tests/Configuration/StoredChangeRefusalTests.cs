@@ -34,7 +34,7 @@ public sealed class StoredChangeRefusalTests
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
     public Task AContainerThatDeclaresNoPhysicalKeyIsRefused()
-        => ShouldBeRefused(gateways => new ChangingProvider(gateways), physicalKey: false, Row(("RowId", 7)), "SERVICES-31008");
+        => ShouldBeRefused(gateways => new ChangingProvider(gateways), physicalKey: false, Row(("RowId", 7)), "SERVICES-61101");
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -84,13 +84,13 @@ public sealed class StoredChangeRefusalTests
         var (provider, gateway, _) = Dual(physicalKey: false);
 
         var read = await provider.GetUncached(Member, TestContext.Current.CancellationToken);
-        var changed = await provider.Change(Member, _ => GenericResult.Success(), TestContext.Current.CancellationToken);
+        var changed = await provider.Change(Member, _ => Result.Succeeded(), TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldBeOfType<TestDualConfig>().Description.ShouldBe("as stored");
-        read.Value.Id.ShouldBe(Member);
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue.ShouldBeOfType<TestDualConfig>().Description.ShouldBe("as stored");
+        readValue.Id.ShouldBe(Member);
         changed.IsFailure.ShouldBeTrue();
-        changed.Messages.Select(message => message.Code).ShouldContain("SERVICES-31008");
+        changed.Messages.Select(message => message.Code).ShouldContain("SERVICES-61101");
         gateway.Verify(
             g => g.Execute<ConfigurationWriteResult>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()),
             Times.Never);
@@ -110,11 +110,11 @@ public sealed class StoredChangeRefusalTests
             record =>
             {
                 ((TestDualConfig)record).Note = "changed";
-                return GenericResult.Success();
+                return Result.Succeeded();
             },
             TestContext.Current.CancellationToken);
 
-        changed.IsSuccess.ShouldBeTrue(changed.CurrentMessage);
+        changed.HasSucceeded(out _).ShouldBeTrue(changed.CurrentMessage);
         writes.Count.ShouldBe(2);
         writes[0].ShouldBeAssignableTo<IConfigurationRetireCommand>();
         var written = writes[1].ShouldBeAssignableTo<IDataCommandWithInput>()!.InputData.ShouldBeOfType<TestDualConfig>();
@@ -132,8 +132,8 @@ public sealed class StoredChangeRefusalTests
 
         var read = await provider.Get(Member, DateTimeOffset.UtcNow, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldBeOfType<TestDualConfig>().Description.ShouldBe("as stored");
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue.ShouldBeOfType<TestDualConfig>().Description.ShouldBe("as stored");
     }
 
     // A copy that cannot be made fails the read: the record is never answered in part, and a change writes nothing.
@@ -146,7 +146,7 @@ public sealed class StoredChangeRefusalTests
     {
         var (provider, gateway, writes) = Dual(physicalKey: true, "TestUncopiedConfig");
         gateway.Setup(g => g.Execute<IEnumerable<TestUncopiedConfig>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IEnumerable<TestUncopiedConfig>>.Success([new TestUncopiedConfig { CopyFails = copyFails }]));
+            .ReturnsAsync(() => Result<IEnumerable<TestUncopiedConfig>>.Succeeded([new TestUncopiedConfig { CopyFails = copyFails }]));
         var asked = false;
 
         var read = await provider.GetUncached(Member, TestContext.Current.CancellationToken);
@@ -155,7 +155,7 @@ public sealed class StoredChangeRefusalTests
             _ =>
             {
                 asked = true;
-                return GenericResult.Success();
+                return Result.Succeeded();
             },
             TestContext.Current.CancellationToken);
 
@@ -195,13 +195,13 @@ public sealed class StoredChangeRefusalTests
                     if (claims.Count == 0)
                         writesBeforeClaim = writes.Count;
                     claims.Add(claimRead);
-                    return GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(ClaimedRows(claim));
+                    return Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(ClaimedRows(claim));
                 }
 
                 IEnumerable<Dictionary<string, object?>> plain = claims.Count > 0 && string.Equals(claim, "NoneAndNoRow", StringComparison.Ordinal)
                     ? []
                     : [Row(("RowId", 7))];
-                return GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(plain);
+                return Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(plain);
             });
 
         var changed = await provider.Change(
@@ -209,7 +209,7 @@ public sealed class StoredChangeRefusalTests
             record =>
             {
                 ((TestDualConfig)record).Note = "changed";
-                return GenericResult.Success();
+                return Result.Succeeded();
             },
             TestContext.Current.CancellationToken);
 
@@ -246,11 +246,11 @@ public sealed class StoredChangeRefusalTests
                 if (command is IQueryCommand { ClaimsRows: true })
                 {
                     claimed = true;
-                    return GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(ClaimedRows(claim));
+                    return Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(ClaimedRows(claim));
                 }
 
                 IEnumerable<Dictionary<string, object?>> plain = claimed && string.Equals(claim, "NoneAndNoRow", StringComparison.Ordinal) ? [] : [Row(("RowId", 7))];
-                return GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(plain);
+                return Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(plain);
             });
         (Guid Id, string Name, bool Claimed)? written = null;
 
@@ -259,14 +259,13 @@ public sealed class StoredChangeRefusalTests
             (id, name, _) =>
             {
                 written = (id, name, claimed);
-                return Task.FromResult(GenericResult.Success());
+                return Task.FromResult(Result.Succeeded());
             },
             TestContext.Current.CancellationToken);
 
         if (refusal is null)
         {
-            held.IsSuccess.ShouldBeTrue(held.CurrentMessage);
-            held.Value.ShouldBe(Member);
+            held.ShouldHaveSucceeded().ShouldBe(Member);
             written.ShouldBe((Member, "Root", true));
         }
         else
@@ -284,7 +283,7 @@ public sealed class StoredChangeRefusalTests
     {
         var (provider, gateway, _) = Dual(physicalKey: true);
         gateway.Setup(g => g.Execute<IEnumerable<DomainConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<DomainConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IEnumerable<DomainConfiguration>>.Succeeded([]));
         var asked = false;
 
         var held = await provider.WriteHolding(
@@ -292,12 +291,11 @@ public sealed class StoredChangeRefusalTests
             (_, _, _) =>
             {
                 asked = true;
-                return Task.FromResult(GenericResult.Success());
+                return Task.FromResult(Result.Succeeded());
             },
             TestContext.Current.CancellationToken);
 
-        held.IsSuccess.ShouldBeTrue(held.CurrentMessage);
-        held.Value.ShouldBeNull();
+        held.IsNone.ShouldBeTrue(held.CurrentMessage);
         asked.ShouldBeFalse();
     }
 
@@ -318,23 +316,21 @@ public sealed class StoredChangeRefusalTests
         var gateway = new Mock<IConfigurationGateway>();
         gateway.SetupGet(g => g.DataStores).Returns([Store(physicalKey, container)]);
         gateway.Setup(g => g.BeginTransaction(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IDataGatewayTransaction>.Success(new RecordingTransaction(gateway.Object)));
+            .ReturnsAsync(() => Result<IDataGatewayTransaction>.Succeeded(new RecordingTransaction(gateway.Object)));
         gateway.Setup(g => g.Execute<IEnumerable<DomainConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IEnumerable<DomainConfiguration>>.Success(
-                [new DomainConfiguration { Id = Member, Name = "Root", Domain = "TestDual", Implementation = "Default" }]));
+            .ReturnsAsync(() => Result<IEnumerable<DomainConfiguration>>.Succeeded([new DomainConfiguration { Id = Member, Name = "Root", Domain = "TestDual", Implementation = "Default" }]));
         gateway.Setup(g => g.Execute<IEnumerable<TestDualConfig>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IEnumerable<TestDualConfig>>.Success([new TestDualConfig { Description = "as stored" }]));
+            .ReturnsAsync(() => Result<IEnumerable<TestDualConfig>>.Succeeded([new TestDualConfig { Description = "as stored" }]));
         gateway.Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IEnumerable<Dictionary<string, object?>>>.Success([Row(("RowId", 7))]));
+            .ReturnsAsync(() => Result<IEnumerable<Dictionary<string, object?>>>.Succeeded([Row(("RowId", 7))]));
         gateway.Setup(g => g.Execute<ConfigurationWriteResult>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback((IDataCommand command, DataStoreTarget _, CancellationToken _) => writes.Add(command))
-            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => GenericResult<ConfigurationWriteResult>.Success(
-                command is IConfigurationRetireCommand
+            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => Result<ConfigurationWriteResult>.Succeeded(command is IConfigurationRetireCommand
                     ? new ConfigurationWriteResult([Row(("RowId", 7))], null)
                     : new ConfigurationWriteResult([], Row(("RowId", 8)))));
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways.SetupGet(g => g.KeyChunkSize).Returns(1000);
-        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         var provider = new DualProvider(gateways.Object);
         if (string.Equals(container, "TestUncopiedConfig", StringComparison.Ordinal))
             provider.Register("Default", new UncopiedImplementationProvider(gateways.Object));
@@ -351,15 +347,14 @@ public sealed class StoredChangeRefusalTests
         var unit = new RecordingTransaction(gateway.Object);
         gateway.SetupGet(g => g.DataStores).Returns([Store(physicalKey)]);
         gateway.Setup(g => g.BeginTransaction(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataGatewayTransaction>.Success(unit));
+            .ReturnsAsync(Result<IDataGatewayTransaction>.Succeeded(unit));
         gateway.Setup(g => g.Execute<IEnumerable<DomainConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<DomainConfiguration>>.Success(
-                [new DomainConfiguration { Id = Member, Name = "Root", Domain = "TestRoot", Implementation = "Default" }]));
+            .ReturnsAsync(Result<IEnumerable<DomainConfiguration>>.Succeeded([new DomainConfiguration { Id = Member, Name = "Root", Domain = "TestRoot", Implementation = "Default" }]));
         gateway.Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success([row]));
+            .ReturnsAsync(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded([row]));
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways.SetupGet(g => g.KeyChunkSize).Returns(1000);
-        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         var provider = create(gateways.Object);
         provider.Register("Default", new TestRootImplementationProvider(gateways.Object));
         var asked = false;
@@ -371,7 +366,7 @@ public sealed class StoredChangeRefusalTests
                 _ =>
                 {
                     asked = true;
-                    return GenericResult.Success();
+                    return Result.Succeeded();
                 },
                 TestContext.Current.CancellationToken);
 
@@ -402,12 +397,12 @@ public sealed class StoredChangeRefusalTests
         path.Setup(p => p.Containers).Returns(containers);
         path.Setup(p => p.Container(It.IsAny<string>())).Returns((string name) =>
             Array.Find(containers, container => string.Equals(container.Name, name, StringComparison.Ordinal)) is { } found
-                ? GenericResult<IDataContainer>.Success(found)
-                : GenericResult<IDataContainer>.Failure(new GenericMessage($"No container '{name}'")));
+                ? Result<IDataContainer>.Succeeded(found)
+                : Failure.From(new GenericMessage($"No container '{name}'")));
         var store = new Mock<IDataStore>();
         store.Setup(s => s.Name).Returns("PlatformConfiguration");
         store.Setup(s => s.Paths).Returns([path.Object]);
-        store.Setup(s => s.Path(It.IsAny<string>())).Returns(GenericResult<IDataNodePath>.Success(path.Object));
+        store.Setup(s => s.Path(It.IsAny<string>())).Returns(Result<IDataNodePath>.Succeeded(path.Object));
         return store.Object;
     }
 
@@ -418,7 +413,7 @@ public sealed class StoredChangeRefusalTests
         container.Setup(c => c.Name).Returns(name);
         container.Setup(c => c.Parent).Returns(parent);
         container.Setup(c => c.Keys).Returns(keys);
-        container.Setup(c => c.ReferencingKeys).Returns(GenericResult<IReadOnlyList<ReferencingKeyBinding>>.Success(referencing));
+        container.Setup(c => c.ReferencingKeys).Returns(Result<IReadOnlyList<ReferencingKeyBinding>>.Succeeded(referencing));
         return container.Object;
     }
 
@@ -445,11 +440,11 @@ public sealed class StoredChangeRefusalTests
             "pipe",
             "TestRootDomain")
     {
-        public Task<IGenericResult<ITestRootImplementationConfiguration>> Change(
-            Guid id, Func<ITestRootImplementationConfiguration, IGenericResult> change, CancellationToken cancellationToken)
+        public Task<Result<ITestRootImplementationConfiguration>> Change(
+            Guid id, Func<ITestRootImplementationConfiguration, Result> change, CancellationToken cancellationToken)
             => ChangeStored(id, change, cancellationToken);
 
-        public Task<IGenericResult<ITestRootImplementationConfiguration>> GetUncached(Guid id, CancellationToken cancellationToken)
+        public Task<Result<ITestRootImplementationConfiguration>> GetUncached(Guid id, CancellationToken cancellationToken)
             => GetStored(id, cancellationToken);
     }
 
@@ -462,20 +457,20 @@ public sealed class StoredChangeRefusalTests
             "pipe",
             "TestRootDomain")
     {
-        public Task<IGenericResult<ITestDualConfigImplementationConfiguration>> Change(
-            Guid id, Func<ITestDualConfigImplementationConfiguration, IGenericResult> change, CancellationToken cancellationToken)
+        public Task<Result<ITestDualConfigImplementationConfiguration>> Change(
+            Guid id, Func<ITestDualConfigImplementationConfiguration, Result> change, CancellationToken cancellationToken)
             => ChangeStored(id, change, cancellationToken);
 
-        public Task<IGenericResult<ITestDualConfigImplementationConfiguration>> GetUncached(Guid id, CancellationToken cancellationToken)
+        public Task<Result<ITestDualConfigImplementationConfiguration>> GetUncached(Guid id, CancellationToken cancellationToken)
             => GetStored(id, cancellationToken);
 
-        public Task<IGenericResult<IReadOnlyList<ITestDualConfigImplementationConfiguration>>> GetDeleted(CancellationToken cancellationToken)
+        public Task<Result<IReadOnlyList<ITestDualConfigImplementationConfiguration>>> GetDeleted(CancellationToken cancellationToken)
             => GetStoredDeleted(cancellationToken);
 
-        public Task<IGenericResult<ITestDualConfigImplementationConfiguration>> Restore(Guid id, CancellationToken cancellationToken)
+        public Task<Result<ITestDualConfigImplementationConfiguration>> Restore(Guid id, CancellationToken cancellationToken)
             => RestoreStored(id, cancellationToken);
 
-        public Task<IGenericResult<Guid?>> PlatformOwnedId(string name, CancellationToken cancellationToken)
+        public Task<Result<Guid?>> PlatformOwnedId(string name, CancellationToken cancellationToken)
             => PlatformOwnedMemberId(name, cancellationToken);
     }
 
@@ -501,8 +496,8 @@ public sealed class StoredChangeRefusalTests
     private sealed class FillingProvider(IConfigurationGatewayProvider gateways)
         : ChangingProvider(gateways), IConfigurationReadObserver<ITestRootImplementationConfiguration>
     {
-        public Task<IGenericResult> Read(
+        public Task<Result> Read(
             IReadOnlyList<ITestRootImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult.Success());
+            => Task.FromResult(Result.Succeeded());
     }
 }

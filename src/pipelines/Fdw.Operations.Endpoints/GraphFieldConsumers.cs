@@ -36,25 +36,26 @@ internal static class GraphFieldConsumers
         HashSet<string> fields,
         Dictionary<string, List<FieldConsumerResponse>> consumers,
         IReadOnlyList<GraphPipelineConfiguration> graphs,
-        Func<string, CancellationToken, Task<IGenericResult<IReadOnlyList<GraphField>>>> dataSetFields,
-        ILogger logger,
+        Func<string, CancellationToken, Task<Result<IReadOnlyList<GraphField>>>> dataSetFields,
+        ILogger<GetDataSetLineageEndpointBase> logger,
         CancellationToken ct)
     {
         var notFollowed = new List<string>();
         foreach (var graph in graphs.Where(graph => PipelineLineageProjection.From(graph, logger).DataSetsRead.Contains(dataSetName, StringComparer.OrdinalIgnoreCase)))
         {
             var nodes = await GraphDescriber.Describe(graph, new DescribeContext(dataSetFields), logger, ct).ConfigureAwait(false);
-            if (nodes.IsFailure)
+            if (!nodes.HasSucceeded(out var nodesValue))
             {
-                FieldConsumerScanLog.PipelineNotFollowed(logger, graph.Name, dataSetName, nodes.CurrentMessage);
+                // The answer lists the pipeline as not followed; the others are still followed.
+                nodes.LogAndEnd(reason => FieldConsumerScanLog<GetDataSetLineageEndpointBase>.PipelineNotFollowed(logger, graph.Name, dataSetName, reason.Message));
                 notFollowed.Add(graph.Name);
                 continue;
             }
 
-            var placed = Place(dataSetName, fields, consumers, graph, nodes.Value!);
+            var placed = Place(dataSetName, fields, consumers, graph, nodesValue!);
             if (placed == 0)
             {
-                FieldConsumerScanLog.PipelineNotFollowed(logger, graph.Name, dataSetName, "no field of the data set reaches a destination");
+                FieldConsumerScanLog<GetDataSetLineageEndpointBase>.PipelineNotFollowed(logger, graph.Name, dataSetName, "no field of the data set reaches a destination");
                 notFollowed.Add(graph.Name);
             }
         }

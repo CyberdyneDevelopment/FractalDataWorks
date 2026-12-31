@@ -62,56 +62,60 @@ public abstract class SetDataStoreContainerPagingEndpointBase : CrudUpdateEndpoi
     protected override string GetResourceIdentifier(SetDataStoreContainerPagingRequest request) => $"{request.Name}/{request.ContainerId}";
 
     /// <summary>Finds the container and reports its paging; one that does not exist answers 404.</summary>
-    protected override async Task<IGenericResult<DataStoreContainerPagingDto?>> FindForUpdate(SetDataStoreContainerPagingRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<DataStoreContainerPagingDto?>> FindForUpdate(SetDataStoreContainerPagingRequest request, CancellationToken ct)
     {
         var found = await ContainerPagingBuilder.Locate(_dataStoreProvider, request.Name, request.ContainerId, ct).ConfigureAwait(false);
-        if (found.IsFailure)
-            return found.ToNewResult<DataStoreContainerPagingDto?>();
+        if (!found.HasSucceeded(out var foundValue))
+            return found.PassUp<DataStoreContainerPagingDto?>();
 
-        if (found.Value is null)
-            return GenericResult<DataStoreContainerPagingDto?>.Success(null);
+        if (foundValue is null)
+            return Result<DataStoreContainerPagingDto?>.NoValue();
 
-        var report = await ContainerPagingBuilder.Report(_dataStoreProvider, _connectionProvider, found.Value, Logger, ct).ConfigureAwait(false);
-        return report.IsFailure
-            ? report.ToNewResult<DataStoreContainerPagingDto?>()
-            : GenericResult<DataStoreContainerPagingDto?>.Success(report.Value);
+        var report = await ContainerPagingBuilder.Report(_dataStoreProvider, _connectionProvider, foundValue, Logger, ct).ConfigureAwait(false);
+        return !report.HasSucceeded(out var reportValue)
+            ? report.PassUp<DataStoreContainerPagingDto?>()
+            : reportValue is null ? Result<DataStoreContainerPagingDto?>.NoValue() : Result<DataStoreContainerPagingDto?>.Succeeded(reportValue);
     }
 
     /// <summary>Checks the paging the request states against the container's connection, gives it to the container and saves the store.</summary>
-    protected override async Task<IGenericResult<DataStoreContainerPagingDto>> Update(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<DataStoreContainerPagingDto>> Update(
         SetDataStoreContainerPagingRequest request, DataStoreContainerPagingDto existing, CancellationToken ct)
     {
         var found = await ContainerPagingBuilder.Locate(_dataStoreProvider, request.Name, request.ContainerId, ct).ConfigureAwait(false);
-        if (found.IsFailure) return found.ToNewResult<DataStoreContainerPagingDto>();
-        if (found.Value is not { } location)
-            return GenericResult<DataStoreContainerPagingDto>.Failure(DataStoreEndpointLog.DataStoreNotFound(Logger, request.Name));
+        if (!found.HasSucceeded(out var foundValue)) return found.PassUp<DataStoreContainerPagingDto>();
+        if (foundValue is not { } location)
+            return Failure.From(DataStoreEndpointLog<CrudUpdateEndpointBase<SetDataStoreContainerPagingRequest, DataStoreContainerPagingDto>>.DataStoreNotFound(Logger, request.Name));
 
         var style = ContainerPagingBuilder.StyleOf(request.PagingStyle);
         if (style is null)
         {
-            return GenericResult<DataStoreContainerPagingDto>.Failure(
-                DataServiceResultCodes.ByName("ContainerPagingNothingStated"), Logger,
-                ResultDetails.Create("container", location.Container.Name));
+            return Failure.From(DataServiceResultCodes.ByName("ContainerPagingNothingStated"), Logger, ResultDetails.Create("container", location.Container.Name));
         }
 
         var connectionId = DataStoreConnection.Of(location.Store.Name, location.Store.ConnectionId, location.Store.Implementation, Logger);
-        if (connectionId.IsFailure) return connectionId.ToNewResult<DataStoreContainerPagingDto>();
+        if (!connectionId.HasSucceeded(out var connectionIdValue)) return connectionId.PassUp<DataStoreContainerPagingDto>();
 
-        var connection = await _connectionProvider.Get(connectionId.Value, ct).ConfigureAwait(false);
-        if (connection.IsFailure) return connection.ToNewResult<DataStoreContainerPagingDto>();
-        if (connection.Value is null)
-            return GenericResult<DataStoreContainerPagingDto>.Failure(DataStoreEndpointLog.ConnectionNameUnresolved(Logger, connectionId.Value, location.Store.Name));
+        var connection = await _connectionProvider.Get(connectionIdValue, ct).ConfigureAwait(false);
+        if (!connection.HasSucceeded(out var connectionValue))
+            return connection.Caused(DataStoreEndpointLog<CrudUpdateEndpointBase<SetDataStoreContainerPagingRequest, DataStoreContainerPagingDto>>.ConnectionNameUnresolved(Logger, location.Store.ConnectionId, location.Store.Name)).WithoutValue().PassUp<DataStoreContainerPagingDto>();
+
+        if (connectionValue is null)
+            return Failure.From(DataStoreEndpointLog<CrudUpdateEndpointBase<SetDataStoreContainerPagingRequest, DataStoreContainerPagingDto>>.ConnectionNameUnresolved(Logger, connectionIdValue, location.Store.Name));
 
         var settings = ContainerPagingBuilder.Stated(request.PagingSettings);
         var refusal = ContainerPagingBuilder.Refusal(
-            DataStoreTypes.ByName(location.Store.Implementation), connection.Value, location.Container.Name, style, settings, Logger);
-        if (refusal is not null)
-            return refusal.ToNewResult<DataStoreContainerPagingDto>();
+            DataStoreTypes.ByName(location.Store.Implementation), connectionValue, location.Container.Name, style, settings, Logger);
+        if (!refusal.IsSuccess)
+            return refusal.PassUp<DataStoreContainerPagingDto>();
 
         ContainerPagingBuilder.Apply(location.Container, style, settings);
         var saved = await Resolve<IDataStoreWrites>().UpdateStore(location.Store, ct).ConfigureAwait(false);
-        return saved.IsFailure
-            ? saved.ToNewResult<DataStoreContainerPagingDto>()
+        return !saved.IsSuccess
+            ? saved.PassUp<DataStoreContainerPagingDto>()
             : await ContainerPagingBuilder.Report(_dataStoreProvider, _connectionProvider, location, Logger, ct).ConfigureAwait(false);
     }
 }

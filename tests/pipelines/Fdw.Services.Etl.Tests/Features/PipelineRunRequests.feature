@@ -430,6 +430,15 @@ Feature: The request of a run that has not started is kept, and read back after 
     And no request row was inserted
     And the run request store deleted the row of the run "running-one" only
 
+  @FDW-10750 @P0 @DataIntegrity
+  Scenario: Giving up on a run whose close is cancelled keeps its request
+    Given the tracker answers every run as an open run
+    And the close of the run "running-one" is cancelled
+    And every write of the run request store succeeds
+    When the run request store gives up on the run "running-one" after 3 restarts because "it was already started again 3 times"
+    Then the run request store's answer for "running-one" is a cancel
+    And the run request store deleted nothing
+
   @P0 @DataIntegrity
   Scenario: The committed loads of a cut-off run are the destinations that committed rows, with whether they repeat
     Given the run "cut-off" is running with one stage whose committed loads are

@@ -13,6 +13,8 @@ namespace Fdw.Data.Abstractions;
 /// are its <see cref="Paths"/>. The tree is built complete by the per-transport builder and navigated
 /// synchronously; there is no eager/lazy split.
 /// </remarks>
+[ReturnsResultCodeRange(30000, 39999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IDataStore : IDataNode
 {
     /// <summary>
@@ -52,5 +54,5 @@ public interface IDataStore : IDataNode
     /// Success with the matching <see cref="IDataNodePath"/>, or Failure when no path with
     /// <paramref name="name"/> exists. Callers MUST check <c>IsSuccess</c> before using <c>.Value</c>.
     /// </returns>
-    IGenericResult<IDataNodePath> Path(string name);
+    Result<IDataNodePath> Path(string name);
 }

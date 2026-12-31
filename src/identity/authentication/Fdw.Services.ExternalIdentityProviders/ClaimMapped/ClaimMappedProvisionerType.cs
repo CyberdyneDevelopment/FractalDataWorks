@@ -60,15 +60,16 @@ public sealed class ClaimMappedProvisionerType
                 var factoryResult = provider.Register(Name, () => sp.GetRequiredService<IClaimMappedProvisionerProvider>());
                 if (!factoryResult.IsSuccess)
                 {
-                    ServiceTypeLog.OptionFactoryRegistrationFailed(
+                    ServiceTypeLog<ClaimMappedProvisionerType>.OptionFactoryRegistrationFailed(
                         sp.GetService<ILoggerFactory>()?.CreateLogger<ClaimMappedProvisionerType>() ?? NullLogger<ClaimMappedProvisionerType>.Instance,
                         nameof(ClaimMappedProvisionerType), Name, nameof(IClaimMappedProvisionerProvider), factoryResult.CurrentMessage);
+                    throw new UnsuccessfulResultException(factoryResult);
                 }
 
                 return provider;
             });
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
         // IExternalIdentityProvisionerConfigurationProvider is Singleton, so root's Initialize call
@@ -79,12 +80,12 @@ public sealed class ClaimMappedProvisionerType
             var services = host.Services;
             var attached = services.GetRequiredService<IExternalIdentityProvisionerConfigurationProvider>()
                 .Register(Name, services.GetRequiredService<IClaimMappedExternalIdentityProvisionerConfigurationProvider>());
-            if (attached.IsFailure)
-                return attached.ToNewResult<IHost>();
+            if (!attached.IsSuccess)
+                return attached.PassUp<IHost>();
 
-            ExternalIdentityProvisionerLog.ProviderRegistered(
+            ExternalIdentityProvisionerLog<ClaimMappedProvisionerType>.ProviderRegistered(
                 loggerFactory?.CreateLogger<ClaimMappedProvisionerType>() ?? NullLogger<ClaimMappedProvisionerType>.Instance, Name);
-            return GenericResult<IHost>.Success(host);
+            return Result<IHost>.Succeeded(host);
         });
     }
 }

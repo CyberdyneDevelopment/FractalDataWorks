@@ -19,19 +19,19 @@ internal static class KeyFilters
     /// <param name="keyColumns">The key columns.</param>
     /// <param name="row">The source row, a dictionary of column values or an entity.</param>
     /// <returns>The filter; or a failure naming the key column the row has no value for.</returns>
-    internal static IGenericResult<IFilterExpression> ForRow(string commandType, IReadOnlyList<string> keyColumns, object? row)
+    [ReturnsResultCodes(20000)]
+    internal static Result<IFilterExpression> ForRow(string commandType, IReadOnlyList<string> keyColumns, object? row)
     {
         var conditions = new List<IFilterNode>(keyColumns.Count);
         foreach (var key in keyColumns)
         {
             if (!RowValues.TryRead(row, key, out var value, out _) || value is null)
-                return GenericResult<IFilterExpression>.Failure(
-                    CommandExpansionLog.KeyValueMissing(NullLogger.Instance, commandType, key));
+                return Failure.From(CommandExpansionLog<FilterExpression>.KeyValueMissing(NullLogger<FilterExpression>.Instance, commandType, key));
 
             conditions.Add(new FilterCondition { PropertyName = key, Operator = FilterOperators.ByName("Equal"), Value = value });
         }
 
-        return GenericResult<IFilterExpression>.Success(new FilterExpression
+        return Result<IFilterExpression>.Succeeded(new FilterExpression
         {
             Root = conditions.Count == 1
                 ? conditions[0]
@@ -45,7 +45,8 @@ internal static class KeyFilters
     /// <param name="rows">The source rows.</param>
     /// <param name="keysPerFilter">The most key values one filter holds, so a delete carries no more parameters than an insert of that many values.</param>
     /// <returns>One filter for each group of rows, matching any of the group's keys; or a failure naming the key column a row has no value for, or the key two rows share.</returns>
-    internal static IGenericResult<IReadOnlyList<IFilterExpression>> ForRows<T>(
+    [ReturnsResultCodes(20000, 21000, 91010)]
+    internal static Result<IReadOnlyList<IFilterExpression>> ForRows<T>(
         string commandType, IReadOnlyList<string> keyColumns, IReadOnlyList<T> rows, int keysPerFilter)
     {
         var rowsPerFilter = Math.Max(1, keysPerFilter / Math.Max(1, keyColumns.Count));
@@ -55,15 +56,14 @@ internal static class KeyFilters
         foreach (var row in rows)
         {
             var one = ForRow(commandType, keyColumns, row);
-            if (one.IsFailure)
-                return one.ToNewResult<IReadOnlyList<IFilterExpression>>();
+            if (!one.HasSucceeded(out var oneValue))
+                return one.PassUp<IReadOnlyList<IFilterExpression>>();
 
             var key = string.Join(',', keyColumns.Select(column => KeyText(row, column)));
             if (!seen.Add(key))
-                return GenericResult<IReadOnlyList<IFilterExpression>>.Failure(
-                    CommandExpansionLog.NotComposable(NullLogger.Instance, commandType, $"two rows share the key ({key}), which a bulk replace would write twice"));
+                return Failure.From(CommandExpansionLog<FilterExpression>.NotComposable(NullLogger<FilterExpression>.Instance, commandType, $"two rows share the key ({key}), which a bulk replace would write twice"));
 
-            group.Add(one.Value!.Root!);
+            group.Add(oneValue!.Root!);
             if (group.Count < rowsPerFilter)
                 continue;
 
@@ -74,7 +74,7 @@ internal static class KeyFilters
         if (group.Count > 0)
             filters.Add(AnyOf(group));
 
-        return GenericResult<IReadOnlyList<IFilterExpression>>.Success(filters);
+        return Result<IReadOnlyList<IFilterExpression>>.Succeeded(filters);
     }
 
     private static string? KeyText(object? row, string column)

@@ -32,6 +32,7 @@ public static class FederationResolution
     private static readonly string[] OptionNames = [ReadsInParallelOption, MaxParallelReadsOption, OrdersSourcesOption];
 
     /// <summary>Resolves the strategy and options a read of a data set runs under.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="settings">The FDW-level settings; null when the host registers none.</param>
     /// <param name="dataSetName">The data set's name, for a refusal and the trace.</param>
     /// <param name="dataSetStrategy">The strategy the data set states, or null.</param>
@@ -41,73 +42,73 @@ public static class FederationResolution
     /// The resolved federation, or the refusal: no strategy stated and none configured, a strategy that is no FederationStrategies member, an
     /// option name the strategy does not have, or a value that does not parse (or a read limit below one).
     /// </returns>
-    public static IGenericResult<ResolvedFederation> Resolve(
+    [ReturnsResultCodes(61014, 91010)]
+    [ReturnsResultCodeRange(21207, 21208)]
+    public static Result<ResolvedFederation> Resolve<TOwner>(
         FederationSettings? settings,
         string dataSetName,
         string? dataSetStrategy,
         IReadOnlyList<DataSetFederationOptionConfiguration> dataSetOptions,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         var statedByDataSet = !string.IsNullOrWhiteSpace(dataSetStrategy);
         var name = statedByDataSet ? dataSetStrategy : settings?.DefaultStrategy;
         if (string.IsNullOrWhiteSpace(name))
-            return GenericResult<ResolvedFederation>.Failure(
-                DataGatewayLogger.FederationStrategyMissing(logger, dataSetName, "the data set states no FederationStrategy and no FederationSettings are registered"));
+            return Failure.From(DataGatewayLogger<TOwner>.FederationStrategyMissing(logger, dataSetName, "the data set states no FederationStrategy and no FederationSettings are registered"));
 
         var strategy = FederationStrategies.ByName(name);
         if (ReferenceEquals(strategy, FederationStrategies.NotFound))
-            return GenericResult<ResolvedFederation>.Failure(
-                DataGatewayLogger.FederationStrategyMissing(logger, dataSetName, $"'{name}' is not a registered FederationStrategies member"));
+            return Failure.From(DataGatewayLogger<TOwner>.FederationStrategyMissing(logger, dataSetName, $"'{name}' is not a registered FederationStrategies member"));
 
         var own = dataSetOptions.Where(option => option.IsCurrent && !option.IsDeleted).ToList();
         if (own.FirstOrDefault(option => !OptionNames.Contains(option.OptionName, StringComparer.OrdinalIgnoreCase)) is { } unknown)
-            return GenericResult<ResolvedFederation>.Failure(
-                DataGatewayLogger.FederationOptionUnknown(logger, dataSetName, unknown.OptionName, name, string.Join(", ", OptionNames)));
+            return Failure.From(DataGatewayLogger<TOwner>.FederationOptionUnknown(logger, dataSetName, unknown.OptionName, name, string.Join(", ", OptionNames)));
 
         var fdw = settings is not null && settings.Strategies.TryGetValue(name, out var stated) ? stated : null;
         var parallel = Bool(own, ReadsInParallelOption, fdw?.ReadsInParallel, strategy.IsParallel, dataSetName, logger);
-        if (parallel.IsFailure) return parallel.ToNewResult<ResolvedFederation>();
+        if (!parallel.HasSucceeded(out var parallelValue)) return parallel.PassUp<ResolvedFederation>();
         var limit = Int(own, MaxParallelReadsOption, fdw?.MaxParallelReads, strategy.MaxParallelReads, dataSetName, logger);
-        if (limit.IsFailure) return limit.ToNewResult<ResolvedFederation>();
+        if (!limit.HasSucceeded(out var limitValue)) return limit.PassUp<ResolvedFederation>();
         var ordered = Bool(own, OrdersSourcesOption, fdw?.OrdersSources, strategy.OptimizesOrder, dataSetName, logger);
-        if (ordered.IsFailure) return ordered.ToNewResult<ResolvedFederation>();
+        if (!ordered.HasSucceeded(out var orderedValue)) return ordered.PassUp<ResolvedFederation>();
 
         var resolved = new ResolvedFederation(
             name,
             statedByDataSet ? FederationValueSources.DataSet : FederationValueSources.Configuration,
-            parallel.Value.Value,
-            parallel.Value.From,
-            limit.Value.Value,
-            limit.Value.From,
-            ordered.Value.Value,
-            ordered.Value.From);
-        DataGatewayLogger.FederationOptionsResolved(logger, dataSetName, resolved.Strategy, resolved.ReadsInParallel, resolved.MaxParallelReads, resolved.OrdersSources);
-        return GenericResult<ResolvedFederation>.Success(resolved);
+            parallelValue.Value,
+            parallelValue.From,
+            limitValue.Value,
+            limitValue.From,
+            orderedValue.Value,
+            orderedValue.From);
+        DataGatewayLogger<TOwner>.FederationOptionsResolved(logger, dataSetName, resolved.Strategy, resolved.ReadsInParallel, resolved.MaxParallelReads, resolved.OrdersSources);
+        return Result<ResolvedFederation>.Succeeded(resolved);
     }
 
     /// <summary>
     /// Checks a data set's own option values when it is saved (FDW-6901): each names an option a strategy has, at most once, and its value parses as
     /// that option's type (a read limit of at least one). The same check every read makes, so a value that would refuse a read is never stored.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="dataSetName">The data set's name, for a refusal.</param>
     /// <param name="dataSetOptions">The values as they will be saved.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>Success, or the first refusal (DATA-21207, DATA-21208).</returns>
-    public static IGenericResult Check(string dataSetName, IReadOnlyList<DataSetFederationOptionConfiguration> dataSetOptions, ILogger logger)
+    [ReturnsResultCodeRange(21207, 21208)]
+    public static Result Check<TOwner>(string dataSetName, IReadOnlyList<DataSetFederationOptionConfiguration> dataSetOptions, ILogger<TOwner> logger)
     {
         var own = dataSetOptions.Where(option => option.IsCurrent && !option.IsDeleted).ToList();
         foreach (var option in own)
         {
             if (!OptionNames.Contains(option.OptionName, StringComparer.OrdinalIgnoreCase)
                 || own.Count(other => string.Equals(other.OptionName, option.OptionName, StringComparison.OrdinalIgnoreCase)) > 1)
-                return GenericResult.Failure(
-                    DataGatewayLogger.FederationOptionUnknown(logger, dataSetName, option.OptionName, "any strategy (once each)", string.Join(", ", OptionNames)));
+                return Failure.From(DataGatewayLogger<TOwner>.FederationOptionUnknown(logger, dataSetName, option.OptionName, "any strategy (once each)", string.Join(", ", OptionNames)));
         }
 
         var unparsable = own.FirstOrDefault(option => !Parses(option));
         return unparsable is null
-            ? GenericResult.Success()
-            : GenericResult.Failure(DataGatewayLogger.FederationOptionInvalid(
+            ? Result.Succeeded()
+            : Failure.From(DataGatewayLogger<TOwner>.FederationOptionInvalid(
                 logger, dataSetName, unparsable.OptionName, unparsable.OptionValue, Expected(unparsable.OptionName)));
     }
 
@@ -121,35 +122,33 @@ public static class FederationResolution
         string.Equals(option, MaxParallelReadsOption, StringComparison.OrdinalIgnoreCase) ? "a whole number of at least one" : "true or false";
 
     // A yes/no option: the data set's value, else the FDW-level one, else the declared one.
-    private static IGenericResult<(bool Value, IFederationValueSource From)> Bool(
-        List<DataSetFederationOptionConfiguration> own, string option, bool? fdw, bool declared, string dataSetName, ILogger logger)
+    [ReturnsResultCodes(21208)]
+    private static Result<(bool Value, IFederationValueSource From)> Bool<TOwner>(
+        List<DataSetFederationOptionConfiguration> own, string option, bool? fdw, bool declared, string dataSetName, ILogger<TOwner> logger)
     {
         if (Own(own, option) is { } text)
         {
             return bool.TryParse(text, out var value)
-                ? GenericResult<(bool, IFederationValueSource)>.Success((value, FederationValueSources.DataSet))
-                : GenericResult<(bool, IFederationValueSource)>.Failure(
-                    DataGatewayLogger.FederationOptionInvalid(logger, dataSetName, option, text, "true or false"));
+                ? Result<(bool, IFederationValueSource)>.Succeeded((value, FederationValueSources.DataSet))
+                : Failure.From(DataGatewayLogger<TOwner>.FederationOptionInvalid(logger, dataSetName, option, text, "true or false"));
         }
 
-        return GenericResult<(bool, IFederationValueSource)>.Success(
-            fdw is { } configured ? (configured, FederationValueSources.Configuration) : (declared, FederationValueSources.Declared));
+        return Result<(bool, IFederationValueSource)>.Succeeded(fdw is { } configured ? (configured, FederationValueSources.Configuration) : (declared, FederationValueSources.Declared));
     }
 
     // A whole-number option of at least one: the data set's value, else the FDW-level one, else the declared one.
-    private static IGenericResult<(int Value, IFederationValueSource From)> Int(
-        List<DataSetFederationOptionConfiguration> own, string option, int? fdw, int declared, string dataSetName, ILogger logger)
+    [ReturnsResultCodes(21208)]
+    private static Result<(int Value, IFederationValueSource From)> Int<TOwner>(
+        List<DataSetFederationOptionConfiguration> own, string option, int? fdw, int declared, string dataSetName, ILogger<TOwner> logger)
     {
         if (Own(own, option) is { } text)
         {
             return int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) && value >= 1
-                ? GenericResult<(int, IFederationValueSource)>.Success((value, FederationValueSources.DataSet))
-                : GenericResult<(int, IFederationValueSource)>.Failure(
-                    DataGatewayLogger.FederationOptionInvalid(logger, dataSetName, option, text, "a whole number of at least one"));
+                ? Result<(int, IFederationValueSource)>.Succeeded((value, FederationValueSources.DataSet))
+                : Failure.From(DataGatewayLogger<TOwner>.FederationOptionInvalid(logger, dataSetName, option, text, "a whole number of at least one"));
         }
 
-        return GenericResult<(int, IFederationValueSource)>.Success(
-            fdw is { } configured ? (configured, FederationValueSources.Configuration) : (declared, FederationValueSources.Declared));
+        return Result<(int, IFederationValueSource)>.Succeeded(fdw is { } configured ? (configured, FederationValueSources.Configuration) : (declared, FederationValueSources.Declared));
     }
 
     private static string? Own(List<DataSetFederationOptionConfiguration> own, string option) =>

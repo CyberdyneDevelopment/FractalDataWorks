@@ -43,24 +43,24 @@ public sealed class DeclaredStoreTransactionTests
     {
         var unit = new Mock<IDataConnectionTransaction>();
         unit.Setup(u => u.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<IDataContainer>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IDataCommand _, IDataContainer container, CancellationToken _) => Called($"write {container.Name}", GenericResult<int>.Success(1)));
-        unit.Setup(u => u.Commit(It.IsAny<CancellationToken>())).ReturnsAsync(() => Called("commit", GenericResult.Success()));
-        unit.Setup(u => u.Rollback(It.IsAny<CancellationToken>())).ReturnsAsync(() => Called("rollback", GenericResult.Success()));
+            .ReturnsAsync((IDataCommand _, IDataContainer container, CancellationToken _) => Called($"write {container.Name}", Result<int>.Succeeded(1)));
+        unit.Setup(u => u.Commit(It.IsAny<CancellationToken>())).ReturnsAsync(() => Called("commit", Result.Succeeded()));
+        unit.Setup(u => u.Rollback(It.IsAny<CancellationToken>())).ReturnsAsync(() => Called("rollback", Result.Succeeded()));
         _connection.As<ITransactionalDataConnection>()
             .Setup(c => c.BeginTransaction(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => Called("begin", GenericResult<IDataConnectionTransaction>.Success(unit.Object)));
+            .ReturnsAsync(() => Called("begin", Result<IDataConnectionTransaction>.Succeeded(unit.Object)));
         _connection
             .Setup(c => c.Execute<IEnumerable<string>>(It.IsAny<IDataCommand>(), It.IsAny<IDataContainer>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IEnumerable<string>>.Success([$"read {++_reads}"]));
+            .ReturnsAsync(() => Result<IEnumerable<string>>.Succeeded([$"read {++_reads}"]));
         _declaredConnection = new DeclaredStoreDoubles.OneConnection(_connection.Object);
 
         _stores.Setup(p => p.GetReference(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string name, CancellationToken _) => GenericResult<DataStoreReference>.Success(
+            .ReturnsAsync((string name, CancellationToken _) => Result<DataStoreReference>.Succeeded(
                 new DataStoreReference(name, Guid.NewGuid(), !string.Equals(name, Stored, StringComparison.Ordinal))));
         _connections.Setup(p => p.Get<IDataConnection>(Stored, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IDataConnection>.Success(_connection.Object));
+            .ReturnsAsync(() => Result<IDataConnection>.Succeeded(_connection.Object));
         _platformConnections.Setup(p => p.Get(Stored, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IDataConnection>.Success(_connection.Object));
+            .ReturnsAsync(() => Result<IDataConnection>.Succeeded(_connection.Object));
     }
 
     [Theory]
@@ -162,7 +162,7 @@ public sealed class DeclaredStoreTransactionTests
     public async Task AStoreLookupThatFailedRefusesTheTransaction(bool etl)
     {
         _stores.Setup(p => p.GetReference("Unreadable", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreReference>.Failure(new GenericMessage("the lookup of the store broke")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the lookup of the store broke")));
 
         var begun = await DataGateway(etl, system: true).BeginTransaction("Unreadable", TestContext.Current.CancellationToken);
 
@@ -261,15 +261,13 @@ public sealed class DeclaredStoreTransactionTests
             ? new QueryCommand<string> { Metadata = new Dictionary<string, object>(StringComparer.Ordinal) { [CachePolicy.CacheEnabledKey] = true } }
             : new QueryCommand<string>();
         var read = await gateway.Execute<IEnumerable<string>>(query, Rows, TestContext.Current.CancellationToken);
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        return read.Value!.Single();
+        return read.ShouldHaveSucceeded().Single();
     }
 
     private static async Task<IDataGatewayTransaction> Begin(IDataGateway gateway, string name)
     {
         var begun = await gateway.BeginTransaction(name, TestContext.Current.CancellationToken);
-        begun.IsSuccess.ShouldBeTrue(begun.CurrentMessage);
-        return begun.Value!;
+        return begun.ShouldHaveSucceeded();
     }
 
     private ConfigurationGateway ConfigurationGateway(bool system) => DeclaredStoreDoubles.ConfigurationGateway(
@@ -277,7 +275,7 @@ public sealed class DeclaredStoreTransactionTests
 
     private IDataGateway DataGateway(bool etl, bool system)
     {
-        _gateways.Setup(g => g.Get(Declared)).Returns(GenericResult<IConfigurationGateway>.Success(ConfigurationGateway(system)));
+        _gateways.Setup(g => g.Get(Declared)).Returns(Result<IConfigurationGateway>.Succeeded(ConfigurationGateway(system)));
         return DeclaredStoreDoubles.DataGateway(etl, _connections.Object, _stores.Object, _gateways.Object, DeclaredStoreDoubles.Caller(system), _platformConnections.Object);
     }
 

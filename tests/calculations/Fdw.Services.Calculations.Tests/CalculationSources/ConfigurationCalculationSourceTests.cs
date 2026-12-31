@@ -28,8 +28,7 @@ public class ConfigurationCalculationSourceTests
     {
         var entityServiceMock = new Mock<ICalculationEntityService>();
         entityServiceMock.Setup(s => s.ListCalculations(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<ICalculationEntity>>.Success(
-            [
+            .ReturnsAsync(Result<IReadOnlyList<ICalculationEntity>>.Succeeded([
                 new TestCalculationEntity { Name = "ConfiguredOne", CalculationSource = "Configuration" },
                 new TestCalculationEntity { Name = "VendorOne", CalculationSource = "Vendor" }
             ]));
@@ -38,12 +37,12 @@ public class ConfigurationCalculationSourceTests
 
         var result = await sut.List(context, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Count.ShouldBe(1);
-        result.Value![0].Name.ShouldBe("ConfiguredOne");
-        result.Value![0].CalculationSource.ShouldBe("Configuration");
-        result.Value![0].CalculationEntityId.ShouldNotBeNull();
-        result.Value![0].OperatorId.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Count.ShouldBe(1);
+        resultValue![0].Name.ShouldBe("ConfiguredOne");
+        resultValue![0].CalculationSource.ShouldBe("Configuration");
+        resultValue![0].CalculationEntityId.ShouldNotBeNull();
+        resultValue![0].OperatorId.ShouldBeNull();
     }
 
     [Fact]
@@ -51,13 +50,13 @@ public class ConfigurationCalculationSourceTests
     {
         var entityServiceMock = new Mock<ICalculationEntityService>();
         entityServiceMock.Setup(s => s.ListCalculations(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<ICalculationEntity>>.Failure(new GenericMessage("boom")));
+            .ReturnsAsync(Failure.From(new GenericMessage("boom")));
         var context = new CalculationSourceContext(entityServiceMock.Object, NullLoggerFactory.Instance);
         var sut = new ConfigurationCalculationSource();
 
         var result = await sut.List(context, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldBe("boom");
     }
 
@@ -66,14 +65,13 @@ public class ConfigurationCalculationSourceTests
     {
         var entityServiceMock = new Mock<ICalculationEntityService>();
         entityServiceMock.Setup(s => s.GetCalculation("VendorOne", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICalculationEntity>.Success(
-                new TestCalculationEntity { Name = "VendorOne", CalculationSource = "Vendor" }));
+            .ReturnsAsync(Result<ICalculationEntity>.Succeeded(new TestCalculationEntity { Name = "VendorOne", CalculationSource = "Vendor" }));
         var context = new CalculationSourceContext(entityServiceMock.Object, NullLoggerFactory.Instance);
         var sut = new ConfigurationCalculationSource();
 
         var result = await sut.Resolve("VendorOne", context, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -82,14 +80,13 @@ public class ConfigurationCalculationSourceTests
         var id = Guid.NewGuid();
         var entityServiceMock = new Mock<ICalculationEntityService>();
         entityServiceMock.Setup(s => s.GetCalculationById(id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICalculationEntity>.Success(
-                new TestCalculationEntity { Id = id, Name = "ConfiguredOne", CalculationSource = "Configuration" }));
+            .ReturnsAsync(Result<ICalculationEntity>.Succeeded(new TestCalculationEntity { Id = id, Name = "ConfiguredOne", CalculationSource = "Configuration" }));
         var context = new CalculationSourceContext(entityServiceMock.Object, NullLoggerFactory.Instance);
         var sut = new ConfigurationCalculationSource();
 
         var result = await sut.Resolve(id, context, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CalculationEntityId.ShouldBe(id);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CalculationEntityId.ShouldBe(id);
     }
 }

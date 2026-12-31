@@ -22,7 +22,7 @@ public sealed class OrchestrationNodeConfigurationWriter
 {
     private readonly IOrchestrationNodeConfigurationProvider _provider;
     private readonly IValidator<OrchestrationNodeImplementationConfiguration> _validator;
-    private readonly ILogger _logger;
+    private readonly ILogger<OrchestrationNodeConfigurationWriter> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="OrchestrationNodeConfigurationWriter"/> class.
@@ -40,7 +40,9 @@ public sealed class OrchestrationNodeConfigurationWriter
     /// <summary>
     /// Validates and persists the orchestration node configuration.
     /// </summary>
-    public Task<IGenericResult<OrchestrationNodeImplementationConfiguration>> Save(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<OrchestrationNodeImplementationConfiguration>> Save(
         OrchestrationNodeImplementationConfiguration config,
         CancellationToken cancellationToken = default)
         => Write(config, mayCreate: true, cancellationToken);
@@ -48,12 +50,16 @@ public sealed class OrchestrationNodeConfigurationWriter
     /// <summary>
     /// Validates and persists a change to an orchestration node that exists; a node removed since it was read is not brought back.
     /// </summary>
-    public Task<IGenericResult<OrchestrationNodeImplementationConfiguration>> Update(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<OrchestrationNodeImplementationConfiguration>> Update(
         OrchestrationNodeImplementationConfiguration config,
         CancellationToken cancellationToken = default)
         => Write(config, mayCreate: false, cancellationToken);
 
-    private async Task<IGenericResult<OrchestrationNodeImplementationConfiguration>> Write(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<OrchestrationNodeImplementationConfiguration>> Write(
         OrchestrationNodeImplementationConfiguration config,
         bool mayCreate,
         CancellationToken cancellationToken)
@@ -63,8 +69,7 @@ public sealed class OrchestrationNodeConfigurationWriter
         if (!validationResult.IsValid)
         {
             var errors = string.Join("; ", validationResult.Errors.Select(e => e.ErrorMessage));
-            return GenericResult<OrchestrationNodeImplementationConfiguration>.Failure(
-                OrchestrationNodeConfigurationLog.ValidationFailed(_logger, "OrchestrationNode", config.Name, errors));
+            return Failure.From(OrchestrationNodeConfigurationLog<OrchestrationNodeConfigurationWriter>.ValidationFailed(_logger, "OrchestrationNode", config.Name, errors));
         }
 
         try
@@ -73,22 +78,23 @@ public sealed class OrchestrationNodeConfigurationWriter
                 ? await _provider.Save(config, "OrchestrationNode", config.Implementation, config.Name, cancellationToken).ConfigureAwait(false)
                 : await _provider.Update(config, "OrchestrationNode", config.Implementation, config.Name, cancellationToken).ConfigureAwait(false);
             if (!saveResult.IsSuccess)
-                return saveResult.ToNewResult<OrchestrationNodeImplementationConfiguration>();
+                return saveResult.PassUp<OrchestrationNodeImplementationConfiguration>();
 
-            OrchestrationNodeConfigurationLog.NodeSaved(_logger, config.Name, config.Id);
-            return GenericResult<OrchestrationNodeImplementationConfiguration>.Success(config);
+            OrchestrationNodeConfigurationLog<OrchestrationNodeConfigurationWriter>.NodeSaved(_logger, config.Name, config.Id);
+            return Result<OrchestrationNodeImplementationConfiguration>.Succeeded(config);
         }
         catch (Exception ex)
         {
-            return GenericResult<OrchestrationNodeImplementationConfiguration>.Failure(
-                OrchestrationNodeConfigurationLog.NodeSaveFailed(_logger, ex, config.Name, ex.Message));
+            return Failure.From(OrchestrationNodeConfigurationLog<OrchestrationNodeConfigurationWriter>.NodeSaveFailed(_logger, ex, config.Name, ex.Message));
         }
     }
 
     /// <summary>
     /// Soft-deletes an orchestration node configuration by its logical identifier.
     /// </summary>
-    public async Task<IGenericResult> Delete(Guid id, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Delete(Guid id, CancellationToken cancellationToken = default)
     {
         try
         {
@@ -96,12 +102,11 @@ public sealed class OrchestrationNodeConfigurationWriter
             if (!deleteResult.IsSuccess)
                 return deleteResult;
 
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
         catch (Exception ex)
         {
-            return GenericResult.Failure(
-                OrchestrationNodeConfigurationLog.NodeDeleteFailed(_logger, ex, id, ex.Message));
+            return Failure.From(OrchestrationNodeConfigurationLog<OrchestrationNodeConfigurationWriter>.NodeDeleteFailed(_logger, ex, id, ex.Message));
         }
     }
 }

@@ -18,5 +18,7 @@ public interface IMaintainedDataConnection
     /// <param name="command">The maintenance command.</param>
     /// <param name="cancellationToken">Cancellation token for the operation.</param>
     /// <returns>What was done, or why it was refused or failed.</returns>
-    Task<IGenericResult<MaintenanceOutcome>> Execute(IMaintenanceCommand command, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<MaintenanceOutcome>> Execute(IMaintenanceCommand command, CancellationToken cancellationToken = default);
 }

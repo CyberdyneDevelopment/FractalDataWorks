@@ -34,7 +34,7 @@ public sealed class ConfigurationRetireCommand
         FieldValues = fieldValues;
         KeyValues = [];
         MarkDeleted = markDeleted;
-        ConfigurationRetireCommandLog.FieldMatchCreated(
+        ConfigurationRetireCommandLog<ConfigurationRetireCommand>.FieldMatchCreated(
             NullLogger<ConfigurationRetireCommand>.Instance, string.Join(", ", fieldValues.Keys), markDeleted);
     }
 
@@ -48,7 +48,7 @@ public sealed class ConfigurationRetireCommand
         KeyType = keyType;
         KeyValues = keyValues;
         MarkDeleted = markDeleted;
-        ConfigurationRetireCommandLog.KeyMatchCreated(
+        ConfigurationRetireCommandLog<ConfigurationRetireCommand>.KeyMatchCreated(
             NullLogger<ConfigurationRetireCommand>.Instance, keyType.Name, keyValues.Count, markDeleted);
     }
 
@@ -75,38 +75,42 @@ public sealed class ConfigurationRetireCommand
     public IReadOnlyDictionary<string, object?>? ExpectedVersion { get; init; }
 
     /// <inheritdoc/>
-    public override IGenericResult<IReadOnlyList<ExpandedCommand>> Expand(IStorageContainer container)
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<IReadOnlyList<ExpandedCommand>> Expand(IStorageContainer container)
     {
         var log = NullLogger<ConfigurationRetireCommand>.Instance;
         if (container is not IDataContainer dataContainer)
-            return Refused(ConfigurationWriteLog.ContainerHasNoKeys(log, CommandType, container.Name));
+            return Refused(ConfigurationWriteLog<ConfigurationRetireCommand>.ContainerHasNoKeys(log, CommandType, container.Name));
 
         var match = Match(dataContainer);
-        if (match.IsFailure)
-            return match.ToNewResult<IReadOnlyList<ExpandedCommand>>();
+        if (!match.HasSucceeded(out var matchValue) || matchValue is null)
+            return match.PassUp<IReadOnlyList<ExpandedCommand>>();
 
-        match = OnlyExpectedVersion(dataContainer, match.Value!);
-        if (match.IsFailure)
-            return match.ToNewResult<IReadOnlyList<ExpandedCommand>>();
+        match = OnlyExpectedVersion(dataContainer, matchValue);
+        if (!match.HasSucceeded(out matchValue))
+            return match.PassUp<IReadOnlyList<ExpandedCommand>>();
 
         var referenced = ReferencedFields(dataContainer);
-        if (referenced.IsFailure)
-            return referenced.ToNewResult<IReadOnlyList<ExpandedCommand>>();
+        if (!referenced.HasSucceeded(out var referencedValue))
+            return referenced.PassUp<IReadOnlyList<ExpandedCommand>>();
 
-        var returned = Answered(dataContainer, referenced.Value!, match.Value!);
-        ConfigurationWriteLog.RetirePlanned(log, container.Name, string.Join(", ", match.Value!.Keys), MarkDeleted, string.Join(", ", returned));
-        return GenericResult<IReadOnlyList<ExpandedCommand>>.Success(
+        var returned = Answered(dataContainer, referencedValue!, matchValue!);
+        ConfigurationWriteLog<ConfigurationRetireCommand>.RetirePlanned(log, container.Name, string.Join(", ", matchValue!.Keys), MarkDeleted, string.Join(", ", returned));
+        return Result<IReadOnlyList<ExpandedCommand>>.Succeeded(
         [
-            ReadCurrentRows(match.Value, returned, notDeleted: MarkDeleted),
-            FlagCurrentRows(match.Value, MarkDeleted ? DeletedColumn : CurrentColumn, flagValue: MarkDeleted),
+            ReadCurrentRows(matchValue, returned, notDeleted: MarkDeleted),
+            FlagCurrentRows(matchValue, MarkDeleted ? DeletedColumn : CurrentColumn, flagValue: MarkDeleted),
         ]);
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<ConfigurationWriteResult> Assemble(IReadOnlyList<ExpansionAnswer> answers)
+    [ReturnsResultCodes(62021, 42023)]
+    public override Result<ConfigurationWriteResult> Assemble(IReadOnlyList<ExpansionAnswer> answers)
         => answers.Count != 2 || answers[0].Rows is null
-            ? GenericResult<ConfigurationWriteResult>.Failure(
-                ConfigurationWriteLog.AnswersNotAssemblable(NullLogger<ConfigurationRetireCommand>.Instance, CommandType, answers.Count))
+            ? Failure.From(
+                ConfigurationWriteLog<ConfigurationRetireCommand>.AnswersNotAssemblable(NullLogger<ConfigurationRetireCommand>.Instance, CommandType, answers.Count))
             : Retired(answers[0].Rows!, answers[1].Affected);
 
     // The fields the retire answers for each row it closes: the ones children are filled from (or the match fields when nothing references the
@@ -122,42 +126,47 @@ public sealed class ConfigurationRetireCommand
 
     // The count of the step that retires the row decides, never the rows read before it: two units can read the same version, and only
     // one of them can retire it.
-    private IGenericResult<ConfigurationWriteResult> Retired(IReadOnlyList<IReadOnlyDictionary<string, object?>> rows, int retired)
+    [ReturnsResultCodes(42023)]
+    private Result<ConfigurationWriteResult> Retired(IReadOnlyList<IReadOnlyDictionary<string, object?>> rows, int retired)
         => ExpectedVersion is not null && retired == 0
-            ? GenericResult<ConfigurationWriteResult>.Failure(
-                ConfigurationWriteLog.ExpectedVersionReplaced(NullLogger<ConfigurationRetireCommand>.Instance, CommandType))
-            : GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult(rows, null));
+            ? Failure.From(
+                ConfigurationWriteLog<ConfigurationRetireCommand>.ExpectedVersionReplaced(NullLogger<ConfigurationRetireCommand>.Instance, CommandType))
+            : Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult(rows, null));
 
     // Adds the version the row must still be to what the command matches; unchanged when the command states none.
-    private IGenericResult<IReadOnlyDictionary<string, object?>> OnlyExpectedVersion(
+    [ReturnsResultCodes(22019)]
+    [ReturnsResultCodeRange(62017, 62018)]
+    private Result<IReadOnlyDictionary<string, object?>> OnlyExpectedVersion(
         IDataContainer container, IReadOnlyDictionary<string, object?> match)
     {
         if (ExpectedVersion is not { } expected)
-            return GenericResult<IReadOnlyDictionary<string, object?>>.Success(match);
+            return Result<IReadOnlyDictionary<string, object?>>.Succeeded(match);
 
         var log = NullLogger<ConfigurationRetireCommand>.Instance;
         if (expected.Count == 0)
-            return GenericResult<IReadOnlyDictionary<string, object?>>.Failure(ConfigurationWriteLog.NothingToMatch(log, container.Name));
+            return Failure.From(ConfigurationWriteLog<ConfigurationRetireCommand>.NothingToMatch(log, container.Name));
 
         var narrowed = new Dictionary<string, object?>(match, StringComparer.Ordinal);
         foreach (var field in expected)
         {
             if (!container.Schema.Fields.Any(f => string.Equals(f.Name, field.Key, StringComparison.Ordinal)))
-                return GenericResult<IReadOnlyDictionary<string, object?>>.Failure(
-                    ConfigurationWriteLog.MatchFieldNotDeclared(log, container.Name, field.Key));
+                return Failure.From(
+                    ConfigurationWriteLog<ConfigurationRetireCommand>.MatchFieldNotDeclared(log, container.Name, field.Key));
             if (field.Value is null)
-                return GenericResult<IReadOnlyDictionary<string, object?>>.Failure(
-                    ConfigurationWriteLog.MatchValueMissing(log, CommandType, container.Name, field.Key));
+                return Failure.From(
+                    ConfigurationWriteLog<ConfigurationRetireCommand>.MatchValueMissing(log, CommandType, container.Name, field.Key));
 
             narrowed[field.Key] = field.Value;
         }
 
-        return GenericResult<IReadOnlyDictionary<string, object?>>.Success(narrowed);
+        return Result<IReadOnlyDictionary<string, object?>>.Succeeded(narrowed);
     }
 
     // The fields to match and their values: the command's field values, or the fields of the key it names paired with its key
     // values. Every field must be one the container declares, and every one must have a value.
-    private IGenericResult<IReadOnlyDictionary<string, object?>> Match(IDataContainer container)
+    [ReturnsResultCodes(22019, 62010)]
+    [ReturnsResultCodeRange(62016, 62018)]
+    private Result<IReadOnlyDictionary<string, object?>> Match(IDataContainer container)
     {
         var log = NullLogger<ConfigurationRetireCommand>.Instance;
         var match = new Dictionary<string, object?>(StringComparer.Ordinal);
@@ -166,10 +175,10 @@ public sealed class ConfigurationRetireCommand
             var key = container.Keys.FirstOrDefault(k =>
                 k.ReferencedContainer is null && string.Equals(k.KeyType.Name, keyType.Name, StringComparison.Ordinal) && k.KeyFields.Count > 0);
             if (key is null)
-                return GenericResult<IReadOnlyDictionary<string, object?>>.Failure(ConfigurationWriteLog.KeyNotDeclared(log, container.Name, keyType.Name));
+                return Failure.From(ConfigurationWriteLog<ConfigurationRetireCommand>.KeyNotDeclared(log, container.Name, keyType.Name));
             if (key.KeyFields.Count != KeyValues.Count)
-                return GenericResult<IReadOnlyDictionary<string, object?>>.Failure(
-                    ConfigurationWriteLog.KeyValueCountMismatch(log, container.Name, keyType.Name, key.KeyFields.Count, KeyValues.Count));
+                return Failure.From(
+                    ConfigurationWriteLog<ConfigurationRetireCommand>.KeyValueCountMismatch(log, container.Name, keyType.Name, key.KeyFields.Count, KeyValues.Count));
 
             for (var i = 0; i < key.KeyFields.Count; i++)
                 match[key.KeyFields[i].LocalField.Name] = KeyValues[i];
@@ -180,17 +189,17 @@ public sealed class ConfigurationRetireCommand
             foreach (var field in fieldValues)
             {
                 if (!declared.Any(f => string.Equals(f.Name, field.Key, StringComparison.Ordinal)))
-                    return GenericResult<IReadOnlyDictionary<string, object?>>.Failure(ConfigurationWriteLog.MatchFieldNotDeclared(log, container.Name, field.Key));
+                    return Failure.From(ConfigurationWriteLog<ConfigurationRetireCommand>.MatchFieldNotDeclared(log, container.Name, field.Key));
                 match[field.Key] = field.Value;
             }
         }
 
         if (match.Count == 0)
-            return GenericResult<IReadOnlyDictionary<string, object?>>.Failure(ConfigurationWriteLog.NothingToMatch(log, container.Name));
+            return Failure.From(ConfigurationWriteLog<ConfigurationRetireCommand>.NothingToMatch(log, container.Name));
 
         var empty = match.FirstOrDefault(m => m.Value is null);
         return empty.Key is not null
-            ? GenericResult<IReadOnlyDictionary<string, object?>>.Failure(ConfigurationWriteLog.MatchValueMissing(log, CommandType, container.Name, empty.Key))
-            : GenericResult<IReadOnlyDictionary<string, object?>>.Success(match);
+            ? Failure.From(ConfigurationWriteLog<ConfigurationRetireCommand>.MatchValueMissing(log, CommandType, container.Name, empty.Key))
+            : Result<IReadOnlyDictionary<string, object?>>.Succeeded(match);
     }
 }

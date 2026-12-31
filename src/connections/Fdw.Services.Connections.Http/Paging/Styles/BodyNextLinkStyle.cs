@@ -23,21 +23,23 @@ public sealed class BodyNextLinkStyle : HttpPagingStyleBase
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<HttpPagingPlan> CreatePlan(HttpPagingSettings settings, HttpReadWindow window)
+    [ReturnsResultCodes(21013, 21015, 61014, 91010)]
+    protected override Result<HttpPagingPlan> CreatePlan(HttpPagingSettings settings, HttpReadWindow window)
     {
         var fromStart = FromTheStart(settings, window.Skip);
-        if (fromStart.IsFailure) return fromStart.ToNewResult<HttpPagingPlan>();
+        if (!fromStart.IsSuccess) return fromStart.PassUp<HttpPagingPlan>();
         var pageSize = SizeAskedFor(settings);
-        if (pageSize.IsFailure) return pageSize.ToNewResult<HttpPagingPlan>();
+        if (!pageSize.HasSucceeded(out var pageSizeValue)) return pageSize.PassUp<HttpPagingPlan>();
         var maxPages = WholeNumber(settings, HttpPagingProperties.MaxPages, 1);
-        if (maxPages.IsFailure) return maxPages.ToNewResult<HttpPagingPlan>();
+        if (!maxPages.HasSucceeded(out var maxPagesValue)) return maxPages.PassUp<HttpPagingPlan>();
 
-        return GenericResult<HttpPagingPlan>.Success(new BodyLinked(
-            Name, settings, pageSize.Value, maxPages.Value, window, Stated(settings, HttpPagingProperties.NextLinkPath)!));
+        return Result<HttpPagingPlan>.Succeeded(new BodyLinked(
+            Name, settings, pageSizeValue, maxPagesValue, window, Stated(settings, HttpPagingProperties.NextLinkPath)!));
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<HttpPagingWindow> CreateWindow(HttpPagingSettings settings, int skip, int? take)
+    [ReturnsResultCodes(21015, 91010)]
+    protected override Result<HttpPagingWindow> CreateWindow(HttpPagingSettings settings, int skip, int? take)
         => SizedFromTheStart(settings, skip, take);
 
     private sealed class BodyLinked(string style, HttpPagingSettings settings, int pageSize, int maxPages, HttpReadWindow window, string path)
@@ -45,11 +47,13 @@ public sealed class BodyNextLinkStyle : HttpPagingStyleBase
     {
         public override bool ReadsBody => true;
 
-        protected override IGenericResult<Uri?> NextPage(HttpPageOutcome outcome)
+        [ReturnsResultCodes(71012, 91010)]
+        [ReturnsResultCodeRange(71009, 71010)]
+        protected override Result<Uri?> NextPage(HttpPageOutcome outcome)
         {
             var link = JsonBodyPath.Text(ConnectionName, Logger, outcome.Page, outcome.Body, path);
-            if (link.IsFailure) return link.ToNewResult<Uri?>();
-            return string.IsNullOrWhiteSpace(link.Value) ? GenericResult<Uri?>.Success(null) : Follow(outcome, link.Value);
+            if (!link.HasSucceeded(out var linkValue)) return link.PassUp<Uri?>();
+            return string.IsNullOrWhiteSpace(linkValue) ? Result<Uri?>.NoValue() : Follow(outcome, linkValue);
         }
     }
 }

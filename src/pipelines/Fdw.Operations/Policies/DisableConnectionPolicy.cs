@@ -23,7 +23,9 @@ public sealed class DisableConnectionPolicy : PolicyBase<DisableConnectionPolicy
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult> Act(PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result> Act(PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default)
     {
         return _disabler is null
             ? ServiceMissing(firing, nameof(IConnectionDisabler))

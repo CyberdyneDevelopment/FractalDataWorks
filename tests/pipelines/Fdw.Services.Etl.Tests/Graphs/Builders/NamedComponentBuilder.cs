@@ -14,6 +14,6 @@ internal sealed class NamedComponentBuilder : FlowComponentBuilderBase
     {
     }
 
-    public override IGenericResult<IFlowComponent> Create(PipelineComponentConfiguration component, FlowBuildContext context) =>
-        GenericResult<IFlowComponent>.Success(new FlowDestination(component.Name, (_, _) => Task.FromResult(GenericResult.Success())));
+    public override Result<IFlowComponent> Create(PipelineComponentConfiguration component, FlowBuildContext context) =>
+        Result<IFlowComponent>.Succeeded(new FlowDestination(component.Name, (_, _) => Task.FromResult(Result.Succeeded())));
 }

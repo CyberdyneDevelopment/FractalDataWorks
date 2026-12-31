@@ -66,8 +66,29 @@ Feature: The live copy starts the stored runs nobody has started
     When the live copy looks for stored runs
     Then the run is taken back
 
+  @FDW-10783
+  Scenario: A run refused for its grant keeps the refusal as its reason, not only the cause
+    Given a stored "AtOnce" run in the state "Scheduled"
+    And the run starter refuses the run because its grant cannot be read: "the store is down"
+    When the live copy looks for stored runs
+    Then the run is taken back with the text and the code of the grant's refusal, without "the store is down"
+
   Scenario: A run of the other slot is left when no takeover time is set
     Given a stored "Queued" run in the state "Scheduled"
     And the run was accepted on the other slot
     When the live copy looks for stored runs
     Then no stored run is started
+
+  Scenario Outline: An at-once run in no hand here is ended only when its claim has lapsed
+    Given a stored "AtOnce" run in the state "Running"
+    And the run started <age> seconds ago
+    And the claim of the run "<claim>"
+    When the live copy looks for stored runs
+    Then the run is <answer>
+
+    Examples:
+      | age | claim          | answer             |
+      | 300 | is held        | left as it is      |
+      | 300 | is gone        | ended as half-done |
+      | 300 | cannot be read | left as it is      |
+      | 5   | is gone        | left as it is      |

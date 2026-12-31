@@ -62,8 +62,8 @@ public sealed class PostgreSqlBulkUpdateSystemProvidedTests
             NullLogger.Instance,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var translated).ShouldBeTrue(result.CurrentMessage);
+        var sql = translated.ShouldNotBeNull().CommandText;
         sql.ShouldContain("\"name\" = s.\"name\"");
         sql.ShouldNotContain("\"created_at\" =");
     }
@@ -80,8 +80,8 @@ public sealed class PostgreSqlBulkUpdateSystemProvidedTests
             NullLogger.Instance,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.CommandText.ShouldContain("\"name\" = COALESCE(s.\"name\", t.\"name\")");
+        result.HasSucceeded(out var translated).ShouldBeTrue(result.CurrentMessage);
+        translated.ShouldNotBeNull().CommandText.ShouldContain("\"name\" = COALESCE(s.\"name\", t.\"name\")");
     }
 
     [Fact]
@@ -96,8 +96,8 @@ public sealed class PostgreSqlBulkUpdateSystemProvidedTests
             NullLogger.Instance,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var translated).ShouldBeTrue(result.CurrentMessage);
+        var sql = translated.ShouldNotBeNull().CommandText;
         sql.ShouldContain("\"name\" = s.\"name\"");
         sql.ShouldNotContain("\"created_at\" =");
     }

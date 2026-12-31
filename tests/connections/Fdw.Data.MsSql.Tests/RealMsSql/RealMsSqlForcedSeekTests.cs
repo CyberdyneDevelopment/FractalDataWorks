@@ -163,11 +163,11 @@ public sealed class RealMsSqlForcedSeekTests(RealMsSqlFixture fixture) : IClassF
         var container = Container(fixture, table, Columns);
         container.Setup(c => c.Keys).Returns(TestPrimaryKeys.On("RowId"));
         var translated = await Translate(command, container.Object, TestContext.Current.CancellationToken);
-        translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
+        translated.HasSucceeded(out var statement).ShouldBeTrue(translated.CurrentMessage);
         await using (var limit = new SqlCommand("SET LOCK_TIMEOUT 1000", connection, transaction))
             await limit.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
 
-        await using var native = translated.Value!;
+        await using var native = statement!;
         native.Connection = connection;
         native.Transaction = transaction;
         await using var reader = await native.ExecuteReaderAsync(TestContext.Current.CancellationToken);

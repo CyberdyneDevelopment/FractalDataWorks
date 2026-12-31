@@ -27,4 +27,7 @@ public abstract class EvaluationSubjectKindBase : TypeOptionBase<EvaluationSubje
     /// <inheritdoc />
     /// <remarks>Required of every option: an option that states none does not compile, so none is left unchecked by accident.</remarks>
     public abstract Citation Cites { get; }
+
+    /// <inheritdoc />
+    public virtual bool ChangeTakesARight => false;
 }

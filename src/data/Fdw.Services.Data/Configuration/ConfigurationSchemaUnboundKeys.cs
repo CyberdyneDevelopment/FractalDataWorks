@@ -31,12 +31,13 @@ internal static class ConfigurationSchemaUnboundKeys
     private const string EntryConfigurationKey = "Configuration";
 
     /// <summary>Judges the document against the classes it binds to.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="document">The root of the file, placeholders resolved.</param>
     /// <param name="schemaPath">The path that was read.</param>
     /// <param name="options">The options the file was bound with, so the binder's own member names decide.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>One message for each key and parent; empty when every key is bound.</returns>
-    internal static IReadOnlyList<IGenericMessage> Judge(JsonElement document, string schemaPath, JsonSerializerOptions options, ILogger logger)
+    internal static IReadOnlyList<IGenericMessage> Judge<TOwner>(JsonElement document, string schemaPath, JsonSerializerOptions options, ILogger<TOwner> logger)
     {
         var found = new List<Unbound>();
         Walk(document, typeof(ConfigurationSchemaRoot), [], options, found);
@@ -45,7 +46,7 @@ internal static class ConfigurationSchemaUnboundKeys
         [
             .. found
                 .GroupBy(unbound => string.Concat(unbound.Key, "\u0001", ParentOf(unbound.Place)), StringComparer.Ordinal)
-                .Select(group => ConfigurationGatewayProviderLog.SchemaKeyNotBound(
+                .Select(group => ConfigurationGatewayProviderLog<TOwner>.SchemaKeyNotBound(
                     logger,
                     schemaPath,
                     group.First().Key,
@@ -196,7 +197,7 @@ internal static class ConfigurationSchemaUnboundKeys
         if (words.EndsWith("ies", StringComparison.Ordinal))
             return string.Concat(words.AsSpan(0, words.Length - 3), "y");
 
-        return words.EndsWith('s') && !words.EndsWith("ss", StringComparison.Ordinal) ? words[..^1] : words;
+        return words.AsSpan().EndsWith('s') && !words.EndsWith("ss", StringComparison.Ordinal) ? words[..^1] : words;
     }
 
     private static string Say(IReadOnlyList<Segment> place)

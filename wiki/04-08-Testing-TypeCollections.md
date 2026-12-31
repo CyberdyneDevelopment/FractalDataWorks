@@ -94,9 +94,9 @@ public sealed class MsSqlDeleteTranslatorTests
             command, container, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("DELETE FROM");
-        result.Value.CommandText.ShouldContain("WHERE");
+        result.HasSucceeded(out var translated).ShouldBeTrue();
+        translated.CommandText.ShouldContain("DELETE FROM");
+        translated.CommandText.ShouldContain("WHERE");
     }
 }
 ```

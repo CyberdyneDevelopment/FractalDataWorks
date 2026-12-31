@@ -22,7 +22,7 @@ public sealed class RecipientDomainPolicyTests
     private const string NotAnAddress = "SERVICES-20192";
 
     // Strict: the policy reads the server tier only, so a read that passes a tenant or a role is not set up and fails the test on the call itself.
-    private static RecipientDomainPolicy Policy(IGenericResult<StatedSetting<string>> read)
+    private static RecipientDomainPolicy Policy(Result<StatedSetting<string>> read)
     {
         var settings = new Mock<IEffectiveSettingsProvider>(MockBehavior.Strict);
         settings
@@ -32,7 +32,7 @@ public sealed class RecipientDomainPolicyTests
     }
 
     private static RecipientDomainPolicy Listing(string list)
-        => Policy(GenericResult<StatedSetting<string>>.Success(StatedSetting<string>.Of(list)));
+        => Policy(Result<StatedSetting<string>>.Succeeded(StatedSetting<string>.Of(list)));
 
     [Theory]
     [Trait("Priority", "P0")]
@@ -68,7 +68,7 @@ public sealed class RecipientDomainPolicyTests
     [Trait("Category", "Settings.FDW9245")]
     public async Task AListThatIsNotStatedAllowsNoRecipient()
     {
-        var allowed = await Policy(GenericResult<StatedSetting<string>>.Success(StatedSetting<string>.Nothing))
+        var allowed = await Policy(Result<StatedSetting<string>>.Succeeded(StatedSetting<string>.Nothing))
             .Check("oncall@example.com", TestContext.Current.CancellationToken);
 
         allowed.IsFailure.ShouldBeTrue();
@@ -130,7 +130,7 @@ public sealed class RecipientDomainPolicyTests
     [Trait("Category", "Settings.FDW9245")]
     public async Task AListThatCannotBeReadAllowsNoRecipientAndPassesTheReadFailureOn()
     {
-        var read = GenericResult<StatedSetting<string>>.Failure(new Mock<IGenericMessage>().Object);
+        var read = Failure.From(new Mock<IGenericMessage>().Object);
 
         var allowed = await Policy(read).Check("oncall@example.com", TestContext.Current.CancellationToken);
 

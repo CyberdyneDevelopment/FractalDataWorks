@@ -116,7 +116,7 @@ public sealed class DefaultSystemRoleConfiguration : ISystemRoleConfiguration
             var cfg = _read();
             if (cfg.AdminRoleName is null || cfg.AdminRoleName.Trim().Length == 0)
             {
-                SystemRoleConfigurationLog.AdminRoleNameMissing(_log);
+                SystemRoleConfigurationLog<DefaultSystemRoleConfiguration>.AdminRoleNameMissing(_log);
                 throw new InvalidOperationException(
                     "SystemRoleMapping.AdminRoleName is required and must not be empty. " +
                     "Add the row to the authorization store; there is no default administrator role.");
@@ -126,7 +126,7 @@ public sealed class DefaultSystemRoleConfiguration : ISystemRoleConfiguration
                 cfg.AdminRoleName,
                 string.IsNullOrWhiteSpace(cfg.OperatorRoleName) ? null : cfg.OperatorRoleName,
                 string.IsNullOrWhiteSpace(cfg.ViewerRoleName) ? null : cfg.ViewerRoleName);
-            SystemRoleConfigurationLog.Initialized(_log, loaded.Admin, loaded.Operator, loaded.Viewer);
+            SystemRoleConfigurationLog<DefaultSystemRoleConfiguration>.Initialized(_log, loaded.Admin, loaded.Operator, loaded.Viewer);
             _names = loaded;
             return loaded;
         }

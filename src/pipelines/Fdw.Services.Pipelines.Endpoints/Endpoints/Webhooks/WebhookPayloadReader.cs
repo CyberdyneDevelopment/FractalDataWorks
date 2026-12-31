@@ -28,7 +28,8 @@ public static class WebhookPayloadReader
     /// <param name="secret">What is stored of the secret: the new one, or the one a save keeps.</param>
     /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>The stored trigger, or the refusal that names each problem.</returns>
-    public static IGenericResult<WebhookTriggerConfiguration> Read(
+    [ReturnsResultCodes(20992)]
+    public static Result<WebhookTriggerConfiguration> Read(
         WebhookPayload payload, Guid id, IPipelineImplementationConfiguration pipeline, IReadOnlyList<string> roles, WebhookSecretHash secret, ILogger logger)
     {
         var problems = WebhookChecker.Problems(payload, DeclaredNames(pipeline));
@@ -61,7 +62,7 @@ public static class WebhookPayloadReader
             });
         }
 
-        return GenericResult<WebhookTriggerConfiguration>.Success(trigger);
+        return Result<WebhookTriggerConfiguration>.Succeeded(trigger);
     }
 
     private static string[] DeclaredNames(IPipelineImplementationConfiguration pipeline) =>

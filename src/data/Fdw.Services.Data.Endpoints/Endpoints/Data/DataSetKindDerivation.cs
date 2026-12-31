@@ -43,7 +43,9 @@ internal static class DataSetKindDerivation
     /// The implementation name (Simple, Compound or Federated), or the refusal: <c>SourceDataStoreMissing</c> for a source of a store that names
     /// none, <c>SourceDataStoreNotFound</c> for a store that does not exist, or the store read's own failure.
     /// </returns>
-    internal static async Task<IGenericResult<string>> Derive(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<string>> Derive(
         string dataSetName,
         IReadOnlyList<(string Source, string? DataStoreName, string? SourceKind)> sources,
         IDataStoreConfigurationProvider stores,
@@ -51,31 +53,27 @@ internal static class DataSetKindDerivation
         CancellationToken cancellationToken = default)
     {
         if (sources.Count <= 1)
-            return GenericResult<string>.Success(SimpleDataSetConfiguration.ImplementationName);
+            return Result<string>.Succeeded(SimpleDataSetConfiguration.ImplementationName);
 
         if (sources.Any(source => string.Equals(source.SourceKind, DataSetSourceKind, StringComparison.Ordinal)))
-            return GenericResult<string>.Success(FederatedDataSetConfiguration.ImplementationName);
+            return Result<string>.Succeeded(FederatedDataSetConfiguration.ImplementationName);
 
         var storeIds = new HashSet<Guid>();
         foreach (var source in sources)
         {
             if (string.IsNullOrWhiteSpace(source.DataStoreName))
-                return GenericResult<string>.Failure(
-                    DataSetsResultCodes.ByName("SourceDataStoreMissing"), logger,
-                    ResultDetails.Create("name", dataSetName, "source", source.Source));
+                return Failure.From(DataSetsResultCodes.ByName("SourceDataStoreMissing"), logger, ResultDetails.Create("name", dataSetName, "source", source.Source));
 
             var store = await stores.Get(source.DataStoreName, cancellationToken).ConfigureAwait(false);
-            if (store.IsFailure)
-                return store.ToNewResult<string>();
-            if (store.Value is null)
-                return GenericResult<string>.Failure(
-                    DataSetsResultCodes.ByName("SourceDataStoreNotFound"), logger,
-                    ResultDetails.Create("name", dataSetName, "source", source.Source, "dataStore", source.DataStoreName));
+            if (!store.HasSucceeded(out var storeValue))
+                return store.PassUp<string>();
+            if (storeValue is null)
+                return Failure.From(DataSetsResultCodes.ByName("SourceDataStoreNotFound"), logger, ResultDetails.Create("name", dataSetName, "source", source.Source, "dataStore", source.DataStoreName));
 
-            storeIds.Add(store.Value.Id);
+            storeIds.Add(storeValue.Id);
         }
 
-        return GenericResult<string>.Success(storeIds.Count == 1
+        return Result<string>.Succeeded(storeIds.Count == 1
             ? CompoundDataSetConfiguration.ImplementationName
             : FederatedDataSetConfiguration.ImplementationName);
     }

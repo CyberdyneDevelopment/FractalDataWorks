@@ -46,7 +46,7 @@ public sealed class ConfigurationGatewayDataStoreProviderLookupTests
         var id = Guid.NewGuid();
         _configuration
             .Setup(p => p.Get(id, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Failure(CodedFailure(code)));
+            .ReturnsAsync(Failure.From(CodedFailure(code)));
         var sut = CreateSut();
 
         var result = await sut.Get(id, TestContext.Current.CancellationToken);
@@ -68,7 +68,7 @@ public sealed class ConfigurationGatewayDataStoreProviderLookupTests
     {
         _configuration
             .Setup(p => p.Get("Store1", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Failure(CodedFailure(code)));
+            .ReturnsAsync(Failure.From(CodedFailure(code)));
         var sut = CreateSut();
 
         var result = await sut.Get("Store1", TestContext.Current.CancellationToken);
@@ -86,7 +86,7 @@ public sealed class ConfigurationGatewayDataStoreProviderLookupTests
         var id = Guid.NewGuid();
         _configuration
             .Setup(p => p.Get(id, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Success(default!));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.NoValue());
         var sut = CreateSut();
 
         var result = await sut.Get(id, TestContext.Current.CancellationToken);
@@ -103,7 +103,7 @@ public sealed class ConfigurationGatewayDataStoreProviderLookupTests
         var id = Guid.NewGuid();
         _configuration
             .Setup(p => p.Get(id, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Failure(CodedFailure("TST-31100")));
+            .ReturnsAsync(Failure.From(CodedFailure("TST-31100")));
         var sut = CreateSut();
 
         var result = await sut.Get(id, TestContext.Current.CancellationToken);
@@ -122,7 +122,7 @@ public sealed class ConfigurationGatewayDataStoreProviderLookupTests
         var id = Guid.NewGuid();
         _configuration
             .Setup(p => p.Get(id, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Success(new DataStoreImplementationConfiguration { Id = id, Name = name }));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(new DataStoreImplementationConfiguration { Id = id, Name = name }));
         var sut = CreateSut();
 
         var result = await sut.Get(id, TestContext.Current.CancellationToken);

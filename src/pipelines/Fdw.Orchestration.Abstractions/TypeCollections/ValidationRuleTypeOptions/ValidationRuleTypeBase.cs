@@ -52,7 +52,9 @@ public abstract class ValidationRuleTypeBase : TypeOptionBase<ValidationRuleType
     public IReadOnlyList<string> RequiredParameterNames { get; }
 
     /// <inheritdoc/>
-    public abstract Task<IGenericResult<ValidationRuleResult>> Validate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<ValidationRuleResult>> Validate(
         IReadOnlyDictionary<string, object?> record,
         IReadOnlyList<string> fields,
         IReadOnlyDictionary<string, object?> parameters,

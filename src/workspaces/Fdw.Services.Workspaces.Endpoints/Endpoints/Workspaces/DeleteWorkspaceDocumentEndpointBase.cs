@@ -46,19 +46,23 @@ public abstract class DeleteWorkspaceDocumentEndpointBase : CrudDeleteEndpointBa
     protected override string GetResourceIdentifier(WorkspaceDocumentRouteRequest request) => request.Id.ToString("D");
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<bool>> CheckExistsForDelete(WorkspaceDocumentRouteRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExistsForDelete(WorkspaceDocumentRouteRequest request, CancellationToken ct)
     {
         // The workspace is looked up and judged here, once: the document's own existence is the service's answer (the layer's not-found, a 404) when it is asked to delete.
         var workspace = await WorkspaceDocumentAccess.ToManage(_workspaces, _access, request.Name, Logger, ct).ConfigureAwait(false);
-        if (workspace.IsFailure || workspace.Value is not { } writable)
-            return workspace.ToNewResult<bool>();
+        if (!workspace.HasSucceeded(out var workspaceValue) || workspaceValue is not { } writable)
+            return workspace.PassUp<bool>();
 
         _writable = writable;
-        return GenericResult<bool>.Success(true);
+        return Result<bool>.Succeeded(true);
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult> Delete(WorkspaceDocumentRouteRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result> Delete(WorkspaceDocumentRouteRequest request, CancellationToken ct)
     {
         if (_writable is not { } workspace)
             throw new InvalidOperationException("A document is deleted only after its workspace was found and judged writable.");

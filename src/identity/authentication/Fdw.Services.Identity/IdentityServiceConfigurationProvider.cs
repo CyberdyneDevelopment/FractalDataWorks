@@ -77,13 +77,17 @@ public sealed class IdentityServiceConfigurationProvider
 
     /// <inheritdoc />
     /// <remarks>A body with no description member, or a save with no text (null), keeps the text stored; a text is written; an empty or blank text removes it. Nothing invents one.</remarks>
-    public Task<IGenericResult> Written(IIdentityServiceImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Written(IIdentityServiceImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => record is IDescribedConfiguration described
             ? _writer.DescribeWhenStated(OwnType, DescriptionSubType, record.Id, record.Name, described.Description, unit, cancellationToken)
-            : Task.FromResult<IGenericResult>(GenericResult.Success());
+            : Task.FromResult(Result.Succeeded());
 
     /// <inheritdoc />
     /// <remarks>An identity's descriptions name it, so they go with it, in every language, before it is retired.</remarks>
-    public Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => _writer.DeleteAbout(OwnType, memberId, unit, cancellationToken);
 }

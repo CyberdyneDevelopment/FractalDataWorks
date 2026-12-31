@@ -59,29 +59,35 @@ public abstract class DetachWorkspaceResourceEndpointBase : Endpoint<DetachWorks
     public override async Task HandleAsync(DetachWorkspaceResourceRequest req, CancellationToken ct)
     {
         var workspace = await _workspaces.Get(req.Name, ct).ConfigureAwait(false);
-        if (workspace.IsFailure)
+        if (!workspace.HasSucceeded(out var workspaceValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(workspace, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (workspace.Value is null)
+        if (workspaceValue is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(WorkspacesAnswerLog.DetachWorkspaceResourceDetachworkspaceresourceNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(WorkspacesAnswerLog<DetachWorkspaceResourceEndpointBase>.DetachWorkspaceResourceDetachworkspaceresourceNotFound(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         // Found in the workspace's composed resources: the row hangs from the workspace by its Id. What it is decides who may take it out; when it is not there, only a
         // caller who may view the workspace is told so.
-        var found = workspace.Value.Resources.Where(x => x.Id == req.ResourceAttachmentId).ToList();
+        var found = workspaceValue.Resources.Where(x => x.Id == req.ResourceAttachmentId).ToList();
         var permitted = found.Count == 0
-            ? await _access.MayView(workspace.Value, ct).ConfigureAwait(false)
-            : await _access.MayManageItems(workspace.Value, found[0].ResourceType, ct).ConfigureAwait(false);
-        if (permitted.IsFailure)
+            ? await _access.MayView(workspaceValue, ct).ConfigureAwait(false)
+            : await _access.MayManageItems(workspaceValue, found[0].ResourceType, ct).ConfigureAwait(false);
+        if (permitted.IsCancelled)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(permitted, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        if (!permitted.IsSuccess)
         {
             // A workspace the caller may not view answers exactly as a missing one does.
             if (WorkspaceAccessRefusals.Hides(permitted))
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(WorkspacesAnswerLog.DetachWorkspaceResourceNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(WorkspacesAnswerLog<DetachWorkspaceResourceEndpointBase>.DetachWorkspaceResourceNotFound(_logger)), HttpContext)).ConfigureAwait(false);
             else
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(permitted, HttpContext)).ConfigureAwait(false);
             return;
@@ -89,11 +95,20 @@ public abstract class DetachWorkspaceResourceEndpointBase : Endpoint<DetachWorks
 
         if (found.Count == 0)
         {
-            var notFound = GenericResult.Failure(
-                WorkspacesResultCodes.ByName("WorkspaceChildNotFound"), _logger,
-                ResultDetails.Create("name", req.Name, "kind", "resource", "id", req.ResourceAttachmentId.ToString()));
+            var notFound = Failure.From(WorkspacesResultCodes.ByName("WorkspaceChildNotFound"), _logger, ResultDetails.Create("name", req.Name, "kind", "resource", "id", req.ResourceAttachmentId.ToString()));
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(notFound, HttpContext)).ConfigureAwait(false);
             return;
+        }
+
+        // A kind that must keep an owner refuses here, before its row is retired (FDW-11040).
+        foreach (var keeper in Resolve<IEnumerable<IWorkspaceOwnershipKeeper>>())
+        {
+            var kept = await keeper.AdmitsDetach(workspaceValue, found[0], ct).ConfigureAwait(false);
+            if (!kept.IsSuccess)
+            {
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(kept, HttpContext)).ConfigureAwait(false);
+                return;
+            }
         }
 
         // Retired by its Id through the workspace service, never by saving the workspace without it: the resource list is upsert-only and its
@@ -102,19 +117,19 @@ public abstract class DetachWorkspaceResourceEndpointBase : Endpoint<DetachWorks
         var retirement = Resolve<IWorkspaceChildRetirement>();
         // No package decides about a type this host does not have: a member's own right over the items is enough, and the gate refuses everyone else (FDW-10678).
         var byMember = ReferenceEquals(WorkspaceItemTypes.ByName(found[0].ResourceType), WorkspaceItemTypes.NotFound)
-            ? await _access.ManagesAsMember(workspace.Value, found[0].ResourceType, ct).ConfigureAwait(false)
-            : GenericResult<bool>.Success(false);
-        if (byMember.IsFailure)
+            ? await _access.ManagesAsMember(workspaceValue, found[0].ResourceType, ct).ConfigureAwait(false)
+            : Result<bool>.Succeeded(false);
+        if (!byMember.HasSucceeded(out var managesAsMember))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(byMember, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var detached = byMember.Value
-            ? await retirement.DetachResource(workspace.Value, found[0], ct).ConfigureAwait(false)
+        var detached = managesAsMember
+            ? await retirement.DetachResource(workspaceValue, found[0], ct).ConfigureAwait(false)
             : await Resolve<IWorkspaceOwnedItemGate>().Release(
-                workspace.Value, [found[0]], token => retirement.DetachResource(workspace.Value, found[0], token), ct).ConfigureAwait(false);
-        if (detached.IsFailure)
+                workspaceValue, [found[0]], token => retirement.DetachResource(workspaceValue, found[0], token), ct).ConfigureAwait(false);
+        if (!detached.IsSuccess)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(detached, HttpContext)).ConfigureAwait(false);
             return;

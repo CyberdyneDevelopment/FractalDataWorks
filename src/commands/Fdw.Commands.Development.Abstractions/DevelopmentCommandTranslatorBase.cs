@@ -52,7 +52,9 @@ public abstract class DevelopmentCommandTranslatorBase<TCommand, TContext, TResu
     }
 
     /// <inheritdoc/>
-    public abstract Task<IGenericResult<TResult>> Execute(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<TResult>> Execute(
         TCommand command,
         TContext context,
         CancellationToken cancellationToken = default);

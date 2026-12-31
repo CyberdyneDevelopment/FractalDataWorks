@@ -18,7 +18,7 @@ public abstract class UpdateThemeEndpointBase<TRequest, TDetail> : Endpoint<TReq
     where TDetail : class
 {
     /// <summary>Initializes a new instance of the <see cref="UpdateThemeEndpointBase{TRequest, TDetail}"/> class.</summary>
-    protected UpdateThemeEndpointBase(ILogger logger)
+    protected UpdateThemeEndpointBase(ILogger<UpdateThemeEndpointBase<TRequest, TDetail>> logger)
     {
         Logger = logger;
     }
@@ -30,7 +30,7 @@ public abstract class UpdateThemeEndpointBase<TRequest, TDetail> : Endpoint<TReq
     protected virtual string WritePolicy => "configurations:write";
 
     /// <summary>Gets the logger instance. Resolved during HandleAsync.</summary>
-    protected new ILogger Logger { get; }
+    protected new ILogger<UpdateThemeEndpointBase<TRequest, TDetail>> Logger { get; }
 
     /// <summary>Configures the endpoint route, policies, and OpenAPI metadata.</summary>
     public override void Configure()
@@ -55,23 +55,29 @@ public abstract class UpdateThemeEndpointBase<TRequest, TDetail> : Endpoint<TReq
     public override async Task HandleAsync(TRequest req, CancellationToken ct)
     {
         var existing = await FindTheme(GetThemeName(req), ct).ConfigureAwait(false);
-        if (existing.IsFailure)
+        if (!existing.HasSucceeded(out var existingValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(existing, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (existing.Value is not { } found)
+        if (existingValue is not { } found)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UIThemesAnswerLog.UpdateThemeNotFound(Logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UIThemesAnswerLog<UpdateThemeEndpointBase<TRequest, TDetail>>.UpdateThemeNotFound(Logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var updated = await ApplyUpdate(req, found, ct).ConfigureAwait(false);
-        if (updated.IsFailure || updated.Value is not { } answer)
+        if (!updated.HasSucceeded(out var updatedValue))
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(updated, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        if (updatedValue is not { } answer)
         {
             // A success with no value is answered with the named failure that says so, never as a success the mapper cannot read.
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(updated.IsFailure ? updated : GenericResult.Failure(updated.NoValueReason()), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(updated.NoValueReason()), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -85,12 +91,16 @@ public abstract class UpdateThemeEndpointBase<TRequest, TDetail> : Endpoint<TReq
     /// <param name="name">The theme's name.</param>
     /// <param name="ct">The request's cancellation token.</param>
     /// <returns>The theme; a success holding no value when no theme the caller can read has the name; a failure the route answers with its code.</returns>
-    protected abstract Task<IGenericResult<TDetail?>> FindTheme(string name, CancellationToken ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<TDetail?>> FindTheme(string name, CancellationToken ct);
 
     /// <summary>Applies the update request to the existing theme and saves it.</summary>
     /// <param name="req">The update request.</param>
     /// <param name="existing">The theme <see cref="FindTheme"/> found.</param>
     /// <param name="ct">The request's cancellation token.</param>
     /// <returns>The updated theme, or the failure the route answers with its code (a refusal of the provider's write gate among them).</returns>
-    protected abstract Task<IGenericResult<TDetail>> ApplyUpdate(TRequest req, TDetail existing, CancellationToken ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<TDetail>> ApplyUpdate(TRequest req, TDetail existing, CancellationToken ct);
 }

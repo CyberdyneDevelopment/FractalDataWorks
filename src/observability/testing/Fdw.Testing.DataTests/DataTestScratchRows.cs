@@ -45,30 +45,32 @@ internal sealed class DataTestScratchRows
     /// <param name="table">The table, its first row the column names.</param>
     /// <param name="logger">The logger of the run.</param>
     /// <returns>The rows; or the column the table has twice.</returns>
-    public static IGenericResult<DataTestScratchRows> Read(string name, DataTestTable table, ILogger logger)
+    [ReturnsResultCodes(22021)]
+    public static Result<DataTestScratchRows> Read(string name, DataTestTable table, ILogger<DataTestRunContext> logger)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         return table.Header.FirstOrDefault(column => !seen.Add(column)) is { } repeated
-            ? GenericResult<DataTestScratchRows>.Failure(DataTestRunLog.ScratchColumnTwice(logger, name, repeated))
-            : GenericResult<DataTestScratchRows>.Success(new DataTestScratchRows(name, table));
+            ? Failure.From(DataTestRunLog<DataTestRunContext>.ScratchColumnTwice(logger, name, repeated))
+            : Result<DataTestScratchRows>.Succeeded(new DataTestScratchRows(name, table));
     }
 
     /// <summary>Opens the rows a filter keeps.</summary>
     /// <param name="filter">The filter, or null for every row.</param>
     /// <param name="logger">The logger of the run.</param>
     /// <returns>The rows; or the column the filter reads and the container does not have; or the refusal of a filter that compares a date with an offset and one without.</returns>
-    public IGenericResult<IRecordSource<DataRecord>> Open(IFilterExpression? filter, ILogger logger)
+    [ReturnsResultCodes(21005, 22010, 91010)]
+    public Result<IRecordSource<DataRecord>> Open(IFilterExpression? filter, ILogger<DataTestRunContext> logger)
     {
         if (filter?.Root is not { } root)
-            return GenericResult<IRecordSource<DataRecord>>.Success(new RowListRecordSource(_schema, _rows));
+            return Result<IRecordSource<DataRecord>>.Succeeded(new RowListRecordSource(_schema, _rows));
 
         if (FilterNodeKinds.Conditions(root).FirstOrDefault(condition => _schema.GetFieldOrdinal(condition.PropertyName) < 0) is { } absent)
-            return GenericResult<IRecordSource<DataRecord>>.Failure(DataTestRunLog.FieldNotReturned(logger, _name, absent.PropertyName));
+            return Failure.From(DataTestRunLog<DataTestRunContext>.FieldNotReturned(logger, _name, absent.PropertyName));
 
         var kept = InMemoryQuery.Kept(_rows, row => row, root, logger);
-        return kept.IsFailure || kept.Value is not { } rows
-            ? kept.ToNewResult<IRecordSource<DataRecord>>()
-            : GenericResult<IRecordSource<DataRecord>>.Success(new RowListRecordSource(_schema, rows));
+        return !kept.HasSucceeded(out var rows) || rows is null
+            ? kept.PassUp<IRecordSource<DataRecord>>()
+            : Result<IRecordSource<DataRecord>>.Succeeded(new RowListRecordSource(_schema, rows));
     }
 
     private static object? Value(string cell) => cell.Length == 0 ? null : LoadFilterExpressions.ReadValue(cell);

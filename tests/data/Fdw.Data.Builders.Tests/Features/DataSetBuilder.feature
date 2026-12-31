@@ -91,6 +91,12 @@ Feature: Data set builder
     And the data set is built
     Then the build is refused with the code "BUILDER-21036"
 
+  Scenario: A key for a field not marked as key refuses the build
+    Given a data set builder with the name "Customers", a record type, the key field "Id" and the field "Name"
+    When the key field "Name" is given the key type "Natural"
+    And the data set is built
+    Then the build is refused with the code "DATASETKEY-20001"
+
   Scenario: A key type a data set key may not have refuses the build with the code of a key type
     Given a data set builder with the name "Customers", a record type, the key field "Id" and the field "Name"
     When the key field "Id" is given the key type "Foreign"
@@ -113,7 +119,7 @@ Feature: Data set builder
 
   Scenario: A field added to the key fields joins the key fields
     Given a data set builder with the name "Customers", a record type, the key field "Id" and the field "Name"
-    And the field "CompanyId" of type "Int32" is added, not marked as key and not required
+    And the field "CompanyId" of type "Int32" is added, marked as key
     When the key field "CompanyId" is added to the key fields
     And the data set is built
     Then the build is accepted
@@ -134,8 +140,8 @@ Feature: Data set builder
 
   Scenario: Several key fields given together are all added
     Given a data set builder with the name "Composite" and a record type
-    And the field "Id" of type "Int32" is added, not marked as key and not required
-    And the field "CompanyId" of type "Int32" is added, not marked as key and not required
+    And the field "Id" of type "Int32" is added, marked as key
+    And the field "CompanyId" of type "Int32" is added, marked as key
     When the key fields "Id, CompanyId" are added together
     And the data set is built
     Then the build is accepted
@@ -191,6 +197,12 @@ Feature: Data set builder
     When a field-building function whose field has no name is added
     And the data set is built
     Then the build is refused with the code "BUILDER-21010"
+
+  Scenario: A field-building function that answers a cancel ends the build as that cancel, never as an absent field
+    Given a data set builder with the name "Customers", a record type, the key field "Id" and the field "Name"
+    When a field-building function that answers a cancel is added
+    And the data set is built
+    Then the build ends cancelled and is not a failure
 
   Scenario: A data set builder that was reset no longer builds
     Given a data set builder with the name "Customers", a record type, the key field "Id" and the field "Name"

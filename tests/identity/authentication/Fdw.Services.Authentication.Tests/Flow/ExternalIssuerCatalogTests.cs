@@ -23,52 +23,52 @@ public sealed class ExternalIssuerCatalogTests
 
         var set = await catalog.Read(TestContext.Current.CancellationToken);
 
-        set.Value!.Issuers.ShouldBe([TwoAuthorityStep.CorpIssuer, TwoAuthorityStep.PartnerIssuer]);
-        set.Value.IsComplete.ShouldBeTrue();
-        set.Value.Knows(TwoAuthorityStep.PartnerIssuer).ShouldBeTrue();
+        set.ShouldHaveSucceeded().Issuers.ShouldBe([TwoAuthorityStep.CorpIssuer, TwoAuthorityStep.PartnerIssuer]);
+        set.ShouldHaveSucceeded().IsComplete.ShouldBeTrue();
+        set.ShouldHaveSucceeded().Knows(TwoAuthorityStep.PartnerIssuer).ShouldBeTrue();
     }
 
     [Fact]
     public async Task ReadSingleAuthorityStepListsItsOneIssuer()
     {
         var catalog = new ExternalIssuerCatalog(() =>
-            [("OidcRedirect", new TwoAuthorityStep()), ("ForeignToken", new OneAuthority(GenericResult<string>.Success("https://one.example/")))]);
+            [("OidcRedirect", new TwoAuthorityStep()), ("ForeignToken", new OneAuthority(Result<string>.Succeeded("https://one.example/")))]);
 
         var set = await catalog.Read(TestContext.Current.CancellationToken);
 
-        set.Value!.Issuers.ShouldBe([TwoAuthorityStep.CorpIssuer, TwoAuthorityStep.PartnerIssuer, "https://one.example/"]);
-        set.Value.IsComplete.ShouldBeTrue();
+        set.ShouldHaveSucceeded().Issuers.ShouldBe([TwoAuthorityStep.CorpIssuer, TwoAuthorityStep.PartnerIssuer, "https://one.example/"]);
+        set.ShouldHaveSucceeded().IsComplete.ShouldBeTrue();
     }
 
     [Fact]
     public async Task ReadStepThatCannotStateItsIssuerLeavesTheSetIncomplete()
     {
         var catalog = new ExternalIssuerCatalog(() =>
-            [("OidcRedirect", new TwoAuthorityStep()), ("ForeignToken", new OneAuthority(GenericResult<string>.Failure(new GenericMessage("unreadable"))))]);
+            [("OidcRedirect", new TwoAuthorityStep()), ("ForeignToken", new OneAuthority(Failure.From(new GenericMessage("unreadable"))))]);
 
         var set = await catalog.Read(TestContext.Current.CancellationToken);
 
-        set.Value!.Issuers.ShouldBe([TwoAuthorityStep.CorpIssuer, TwoAuthorityStep.PartnerIssuer]);
-        set.Value.IsComplete.ShouldBeFalse();
+        set.ShouldHaveSucceeded().Issuers.ShouldBe([TwoAuthorityStep.CorpIssuer, TwoAuthorityStep.PartnerIssuer]);
+        set.ShouldHaveSucceeded().IsComplete.ShouldBeFalse();
     }
 
     [Fact]
     public async Task ReadSameIssuerFromTwoStepsListsItOnce()
     {
         var catalog = new ExternalIssuerCatalog(() =>
-            [("OidcRedirect", new TwoAuthorityStep()), ("ForeignToken", new OneAuthority(GenericResult<string>.Success(TwoAuthorityStep.CorpIssuer)))]);
+            [("OidcRedirect", new TwoAuthorityStep()), ("ForeignToken", new OneAuthority(Result<string>.Succeeded(TwoAuthorityStep.CorpIssuer)))]);
 
         var set = await catalog.Read(TestContext.Current.CancellationToken);
 
-        set.Value!.Issuers.ShouldBe([TwoAuthorityStep.CorpIssuer, TwoAuthorityStep.PartnerIssuer]);
+        set.ShouldHaveSucceeded().Issuers.ShouldBe([TwoAuthorityStep.CorpIssuer, TwoAuthorityStep.PartnerIssuer]);
     }
 
     /// <summary>A federating step that hands every caller to one authority and implements only the reads that take no settings.</summary>
-    private sealed class OneAuthority(IGenericResult<string> issuer) : IFederatingAuthenticationStep
+    private sealed class OneAuthority(Result<string> issuer) : IFederatingAuthenticationStep
     {
-        public Task<IGenericResult<string>> GetAuthorityName(CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult<string>.Success("One sign-in"));
+        public Task<Result<string>> GetAuthorityName(CancellationToken cancellationToken = default)
+            => Task.FromResult(Result<string>.Succeeded("One sign-in"));
 
-        public Task<IGenericResult<string>> GetIssuer(CancellationToken cancellationToken = default) => Task.FromResult(issuer);
+        public Task<Result<string>> GetIssuer(CancellationToken cancellationToken = default) => Task.FromResult(issuer);
     }
 }

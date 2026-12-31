@@ -16,6 +16,8 @@ namespace Fdw.Data.DataContainers.Abstractions;
 /// This interface extends ITypeOption to leverage the existing collection
 /// infrastructure for automatic type registration and lookup.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IDataContainerType : ITypeOption<int, DataContainerTypeBase>
 {
     /// <summary>
@@ -76,5 +78,5 @@ public interface IDataContainerType : ITypeOption<int, DataContainerTypeBase>
     /// Gets metadata about this container type's capabilities and limitations.
     /// </summary>
     /// <returns>Metadata describing the container type characteristics.</returns>
-    IGenericResult<ContainerTypeMetadata> GetTypeMetadata(DataLocation location);
+    Result<ContainerTypeMetadata> GetTypeMetadata(DataLocation location);
 }

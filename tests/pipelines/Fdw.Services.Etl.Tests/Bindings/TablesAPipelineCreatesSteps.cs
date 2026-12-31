@@ -42,41 +42,41 @@ internal sealed class TablesAPipelineCreatesSteps(TablesAPipelineCreatesScenario
         var connection = new Mock<IConnectionImplementationConfiguration>();
         connection.SetupProperty(c => c.Name, store + "Db");
         scenario.Connections.Setup(p => p.Get(connectionId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(connection.Object));
+            .ReturnsAsync(Result<IConnectionImplementationConfiguration>.Succeeded(connection.Object));
         scenario.DataStores.Setup(p => p.GetReference(store, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreReference>.Success(new DataStoreReference(store, connectionId, false)));
+            .ReturnsAsync(Result<DataStoreReference>.Succeeded(new DataStoreReference(store, connectionId, false)));
     }
 
     [Given("the data store {string} is not visible to the caller")]
     public void GivenTheStoreIsNotVisible(string store)
         => scenario.DataStores.Setup(p => p.GetReference(store, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreReference>.Failure(Missing()));
+            .ReturnsAsync(Failure.From(Missing()));
 
     [Given("the table {string}.{string} of {string} is not recorded")]
     public void GivenTheTableIsNotRecorded(string path, string table, string store)
     {
         NotFoundByTheCaller(store, path, table);
-        Judged(store, path, table, GenericResult<UnrecordedContainerStanding>.Success(UnrecordedContainerStanding.NotRecorded(path)));
+        Judged(store, path, table, Result<UnrecordedContainerStanding>.Succeeded(UnrecordedContainerStanding.NotRecorded(path)));
     }
 
     [Given("the table {string}.{string} of {string} is recorded where the caller cannot see it")]
     public void GivenTheTableIsHidden(string path, string table, string store)
     {
         NotFoundByTheCaller(store, path, table);
-        Judged(store, path, table, GenericResult<UnrecordedContainerStanding>.Success(UnrecordedContainerStanding.Refused(
+        Judged(store, path, table, Result<UnrecordedContainerStanding>.Succeeded(UnrecordedContainerStanding.Refused(
             $"container '{table}' in path '{path}' of data store '{store}' is not visible to the caller")));
     }
 
     [Given("the table {string}.{string} of {string} is recorded and visible")]
     public void GivenTheTableIsRecordedAndVisible(string path, string table, string store)
         => scenario.DataStores.Setup(p => p.Get(store, path, table, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataContainer>.Success(Mock.Of<IDataContainer>()));
+            .ReturnsAsync(Result<IDataContainer>.Succeeded(Mock.Of<IDataContainer>()));
 
     [Given("the setting refuses tables that are not recorded")]
     public void GivenTheSettingRefuses()
     {
         NotFoundByTheCaller("Feeds", "tmp", "orders");
-        Judged("Feeds", "tmp", "orders", GenericResult<UnrecordedContainerStanding>.Success(UnrecordedContainerStanding.Refused(
+        Judged("Feeds", "tmp", "orders", Result<UnrecordedContainerStanding>.Succeeded(UnrecordedContainerStanding.Refused(
             "container 'orders' in path 'tmp' of data store 'Feeds' is not visible to the caller, and the setting 'UnrecordedContainersInRuns' keeps a run to recorded containers")));
     }
 
@@ -84,7 +84,7 @@ internal sealed class TablesAPipelineCreatesSteps(TablesAPipelineCreatesScenario
     public void GivenThePathIsNotVisible(string path, string store)
     {
         NotFoundByTheCaller(store, path, "orders");
-        Judged(store, path, "orders", GenericResult<UnrecordedContainerStanding>.Success(UnrecordedContainerStanding.Refused(
+        Judged(store, path, "orders", Result<UnrecordedContainerStanding>.Succeeded(UnrecordedContainerStanding.Refused(
             $"path '{path}' of data store '{store}' is not visible to the caller")));
     }
 
@@ -92,7 +92,7 @@ internal sealed class TablesAPipelineCreatesSteps(TablesAPipelineCreatesScenario
     public void GivenTheJudgmentBreaks(string path, string table, string store)
     {
         NotFoundByTheCaller(store, path, table);
-        Judged(store, path, table, GenericResult<UnrecordedContainerStanding>.Failure(new GenericMessage("the judgment broke")));
+        Judged(store, path, table, Failure.From(new GenericMessage("the judgment broke")));
     }
 
     [When("a run that writes the table {string}.{string} of {string} is started")]
@@ -106,7 +106,7 @@ internal sealed class TablesAPipelineCreatesSteps(TablesAPipelineCreatesScenario
         // Started from a step of a running pipeline: the start must still read nothing through that run's held tables.
         using (RunContainers.Open(Guid.NewGuid()))
         {
-            scenario.Answer = await authority.Authorize(Caller(), reach, [Role], NullLogger.Instance, TestContext.Current.CancellationToken);
+            scenario.Answer = await authority.Authorize(Caller(), reach, [Role], NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
         }
     }
 
@@ -143,14 +143,14 @@ internal sealed class TablesAPipelineCreatesSteps(TablesAPipelineCreatesScenario
 
     private void Carry(params string[] permissions)
         => scenario.Grants.Setup(g => g.Get(It.IsAny<System.Collections.Generic.IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<System.Collections.Generic.IReadOnlyCollection<string>>.Success(permissions));
+            .ReturnsAsync(Result<IReadOnlyCollection<string>>.Succeeded(permissions));
 
     private void NotFoundByTheCaller(string store, string path, string table)
         => scenario.DataStores.Setup(p => p.Get(store, path, table, It.IsAny<CancellationToken>()))
             .Callback(() => scenario.ReadsOutsideARun.Add(RunContainers.Current is null))
-            .ReturnsAsync(GenericResult<IDataContainer>.Failure(Missing()));
+            .ReturnsAsync(Failure.From(Missing()));
 
-    private void Judged(string store, string path, string table, IGenericResult<UnrecordedContainerStanding> answer)
+    private void Judged(string store, string path, string table, Result<UnrecordedContainerStanding> answer)
         => scenario.Judgment.Setup(j => j.Judge(store, path, table, It.IsAny<CancellationToken>()))
             .Callback(() => scenario.ReadsOutsideARun.Add(RunContainers.Current is null))
             .ReturnsAsync(answer);

@@ -38,7 +38,7 @@ public sealed class PipelineExecutionBackgroundServiceStartTests
     {
         var scopes = host.GetRequiredService<IServiceScopeFactory>();
         var role = new Mock<ISlotRole>();
-        role.Setup(r => r.BackgroundWorkMayRun()).Returns(GenericResult<bool>.Success(true));
+        role.Setup(r => r.BackgroundWorkMayRun()).Returns(Result<bool>.Succeeded(true));
         return new PipelineExecutionBackgroundService(
             new PipelineExecutionQueue(_store.Object, Mock.Of<IPipelineRunStopCheck>()),
             new PipelineRunScheduler(TimeProvider.System),
@@ -54,11 +54,11 @@ public sealed class PipelineExecutionBackgroundServiceStartTests
 
     private void QueueSizeReadsAs(int capacity, CancellationToken token) =>
         _settings.Setup(s => s.Read<int>(SettingDefinitions.MaxQueuedPipelineTriggers, null, null, token))
-            .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(capacity)));
+            .ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(capacity)));
 
     private void StoredRunsCannotBeRead(CancellationToken token) =>
         _store.Setup(s => s.Recover(token))
-            .ReturnsAsync(GenericResult<PipelineRunRecovery>.Failure(PipelineRunRecoveryLog.RequestUnreadable(NullLogger.Instance, Guid.NewGuid(), UnreadableStore)));
+            .ReturnsAsync(Failure.From(PipelineRunRecoveryLog<PipelineExecutionBackgroundServiceStartTests>.RequestUnreadable(NullLogger<PipelineExecutionBackgroundServiceStartTests>.Instance, Guid.NewGuid(), UnreadableStore)));
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -107,7 +107,7 @@ public sealed class PipelineExecutionBackgroundServiceStartTests
         using var start = new CancellationTokenSource();
         var token = start.Token;
         _settings.Setup(s => s.Read<int>(SettingDefinitions.MaxQueuedPipelineTriggers, null, null, token))
-            .ReturnsAsync(GenericResult<StatedSetting<int>>.Failure(PipelineRunRecoveryLog.RequestUnreadable(NullLogger.Instance, Guid.NewGuid(), UnreadableStore)));
+            .ReturnsAsync(Failure.From(PipelineRunRecoveryLog<PipelineExecutionBackgroundServiceStartTests>.RequestUnreadable(NullLogger<PipelineExecutionBackgroundServiceStartTests>.Instance, Guid.NewGuid(), UnreadableStore)));
         await using var host = Host();
         using var executor = Executor(host);
 

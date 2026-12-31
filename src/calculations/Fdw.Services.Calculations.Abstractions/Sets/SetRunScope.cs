@@ -53,9 +53,10 @@ public sealed class SetRunScope
     /// <param name="output">The output asking, for a refusal.</param>
     /// <param name="name">The table's name.</param>
     /// <returns>The rows, or a refusal when the run supplied no such table.</returns>
-    public IGenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>> Table(string output, string name) =>
+    [ReturnsResultCodes(22022)]
+    public Result<IReadOnlyList<IReadOnlyDictionary<string, object?>>> Table(string output, string name) =>
         _tables.TryGetValue(name, out var rows)
-            ? GenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Success(rows)
+            ? Result<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Succeeded(rows)
             : SetFailure.Of<IReadOnlyList<IReadOnlyDictionary<string, object?>>>("SetTableMissing", Logger, output, $"table '{name}' was not supplied");
 
     /// <summary>Gets a table indexed by one column, building the index the first time.</summary>
@@ -63,30 +64,33 @@ public sealed class SetRunScope
     /// <param name="table">The table's name.</param>
     /// <param name="keyColumn">The column the rows are found by.</param>
     /// <returns>The index, or a refusal when the table is missing, too large, lacks the column, or has two rows for one key.</returns>
-    public IGenericResult<Dictionary<string, IReadOnlyDictionary<string, object?>>> Index(string output, string table, string keyColumn)
+    [ReturnsResultCodes(22025, 91010)]
+    [ReturnsResultCodeRange(22021, 22023)]
+    public Result<Dictionary<string, IReadOnlyDictionary<string, object?>>> Index(string output, string table, string keyColumn)
     {
         var cacheKey = string.Concat(table, "\u001f", keyColumn);
         if (_indexes.TryGetValue(cacheKey, out var cached))
         {
-            return GenericResult<Dictionary<string, IReadOnlyDictionary<string, object?>>>.Success(cached);
+            return Result<Dictionary<string, IReadOnlyDictionary<string, object?>>>.Succeeded(cached);
         }
 
         var rows = Table(output, table);
-        if (rows.IsFailure)
+        if (!rows.HasSucceeded(out var rowsValue))
         {
-            return rows.ToNewResult<Dictionary<string, IReadOnlyDictionary<string, object?>>>();
+            return rows.PassUp<Dictionary<string, IReadOnlyDictionary<string, object?>>>();
         }
 
-        var built = Build(output, table, keyColumn, rows.Value!);
-        if (built.IsSuccess)
+        var built = Build(output, table, keyColumn, rowsValue!);
+        if (built.HasSucceeded(out var builtValue))
         {
-            _indexes[cacheKey] = built.Value!;
+            _indexes[cacheKey] = builtValue!;
         }
 
         return built;
     }
 
-    private IGenericResult<Dictionary<string, IReadOnlyDictionary<string, object?>>> Build(
+    [ReturnsResultCodes(22021, 22023, 22025)]
+    private Result<Dictionary<string, IReadOnlyDictionary<string, object?>>> Build(
         string output, string table, string keyColumn, IReadOnlyList<IReadOnlyDictionary<string, object?>> rows)
     {
         if (rows.Count > Limits.MaxLookupRows)
@@ -114,6 +118,6 @@ public sealed class SetRunScope
             index[text] = row;
         }
 
-        return GenericResult<Dictionary<string, IReadOnlyDictionary<string, object?>>>.Success(index);
+        return Result<Dictionary<string, IReadOnlyDictionary<string, object?>>>.Succeeded(index);
     }
 }

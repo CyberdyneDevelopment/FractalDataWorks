@@ -27,7 +27,7 @@ internal sealed class QualityEvaluationCheckSteps
     private string _typeName = string.Empty;
     private string _severity = string.Empty;
     private string _settings = string.Empty;
-    private IGenericResult? _built;
+    private Result? _built;
     private QualityVerdict? _verdict;
     private DataSetRead? _read;
     private IReadOnlyList<IQualityEvaluationType>? _types;
@@ -74,9 +74,9 @@ internal sealed class QualityEvaluationCheckSteps
     public async Task TheEvaluationIsBuilt()
     {
         var built = Build();
-        _built = built.IsFailure || built.Value is not { } configuration
-            ? built
-            : await _world.Evaluators.Get(configuration, TestContext.Current.CancellationToken);
+        _built = !built.HasSucceeded(out var builtValue) || builtValue is not { } configuration
+            ? built.WithoutValue()
+            : (await _world.Evaluators.Get(configuration, TestContext.Current.CancellationToken)).WithoutValue();
     }
 
     [When("it checks the values {string} of the field {string}")]
@@ -84,10 +84,10 @@ internal sealed class QualityEvaluationCheckSteps
     {
         var configured = Build();
         Assert.True(configured.IsSuccess, configured.CurrentMessage);
-        var built = await _world.Evaluators.Get(Assert.IsAssignableFrom<IQualityEvaluationConfiguration>(configured.Value), TestContext.Current.CancellationToken);
+        var built = await _world.Evaluators.Get(Assert.IsAssignableFrom<IQualityEvaluationConfiguration>(configured.ShouldHaveSucceeded()), TestContext.Current.CancellationToken);
         Assert.True(built.IsSuccess, built.CurrentMessage);
         _read = _world.Read(Guid.NewGuid(), "Teams", field, QualityEvaluationWorld.Values(values));
-        _verdict = Assert.IsAssignableFrom<IQualityEvaluator>(built.Value).Check(_read);
+        _verdict = Assert.IsAssignableFrom<IQualityEvaluator>(built.ShouldHaveSucceeded()).Check(_read);
     }
 
     [Then("the check is {string} with {int} passed, {int} failed and {int} skipped")]
@@ -117,11 +117,11 @@ internal sealed class QualityEvaluationCheckSteps
     [Then("it is refused with the code {string}")]
     public void ItIsRefused(string code)
     {
-        var built = Assert.IsAssignableFrom<IGenericResult>(_built);
+        var built = Assert.IsAssignableFrom<Result>(_built);
         Assert.True(built.IsFailure);
         Assert.Equal(code, built.FirstFailureMessage()?.Code);
     }
 
-    private IGenericResult<IEvaluationImplementationConfiguration> Build() =>
+    private Result<IEvaluationImplementationConfiguration> Build() =>
         QualityEvaluationWorld.Build(_typeName, Guid.NewGuid(), $"{_typeName} check", _severity, _settings);
 }

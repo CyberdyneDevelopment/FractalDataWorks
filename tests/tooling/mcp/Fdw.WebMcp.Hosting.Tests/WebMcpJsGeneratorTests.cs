@@ -22,7 +22,7 @@ public class WebMcpJsGeneratorTests
         public IReadOnlyList<WebMcpToolDescriptor> Tools { get; } = tools;
 
         public IReadOnlyList<WebMcpToolPlan> Plans { get; } =
-            [.. tools.Select(tool => WebMcpToolPlan.Create(tool, WebMcpCompositeCatalog.MaxDepth, NullLogger.Instance).Value.ShouldNotBeNull())];
+            [.. tools.Select(tool => WebMcpToolPlan.Create(tool, WebMcpCompositeCatalog.MaxDepth, NullLogger<Registry>.Instance).ShouldHaveSucceeded().ShouldNotBeNull())];
     }
 
     private sealed class NameRequest

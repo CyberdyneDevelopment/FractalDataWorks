@@ -30,11 +30,12 @@ public class LineageWorkingAreaTests
         store.SetupGet(s => s.WorkingPaths).Returns([.. workingPaths]);
         store.SetupGet(s => s.Paths).Returns(
         [
-            new DataPathConfiguration { Name = "hist", Containers = [new DataContainerConfiguration { Id = Guid.CreateVersion7(), Name = "Historical" }] },
-            new DataPathConfiguration { Name = "con", Containers = [new DataContainerConfiguration { Id = Guid.CreateVersion7(), Name = "Consolidation" }] },
+            new DataPathConfiguration { Name = "hist", PathValue = "hist", Containers = [new DataContainerConfiguration { Id = Guid.CreateVersion7(), Name = "Historical" }] },
+            new DataPathConfiguration { Name = "con", PathValue = "con", Containers = [new DataContainerConfiguration { Id = Guid.CreateVersion7(), Name = "Consolidation" }] },
             new DataPathConfiguration
             {
                 Name = "tmp",
+                PathValue = "tmp",
                 Containers = holdsWorkingTable ? [new DataContainerConfiguration { Id = Guid.CreateVersion7(), Name = "X" }] : [],
             },
         ]);
@@ -57,12 +58,12 @@ public class LineageWorkingAreaTests
         public void End(IDataStoreImplementationConfiguration store, PipelineContainerRef reference, bool reads)
         {
             var stores = new Dictionary<string, IDataStoreImplementationConfiguration>(StringComparer.OrdinalIgnoreCase) { ["Warehouse"] = store };
-            LineageContainerEnds.AddEnd(State, stores, PipelineId, reference, reads, Nodes, Edges, NullLogger.Instance);
+            LineageContainerEnds.AddEnd(State, stores, PipelineId, reference, reads, Nodes, Edges, NullLogger<LineageReader>.Instance);
         }
 
         public void Script(IDataStoreImplementationConfiguration store, string text)
         {
-            foreach (var end in LineageScriptEnds.Of(PipelineId, new GraphScript("step", "Warehouse", text), store, NullLogger.Instance))
+            foreach (var end in LineageScriptEnds.Of(PipelineId, new GraphScript("step", "Warehouse", text), store, NullLogger<Drawn>.Instance))
                 End(store, end.Container, end.Reads);
         }
 

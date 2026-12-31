@@ -15,28 +15,28 @@ namespace Fdw.Services.Etl.Tests.Execution.Claims;
 /// </summary>
 public sealed class PipelineRunClaimFenceTests
 {
-    private sealed class CountingLimit(IGenericResult answer) : IFlowStepLimit
+    private sealed class CountingLimit(Result answer) : IFlowStepLimit
     {
         public int Asked { get; private set; }
 
-        public IGenericResult TakeStep(string stepName)
+        public Result TakeStep(string stepName)
         {
             Asked++;
             return answer;
         }
     }
 
-    private static IGenericResult Held(ILogger logger) => GenericResult.Success();
+    private static Result Held(ILogger logger) => Result.Succeeded();
 
-    private static IGenericResult Lost(ILogger logger) => GenericResult.Failure(new GenericMessage(MessageSeverity.Error, "the lease has passed", "PIPELINERUNCLAIM-60868"));
+    private static Result Lost(ILogger logger) => Failure.From(new GenericMessage(MessageSeverity.Error, "the lease has passed", "PIPELINERUNCLAIM-60868"));
 
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
     public void AStepOfARunThatLostItsClaimIsRefusedWithTheLeaseCodeAndTheStepLimitIsNotAsked()
     {
-        var inner = new CountingLimit(GenericResult.Success());
-        var fence = new PipelineRunClaimFence(inner, Lost, NullLogger.Instance);
+        var inner = new CountingLimit(Result.Succeeded());
+        var fence = new PipelineRunClaimFence(inner, Lost, NullLogger<PipelineRunClaimFence>.Instance);
 
         var taken = fence.TakeStep("Load orders");
 
@@ -50,8 +50,8 @@ public sealed class PipelineRunClaimFenceTests
     [Trait("Category", "DataIntegrity")]
     public void ARunThatStillHoldsItsClaimTakesItsStepsFromItsOwnStepLimit()
     {
-        var reached = new CountingLimit(GenericResult.Failure(new GenericMessage(MessageSeverity.Error, "no step left", "PIPELINERUN-60845")));
-        var fence = new PipelineRunClaimFence(reached, Held, NullLogger.Instance);
+        var reached = new CountingLimit(Failure.From(new GenericMessage(MessageSeverity.Error, "no step left", "PIPELINERUN-60845")));
+        var fence = new PipelineRunClaimFence(reached, Held, NullLogger<PipelineRunClaimFence>.Instance);
 
         var taken = fence.TakeStep("Load orders");
 
@@ -65,7 +65,7 @@ public sealed class PipelineRunClaimFenceTests
     [Trait("Category", "DataIntegrity")]
     public void ARunThatStillHoldsItsClaimAndHasNoStepLimitTakesItsStepsFreely()
     {
-        var fence = new PipelineRunClaimFence(null, Held, NullLogger.Instance);
+        var fence = new PipelineRunClaimFence(null, Held, NullLogger<PipelineRunClaimFence>.Instance);
 
         fence.TakeStep("Load orders").IsSuccess.ShouldBeTrue();
     }

@@ -27,10 +27,11 @@ public abstract partial class SqlGlobalVariables : TypeCollectionBase<SqlGlobalV
     /// <param name="expression">The variable as parsed.</param>
     /// <param name="scope">What it is evaluated against.</param>
     /// <returns>The value (null for NULL), or error 137.</returns>
-    public static IGenericResult<object?> Evaluate(GlobalVariableExpression expression, SqlScope scope)
+    [ReturnsResultCodes(20001)]
+    public static Result<object?> Evaluate(GlobalVariableExpression expression, SqlScope scope)
     {
         return BySqlName.Value.TryGetValue(expression.Name, out var variable)
-            ? GenericResult<object?>.Success(variable.Read(scope.Context))
+            ? (variable.Read(scope.Context)) is { } found ? Result<object?>.Succeeded(found) : Result<object?>.NoValue()
             : SqlRefusal.Refuse<object?>(SqlServerErrors.MustDeclareVariable(expression.Name, expression.StartLine), scope.Context.Logger);
     }
 }

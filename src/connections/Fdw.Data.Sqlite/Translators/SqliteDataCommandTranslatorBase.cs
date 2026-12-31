@@ -35,7 +35,7 @@ public abstract class SqliteDataCommandTranslatorBase : SqlDataCommandTranslator
     /// <summary>
     /// Null logger used by translator catch blocks to satisfy the structured-logging contract.
     /// </summary>
-    protected static readonly ILogger TranslatorLogger = NullLogger.Instance;
+    protected static readonly ILogger<SqliteDataCommandTranslatorBase> TranslatorLogger = NullLogger<SqliteDataCommandTranslatorBase>.Instance;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SqliteDataCommandTranslatorBase"/> class.

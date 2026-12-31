@@ -17,6 +17,8 @@ namespace Fdw.Data.DataSets.Abstractions;
 /// one query on the domain table (FDW-4636). The data set list reads the data sets its selections keep as a set, without their texts, and composes only the page
 /// it shows with the member page read (FDW-8332).
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IDataSetConfigurationProvider
     : IDomainConfigurationProvider<IDataSetImplementationConfiguration>,
       IDomainRecordProvider<DomainConfiguration>,
@@ -28,6 +30,6 @@ public interface IDataSetConfigurationProvider
     /// <param name="options">Whether the members another domain supplies, such as the description, are filled.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The data sets found, read as the caller: one the caller cannot see, that is not there or that has no implementation row is absent.</returns>
-    Task<IGenericResult<IReadOnlyList<IDataSetImplementationConfiguration>>> Get(
+    Task<Result<IReadOnlyList<IDataSetImplementationConfiguration>>> Get(
         IReadOnlyCollection<Guid> ids, int levels, ConfigurationReadOptions options, CancellationToken cancellationToken = default);
 }

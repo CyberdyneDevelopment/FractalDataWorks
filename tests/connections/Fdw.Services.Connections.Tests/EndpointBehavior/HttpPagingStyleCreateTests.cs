@@ -40,8 +40,8 @@ public sealed class HttpPagingStyleCreateTests
     {
         var filled = await Fill("""{ "baseUrl": "https://remote.test/", "protocol": "Rest", "authenticationType": "None", "lifetime": "Scoped", "pagingStyle": "OffsetLimit" }""");
 
-        filled.IsSuccess.ShouldBeTrue(filled.CurrentMessage);
-        filled.Value.GetProperty("pagingStyle").GetString().ShouldBe("OffsetLimit");
+        filled.HasSucceeded(out var filledValue).ShouldBeTrue(filled.CurrentMessage);
+        filledValue.GetProperty("pagingStyle").GetString().ShouldBe("OffsetLimit");
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public sealed class HttpPagingStyleCreateTests
         var accepted = behavior.Bind(Json("""{ "additionalProperties": { "Username": "etl", "PagingOffsetParameter": "skip" } }"""), NullLogger.Instance);
         var refused = behavior.Bind(Json("""{ "additionalProperties": { "Username": "etl", "PagingCursor": "x" } }"""), NullLogger.Instance);
 
-        accepted.IsSuccess.ShouldBeTrue(accepted.CurrentMessage);
+        accepted.HasSucceeded(out _).ShouldBeTrue(accepted.CurrentMessage);
         refused.IsFailure.ShouldBeTrue();
         refused.CurrentMessage!.ShouldContain("PagingCursor");
     }
@@ -79,8 +79,8 @@ public sealed class HttpPagingStyleCreateTests
 
         var shown = SharedBehavior().Project(stored, NullLogger.Instance);
 
-        shown.IsSuccess.ShouldBeTrue(shown.CurrentMessage);
-        var entries = shown.Value!["additionalProperties"]!.AsObject();
+        shown.HasSucceeded(out var shownValue).ShouldBeTrue(shown.CurrentMessage);
+        var entries = shownValue!["additionalProperties"]!.AsObject();
         entries["PagingOffsetParameter"]!.GetValue<string>().ShouldBe("skip");
         entries["Username"]!.GetValue<string>().ShouldBe("etl");
         entries["SecretKeyName"]!.GetValue<string>().ShouldBe(ConnectionSecretMask.Value);
@@ -95,7 +95,7 @@ public sealed class HttpPagingStyleCreateTests
 
         var bound = behavior.Bind(Json("""{ "additionalProperties": { "Username": "etl", "PagingLimitParameter": "", "PagingCursor": null } }"""), NullLogger.Instance);
 
-        bound.IsSuccess.ShouldBeTrue(bound.CurrentMessage);
+        bound.HasSucceeded(out _).ShouldBeTrue(bound.CurrentMessage);
     }
 
     [Fact]
@@ -108,10 +108,10 @@ public sealed class HttpPagingStyleCreateTests
 
         var merged = SharedBehavior().Merge(Json("""{ "additionalProperties": { "PagingStale": "" } }"""), stored, NullLogger.Instance);
 
-        merged.IsSuccess.ShouldBeTrue(merged.CurrentMessage);
+        merged.HasSucceeded(out _).ShouldBeTrue(merged.CurrentMessage);
     }
 
-    private static async Task<Fdw.Results.IGenericResult<JsonElement>> Fill(string body)
+    private static async Task<Fdw.Results.Result<JsonElement>> Fill(string body)
     {
         var behavior = new Mock<IConnectionEndpointBehavior>();
         behavior.SetupGet(b => b.ConfigurationType).Returns(typeof(HttpConnectionConfiguration));
@@ -120,7 +120,7 @@ public sealed class HttpPagingStyleCreateTests
         option.SetupGet(o => o.Name).Returns("Http");
         return await ConnectionCreateDefaults.Fill(
             Json(body), behavior.Object, option.Object, new Lazy<IEffectiveSettingsProvider>(() => new Mock<IEffectiveSettingsProvider>(MockBehavior.Strict).Object),
-            Tenant, "remote", NullLogger.Instance, TestContext.Current.CancellationToken);
+            Tenant, "remote", NullLogger<HttpPagingStyleCreateTests>.Instance, TestContext.Current.CancellationToken);
     }
 
     // An authentication method that expects Username and SecretKeyName (a credential), and a second owner (the paging style) that expects

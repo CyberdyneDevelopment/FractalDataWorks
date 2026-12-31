@@ -8,8 +8,9 @@ namespace Fdw.Services.Settings.Logging;
 /// MessageLogging for SettingsConfigurationProvider operations.
 /// EventId range: 9410-9419
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("SETTINGS")]
-public static partial class SettingsConfigurationProviderLog
+public static partial class SettingsConfigurationProviderLog<T>
 {
     /// <summary>
     /// Logs that server settings were retrieved, reporting the count.
@@ -19,7 +20,7 @@ public static partial class SettingsConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11000, Level = LogLevel.Trace,
         Message = "Getting server settings, count: {count}")]
-    public static partial IGenericMessage ServerSettingsLoaded(ILogger logger, int count);
+    public static partial IGenericMessage ServerSettingsLoaded(ILogger<T> logger, int count);
 
     /// <summary>
     /// Logs that tenant settings were retrieved, reporting the count.
@@ -29,7 +30,7 @@ public static partial class SettingsConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11001, Level = LogLevel.Trace,
         Message = "Getting tenant settings, count: {count}")]
-    public static partial IGenericMessage TenantSettingsLoaded(ILogger logger, int count);
+    public static partial IGenericMessage TenantSettingsLoaded(ILogger<T> logger, int count);
 
     /// <summary>
     /// Logs that role settings were retrieved, reporting the count.
@@ -39,7 +40,7 @@ public static partial class SettingsConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11002, Level = LogLevel.Trace,
         Message = "Getting role settings, count: {count}")]
-    public static partial IGenericMessage RoleSettingsLoaded(ILogger logger, int count);
+    public static partial IGenericMessage RoleSettingsLoaded(ILogger<T> logger, int count);
 
     /// <summary>
     /// Logs that the settings provider was initialized, reporting the server, tenant, and role setting counts.
@@ -51,5 +52,5 @@ public static partial class SettingsConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11003, Level = LogLevel.Debug,
         Message = "Settings provider initialized with server={serverCount}, tenant={tenantCount}, role={roleCount}")]
-    public static partial IGenericMessage ProviderInitialized(ILogger logger, int serverCount, int tenantCount, int roleCount);
+    public static partial IGenericMessage ProviderInitialized(ILogger<T> logger, int serverCount, int tenantCount, int roleCount);
 }

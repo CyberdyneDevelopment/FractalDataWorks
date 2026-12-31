@@ -24,7 +24,7 @@ internal sealed class SessionAuthenticator : ISessionAuthenticator
 {
     private readonly ISessionStore _sessions;
     private readonly ITokenRevocationStore _revocations;
-    private readonly ILogger _log;
+    private readonly ILogger<SessionAuthenticator> _log;
 
     /// <summary>Initializes a new instance of the <see cref="SessionAuthenticator"/> class.</summary>
     /// <param name="sessions">Resolves the presented session.</param>
@@ -41,31 +41,50 @@ internal sealed class SessionAuthenticator : ISessionAuthenticator
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<AuthenticatedSession>> Authenticate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<AuthenticatedSession>> Authenticate(
         string sessionId, string serviceName, string authenticationType, CancellationToken cancellationToken = default)
     {
         var used = await _sessions.Use(sessionId, serviceName, cancellationToken).ConfigureAwait(false);
-        if (used.IsFailure)
-            return used.ToNewResult<AuthenticatedSession>();
+        return await Principal(used, serviceName, authenticationType, cancellationToken).ConfigureAwait(false);
+    }
 
-        if (used.Value is not { } session)
-            return GenericResult<AuthenticatedSession>.Failure(SessionLog.SessionReadReturnedNoValue(_log, serviceName));
+    /// <inheritdoc />
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<AuthenticatedSession>> Check(
+        string sessionId, string serviceName, string authenticationType, CancellationToken cancellationToken = default)
+    {
+        var read = await _sessions.Check(sessionId, serviceName, cancellationToken).ConfigureAwait(false);
+        return await Principal(read, serviceName, authenticationType, cancellationToken).ConfigureAwait(false);
+    }
+
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<AuthenticatedSession>> Principal(
+        Result<SessionRecord> live, string serviceName, string authenticationType, CancellationToken cancellationToken)
+    {
+        if (!live.HasSucceeded(out var liveValue))
+            return live.PassUp<AuthenticatedSession>();
+
+        if (liveValue is not { } session)
+            return Failure.From(SessionLog<SessionAuthenticator>.SessionReadReturnedNoValue(_log, serviceName));
 
         // The user-wide revocation that ends a user's bearer tokens ends their sessions too: a session
         // began at its CreatedAt exactly as a token was issued at its iat.
         var revoked = await _revocations
             .IsRevoked(session.Id, session.UserId, session.CreatedAt, cancellationToken)
             .ConfigureAwait(false);
-        if (revoked.IsFailure)
-            return revoked.ToNewResult<AuthenticatedSession>();
+        if (!revoked.HasSucceeded(out var revokedValue))
+            return revoked.PassUp<AuthenticatedSession>();
 
-        if (revoked.Value)
-            return GenericResult<AuthenticatedSession>.Failure(
-                SessionLog.SessionUserRevoked(_log, session.Id, serviceName, session.UserId));
+        if (revokedValue)
+            return Failure.From(SessionLog<SessionAuthenticator>.SessionUserRevoked(_log, session.Id, serviceName, session.UserId));
 
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
             SessionPrincipal.Claims(session), authenticationType, ClaimDefinitions.sub.Name, ClaimDefinitions.roles.Name));
 
-        return GenericResult<AuthenticatedSession>.Success(new AuthenticatedSession(session, principal));
+        return Result<AuthenticatedSession>.Succeeded(new AuthenticatedSession(session, principal));
     }
 }

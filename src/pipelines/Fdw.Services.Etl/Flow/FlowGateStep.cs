@@ -17,19 +17,19 @@ namespace Fdw.Services.Etl.Flow;
 public sealed class FlowGateStep : IFlowSignalReader
 {
     private readonly IGateLogic _logic;
-    private readonly ILogger _logger;
+    private readonly ILogger<Graphs.Building.FlowBuildContext> _logger;
     private IReadOnlyList<FlowSignal> _signals = [];
 
     /// <summary>Initializes a new instance of the <see cref="FlowGateStep"/> class.</summary>
     /// <param name="name">The step's name.</param>
     /// <param name="logic">The logic that judges the lines.</param>
     /// <param name="logger">The logger.</param>
-    public FlowGateStep(string name, IGateLogic logic, ILogger? logger = null)
+    public FlowGateStep(string name, IGateLogic logic, ILogger<Graphs.Building.FlowBuildContext>? logger = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         Name = name;
         _logic = logic;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<Graphs.Building.FlowBuildContext>.Instance;
     }
 
     /// <inheritdoc />
@@ -39,23 +39,25 @@ public sealed class FlowGateStep : IFlowSignalReader
     public IReadOnlyList<string> Outputs { get; } = [ConditionComponentType.True, ConditionComponentType.False];
 
     /// <inheritdoc />
-    public IGenericResult ReadSignals(IReadOnlyList<FlowSignal> signals)
+    [ReturnsResultCodes(21039)]
+    public Result ReadSignals(IReadOnlyList<FlowSignal> signals)
     {
         if (signals.Count < _logic.MinimumInputs || (_logic.MaximumInputs is { } most && signals.Count > most))
         {
-            return GenericResult.Failure(FlowLog.GateInputCountInvalid(_logger, Name, signals.Count, _logic.Name));
+            return Failure.From(FlowLog<Graphs.Building.FlowBuildContext>.GateInputCountInvalid(_logger, Name, signals.Count, _logic.Name));
         }
 
         _signals = signals;
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult> Run(FlowStepContext context, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes]
+    public Task<Result> Run(FlowStepContext context, CancellationToken cancellationToken = default)
     {
         var holds = _logic.Judge([.. _signals.Select(signal => FlowFired.Has(context.Variables, signal))]);
         FlowFired.Set(context.Variables, Name, ConditionComponentType.True, holds);
         FlowFired.Set(context.Variables, Name, ConditionComponentType.False, !holds);
-        return Task.FromResult(GenericResult.Success());
+        return Task.FromResult(Result.Succeeded());
     }
 }

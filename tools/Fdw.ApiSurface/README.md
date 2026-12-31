@@ -11,7 +11,7 @@ public; every rule is in the Python, which has the tests.
 
 ```bash
 dotnet run --project public/tools/Fdw.ApiSurface -- --package Fdw.Results.1.5.2.nupkg --out old.txt
-dotnet run --project public/tools/Fdw.ApiSurface -- --assembly bin/Release/net10.0/Fdw.Results.dll --tfm net10.0 --out new.txt
+dotnet run --project public/tools/Fdw.ApiSurface -- --assembly bin/Release/net11.0/Fdw.Results.dll --tfm net11.0 --out new.txt
 python3 public/tools/versioning/apisurface.py diff --old old.txt --new new.txt --settings public/tools/versioning/apisurface-settings.json
 ```
 

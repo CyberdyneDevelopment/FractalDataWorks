@@ -9,6 +9,8 @@ namespace Fdw.Services.Agents.Abstractions;
 /// <summary>
 /// Service for managing the AI agent action review queue.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IAgentActionService
 {
     /// <summary>
@@ -17,7 +19,7 @@ public interface IAgentActionService
     /// <param name="status">Optional status filter (Pending, Approved, Denied).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result containing the list of agent actions.</returns>
-    Task<IGenericResult<IReadOnlyList<AgentActionRecord>>> List(
+    Task<Result<IReadOnlyList<AgentActionRecord>>> List(
         string? status = null,
         CancellationToken cancellationToken = default);
 
@@ -27,7 +29,7 @@ public interface IAgentActionService
     /// <param name="actionId">The action identifier.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result containing the agent action, or failure if not found.</returns>
-    Task<IGenericResult<AgentActionRecord>> Get(
+    Task<Result<AgentActionRecord>> Get(
         Guid actionId,
         CancellationToken cancellationToken = default);
 
@@ -38,7 +40,7 @@ public interface IAgentActionService
     /// <param name="reviewedBy">The user ID of the reviewer.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result indicating success or failure.</returns>
-    Task<IGenericResult> Approve(
+    Task<Result> Approve(
         Guid actionId,
         string reviewedBy,
         CancellationToken cancellationToken = default);
@@ -50,7 +52,7 @@ public interface IAgentActionService
     /// <param name="reviewedBy">The user ID of the reviewer.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result indicating success or failure.</returns>
-    Task<IGenericResult> Deny(
+    Task<Result> Deny(
         Guid actionId,
         string reviewedBy,
         CancellationToken cancellationToken = default);

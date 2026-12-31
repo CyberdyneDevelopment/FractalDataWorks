@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.Options;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Data.Abstractions.DataConfigurationRules;
@@ -59,64 +60,85 @@ public sealed class DataConfigurationRuleNames : IDataConfigurationRuleNames
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyDictionary<Guid, string>>> Users(IEnumerable<Guid> userIds, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyDictionary<Guid, string>>> Users(IEnumerable<Guid> userIds, CancellationToken cancellationToken = default)
     {
         var names = new Dictionary<Guid, string>();
         foreach (var id in userIds.Distinct())
         {
             var found = await _users.Get(id, cancellationToken).ConfigureAwait(false);
-            if (!found.IsSuccess || string.IsNullOrWhiteSpace(found.Value))
-                return GenericResult<IReadOnlyDictionary<Guid, string>>.Failure(DataOptionRulesLog.UserNotFound(_logger, id.ToString("D")));
+            if (!found.HasSucceeded(out var foundValue))
+                return found.Caused(DataOptionRulesLog<DataConfigurationRuleNames>.UserNotFound(_logger, id.ToString("D"))).WithoutValue().PassUp<IReadOnlyDictionary<Guid, string>>();
 
-            names[id] = found.Value;
+            if (string.IsNullOrWhiteSpace(foundValue))
+                return Failure.From(DataOptionRulesLog<DataConfigurationRuleNames>.UserNotFound(_logger, id.ToString("D")));
+
+            names[id] = foundValue;
         }
 
-        return GenericResult<IReadOnlyDictionary<Guid, string>>.Success(names);
+        return Result<IReadOnlyDictionary<Guid, string>>.Succeeded(names);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyDictionary<Guid, string>>> Custodians(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyDictionary<Guid, string>>> Custodians(CancellationToken cancellationToken = default)
     {
         var holders = await DataOptionCustodianHolders.Get(_holders, _tenant, cancellationToken).ConfigureAwait(false);
-        if (!holders.IsSuccess || holders.Value is null)
-            return holders.ToNewResult<IReadOnlyDictionary<Guid, string>>();
+        if (!holders.HasSucceeded(out var holderValue) || holderValue is null)
+            return holders.PassUp<IReadOnlyDictionary<Guid, string>>();
 
-        return await Users(holders.Value, cancellationToken).ConfigureAwait(false);
+        return await Users(holderValue, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyDictionary<Guid, string>>> Owners(string ownerKind, IEnumerable<Guid> ownerIds, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyDictionary<Guid, string>>> Owners(string ownerKind, IEnumerable<Guid> ownerIds, CancellationToken cancellationToken = default)
     {
         if (DataOwnerChecks.KindRefusal(_logger, DataOptionOwnerKinds.ForRules(), ownerKind) is { } refused)
-            return GenericResult<IReadOnlyDictionary<Guid, string>>.Failure(refused);
+            return Failure.From(refused);
 
         var names = new Dictionary<Guid, string>();
         foreach (var id in ownerIds.Distinct())
         {
-            var name = await OwnerName(ownerKind, id, cancellationToken).ConfigureAwait(false);
-            if (name is null)
-                return GenericResult<IReadOnlyDictionary<Guid, string>>.Failure(DataOptionRulesLog.OwnerNotFound(_logger, ownerKind, id.ToString("D")));
+            // Only an owner that is not there, or has no name, is OwnerNotFound; a failed read passes up with its own code.
+            var name = (await OwnerName(ownerKind, id, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+                () => Failure.From(DataOptionRulesLog<DataConfigurationRuleNames>.OwnerNotFound(_logger, ownerKind, id.ToString("D"))));
+            if (!name.HasSucceeded(out var nameValue) || nameValue is null)
+                return name.PassUp<IReadOnlyDictionary<Guid, string>>();
 
-            names[id] = name;
+            names[id] = nameValue;
         }
 
-        return GenericResult<IReadOnlyDictionary<Guid, string>>.Success(names);
+        return Result<IReadOnlyDictionary<Guid, string>>.Succeeded(names);
     }
 
-    private Task<string?> OwnerName(string ownerKind, Guid id, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result<string>> OwnerName(string ownerKind, Guid id, CancellationToken cancellationToken)
         => string.Equals(ownerKind, OrganizationKind, StringComparison.Ordinal) ? OrganizationName(id, cancellationToken)
             : string.Equals(ownerKind, WorkspaceKind, StringComparison.Ordinal) ? WorkspaceName(id, cancellationToken)
-            : Task.FromResult<string?>(null);
+            : Task.FromResult(Result<string>.NoValue());
 
-    private async Task<string?> WorkspaceName(Guid id, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<string>> WorkspaceName(Guid id, CancellationToken cancellationToken)
     {
         var found = await _workspaces.Get(id, cancellationToken).ConfigureAwait(false);
-        return found.IsSuccess && found.Value is { } workspace && !string.IsNullOrWhiteSpace(workspace.Name) ? workspace.Name : null;
+        return found.HasSucceeded(out var workspace) ? Stated(workspace?.Name) : found.PassUp<string>();
     }
 
-    private async Task<string?> OrganizationName(Guid id, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<string>> OrganizationName(Guid id, CancellationToken cancellationToken)
     {
         var found = await _organizations.Get(id, cancellationToken).ConfigureAwait(false);
-        return found.IsSuccess && found.Value is { } organization && !string.IsNullOrWhiteSpace(organization.Name) ? organization.Name : null;
+        return found.HasSucceeded(out var organization) ? Stated(organization?.Name) : found.PassUp<string>();
     }
+
+    [ReturnsResultCodes]
+    private static Result<string> Stated(string? name) =>
+        string.IsNullOrWhiteSpace(name) ? Result<string>.NoValue() : Result<string>.Succeeded(name);
 }

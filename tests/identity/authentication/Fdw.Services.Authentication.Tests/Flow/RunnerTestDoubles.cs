@@ -29,9 +29,9 @@ internal sealed class HostileStep : IAuthenticationStep
 
     public Func<AuthenticationContext, StepOutcome> Behaviour { get; init; } = _ => new StepOutcome.NotApplicable("nothing configured");
 
-    public Task<IGenericResult<StepOutcome>> Execute(
+    public Task<Result<StepOutcome>> Execute(
         AuthenticationContext context, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult<StepOutcome>.Success(Behaviour(context)));
+        => Task.FromResult(Result<StepOutcome>.Succeeded(Behaviour(context)));
 }
 
 /// <summary>
@@ -71,8 +71,8 @@ internal sealed class CountingAcrPolicy : IAcrPolicy
         _ => "strong",
     };
 
-    public IGenericResult<bool> Meets(string? achieved, string? required)
-        => GenericResult<bool>.Success(required is null
+    public Result<bool> Meets(string? achieved, string? required)
+        => Result<bool>.Succeeded(required is null
             || (required == "weak" && achieved is "weak" or "strong")
             || (required == "strong" && achieved == "strong"));
 }
@@ -104,11 +104,11 @@ internal sealed class RecordingIssuer : ITokenIssuer
 
     public int IssueCount { get; private set; }
 
-    public Task<IGenericResult<IssuedToken>> Issue(IssuanceRequest request, CancellationToken cancellationToken = default)
+    public Task<Result<IssuedToken>> Issue(IssuanceRequest request, CancellationToken cancellationToken = default)
     {
         LastRequest = request;
         IssueCount++;
-        return Task.FromResult(GenericResult<IssuedToken>.Success(new IssuedToken
+        return Task.FromResult(Result<IssuedToken>.Succeeded(new IssuedToken
         {
             AccessToken = "test-token",
             TokenType = "Bearer",
@@ -124,16 +124,16 @@ internal sealed class StaticFlowProvider : IAuthenticationFlowProvider
 
     public StaticFlowProvider(AuthenticationFlow flow) => _flow = flow;
 
-    public Task<IGenericResult<AuthenticationFlow>> Get(string flowName, CancellationToken cancellationToken = default)
+    public Task<Result<AuthenticationFlow>> Get(string flowName, CancellationToken cancellationToken = default)
         => Task.FromResult(string.Equals(flowName, _flow.Name, StringComparison.Ordinal)
-            ? GenericResult<AuthenticationFlow>.Success(_flow)
-            : GenericResult<AuthenticationFlow>.Failure(ServicesResultCodes.ByName("ConfigurationNotFound")));
+            ? Result<AuthenticationFlow>.Succeeded(_flow)
+            : Failure.From(ServicesResultCodes.ByName("ConfigurationNotFound")));
 
-    public Task<IGenericResult<IReadOnlyList<AuthenticationFlow>>> Get(CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult<IReadOnlyList<AuthenticationFlow>>.Success([_flow]));
+    public Task<Result<IReadOnlyList<AuthenticationFlow>>> Get(CancellationToken cancellationToken = default)
+        => Task.FromResult(Result<IReadOnlyList<AuthenticationFlow>>.Succeeded([_flow]));
 
-    public Task<IGenericResult> LoadAndValidate(CancellationToken cancellationToken = default)
-        => Task.FromResult<IGenericResult>(GenericResult.Success());
+    public Task<Result> LoadAndValidate(CancellationToken cancellationToken = default)
+        => Task.FromResult<Result>(Result.Succeeded());
 }
 
 /// <summary>Single-use by TryRemove, so consuming is atomic rather than check-then-act.</summary>
@@ -142,17 +142,17 @@ internal sealed class InMemoryExecutions : IAuthenticationExecutionStore
     private readonly ConcurrentDictionary<string, ExecutionRecord> _records = new(StringComparer.Ordinal);
     private int _next;
 
-    public Task<IGenericResult<string>> Suspend(ExecutionRecord record, CancellationToken cancellationToken = default)
+    public Task<Result<string>> Suspend(ExecutionRecord record, CancellationToken cancellationToken = default)
     {
         var token = $"resume-{Interlocked.Increment(ref _next)}";
         _records[token] = record;
-        return Task.FromResult(GenericResult<string>.Success(token));
+        return Task.FromResult(Result<string>.Succeeded(token));
     }
 
-    public Task<IGenericResult<ExecutionRecord>> TryConsume(string resumeToken, CancellationToken cancellationToken = default)
+    public Task<Result<ExecutionRecord>> TryConsume(string resumeToken, CancellationToken cancellationToken = default)
         => Task.FromResult(_records.TryRemove(resumeToken, out var r)
-            ? GenericResult<ExecutionRecord>.Success(r)
-            : GenericResult<ExecutionRecord>.Failure(ServicesResultCodes.ByName("ConfigurationNotFound")));
+            ? Result<ExecutionRecord>.Succeeded(r)
+            : Failure.From(ServicesResultCodes.ByName("ConfigurationNotFound")));
 }
 
 /// <summary>
@@ -161,8 +161,8 @@ internal sealed class InMemoryExecutions : IAuthenticationExecutionStore
 /// </summary>
 internal sealed class NothingEndedRecheck : IAccessRecheck
 {
-    public Task<IGenericResult> Confirm(Guid userId, DateTimeOffset? accessReadAt, CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult.Success());
+    public Task<Result> Confirm(Guid userId, DateTimeOffset? accessReadAt, CancellationToken cancellationToken = default)
+        => Task.FromResult(Result.Succeeded());
 }
 
 /// <summary>
@@ -185,9 +185,9 @@ internal sealed class RecordingSignIns : ISignInLog
     public SignInCaller Caller() => SignInCaller.NotKnown;
 
     // The runner only records; reading the log is not part of a flow.
-    public Task<IGenericResult<IReadOnlyDictionary<Guid, DateTimeOffset>>> LastSignIns(IReadOnlyList<Guid> userIds, CancellationToken cancellationToken = default)
+    public Task<Result<IReadOnlyDictionary<Guid, DateTimeOffset>>> LastSignIns(IReadOnlyList<Guid> userIds, CancellationToken cancellationToken = default)
         => throw new NotSupportedException("a flow does not read the sign-in log");
 
-    public Task<IGenericResult<IReadOnlyList<SignInRecord>>> SignIns(Guid userId, int skip, int take, CancellationToken cancellationToken = default)
+    public Task<Result<IReadOnlyList<SignInRecord>>> SignIns(Guid userId, int skip, int take, CancellationToken cancellationToken = default)
         => throw new NotSupportedException("a flow does not read the sign-in log");
 }

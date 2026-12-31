@@ -33,35 +33,38 @@ public static class StoredFilterOffsets
     /// <param name="container">The container the filter restricts.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>Success; or the refusal, with the field and the operator.</returns>
-    public static IGenericResult Check(IFilterExpression? filter, IStorageContainer container, ILogger logger) =>
-        Refusal(filter?.Root, null, container, logger) is { } refused ? refused : GenericResult.Success();
+    [ReturnsResultCodes(21005)]
+    public static Result Check(IFilterExpression? filter, IStorageContainer container, ILogger logger) =>
+        Refusal(filter?.Root, null, container, logger);
 
-    /// <summary>The refusal of the first condition of a command's filter that mixes the two, or null.</summary>
+    /// <summary>Refuses the first condition of a command's filter that mixes the two.</summary>
     /// <param name="command">The command; one of a kind that has no filter is not refused.</param>
     /// <param name="container">The container the command runs against.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
-    /// <returns>The failure, or null.</returns>
-    internal static IGenericResult? Refusal(IGenericCommand command, IStorageContainer container, ILogger logger) =>
+    /// <returns>Success, or the refusal.</returns>
+    [ReturnsResultCodes(21005)]
+    internal static Result Refusal(IGenericCommand command, IStorageContainer container, ILogger logger) =>
         command is IQueryCommand query
             ? Refusal(query.Filter?.Root, query, container, logger)
             : Refusal((command as IFilterableCommand)?.Filter?.Root, null, container, logger);
 
-    private static IGenericResult? Refusal(IFilterNode? root, IQueryCommand? query, IStorageContainer container, ILogger logger)
+    [ReturnsResultCodes(21005)]
+    private static Result Refusal(IFilterNode? root, IQueryCommand? query, IStorageContainer container, ILogger logger)
     {
         if (root is null)
-            return null;
+            return Result.Succeeded();
 
         foreach (var read in FilterNodeKinds.Reads(root))
         {
             if (FieldType(query, container, read) is { } type
                 && Samples.TryGetValue(type, out var sample)
-                && FilterOffsets.Check(read.Condition, sample, logger) is { IsFailure: true } refused)
+                && FilterOffsets.Check(read.Condition, sample, logger) is { IsSuccess: false } refused)
             {
                 return refused;
             }
         }
 
-        return null;
+        return Result.Succeeded();
     }
 
     // The one type of the field a condition tests, or null when it is not known. A column is written with its container, or bare: a bare one is a column of

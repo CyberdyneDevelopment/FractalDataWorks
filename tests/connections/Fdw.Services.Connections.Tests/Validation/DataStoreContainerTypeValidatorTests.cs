@@ -99,7 +99,7 @@ public sealed class DataStoreContainerTypeValidatorTests
     {
         var container = new DataContainerConfiguration { Id = Guid.NewGuid(), Name = "Orders", TypeId = "Table" };
 
-        var built = DataContainerTypeRule.Check(container, DataStoreTypes.ByName(DataStoreTypeSelectionProbes.ProbeStoreName), NullLogger.Instance);
+        var built = DataContainerTypeRule.Check(container, DataStoreTypes.ByName(DataStoreTypeSelectionProbes.ProbeStoreName), NullLogger<DataStoreContainerTypeValidatorTests>.Instance);
 
         built.IsFailure.ShouldBeTrue();
         built.FirstFailureMessage().ShouldNotBeNull().Message.Code.ShouldBe("DATA-31043");

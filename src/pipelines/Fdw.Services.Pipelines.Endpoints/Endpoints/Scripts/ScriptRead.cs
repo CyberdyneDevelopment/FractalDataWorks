@@ -12,48 +12,54 @@ namespace Fdw.Services.Pipelines.Endpoints;
 public static class ScriptRead
 {
     /// <summary>Finds the script.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="provider">The stored scripts.</param>
     /// <param name="name">The script's name.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The script, or null when nothing has that name.</returns>
-    public static async Task<IGenericResult<ScriptPayload?>> Find(ScriptConfigurationProvider provider, string name, ILogger logger, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<ScriptPayload?>> Find<TOwner>(ScriptConfigurationProvider provider, string name, ILogger<TOwner> logger, CancellationToken ct)
     {
         var read = await provider.Get(name, ct).ConfigureAwait(false);
-        if (read.IsFailure)
+        if (!read.HasSucceeded(out var readValue))
         {
-            return read.ToNewResult<ScriptPayload?>();
+            return read.PassUp<ScriptPayload?>();
         }
 
-        if (read.Value is null)
+        if (readValue is null)
         {
-            return GenericResult<ScriptPayload?>.Success(null);
+            return Result<ScriptPayload?>.NoValue();
         }
 
-        if (read.Value is not SqlScriptConfiguration script)
+        if (readValue is not SqlScriptConfiguration script)
         {
-            return GenericResult<ScriptPayload?>.Failure(ScriptEndpointLog.NotASqlScript(logger, name, read.Value.Implementation));
+            return Failure.From(ScriptEndpointLog<TOwner>.NotASqlScript(logger, name, readValue.Implementation));
         }
 
-        return GenericResult<ScriptPayload?>.Success(ScriptPayloadWriter.Write(script));
+        return Result<ScriptPayload?>.Succeeded(ScriptPayloadWriter.Write(script));
     }
 
     /// <summary>Reads a script that was just saved.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="provider">The stored scripts.</param>
     /// <param name="name">The script's name.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The script, or the failure that says it cannot be read.</returns>
-    public static async Task<IGenericResult<ScriptPayload>> Read(ScriptConfigurationProvider provider, string name, ILogger logger, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<ScriptPayload>> Read<TOwner>(ScriptConfigurationProvider provider, string name, ILogger<TOwner> logger, CancellationToken ct)
     {
         var found = await Find(provider, name, logger, ct).ConfigureAwait(false);
-        if (found.IsFailure)
+        if (!found.HasSucceeded(out var foundValue))
         {
-            return found.ToNewResult<ScriptPayload>();
+            return found.PassUp<ScriptPayload>();
         }
 
-        return found.Value is { } payload
-            ? GenericResult<ScriptPayload>.Success(payload)
-            : GenericResult<ScriptPayload>.Failure(ScriptEndpointLog.SavedButUnreadable(logger, name));
+        return foundValue is { } payload
+            ? Result<ScriptPayload>.Succeeded(payload)
+            : Failure.From(ScriptEndpointLog<TOwner>.SavedButUnreadable(logger, name));
     }
 }

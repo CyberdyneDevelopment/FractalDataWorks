@@ -65,7 +65,7 @@ public sealed class ConnectionConfigurationJsonConverter : JsonConverter<IConnec
                 $"Connection '{name}' names implementation '{implementation}', "
                 + "which is not registered in ConnectionTypes. Reference the package that provides that "
                 + "[Implementation] so its module initializer registers it before configuration is loaded.",
-                log => ConfigurationGatewayProviderLog.ConnectionKindNotRegistered(log, name, implementation));
+                log => ConfigurationGatewayProviderLog<SchemaRefusalException>.ConnectionKindNotRegistered(log, name, implementation));
         }
 
         var settingsType = connectionType.ConfigurationType;

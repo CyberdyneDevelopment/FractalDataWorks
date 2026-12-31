@@ -23,7 +23,7 @@ import domains  # noqa: E402
 from fdwprojects import prop, snapshot  # noqa: E402
 
 SUMMARY = {
- "abstractions": "The base contracts every other domain builds on: the core FDW abstractions (`IGenericResult` among them) and the shared type abstractions.",
+ "abstractions": "The base contracts every other domain builds on: the core FDW abstractions (`Result` among them) and the shared type abstractions.",
  "aegis": "Aegis: its abstractions, configuration and MCP server.",
  "agents": "Agents and the agent UI (AUI): agent services, their clients and the intelligence abstractions.",
  "analyzers": "The FDW Roslyn analyzers, code fixes and convention checks that every project builds with, and the shared source generators.",
@@ -51,7 +51,7 @@ SUMMARY = {
  "quality": "Data quality: quality rules, their service, endpoints and clients.",
  "registration": "Service registration: the three-phase ServiceTypeCollection registration and its source generators.",
  "resiliency": "Resiliency and rate limiting: retry, Polly, primary/backup, retry-notify and the rate limiter.",
- "results": "Results: `GenericResult`, the result every operation returns, and the result codes, severities, categories and statuses it carries. The `IGenericResult` interface is in `abstractions`.",
+ "results": "Results: the readers of `Result`, the result every operation returns, and the result codes, severities, categories and statuses it carries. `Result` and `Result<T>` themselves are declared in `abstractions`.",
  "roslyn": "Roslyn tooling: Roslyn commands, the code builder and analysis, the SQL workspace and workspace management.",
  "rowsources": "Row sources: reading rows from delimited, fixed-width, JSON, XML, HTTP and data reader sources.",
  "scheduling": "Scheduling: schedules, the scheduling service, endpoints and clients.",
@@ -71,7 +71,7 @@ SUMMARY = {
 RULES = [
  "No fallbacks: a `??` never falls back to a value that could be a real one, and a missing value fails with a MessageLogging error and a failed result. Allowed: a null logger, `?? string.Empty`, `?? []`, `??=` on a field or local, a chain of failure results or messages, a `[PlaceholderText]` constant, a `[PlatformDefault]` member, and a member approved with `[ApprovedFallback]`. Never a default message. FDW055 enforces it.",
  "Log through MessageLogging (source-generated messages), never raw `ILogger` calls.",
- "Return `IGenericResult` with a ResultCode; a failure never carries a plain string.",
+ "Return `Result` or `Result<T>`. A failure is made with `Failure.From` from a logged message or a result code; there is no factory that takes a plain string.",
  "All data access goes through `IDataGateway.Execute()` with command objects. No `SqlConnection`, `SqlCommand` or connection string outside the connection projects.",
  "The connection type is invisible above the connection layer: no `is`/`as`/`typeof` on a connection type, no switch on connection type names.",
  "Services register only through the ServiceTypeCollection three-phase lifecycle; no `AddXxx` extension methods and no ad-hoc `services.Add*` in applications.",

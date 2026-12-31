@@ -92,8 +92,8 @@ internal static class FederationOptionTree
         path.Setup(p => p.Containers).Returns(all);
         path.Setup(p => p.Container(It.IsAny<string>())).Returns((string name) =>
             containers.TryGetValue(name, out var found)
-                ? GenericResult<IDataContainer>.Success(found.Object)
-                : GenericResult<IDataContainer>.Failure(new GenericMessage($"The store declares no container '{name}'.")));
+                ? Result<IDataContainer>.Succeeded(found.Object)
+                : Failure.From(new GenericMessage($"The store declares no container '{name}'.")));
 
         foreach (var (name, container) in containers)
         {
@@ -107,7 +107,7 @@ internal static class FederationOptionTree
                     .Where(key => ReferenceEquals(key.ReferencedContainer, container.Object))
                     .Select(key => new ReferencingKeyBinding(key, child.Value.Object))),
             ];
-            container.Setup(c => c.ReferencingKeys).Returns(GenericResult<IReadOnlyList<ReferencingKeyBinding>>.Success(referencing));
+            container.Setup(c => c.ReferencingKeys).Returns(Result<IReadOnlyList<ReferencingKeyBinding>>.Succeeded(referencing));
         }
 
         var store = new Mock<IDataStore>();
@@ -115,8 +115,8 @@ internal static class FederationOptionTree
         store.Setup(s => s.Paths).Returns([path.Object]);
         store.Setup(s => s.Path(It.IsAny<string>())).Returns((string name) =>
             string.Equals(name, PathName, StringComparison.Ordinal)
-                ? GenericResult<IDataNodePath>.Success(path.Object)
-                : GenericResult<IDataNodePath>.Failure(new GenericMessage($"The store declares no path '{name}'.")));
+                ? Result<IDataNodePath>.Succeeded(path.Object)
+                : Failure.From(new GenericMessage($"The store declares no path '{name}'.")));
         return store.Object;
     }
 

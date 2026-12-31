@@ -22,27 +22,27 @@ public sealed class TestConfiguration : IGenericConfiguration
 // Test factory with configuration
 public class TestServiceFactory : IServiceFactory<ITestService, TestConfiguration>
 {
-    public IGenericResult<ITestService> Create(TestConfiguration configuration)
+    public Result<ITestService> Create(TestConfiguration configuration)
     {
         throw new NotImplementedException();
     }
 
-    public IGenericResult<ITestService> Create(IGenericConfiguration configuration)
+    public Result<ITestService> Create(IGenericConfiguration configuration)
     {
         throw new NotImplementedException();
     }
 
-    public IGenericResult<ITestService> Create(IServiceConfiguration configuration)
+    public Result<ITestService> Create(IServiceConfiguration configuration)
     {
         throw new NotImplementedException();
     }
 
-    IGenericResult<IGenericService> IServiceFactory.Create(IGenericConfiguration configuration)
+    Result<IGenericService> IServiceFactory.Create(IGenericConfiguration configuration)
     {
         throw new NotImplementedException();
     }
 
-    public IGenericResult<T> Create<T>(IGenericConfiguration configuration) where T : IGenericService
+    public Result<T> Create<T>(IGenericConfiguration configuration) where T : IGenericService
     {
         throw new NotImplementedException();
     }
@@ -51,22 +51,22 @@ public class TestServiceFactory : IServiceFactory<ITestService, TestConfiguratio
 // Test factory without configuration
 public class SimpleTestServiceFactory : IServiceFactory<ITestService, IServiceConfiguration>
 {
-    public IGenericResult<ITestService> Create(IGenericConfiguration configuration)
+    public Result<ITestService> Create(IGenericConfiguration configuration)
     {
         throw new NotImplementedException();
     }
 
-    public IGenericResult<ITestService> Create(IServiceConfiguration configuration)
+    public Result<ITestService> Create(IServiceConfiguration configuration)
     {
         throw new NotImplementedException();
     }
 
-    IGenericResult<IGenericService> IServiceFactory.Create(IGenericConfiguration configuration)
+    Result<IGenericService> IServiceFactory.Create(IGenericConfiguration configuration)
     {
         throw new NotImplementedException();
     }
 
-    public IGenericResult<T> Create<T>(IGenericConfiguration configuration) where T : IGenericService
+    public Result<T> Create<T>(IGenericConfiguration configuration) where T : IGenericService
     {
         throw new NotImplementedException();
     }

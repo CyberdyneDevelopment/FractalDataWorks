@@ -34,7 +34,7 @@ public abstract class LinkTagEndpointBase : Endpoint<TagLinkRequest>
     public override async Task HandleAsync(TagLinkRequest req, CancellationToken ct)
     {
         var outcome = await _tags.Link(req.Kind, req.ThingId, req.Name, ct).ConfigureAwait(false);
-        if (outcome.IsFailure)
+        if (!outcome.IsSuccess)
         {
             var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(outcome, HttpContext);
             await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).ConfigureAwait(false);

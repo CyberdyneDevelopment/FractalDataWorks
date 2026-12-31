@@ -33,7 +33,7 @@ public sealed class PostgreSqlUpdateTranslatorCompositeKeyTests
         }).ToArray();
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns("order_lines");
@@ -65,13 +65,13 @@ public sealed class PostgreSqlUpdateTranslatorCompositeKeyTests
         var result = await _sut.Translate(
             Update(new { order_id = "O7", line_no = "L2", status = "shipped" }, filter).Object,
             container.Object,
-            NullLogger.Instance,
+            NullLogger<PostgreSqlUpdateTranslator>.Instance,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("\"status\" = @set_status");
-        result.Value.CommandText.ShouldNotContain("\"order_id\" = @set_order_id");
-        result.Value.CommandText.ShouldNotContain("\"line_no\" = @set_line_no");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("\"status\" = @set_status");
+        resultValue.CommandText.ShouldNotContain("\"order_id\" = @set_order_id");
+        resultValue.CommandText.ShouldNotContain("\"line_no\" = @set_line_no");
     }
 
     [Fact]
@@ -85,12 +85,12 @@ public sealed class PostgreSqlUpdateTranslatorCompositeKeyTests
         var result = await _sut.Translate(
             Update(new { id = "7", status = "shipped" }, filter).Object,
             container.Object,
-            NullLogger.Instance,
+            NullLogger<PostgreSqlUpdateTranslator>.Instance,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("\"status\" = @set_status");
-        result.Value.CommandText.ShouldNotContain("\"id\" = @set_id");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("\"status\" = @set_status");
+        resultValue.CommandText.ShouldNotContain("\"id\" = @set_id");
     }
 
     [Fact]
@@ -103,13 +103,13 @@ public sealed class PostgreSqlUpdateTranslatorCompositeKeyTests
         var result = await _sut.Translate(
             Update(new { order_id = "O7", line_no = "L2", status = "shipped" }, filter: null).Object,
             container.Object,
-            NullLogger.Instance,
+            NullLogger<PostgreSqlUpdateTranslator>.Instance,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("WHERE \"order_id\" = @where_pk0 AND \"line_no\" = @where_pk1");
-        result.Value.CommandText.ShouldNotContain("\"order_id\" = @set_order_id");
-        result.Value.CommandText.ShouldNotContain("\"line_no\" = @set_line_no");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("WHERE \"order_id\" = @where_pk0 AND \"line_no\" = @where_pk1");
+        resultValue.CommandText.ShouldNotContain("\"order_id\" = @set_order_id");
+        resultValue.CommandText.ShouldNotContain("\"line_no\" = @set_line_no");
     }
 
     [Fact]
@@ -122,7 +122,7 @@ public sealed class PostgreSqlUpdateTranslatorCompositeKeyTests
         var result = await _sut.Translate(
             Update(new { order_id = "O7", status = "shipped" }, filter: null).Object,
             container.Object,
-            NullLogger.Instance,
+            NullLogger<PostgreSqlUpdateTranslator>.Instance,
             TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();

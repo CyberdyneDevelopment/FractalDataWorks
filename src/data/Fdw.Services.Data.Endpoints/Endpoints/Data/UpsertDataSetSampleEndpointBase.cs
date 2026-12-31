@@ -54,37 +54,37 @@ public abstract class UpsertDataSetSampleEndpointBase : Endpoint<DataSetSampleRe
     /// <inheritdoc />
     public override async Task HandleAsync(DataSetSampleRequest req, CancellationToken ct)
     {
-        DataSetSampleEndpointLog.UpsertingSample(_logger, req.Name, req.SampleName, req.Rows.Count);
+        DataSetSampleEndpointLog<UpsertDataSetSampleEndpointBase>.UpsertingSample(_logger, req.Name, req.SampleName, req.Rows.Count);
 
         var dataSet = await _dataSets.Get(req.Name, ct).ConfigureAwait(false);
-        if (dataSet.IsFailure) { await SendError(dataSet, ct).ConfigureAwait(false); return; }
-        if (dataSet.Value is null) { await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(DataSetSampleEndpointLog.UpsertDataSetSampleNotFound(_logger)), HttpContext)).ConfigureAwait(false); return; }
+        if (!dataSet.HasSucceeded(out var dataSetValue)) { await SendError(dataSet.PassUp(), ct).ConfigureAwait(false); return; }
+        if (dataSetValue is null) { await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(DataSetSampleEndpointLog<UpsertDataSetSampleEndpointBase>.UpsertDataSetSampleNotFound(_logger)), HttpContext)).ConfigureAwait(false); return; }
 
-        var allowed = DataSetFieldAccess.AllowStandIns(dataSet.Value, _logger);
-        if (allowed.IsFailure) { await SendError(allowed, ct).ConfigureAwait(false); return; }
+        var allowed = DataSetFieldAccess.AllowStandIns(dataSetValue, _logger);
+        if (!allowed.IsSuccess) { await SendError(allowed, ct).ConfigureAwait(false); return; }
 
-        var fieldIdsByName = dataSet.Value.Fields.ToDictionary(f => f.Name, f => f.Id, System.StringComparer.OrdinalIgnoreCase);
+        var fieldIdsByName = dataSetValue.Fields.ToDictionary(f => f.Name, f => f.Id, System.StringComparer.OrdinalIgnoreCase);
 
         var gateway = _configurationGateways.Get(_dataSets.DataStoreName);
-        if (gateway.IsFailure) { await SendError(gateway, ct).ConfigureAwait(false); return; }
+        if (!gateway.HasSucceeded(out var gatewayValue)) { await SendError(gateway.PassUp(), ct).ConfigureAwait(false); return; }
 
         var upserted = await DataSetSampleWriter.Upsert(
-            gateway.Value!, _dataSets.DataStoreName, _dataSets.PathName, _dataSets, dataSet.Value.Id, fieldIdsByName, req, _logger, ct)
+            gatewayValue!, _dataSets.DataStoreName, _dataSets.PathName, _dataSets, dataSetValue.Id, fieldIdsByName, req, _logger, ct)
             .ConfigureAwait(false);
-        if (upserted.IsFailure)
+        if (!upserted.HasSucceeded(out var upsertedValue))
         {
-            DataSetSampleEndpointLog.SampleWriteFailed(_logger, req.Name, req.SampleName);
-            await SendError(upserted, ct).ConfigureAwait(false);
+            DataSetSampleEndpointLog<UpsertDataSetSampleEndpointBase>.SampleWriteFailed(_logger, req.Name, req.SampleName);
+            await SendError(upserted.PassUp(), ct).ConfigureAwait(false);
             return;
         }
 
-        DataSetSampleEndpointLog.SampleUpserted(_logger, req.Name, req.SampleName, req.Rows.Count);
-        await Send.OkAsync(upserted.Value!, ct).ConfigureAwait(false);
+        DataSetSampleEndpointLog<UpsertDataSetSampleEndpointBase>.SampleUpserted(_logger, req.Name, req.SampleName, req.Rows.Count);
+        await Send.OkAsync(upsertedValue!, ct).ConfigureAwait(false);
     }
 
-    private async Task SendError(IGenericResult result, CancellationToken ct)
+    private async Task SendError(Result result, CancellationToken ct)
     {
         var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(result, HttpContext);
-        await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).ConfigureAwait(false);
+        await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).WaitAsync(ct).ConfigureAwait(false);
     }
 }

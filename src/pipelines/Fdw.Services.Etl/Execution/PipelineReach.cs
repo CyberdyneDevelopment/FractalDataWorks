@@ -44,32 +44,35 @@ public sealed record PipelineReach(
     public IReadOnlyList<string> MaintainedStores { get; init; } = [];
 
     /// <summary>Reads what a pipeline reads and writes for a run given these values.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="graph">The pipeline, read whole.</param>
     /// <param name="parameters">The run's typed values by parameter name.</param>
     /// <param name="logger">The logger the failures are written to.</param>
     /// <returns>The pipeline's reach, or the failure that names the parameter the run was not given, or that says the pipeline is a template.</returns>
-    public static IGenericResult<PipelineReach> Of(GraphPipelineConfiguration graph, IReadOnlyDictionary<string, object?> parameters, ILogger logger)
+    [ReturnsResultCodes(20005, 20966, 21010, 91010, 90002)]
+    [ReturnsResultCodeRange(20968, 20969)]
+    public static Result<PipelineReach> Of<TOwner>(GraphPipelineConfiguration graph, IReadOnlyDictionary<string, object?> parameters, ILogger<TOwner> logger)
     {
         // Why here: a trigger and a schedule's firing both judge what a run reaches before they queue it, so a template is refused once, for both (FDW-3379).
         if (graph.IsTemplate)
         {
-            return GenericResult.Failure(EtlResultCodes.ByName("PipelineIsTemplate"), logger, ResultDetails.Create("PipelineName", graph.Name)).ToNewResult<PipelineReach>();
+            return Failure.From(EtlResultCodes.ByName("PipelineIsTemplate"), logger, ResultDetails.Create("PipelineName", graph.Name));
         }
 
         var found = GraphPipelineUses.Of(graph, parameters, logger);
-        if (found.IsFailure || found.Value is null)
+        if (!found.HasSucceeded(out var foundValue) || foundValue is null)
         {
-            return found.ToNewResult<PipelineReach>();
+            return found.PassUp<PipelineReach>();
         }
 
         var stages = GraphPipelineStages.Of(graph, parameters, logger);
-        if (stages.IsFailure || stages.Value is null)
+        if (!stages.HasSucceeded(out var stagesValue) || stagesValue is null)
         {
-            return stages.ToNewResult<PipelineReach>();
+            return stages.PassUp<PipelineReach>();
         }
 
-        var uses = found.Value;
-        return GenericResult<PipelineReach>.Success(new PipelineReach(
+        var uses = foundValue;
+        return Result<PipelineReach>.Succeeded(new PipelineReach(
             graph.Name,
             [.. uses.Where(use => string.Equals(use.Kind, PipelineUseKinds.DataSet, StringComparison.Ordinal))
                 .Select(use => new ReachedDataSet(use.Name, Writes(use)))
@@ -79,7 +82,7 @@ public sealed record PipelineReach(
                 .Distinct()])
         {
             PipelineId = graph.Id,
-            Stages = stages.Value,
+            Stages = stagesValue,
             MaintainedStores = [.. uses.Where(use => use.Maintains && string.Equals(use.Kind, PipelineUseKinds.DataStore, StringComparison.Ordinal))
                 .Select(use => use.Name)
                 .Distinct(StringComparer.OrdinalIgnoreCase)],

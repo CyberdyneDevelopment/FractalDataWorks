@@ -9,5 +9,6 @@ internal sealed class NotRecordPredicate(IRecordPredicate inner) : IRecordPredic
 {
     public bool Evaluate(IDictionary<string, object?> record) => !inner.Evaluate(record);
 
-    public IGenericResult? Refusal(IDictionary<string, object?> record, ILogger logger) => inner.Refusal(record, logger);
+    [ReturnsResultCodes(21005)]
+    public Result Refusal(IDictionary<string, object?> record, ILogger logger) => inner.Refusal(record, logger);
 }

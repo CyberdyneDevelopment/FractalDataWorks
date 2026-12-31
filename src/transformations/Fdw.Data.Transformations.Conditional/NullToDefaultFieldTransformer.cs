@@ -46,7 +46,8 @@ public sealed class NullToDefaultFieldTransformer : FieldTransformationBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<object?>> Transform(
+    [ReturnsResultCodes]
+    public override Task<Result<object?>> Transform(
         object? input,
         TransformationContext context,
         CancellationToken cancellationToken = default)
@@ -56,18 +57,18 @@ public sealed class NullToDefaultFieldTransformer : FieldTransformationBase
 
         if (!isNullOrEmpty)
         {
-            return Task.FromResult(GenericResult<object?>.Success(input));
+            return Task.FromResult(input is null ? Result<object?>.NoValue() : Result<object?>.Succeeded(input));
         }
 
         if (!context.Parameters.TryGetValue("defaultValue", out var defaultValue)
             || !context.Parameters.TryGetValue("type", out var type))
         {
-            return Task.FromResult(GenericResult<object?>.Success(null));
+            return Task.FromResult(Result<object?>.NoValue());
         }
 
         var parsed = ParseDefault(defaultValue, type);
 
-        return Task.FromResult(GenericResult<object?>.Success(parsed));
+        return Task.FromResult(parsed is null ? Result<object?>.NoValue() : Result<object?>.Succeeded(parsed));
     }
 
     private static object? ParseDefault(string defaultValue, string type)

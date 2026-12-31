@@ -24,7 +24,7 @@ public sealed class EmptyReadKeepingTests
     {
         var read = await EmptyReadKeeping.Read(Settings(StatedSetting<bool>.Nothing), declared, TestContext.Current.CancellationToken);
 
-        read.Value.ShouldBe(declared);
+        read.ShouldHaveSucceeded().ShouldBe(declared);
     }
 
     [Theory]
@@ -35,7 +35,7 @@ public sealed class EmptyReadKeepingTests
     {
         var read = await EmptyReadKeeping.Read(Settings(StatedSetting<bool>.Of(stated)), !stated, TestContext.Current.CancellationToken);
 
-        read.Value.ShouldBe(stated);
+        read.ShouldHaveSucceeded().ShouldBe(stated);
     }
 
     [Fact]
@@ -44,7 +44,7 @@ public sealed class EmptyReadKeepingTests
     {
         var invalidator = new Mock<ICacheInvalidator>();
         var keeping = new EmptyReadKeeping(
-            declared: true, _ => Task.FromResult<IGenericResult<bool>>(GenericResult<bool>.Success(false)), invalidator.Object);
+            declared: true, _ => Task.FromResult<Result<bool>>(Result<bool>.Succeeded(false)), invalidator.Object);
         keeping.Keeps.ShouldBeTrue();
 
         await keeping.StartAsync(TestContext.Current.CancellationToken);
@@ -58,7 +58,7 @@ public sealed class EmptyReadKeepingTests
     public async Task ASettingThatCannotBeReadStopsTheHost()
     {
         var keeping = new EmptyReadKeeping(
-            declared: true, _ => Task.FromResult<IGenericResult<bool>>(GenericResult<bool>.Failure(CacheChangeLog.ReadFailed(NullLogger.Instance, "the store is away"))), invalidator: null);
+            declared: true, _ => Task.FromResult<Result<bool>>(Failure.From(CacheChangeLog<EmptyReadKeepingTests>.ReadFailed(NullLogger<EmptyReadKeepingTests>.Instance, "the store is away"))), invalidator: null);
 
         await Should.ThrowAsync<InvalidOperationException>(() => keeping.StartAsync(TestContext.Current.CancellationToken));
     }
@@ -68,7 +68,7 @@ public sealed class EmptyReadKeepingTests
         var settings = new Mock<IEffectiveSettingsProvider>();
         settings
             .Setup(provider => provider.Read<bool>(SettingDefinitions.KeepEmptyConfigurationReads, null, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<StatedSetting<bool>>.Success(stated));
+            .ReturnsAsync(Result<StatedSetting<bool>>.Succeeded(stated));
         return settings.Object;
     }
 }

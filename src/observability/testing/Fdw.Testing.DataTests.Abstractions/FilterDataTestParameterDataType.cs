@@ -19,5 +19,6 @@ public sealed class FilterDataTestParameterDataType : DataTestParameterDataTypeB
         => candidate.Trim().Length > 0 && !char.IsWhiteSpace(candidate[0]) && !char.IsWhiteSpace(candidate[candidate.Length - 1]);
 
     /// <inheritdoc />
-    public override IGenericResult<object> ReadText(string parameter, string text, ILogger logger) => GenericResult<object>.Success(text);
+    [ReturnsResultCodes]
+    public override Result<object> ReadText(string parameter, string text, ILogger logger) => Result<object>.Succeeded(text);
 }

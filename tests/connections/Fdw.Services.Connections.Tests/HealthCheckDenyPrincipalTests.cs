@@ -74,7 +74,7 @@ public sealed class HealthCheckDenyPrincipalTests
         configurations
             .Setup(p => p.Get(ConfigurationLevels.RecordOnly, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
             .Callback(() => Open(accessor, "ConfigurationDb", logger, chosen))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>.Success(new[] { opsDb.Object }));
+            .ReturnsAsync(Result<IReadOnlyList<IConnectionImplementationConfiguration>>.Succeeded(new[] { opsDb.Object }));
 
         var probed = new Mock<IGenericConnection>();
         probed.As<ISupportsHealthProbe>()
@@ -82,14 +82,14 @@ public sealed class HealthCheckDenyPrincipalTests
             .Returns(() =>
             {
                 Open(accessor, "OpsDb", logger, chosen);
-                return Task.FromResult(GenericResult.Success());
+                return Task.FromResult(Result.Succeeded());
             });
 
         var connections = new Mock<IAdministeredConnectionProvider>();
         connections
             .Setup(p => p.Get(opsDb.Object.Id, It.IsAny<CancellationToken>()))
             .Callback(() => Open(accessor, "ConfigurationDb", logger, chosen))
-            .ReturnsAsync(GenericResult<IGenericConnection>.Success(probed.Object));
+            .ReturnsAsync(Result<IGenericConnection>.Succeeded(probed.Object));
 
         var services = new ServiceCollection();
         services.AddSingleton(configurations.Object);
@@ -106,8 +106,8 @@ public sealed class HealthCheckDenyPrincipalTests
 
         var result = await monitor.GetSystemHealth(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.OverallStatus.Name.ShouldBe("Healthy");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.OverallStatus.Name.ShouldBe("Healthy");
         chosen.Count.ShouldBe(3, "the row read, the connection's resolve and its probe each open a connection");
         chosen.ShouldAllBe(name => string.Equals(name, "SystemContext", StringComparison.Ordinal));
         logger.CountOf(DenyPrincipalEventId, LogLevel.Warning).ShouldBe(0);

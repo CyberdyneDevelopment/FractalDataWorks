@@ -106,17 +106,17 @@ any node is built* if a container's resolved format has no canonical extension (
 `NotFound` sentinel):
 
 ```csharp
-protected override IGenericResult ValidateConfiguration(DataStoreConfiguration config)
+protected override Result ValidateConfiguration(DataStoreConfiguration config)
 {
     foreach (var pathCfg in config.Paths)
     foreach (var containerCfg in pathCfg.Containers)
     {
         var format = ContainerComposition.ResolveFormat(containerCfg, _defaultResponseFormat);
         if (ReferenceEquals(format, FormatTypes.NotFound) || string.IsNullOrEmpty(format.CanonicalFileExtension))
-            return GenericResult.Failure(
-                DataStoreLoaderLog.FormatNotFileAddressable(Logger, containerCfg.Name, format.Name));
+            return Failure.From(
+                DataStoreLoaderLog<FileSystemDataStoreBuilder>.FormatNotFileAddressable(Logger, containerCfg.Name, format.Name));
     }
-    return GenericResult.Success();
+    return Result.Succeeded();
 }
 ```
 
@@ -197,15 +197,15 @@ TypeCollection of **source-generated** mappers keyed by type name:
 ```csharp
 var mapper = PocoMapperCollection.ByName(itemType.Name);
 if (mapper == PocoMapperCollection.NotFound)
-    return GenericResult<T>.Failure(RecordQueryLog.NoMapperFound(logger, itemType.Name));
+    return Failure.From(RecordQueryLog<TOwner>.NoMapperFound(logger, itemType.Name));
 
 using var reader = new RecordDictionaryReader(rows);   // DbDataReader over in-memory dictionaries
 while (reader.Read())
 {
     var mapResult = mapper.MapFromReader(reader, container);
-    if (!mapResult.IsSuccess)
-        return GenericResult<T>.Failure(RecordQueryLog.MaterializationFailed(logger, itemType.Name, mapResult.CurrentMessage));
-    list.Add(mapResult.Value);
+    if (!mapResult.HasSucceeded(out var item))
+        return Failure.From(RecordQueryLog<TOwner>.MaterializationFailed(logger, itemType.Name, mapResult.CurrentMessage));
+    list.Add(item);
 }
 ```
 

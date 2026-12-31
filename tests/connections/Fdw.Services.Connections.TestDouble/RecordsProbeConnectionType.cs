@@ -36,28 +36,28 @@ public sealed class RecordsProbeConnectionType
         => ConnectionAuthentication<MockConnectionConfiguration>.None;
 
     /// <inheritdoc/>
-    protected override IGenericResult<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>> BuildImplementationProvider(
+    protected override Result<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>> BuildImplementationProvider(
         IMockConnectionFactory factory, ISecretManagerProvider secretManagers, ILoggerFactory? loggerFactory)
-        => GenericResult<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>>.Success(new MockConnectionProvider(factory));
+        => Result<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>>.Succeeded(new MockConnectionProvider(factory));
 
     /// <inheritdoc/>
-    protected override IGenericResult<bool> DecideHostIdentity(MockConnectionConfiguration configuration, ILogger logger)
-        => GenericResult<bool>.Success(false);
+    protected override Result<bool> DecideHostIdentity(MockConnectionConfiguration configuration, ILogger logger)
+        => Result<bool>.Succeeded(false);
 
     /// <inheritdoc/>
-    protected override IGenericResult<IReadOnlyList<Uri>> DecideAddressesCalled(MockConnectionConfiguration configuration, ILogger logger)
-        => GenericResult<IReadOnlyList<Uri>>.Success([]);
+    protected override Result<IReadOnlyList<Uri>> DecideAddressesCalled(MockConnectionConfiguration configuration, ILogger logger)
+        => Result<IReadOnlyList<Uri>>.Succeeded([]);
 
     /// <inheritdoc/>
-    protected override IGenericResult<ConnectionCredentialSlots> DescribeCredentials(MockConnectionConfiguration configuration, ILogger logger)
-        => GenericResult<ConnectionCredentialSlots>.Success(ConnectionCredentialSlots.None);
+    protected override Result<ConnectionCredentialSlots> DescribeCredentials(MockConnectionConfiguration configuration, ILogger logger)
+        => Result<ConnectionCredentialSlots>.Succeeded(ConnectionCredentialSlots.None);
 
     /// <inheritdoc/>
-    protected override IGenericResult<bool> DecideReadsStoredSecret(MockConnectionConfiguration configuration, ILogger logger)
-        => GenericResult<bool>.Success(false);
+    protected override Result<bool> DecideReadsStoredSecret(MockConnectionConfiguration configuration, ILogger logger)
+        => Result<bool>.Succeeded(false);
 
     /// <inheritdoc/>
-    protected override IGenericResult BindCredentialReferences(
+    protected override Result BindCredentialReferences(
         MockConnectionConfiguration configuration, string secretManagerName, IReadOnlyDictionary<string, string> secretKeyByField, ILogger logger)
-        => GenericResult.Success();
+        => Result.Succeeded();
 }

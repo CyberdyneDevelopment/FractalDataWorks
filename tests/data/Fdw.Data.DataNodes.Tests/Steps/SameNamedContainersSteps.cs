@@ -44,7 +44,11 @@ internal sealed class SameNamedContainersSteps(SameNamedContainersState state)
     public async System.Threading.Tasks.Task TheStoreIsBuiltAsASliceOf(string container, string order) => await Build(order, [container]);
 
     [Then("the build is accepted")]
-    public void TheBuildIsAccepted() => state.Answer.ShouldNotBeNull().IsSuccess.ShouldBeTrue(state.Answer.CurrentMessage);
+    public void TheBuildIsAccepted()
+    {
+        var answer = state.Answer.ShouldNotBeNull();
+        answer.IsSuccess.ShouldBeTrue(answer.CurrentMessage);
+    }
 
     [Then("the build is refused")]
     public void TheBuildIsRefused() => state.Answer.ShouldNotBeNull().IsSuccess.ShouldBeFalse();
@@ -74,17 +78,26 @@ internal sealed class SameNamedContainersSteps(SameNamedContainersState state)
 
     [Then("the container {string} in the path {string} is referenced by {string}")]
     public void TheContainerIsReferencedBy(string container, string path, string owner)
-        => Held(container, path).ReferencingKeys.Value!.Select(binding => binding.Owner.Name).ShouldBe([owner]);
+        => Keys(container, path).Select(binding => binding.Owner.Name).ShouldBe([owner]);
 
     [Then("the container {string} in the path {string} is referenced by nothing")]
     public void TheContainerIsReferencedByNothing(string container, string path)
-        => Held(container, path).ReferencingKeys.Value!.ShouldBeEmpty();
+        => Keys(container, path).ShouldBeEmpty();
+
+    private IReadOnlyList<ReferencingKeyBinding> Keys(string container, string path)
+    {
+        var keys = Held(container, path).ReferencingKeys;
+        keys.HasSucceeded(out var bindings).ShouldBeTrue(keys.CurrentMessage);
+        return bindings.ShouldNotBeNull();
+    }
 
     private IDataContainer Held(string container, string path)
     {
-        var found = state.Store.ShouldNotBeNull().Path(path).Value.ShouldNotBeNull().Container(container);
-        found.IsSuccess.ShouldBeTrue(found.CurrentMessage);
-        return found.Value!;
+        var read = state.Store.ShouldNotBeNull().Path(path);
+        read.HasSucceeded(out var heldPath).ShouldBeTrue(read.CurrentMessage);
+        var found = heldPath.ShouldNotBeNull().Container(container);
+        found.HasSucceeded(out var heldContainer).ShouldBeTrue(found.CurrentMessage);
+        return heldContainer.ShouldNotBeNull();
     }
 
     private void Add(string path, string container, List<string> fields, string key)
@@ -129,6 +142,7 @@ internal sealed class SameNamedContainersSteps(SameNamedContainersState state)
         {
             Id = Guid.NewGuid(),
             Name = name,
+            PathValue = name,
             Containers = [.. state.Containers.Where(entry => string.Equals(entry.Key.Path, name, StringComparison.Ordinal)).Select(entry => entry.Value)],
         }).ToList();
 
@@ -138,7 +152,8 @@ internal sealed class SameNamedContainersSteps(SameNamedContainersState state)
         if (slice is not null)
             builder.DeclareSlice(slice);
 
-        state.Answer = await builder.Build(TestContext.Current.CancellationToken);
-        state.Store = state.Answer.IsSuccess ? state.Answer.Value : null;
+        var answer = await builder.Build(TestContext.Current.CancellationToken);
+        state.Answer = answer;
+        state.Store = answer.HasSucceeded(out var built) ? built : null;
     }
 }

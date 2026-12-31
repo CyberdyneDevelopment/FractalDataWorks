@@ -25,7 +25,7 @@ public sealed class CitedConfigurationsTests
         provider.SetupGet(p => p.Container).Returns(container);
         provider
             .Setup(p => p.StateOf(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICitedState>.Success(state));
+            .ReturnsAsync(Result<ICitedState>.Succeeded(state));
         return provider;
     }
 
@@ -40,8 +40,8 @@ public sealed class CitedConfigurationsTests
 
         var found = await Resolver(data.Object).StateOf(Citation.Of("data.DataSet"), id, TestContext.Current.CancellationToken);
 
-        found.IsSuccess.ShouldBeTrue();
-        found.Value.ShouldBe(CitedStates.Current);
+        found.HasSucceeded(out var foundValue).ShouldBeTrue();
+        foundValue.ShouldBe(CitedStates.Current);
         data.Verify(p => p.StateOf(id, It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -51,8 +51,8 @@ public sealed class CitedConfigurationsTests
         var found = await Resolver(Provider("data.DataSet", state: CitedStates.Retired).Object)
             .StateOf(Citation.Of("data.DataSet"), Guid.NewGuid(), TestContext.Current.CancellationToken);
 
-        found.IsSuccess.ShouldBeTrue();
-        found.Value.ShouldBe(CitedStates.Retired);
+        found.HasSucceeded(out var foundValue).ShouldBeTrue();
+        foundValue.ShouldBe(CitedStates.Retired);
     }
 
     [Fact]
@@ -61,8 +61,8 @@ public sealed class CitedConfigurationsTests
         var found = await Resolver(Provider("data.DataSet", state: CitedStates.Absent).Object)
             .StateOf(Citation.Of("data.DataSet"), Guid.NewGuid(), TestContext.Current.CancellationToken);
 
-        found.IsSuccess.ShouldBeTrue();
-        found.Value.ShouldBe(CitedStates.Absent);
+        found.HasSucceeded(out var foundValue).ShouldBeTrue();
+        foundValue.ShouldBe(CitedStates.Absent);
     }
 
     [Fact]
@@ -73,7 +73,7 @@ public sealed class CitedConfigurationsTests
 
         var found = await Resolver(stores.Object, data.Object).StateOf(Citation.Of("data.DataSet"), Guid.NewGuid(), TestContext.Current.CancellationToken);
 
-        found.Value.ShouldBe(CitedStates.Current);
+        found.ShouldHaveSucceeded().ShouldBe(CitedStates.Current);
         stores.Verify(p => p.StateOf(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -106,7 +106,7 @@ public sealed class CitedConfigurationsTests
         provider.SetupGet(p => p.Container).Returns("data.DataSet");
         provider
             .Setup(p => p.StateOf(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICitedState>.Failure(new Fdw.Messages.GenericMessage("gateway exploded")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("gateway exploded")));
 
         var found = await Resolver(provider.Object).StateOf(Citation.Of("data.DataSet"), Guid.NewGuid(), TestContext.Current.CancellationToken);
 
@@ -121,8 +121,8 @@ public sealed class CitedConfigurationsTests
         var found = await Resolver(data.Object)
             .StateOf(Citation.EnforcedByDatabase("FK_PipelineEvaluation_Pipeline"), Guid.NewGuid(), TestContext.Current.CancellationToken);
 
-        found.IsSuccess.ShouldBeTrue();
-        found.Value.ShouldBe(CitedStates.Unchecked);
+        found.HasSucceeded(out var foundValue).ShouldBeTrue();
+        foundValue.ShouldBe(CitedStates.Unchecked);
         data.Verify(p => p.StateOf(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -134,7 +134,7 @@ public sealed class CitedConfigurationsTests
         var found = await Resolver(data.Object)
             .StateOf(Citation.Uncited("a server is not a configuration row"), Guid.NewGuid(), TestContext.Current.CancellationToken);
 
-        found.Value.ShouldBe(CitedStates.Unchecked);
+        found.ShouldHaveSucceeded().ShouldBe(CitedStates.Unchecked);
         data.Verify(p => p.StateOf(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -157,7 +157,9 @@ public sealed class CitedConfigurationsTests
 
         var found = await Resolver(data.Object).StateOf(Citation.Of("data.DataSet"), Guid.NewGuid(), source.Token);
 
-        found.IsFailure.ShouldBeTrue();
+        // FDW-6067: a cancel is not a failure, so it answers IsCancelled and not IsFailure.
+        found.IsCancelled.ShouldBeTrue();
+        found.IsFailure.ShouldBeFalse();
         found.Messages[^1].Code.ShouldBe("SERVICES-10010");
         data.Verify(p => p.StateOf(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -174,12 +176,14 @@ public sealed class CitedConfigurationsTests
             {
                 await source.CancelAsync();
                 token.ThrowIfCancellationRequested();
-                return GenericResult<ICitedState>.Success(CitedStates.Current);
+                return Result<ICitedState>.Succeeded(CitedStates.Current);
             });
 
         var found = await Resolver(provider.Object).StateOf(Citation.Of("data.DataSet"), Guid.NewGuid(), source.Token);
 
-        found.IsFailure.ShouldBeTrue();
+        // FDW-6067: a cancel is not a failure, so it answers IsCancelled and not IsFailure.
+        found.IsCancelled.ShouldBeTrue();
+        found.IsFailure.ShouldBeFalse();
         found.Messages[^1].Code.ShouldBe("SERVICES-10010");
     }
 
@@ -191,7 +195,7 @@ public sealed class CitedConfigurationsTests
 
         var found = await Resolver().StateOf(Citation.Uncited("a server is not a configuration row"), Guid.NewGuid(), source.Token);
 
-        found.IsSuccess.ShouldBeTrue();
-        found.Value.ShouldBe(CitedStates.Unchecked);
+        found.HasSucceeded(out var foundValue).ShouldBeTrue();
+        foundValue.ShouldBe(CitedStates.Unchecked);
     }
 }

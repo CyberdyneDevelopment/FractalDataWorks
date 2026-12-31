@@ -18,18 +18,18 @@ internal sealed class RecordedCreation<TRequest>(string part, int order, List<st
 
     public TRequest? Request { get; private set; }
 
-    public Task<IGenericResult> Check(TRequest request, CancellationToken cancellationToken = default) => Task.FromResult<IGenericResult>(GenericResult.Success());
+    public Task<Result> Check(TRequest request, CancellationToken cancellationToken = default) => Task.FromResult<Result>(Result.Succeeded());
 
-    public Task<IGenericResult> Make(TRequest request, Guid createdId, CancellationToken cancellationToken = default)
+    public Task<Result> Make(TRequest request, Guid createdId, CancellationToken cancellationToken = default)
     {
         Request = request;
         calls.Add($"make {part}");
-        return Task.FromResult<IGenericResult>(makes ? GenericResult.Success() : GenericResult.Failure(new GenericMessage($"{part} failed")));
+        return Task.FromResult<Result>(makes ? Result.Succeeded() : Failure.From(new GenericMessage($"{part} failed")));
     }
 
-    public Task<IGenericResult> Remove(TRequest request, Guid createdId, CancellationToken cancellationToken = default)
+    public Task<Result> Remove(TRequest request, Guid createdId, CancellationToken cancellationToken = default)
     {
         calls.Add($"remove {part}");
-        return Task.FromResult<IGenericResult>(GenericResult.Success());
+        return Task.FromResult<Result>(Result.Succeeded());
     }
 }

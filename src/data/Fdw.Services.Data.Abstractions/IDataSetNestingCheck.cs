@@ -12,11 +12,13 @@ namespace Fdw.Services.Data.Abstractions;
 /// Registered by the graph data set runner's service type, which holds the limit (<c>GraphDataSetNestingOptions.MaxDepth</c>); a host that runs graph
 /// pipelines is refused at start without it (<c>GraphPipelineTypeBase</c>'s initialize step).
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IDataSetNestingCheck
 {
     /// <summary>Checks a data set by its name, read as the caller.</summary>
     /// <param name="dataSetName">The data set; one the caller cannot see reads nothing, and so nests nothing.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Success; or the cycle (DATA-21407), the depth past the limit (DATA-21411), a limit that is not stated (DATA <c>GraphDataSetLimitNotStated</c>), or the failure of a read.</returns>
-    Task<IGenericResult> Check(string dataSetName, CancellationToken cancellationToken = default);
+    Task<Result> Check(string dataSetName, CancellationToken cancellationToken = default);
 }

@@ -11,13 +11,13 @@ namespace Fdw.Services.Connections.Tests;
 /// </summary>
 internal sealed class ScriptedSlotRole : ISlotRole
 {
-    private readonly IGenericResult<bool>[] _answers;
+    private readonly Result<bool>[] _answers;
     private readonly ISlotRole? _real;
     private int _asked;
 
     /// <summary>Initializes a new instance of the <see cref="ScriptedSlotRole"/> class.</summary>
     /// <param name="answers">The answers, in the order the passes get them; the last is given again after them.</param>
-    public ScriptedSlotRole(params IGenericResult<bool>[] answers)
+    public ScriptedSlotRole(params Result<bool>[] answers)
     {
         if (answers.Length == 0)
             throw new ArgumentException("A scripted role needs at least one answer.", nameof(answers));
@@ -36,14 +36,14 @@ internal sealed class ScriptedSlotRole : ISlotRole
     {
         if (Environment.GetEnvironmentVariable(Fdw.Services.Data.Configuration.SlotFile.EnvironmentVariableName) is { } declared)
             throw new InvalidOperationException($"This test needs a process with no slot file, and APP_SLOT_FILE is '{declared}'.");
-        var real = Fdw.Services.Data.Slots.SlotRole.Create(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
-        return real.IsSuccess && real.Value is { } role
+        var real = Fdw.Services.Data.Slots.SlotRole.Create(Microsoft.Extensions.Logging.Abstractions.NullLogger<ScriptedSlotRole>.Instance);
+        return real.HasSucceeded(out var realValue) && realValue is { } role
             ? new ScriptedSlotRole(role)
             : throw new InvalidOperationException(string.Concat("The slot role of a host with no slot file could not be made: ", real.CurrentMessage));
     }
 
     /// <summary>A role that says live on every question, for tests about something other than the role.</summary>
-    public static ScriptedSlotRole AlwaysLive() => new(GenericResult<bool>.Success(true));
+    public static ScriptedSlotRole AlwaysLive() => new(Result<bool>.Succeeded(true));
 
     /// <inheritdoc />
     public string? SlotName => _real?.SlotName;
@@ -52,7 +52,7 @@ internal sealed class ScriptedSlotRole : ISlotRole
     public int Asked => Volatile.Read(ref _asked);
 
     /// <inheritdoc />
-    public IGenericResult<bool> BackgroundWorkMayRun()
+    public Result<bool> BackgroundWorkMayRun()
     {
         var index = Interlocked.Increment(ref _asked) - 1;
         if (_real is not null)

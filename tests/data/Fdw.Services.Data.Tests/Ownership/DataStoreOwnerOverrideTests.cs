@@ -153,7 +153,7 @@ public sealed class DataStoreOwnerOverrideTests
 
         var result = await fixture.Ownership.Assign(Feed(), "Analysts", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         fixture.Events.ShouldBe(["record", "own"]);
         var entry = fixture.Recorded.ShouldHaveSingleItem();
         entry.ChangeKind.ShouldBe("DataStoreOwnerOverrideAssign");
@@ -284,7 +284,7 @@ public sealed class DataStoreOwnerOverrideTests
     {
         var fixture = new Fixture(permissions, ownedContainer: true, member: member);
 
-        var standing = (await fixture.Ownership.Standings([Item()], TestContext.Current.CancellationToken)).Value!.ShouldHaveSingleItem();
+        var standing = (await fixture.Ownership.Standings([Item()], TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!.ShouldHaveSingleItem();
 
         standing.Owner!.WorkspaceName.ShouldBe("VendorTeam");
         standing.Owner.OrganizationName.ShouldBe(OwnershipDoubles.Organization);
@@ -302,7 +302,7 @@ public sealed class DataStoreOwnerOverrideTests
     {
         var fixture = new Fixture(permissions);
 
-        var standing = (await fixture.Ownership.Standings([Item()], TestContext.Current.CancellationToken)).Value!.ShouldHaveSingleItem();
+        var standing = (await fixture.Ownership.Standings([Item()], TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!.ShouldHaveSingleItem();
 
         standing.Owner.ShouldBeNull();
         (standing.MaySetOwner, standing.MayReleaseOwner, standing.OwnerChangeByOverride).ShouldBe((maySet, false, false));
@@ -317,7 +317,7 @@ public sealed class DataStoreOwnerOverrideTests
 
         var standings = (await fixture.Ownership.Standings(
             [Item(), new DataStoreItemReference(StoreId, PathId, null, new DataStoreItemAddress(StoreName, PathName, null))],
-            TestContext.Current.CancellationToken)).Value!;
+            TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!;
 
         standings[0].Owner!.ThroughPath.ShouldBeTrue();
         (standings[0].MaySetOwner, standings[0].MayReleaseOwner).ShouldBe((true, false));
@@ -336,7 +336,7 @@ public sealed class DataStoreOwnerOverrideTests
         await two.Ownership.Standings([.. Enumerable.Range(0, 2).Select(_ => Under(Guid.CreateVersion7()))], TestContext.Current.CancellationToken);
         var answered = await many.Ownership.Standings([.. Enumerable.Range(0, 200).Select(_ => Under(Guid.CreateVersion7()))], TestContext.Current.CancellationToken);
 
-        answered.Value!.Count.ShouldBe(200);
+        answered.ShouldHaveSucceeded()!.Count.ShouldBe(200);
         many.Reads.ShouldBe(two.Reads);
     }
 
@@ -382,7 +382,7 @@ public sealed class DataStoreOwnerOverrideTests
 
         var result = await fixture.Ownership.Assign(Feed(), "Analysts", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         fixture.Events.ShouldBe(["record", "own"]);
         fixture.Recorded.ShouldHaveSingleItem().ChangeKind.ShouldBe("DataStoreNonMemberWriteAssign");
     }
@@ -509,7 +509,7 @@ public sealed class DataStoreOwnerOverrideTests
     {
         var fixture = new Fixture(TenantAdministrator, ownedContainer: true, globalTenant: false, setting: setting);
 
-        var standing = (await fixture.Ownership.Standings([Item()], TestContext.Current.CancellationToken)).Value!.ShouldHaveSingleItem();
+        var standing = (await fixture.Ownership.Standings([Item()], TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!.ShouldHaveSingleItem();
 
         (standing.MaySetOwner, standing.MayReleaseOwner, standing.OwnerChangeByOverride, standing.OwnerChangeRecorded).ShouldBe((false, mayRelease, false, recorded));
         fixture.Events.ShouldBeEmpty();
@@ -526,7 +526,7 @@ public sealed class DataStoreOwnerOverrideTests
             [Item(), new DataStoreItemReference(StoreId, PathId, null, new DataStoreItemAddress(StoreName, PathName, null))],
             TestContext.Current.CancellationToken);
 
-        answered.Value!.Select(standing => standing.Owner!.WorkspaceName).ShouldBe(["Analysts", "VendorTeam"]);
+        answered.ShouldHaveSucceeded()!.Select(standing => standing.Owner!.WorkspaceName).ShouldBe(["Analysts", "VendorTeam"]);
         fixture.SettingReads.ShouldBe(1);
     }
 
@@ -562,7 +562,7 @@ public sealed class DataStoreOwnerOverrideTests
         WriteMode = "Replace",
         Paths =
         [
-            new DataPathConfiguration { Id = PathId, Name = PathName, Containers = [new DataContainerConfiguration { Id = FeedId, Name = FeedName }] },
+            new DataPathConfiguration { Id = PathId, Name = PathName, PathValue = PathName, Containers = [new DataContainerConfiguration { Id = FeedId, Name = FeedName }] },
         ],
     };
 
@@ -605,41 +605,40 @@ public sealed class DataStoreOwnerOverrideTests
 
             var stores = new Mock<IDataStoreConfigurationProvider>(MockBehavior.Strict);
             stores.Setup(s => s.Get(StoreName, ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => GenericResult<IDataStoreImplementationConfiguration>.Success(Store()));
-            stores.Setup(s => s.TenantOf(StoreId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(TenantId));
+                .ReturnsAsync(() => Result<IDataStoreImplementationConfiguration>.Succeeded(Store()));
+            stores.Setup(s => s.TenantOf(StoreId, It.IsAny<CancellationToken>())).ReturnsAsync(Result<Guid>.Succeeded(TenantId));
             stores.Setup(s => s.PermitWrite(StoreId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(crossTenantRefused
-                    ? GenericResult.Failure(DataStoreItemOwnershipLog.StoreNotFound(NullLogger.Instance, StoreName))
-                    : GenericResult.Success());
+                    ? Failure.From(DataStoreItemOwnershipLog<Fixture>.StoreNotFound(NullLogger<Fixture>.Instance, StoreName))
+                    : Result.Succeeded());
 
             stores.Setup(s => s.TenantsOf(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
                 .Callback(() => Reads.Add("tenants"))
-                .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, Guid>>.Success(new Dictionary<Guid, Guid> { [StoreId] = TenantId }));
-            stores.Setup(s => s.PermitWriteOf(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+                .ReturnsAsync(Result<IReadOnlyDictionary<Guid, Guid>>.Succeeded(new Dictionary<Guid, Guid> { [StoreId] = TenantId }));
+            stores.Setup(s => s.PermitWriteOf(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
             var workspaces = new Mock<IWorkspaceConfigurationProvider>(MockBehavior.Strict);
             workspaces.Setup(w => w.Get(VendorTeamId, ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(vendorTeam));
+                .ReturnsAsync(Result<IWorkspaceImplementationConfiguration>.Succeeded(vendorTeam));
             workspaces.Setup(w => w.Get("Analysts", It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(analysts));
+                .ReturnsAsync(Result<IWorkspaceImplementationConfiguration>.Succeeded(analysts));
 
             workspaces.HoldsWorkspaces(() => Reads.Add("workspaces"), vendorTeam, analysts);
 
             var owners = new Mock<IWorkspaceResourceOwners>(MockBehavior.Strict);
             owners.Setup(o => o.Owned(DataPathItemType.KindName, TenantId, It.IsAny<CancellationToken>()))
                 .Callback(() => Reads.Add("path owners"))
-                .ReturnsAsync(GenericResult<IReadOnlyList<WorkspaceResourceOwner>>.Success(
+                .ReturnsAsync(Result<IReadOnlyList<WorkspaceResourceOwner>>.Succeeded(
                     ownedPath ? [new WorkspaceResourceOwner(Guid.CreateVersion7(), PathId, VendorTeamId)] : []));
             owners.Setup(o => o.Owned(DataContainerItemType.KindName, TenantId, It.IsAny<CancellationToken>()))
                 .Callback(() => Reads.Add("container owners"))
-                .ReturnsAsync(GenericResult<IReadOnlyList<WorkspaceResourceOwner>>.Success(
-                    ownedContainer ? [new WorkspaceResourceOwner(Guid.CreateVersion7(), FeedId, containerOfAnalysts ? AnalystsId : VendorTeamId)] : []));
+                .ReturnsAsync(Result<IReadOnlyList<WorkspaceResourceOwner>>.Succeeded(ownedContainer ? [new WorkspaceResourceOwner(Guid.CreateVersion7(), FeedId, containerOfAnalysts ? AnalystsId : VendorTeamId)] : []));
             owners.Setup(o => o.Own(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .Callback(() => Events.Add("own"))
-                .ReturnsAsync(GenericResult<WorkspaceResourceConfiguration>.Success(new WorkspaceResourceConfiguration { Id = Guid.CreateVersion7(), ResourceId = FeedId }));
+                .ReturnsAsync(Result<WorkspaceResourceConfiguration>.Succeeded(new WorkspaceResourceConfiguration { Id = Guid.CreateVersion7(), ResourceId = FeedId }));
             owners.Setup(o => o.Release(It.IsAny<WorkspaceResourceOwner>(), It.IsAny<CancellationToken>()))
                 .Callback(() => Events.Add("release"))
-                .ReturnsAsync(GenericResult.Success());
+                .ReturnsAsync(Result.Succeeded());
 
             var audit = new Mock<IAdministrativeAudit>(MockBehavior.Strict);
             audit.Setup(a => a.RecordAll(It.IsAny<IReadOnlyList<AdministrativeChangeEntry>>(), It.IsAny<CancellationToken>()))
@@ -647,18 +646,18 @@ public sealed class DataStoreOwnerOverrideTests
                 {
                     Events.Add("record");
                     if (recordFails)
-                        return GenericResult.Failure(DataStoreItemOwnershipLog.StoreNotFound(NullLogger.Instance, "audit"));
+                        return Failure.From(DataStoreItemOwnershipLog<Fixture>.StoreNotFound(NullLogger<Fixture>.Instance, "audit"));
 
                     Recorded.AddRange(entries);
-                    return GenericResult.Success();
+                    return Result.Succeeded();
                 });
 
             var roles = new Mock<IRoleConfigurationProvider>(MockBehavior.Strict);
             roles.Setup(r => r.Get(It.IsAny<int>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
                 .Callback(() => Reads.Add("roles"))
                 .ReturnsAsync(rolesFail
-                    ? GenericResult<IReadOnlyList<IRoleImplementationConfiguration>>.Failure(DataStoreItemOwnershipLog.StoreNotFound(NullLogger.Instance, "roles"))
-                    : GenericResult<IReadOnlyList<IRoleImplementationConfiguration>>.Success([]));
+                    ? Failure.From(DataStoreItemOwnershipLog<Fixture>.StoreNotFound(NullLogger<Fixture>.Instance, "roles"))
+                    : Result<IReadOnlyList<IRoleImplementationConfiguration>>.Succeeded([]));
             var policy = new WorkspaceAccessPolicy(accessor.Object, roles.Object, new Mock<IDataSetConfigurationProvider>(MockBehavior.Strict).Object);
 
             // A setting the platform defines none of is left out of the answer.
@@ -672,9 +671,9 @@ public sealed class DataStoreOwnerOverrideTests
                     SettingReads++;
                     Reads.Add("settings");
                     if (settingUnreadable)
-                        return GenericResult<IReadOnlyList<EffectiveSetting>>.Failure(DataStoreItemOwnershipLog.StoreNotFound(NullLogger.Instance, "settings"));
+                        return Failure.From(DataStoreItemOwnershipLog<Fixture>.StoreNotFound(NullLogger<Fixture>.Instance, "settings"));
 
-                    return GenericResult<IReadOnlyList<EffectiveSetting>>.Success(setting is null
+                    return Result<IReadOnlyList<EffectiveSetting>>.Succeeded(setting is null
                         ? []
                         : [new EffectiveSetting(SettingDefinitions.DataStoreOwnerNonMemberWrite, "String", null, setting, SettingScope.TenantLevel, null)]);
                 });
@@ -684,7 +683,7 @@ public sealed class DataStoreOwnerOverrideTests
                 OwnershipDoubles.Organizations(() => Reads.Add("organizations")),
                 audit.Object, settings.Object, NullLogger<DataStoreItemOwnership>.Instance);
             Writes = new DataStoreWrites(
-                new StoredStore(this), Ownership, new DataStoreRecordedWriteAudit(audit.Object, NullLogger.Instance), NullLogger<DataStoreWrites>.Instance);
+                new StoredStore(this), Ownership, new DataStoreRecordedWriteAudit(audit.Object, NullLogger<DataStoreRecordedWriteAudit>.Instance), NullLogger<DataStoreWrites>.Instance);
         }
 
         public DataStoreItemOwnership Ownership { get; }
@@ -711,19 +710,19 @@ public sealed class DataStoreOwnerOverrideTests
     // The provider's unchecked writes: the stored store is read fresh each time, and each write is noted and answers as the fixture states.
     private sealed class StoredStore(Fixture fixture) : IDataStoreUncheckedWrites
     {
-        public Task<IGenericResult<IDataStoreImplementationConfiguration>> Stored(Guid storeId, CancellationToken cancellationToken) =>
-            Task.FromResult(GenericResult<IDataStoreImplementationConfiguration>.Success(Store()));
+        public Task<Result<IDataStoreImplementationConfiguration>> Stored(Guid storeId, CancellationToken cancellationToken) =>
+            Task.FromResult(Result<IDataStoreImplementationConfiguration>.Succeeded(Store()));
 
-        public Task<IGenericResult> Update(IDataStoreImplementationConfiguration store, CancellationToken cancellationToken) => Written("update");
+        public Task<Result> Update(IDataStoreImplementationConfiguration store, CancellationToken cancellationToken) => Written("update");
 
-        public Task<IGenericResult> Delete(Guid storeId, CancellationToken cancellationToken) => Written("delete");
+        public Task<Result> Delete(Guid storeId, CancellationToken cancellationToken) => Written("delete");
 
-        private Task<IGenericResult> Written(string what)
+        private Task<Result> Written(string what)
         {
             fixture.Events.Add(what);
             return Task.FromResult(fixture.WriteFails
-                ? GenericResult.Failure(DataStoreItemOwnershipLog.StoreNotFound(NullLogger.Instance, StoreName))
-                : GenericResult.Success());
+                ? Failure.From(DataStoreItemOwnershipLog<StoredStore>.StoreNotFound(NullLogger<StoredStore>.Instance, StoreName))
+                : Result.Succeeded());
         }
     }
 }

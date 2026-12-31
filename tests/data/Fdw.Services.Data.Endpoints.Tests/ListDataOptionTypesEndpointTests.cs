@@ -32,9 +32,9 @@ public sealed class ListDataOptionTypesEndpointTests
     {
         var listed = await new OptionTypes().Load(TestContext.Current.CancellationToken);
 
-        listed.IsSuccess.ShouldBeTrue();
-        listed.Value!.Select(t => t.Name).ShouldContain("SelectList");
-        var selectList = listed.Value!.Single(t => string.Equals(t.Name, "SelectList", System.StringComparison.Ordinal));
+        listed.HasSucceeded(out var listedValue).ShouldBeTrue();
+        listedValue!.Select(t => t.Name).ShouldContain("SelectList");
+        var selectList = listedValue!.Single(t => string.Equals(t.Name, "SelectList", System.StringComparison.Ordinal));
         selectList.Options.ShouldBe(["Include", "Exclude"]);
     }
 
@@ -44,8 +44,8 @@ public sealed class ListDataOptionTypesEndpointTests
     {
         var listed = await new OptionTypes().Load(TestContext.Current.CancellationToken);
 
-        listed.Value!.Select(t => t.Name).ShouldContain(ProbeDataOptionType.ProbeName);
-        listed.Value!.Single(t => string.Equals(t.Name, ProbeDataOptionType.ProbeName, System.StringComparison.Ordinal)).Options.ShouldBeEmpty();
+        listed.ShouldHaveSucceeded()!.Select(t => t.Name).ShouldContain(ProbeDataOptionType.ProbeName);
+        listed.ShouldHaveSucceeded()!.Single(t => string.Equals(t.Name, ProbeDataOptionType.ProbeName, System.StringComparison.Ordinal)).Options.ShouldBeEmpty();
     }
 
     [Fact]
@@ -53,7 +53,7 @@ public sealed class ListDataOptionTypesEndpointTests
     {
         var listed = await new OptionTypes().Load(TestContext.Current.CancellationToken);
 
-        var names = listed.Value!.Select(t => t.Name).ToList();
+        var names = listed.ShouldHaveSucceeded()!.Select(t => t.Name).ToList();
         names.Count.ShouldBeGreaterThan(1);
         names.ShouldBe([.. names.Order(System.StringComparer.Ordinal)]);
     }
@@ -69,6 +69,6 @@ public sealed class ListDataOptionTypesEndpointTests
 
         public string RegisteredPolicy => ReadPolicy;
 
-        public Task<IGenericResult<List<DataOptionTypePayload>>> Load(CancellationToken cancellationToken) => LoadItems(cancellationToken);
+        public Task<Result<List<DataOptionTypePayload>>> Load(CancellationToken cancellationToken) => LoadItems(cancellationToken);
     }
 }

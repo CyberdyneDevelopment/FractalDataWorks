@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.MessageLogging;
 using Fdw.Operations.Abstractions.Policies;
 using Fdw.Web.RestEndpoints.ErrorMapping;
 using Microsoft.AspNetCore.Http;
@@ -44,13 +45,13 @@ public abstract class ListPolicyHoldsEndpointBase : EndpointWithoutRequest<Polic
     public override async Task HandleAsync(CancellationToken ct)
     {
         var open = await _holds.Active(_time.GetUtcNow(), ct).ConfigureAwait(false);
-        if (open.IsFailure || open.Value is not { } holds)
+        if (!open.HasSucceeded(out var openValue) || openValue is not { } holds)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(open, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        PolicyEndpointLog.HoldsRead(Logger, holds.Count);
+        PolicyEndpointLog<ListPolicyHoldsEndpointBase>.HoldsRead(Logger.ForOwner<ListPolicyHoldsEndpointBase>(), holds.Count);
         await Send.OkAsync(new PolicyHoldsResponse { Holds = [.. holds.Select(PolicyHoldResponse.Of)] }, ct).ConfigureAwait(false);
     }
 }

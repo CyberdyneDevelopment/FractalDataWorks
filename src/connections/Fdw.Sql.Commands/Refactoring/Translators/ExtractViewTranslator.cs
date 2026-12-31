@@ -16,11 +16,12 @@ public sealed class ExtractViewTranslator : SqlCommandTranslatorBase<ExtractView
 {
     public ExtractViewTranslator() : base("ExtractView", "Stub. Full implementation pending.") { }
 
-    public override Task<IGenericResult<QueryResult<string>>> Translate(ExtractViewCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(90005)]
+    public override Task<Result<QueryResult<string>>> Translate(ExtractViewCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<ExtractViewTranslator>.Instance;
-        ExtractViewTranslatorLog.Translating(logger, nameof(ExtractViewCommand));
-        return Task.FromResult<IGenericResult<QueryResult<string>>>(
-            GenericResult<QueryResult<string>>.Failure(ExtractViewTranslatorLog.NotYetImplemented(logger, nameof(ExtractViewCommand))));
+        ExtractViewTranslatorLog<ExtractViewTranslator>.Translating(logger, nameof(ExtractViewCommand));
+        return Task.FromResult<Result<QueryResult<string>>>(
+            Failure.From(ExtractViewTranslatorLog<ExtractViewTranslator>.NotYetImplemented(logger, nameof(ExtractViewCommand))));
     }
 }

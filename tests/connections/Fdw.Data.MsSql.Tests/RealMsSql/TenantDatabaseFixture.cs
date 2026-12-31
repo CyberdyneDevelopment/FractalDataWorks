@@ -113,6 +113,7 @@ public sealed class TenantDatabaseFixture : ScratchTablesFixture
                 new DataPathConfiguration
                 {
                     Name = Schema,
+                    PathValue = Schema,
                     Containers =
                     [
                         await Container(Schema, "Tenants", Key("PK_Tenants", "Physical", "RowId"), Key("PK_Tenants_Logical", "Logical", "Id")),
@@ -129,6 +130,7 @@ public sealed class TenantDatabaseFixture : ScratchTablesFixture
                 new DataPathConfiguration
                 {
                     Name = "catalog",
+                    PathValue = "catalog",
                     Containers = [await Container("catalog", "Description", Key("PK_Description", "Physical", "RowId"), Key("PK_Description_Logical", "Logical", "Id"))],
                 },
             ],
@@ -137,7 +139,7 @@ public sealed class TenantDatabaseFixture : ScratchTablesFixture
 
         var store = await builder.Build(TestContext.Current.CancellationToken);
         store.IsSuccess.ShouldBeTrue(store.CurrentMessage);
-        return store.Value.ShouldNotBeNull();
+        return store.ShouldHaveSucceeded().ShouldNotBeNull();
     }
 
     private Task<DataContainerConfiguration> Implementation(string table, string owner, string field)

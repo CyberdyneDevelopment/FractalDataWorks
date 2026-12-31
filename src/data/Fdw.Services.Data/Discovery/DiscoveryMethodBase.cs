@@ -87,5 +87,7 @@ public abstract class DiscoveryMethodBase
     }
 
     /// <inheritdoc />
-    public abstract IGenericResult Validate(ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result Validate(ILogger logger);
 }

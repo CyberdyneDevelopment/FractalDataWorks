@@ -38,7 +38,8 @@ public sealed class MsSqlDdlGenerator : IDdlGenerator
     public string TargetDatabase => "MsSql";
 
     /// <inheritdoc/>
-    public IGenericResult<IReadOnlyList<IDdlCommand>> GenerateCommands<TProperty>(
+    [ReturnsResultCodes(91013)]
+    public Result<IReadOnlyList<IDdlCommand>> GenerateCommands<TProperty>(
         ISchemaDefinition<TProperty> schema,
         DdlGenerationOptions options)
         where TProperty : IPropertyDefinition
@@ -70,13 +71,12 @@ public sealed class MsSqlDdlGenerator : IDdlGenerator
                 commands.AddRange(CreateIndexCommands(schema.Indexes, schemaName, tableName));
             }
 
-            return GenericResult<IReadOnlyList<IDdlCommand>>.Success(commands);
+            return Result<IReadOnlyList<IDdlCommand>>.Succeeded(commands);
         }
         catch (Exception ex)
         {
             var details = ResultDetails.Create("error", ex.Message);
-            return GenericResult<IReadOnlyList<IDdlCommand>>.Failure(
-                DdlResultCodes.ByName("CommandGenerationFailed"), _logger, details);
+            return Failure.From(DdlResultCodes.ByName("CommandGenerationFailed"), _logger, details);
         }
     }
 
@@ -169,20 +169,21 @@ public sealed class MsSqlDdlGenerator : IDdlGenerator
     }
 
     /// <inheritdoc/>
-    public IGenericResult<string> QuoteIdentifier(string identifier)
+    [ReturnsResultCodes(20002)]
+    public Result<string> QuoteIdentifier(string identifier)
         => WhyInvalid(identifier) is { } reason
             ? InvalidIdentifier(identifier, reason)
-            : GenericResult<string>.Success(Quote(identifier));
+            : Result<string>.Succeeded(Quote(identifier));
 
     /// <inheritdoc/>
-    public IGenericResult<string> GenerateSql(IDdlCommand command)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<string> GenerateSql(IDdlCommand command)
     {
         // Why refused here: the constraint name is the command's to give, and the generator invents none (FDW-3580).
         if (command is CreateTableCommand { PrimaryKeyColumns.Count: > 0, PrimaryKeyName: null or "" } unnamed)
         {
-            return GenericResult<string>.Failure(
-                DdlResultCodes.ByName("PrimaryKeyNameMissing"),
-                _logger,
+            return Failure.From(DdlResultCodes.ByName("PrimaryKeyNameMissing"), _logger,
                 ResultDetails.Create("tableName", unnamed.TableName));
         }
 
@@ -193,8 +194,8 @@ public sealed class MsSqlDdlGenerator : IDdlGenerator
 
         // Why before any text is written (FDW-3617): a name this dialect cannot quote is refused with its own code, naming the name and
         // why, so a caller reads what to change; it is never written into SQL, and never answered as a generic generation failure.
-        if (RefuseInvalidName(handler.NamesIn(command)) is { } invalidName)
-            return invalidName;
+        if (RefuseInvalidName(handler.NamesIn(command)) is { IsSuccess: false } invalidName)
+            return invalidName.PassUp<string>();
 
         try
         {
@@ -207,14 +208,15 @@ public sealed class MsSqlDdlGenerator : IDdlGenerator
         }
     }
 
-    private IGenericResult<string> GenerationFailed(IDdlCommand command, string error)
-        => GenericResult<string>.Failure(
-            DdlResultCodes.ByName("CommandGenerationFailed"),
-            _logger,
+    [ReturnsResultCodes(91013)]
+    private Result<string> GenerationFailed(IDdlCommand command, string error)
+        => Failure.From(DdlResultCodes.ByName("CommandGenerationFailed"), _logger,
             ResultDetails.Create("commandType", command.CommandType.ToString(), "error", error));
 
     /// <inheritdoc/>
-    public IGenericResult<string> GenerateScript(IReadOnlyList<IDdlCommand> commands)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<string> GenerateScript(IReadOnlyList<IDdlCommand> commands)
     {
         try
         {
@@ -223,7 +225,7 @@ public sealed class MsSqlDdlGenerator : IDdlGenerator
             foreach (var command in commands)
             {
                 var sqlResult = GenerateSql(command);
-                if (!sqlResult.IsSuccess)
+                if (!sqlResult.HasSucceeded(out var sql))
                     return sqlResult;
 
                 if (sb.Length > 0)
@@ -231,30 +233,30 @@ public sealed class MsSqlDdlGenerator : IDdlGenerator
 
                 // Why the separator is here and not in a statement: GO is the batch separator of the tools a person runs a script with, not
                 // T-SQL, and SqlCommand refuses it; a statement is what the engine accepts, so the script adds the separator (FDW-3617).
-                sb.AppendLine(sqlResult.Value);
+                sb.AppendLine(sql);
                 sb.AppendLine("GO");
             }
 
-            return GenericResult<string>.Success(sb.ToString());
+            return Result<string>.Succeeded(sb.ToString());
         }
         catch (Exception ex)
         {
             var details = ResultDetails.Create("error", ex.Message);
-            return GenericResult<string>.Failure(
-                DdlResultCodes.ByName("CommandGenerationFailed"), _logger, details);
+            return Failure.From(DdlResultCodes.ByName("CommandGenerationFailed"), _logger, details);
         }
     }
 
-    // The refusal for the first name the command writes that the dialect cannot quote, or null when every one can be.
-    private IGenericResult<string>? RefuseInvalidName(IEnumerable<string?> names)
+    // The refusal for the first name the command writes that the dialect cannot quote, or a success when every one can be.
+    [ReturnsResultCodes(20002)]
+    private Result RefuseInvalidName(IEnumerable<string?> names)
     {
         foreach (var name in names)
         {
             if (WhyInvalid(name) is { } reason)
-                return InvalidIdentifier(name ?? string.Empty, reason);
+                return InvalidIdentifier(name ?? string.Empty, reason).WithoutValue();
         }
 
-        return null;
+        return Result.Succeeded();
     }
 
     // Why these two refusals: an empty or blank name is no name, and a NUL ends a name early in the engine's own parsing, so what ran
@@ -267,10 +269,9 @@ public sealed class MsSqlDdlGenerator : IDdlGenerator
         return identifier.Contains('\0', StringComparison.Ordinal) ? "the name contains a NUL character" : null;
     }
 
-    private IGenericResult<string> InvalidIdentifier(string identifier, string reason)
-        => GenericResult<string>.Failure(
-            DdlResultCodes.ByName("IdentifierInvalid"),
-            _logger,
+    [ReturnsResultCodes(20002)]
+    private Result<string> InvalidIdentifier(string identifier, string reason)
+        => Failure.From(DdlResultCodes.ByName("IdentifierInvalid"), _logger,
             ResultDetails.Create("identifier", identifier, "reason", reason).With("dialect", Dialect));
 
     // One name in brackets, a closing bracket doubled: the quoting every identifier this dialect writes goes through.
@@ -333,11 +334,12 @@ public sealed class MsSqlDdlGenerator : IDdlGenerator
         return sb.ToString();
     }
 
-    internal static IGenericResult<string> GenerateCreateTable(CreateTableCommand command, ILogger logger)
+    [ReturnsResultCodes(20001, 91010)]
+    internal static Result<string> GenerateCreateTable(CreateTableCommand command, ILogger logger)
     {
         var constraints = BuildConstraints(command, logger);
-        if (!constraints.IsSuccess || constraints.Value is null)
-            return constraints.ToNewResult<string>();
+        if (!constraints.HasSucceeded(out var constraintsValue) || constraintsValue is null)
+            return constraints.PassUp<string>();
 
         var sb = new StringBuilder();
         var fullTableName = Qualified(command.SchemaName, command.TableName);
@@ -356,7 +358,7 @@ public sealed class MsSqlDdlGenerator : IDdlGenerator
         }
 
         // Constraints
-        foreach (var constraint in constraints.Value)
+        foreach (var constraint in constraintsValue)
         {
             sb.AppendLine();
             sb.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"    ,{constraint}");
@@ -365,7 +367,7 @@ public sealed class MsSqlDdlGenerator : IDdlGenerator
         sb.AppendLine("    )");
         sb.Append("END");
 
-        return GenericResult<string>.Success(sb.ToString());
+        return Result<string>.Succeeded(sb.ToString());
     }
 
     // The type is written as the column states it: a discovered type, or one the caller took from SqlColumnTypes; the dialect maps
@@ -412,7 +414,8 @@ public sealed class MsSqlDdlGenerator : IDdlGenerator
         return columnLines;
     }
 
-    private static IGenericResult<List<string>> BuildConstraints(CreateTableCommand command, ILogger logger)
+    [ReturnsResultCodes(20001, 91010)]
+    private static Result<List<string>> BuildConstraints(CreateTableCommand command, ILogger logger)
     {
         var constraints = new List<string>();
 
@@ -433,18 +436,18 @@ public sealed class MsSqlDdlGenerator : IDdlGenerator
             foreach (var fk in command.ForeignKeys)
             {
                 var onDelete = ForeignKeyActionClause(fk, "ON DELETE", fk.OnDelete, logger);
-                if (!onDelete.IsSuccess || onDelete.Value is null) return onDelete.ToNewResult<List<string>>();
+                if (!onDelete.HasSucceeded(out var onDeleteValue) || onDeleteValue is null) return onDelete.PassUp<List<string>>();
                 var onUpdate = ForeignKeyActionClause(fk, "ON UPDATE", fk.OnUpdate, logger);
-                if (!onUpdate.IsSuccess || onUpdate.Value is null) return onUpdate.ToNewResult<List<string>>();
+                if (!onUpdate.HasSucceeded(out var onUpdateValue) || onUpdateValue is null) return onUpdate.PassUp<List<string>>();
 
                 constraints.Add(
                     $"CONSTRAINT {Quote(fk.Name)} FOREIGN KEY ({Quote(fk.ColumnName)}) " +
                     $"REFERENCES {Qualified(fk.ReferencedSchema, fk.ReferencedTable)}({Quote(fk.ReferencedColumn)})" +
-                    onDelete.Value + onUpdate.Value);
+                    onDeleteValue + onUpdateValue);
             }
         }
 
-        return GenericResult<List<string>>.Success(constraints);
+        return Result<List<string>>.Succeeded(constraints);
     }
 
     // The filter predicate and a column default are expressions the definition states, written as stated: only the names are quoted.
@@ -517,17 +520,15 @@ public sealed class MsSqlDdlGenerator : IDdlGenerator
     // The clause one referential action adds to a foreign key: empty for NO ACTION, which is what SQL Server does
     // when the clause is absent, otherwise the action's own keyword. SQL Server has no RESTRICT, and the NotFound
     // sentinel names no action at all: both are refused, never written as another action (FDW-3610).
-    private static IGenericResult<string> ForeignKeyActionClause(DdlForeignKeyDefinition fk, string clause, IForeignKeyAction action, ILogger logger)
+    [ReturnsResultCodes(20001)]
+    private static Result<string> ForeignKeyActionClause(DdlForeignKeyDefinition fk, string clause, IForeignKeyAction action, ILogger logger)
     {
         if (action.Id == ForeignKeyActions.NotFound.Id || action.Id == ForeignKeyActions.Restrict.Id)
         {
-            return GenericResult<string>.Failure(
-                DdlResultCodes.ByName("ForeignKeyActionNotSupported"),
-                logger,
-                ResultDetails.Create("constraint", fk.Name, "clause", clause, "action", action.Name).With("dialect", Dialect));
+            return Failure.From(DdlResultCodes.ByName("ForeignKeyActionNotSupported"),
+                logger, ResultDetails.Create("constraint", fk.Name, "clause", clause, "action", action.Name).With("dialect", Dialect));
         }
 
-        return GenericResult<string>.Success(
-            action.Id == ForeignKeyActions.NoAction.Id ? string.Empty : $" {clause} {action.SqlKeyword}");
+        return Result<string>.Succeeded(action.Id == ForeignKeyActions.NoAction.Id ? string.Empty : $" {clause} {action.SqlKeyword}");
     }
 }

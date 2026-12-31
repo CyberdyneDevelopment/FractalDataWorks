@@ -8,8 +8,9 @@ namespace Fdw.Web.RestEndpoints.ApiReference.Logging;
 /// MessageLogging for the API reference: generating the OpenAPI document, cutting it to one caller,
 /// and listing the reference pages a caller may open.
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("API")]
-public static partial class ApiReferenceLog
+public static partial class ApiReferenceLog<T>
 {
     /// <summary>Logs that the OpenAPI document was generated and kept for every later request.</summary>
     /// <param name="logger">The logger.</param>
@@ -20,7 +21,7 @@ public static partial class ApiReferenceLog
         EventId = 11000,
         Level = LogLevel.Information,
         Message = "Generated OpenAPI document '{documentName}' ({length} characters); every API reference is cut from it")]
-    public static partial IGenericMessage DocumentGenerated(ILogger logger, string documentName, int length);
+    public static partial IGenericMessage DocumentGenerated(ILogger<T> logger, string documentName, int length);
 
     /// <summary>Logs that a request found the document already generated.</summary>
     /// <param name="logger">The logger.</param>
@@ -29,7 +30,7 @@ public static partial class ApiReferenceLog
         EventId = 11001,
         Level = LogLevel.Trace,
         Message = "OpenAPI document '{documentName}' already generated; cutting a copy for this request")]
-    public static partial IGenericMessage DocumentReused(ILogger logger, string documentName);
+    public static partial IGenericMessage DocumentReused(ILogger<T> logger, string documentName);
 
     /// <summary>Logs how the document was cut for one caller.</summary>
     /// <param name="logger">The logger.</param>
@@ -40,7 +41,7 @@ public static partial class ApiReferenceLog
         EventId = 11002,
         Level = LogLevel.Debug,
         Message = "API reference cut for a {caller} caller: kept {kept} operations, removed {removed}")]
-    public static partial IGenericMessage OperationsFiltered(ILogger logger, string caller, int kept, int removed);
+    public static partial IGenericMessage OperationsFiltered(ILogger<T> logger, string caller, int kept, int removed);
 
     /// <summary>Traces one operation taken out of a caller's document.</summary>
     /// <param name="logger">The logger.</param>
@@ -51,7 +52,7 @@ public static partial class ApiReferenceLog
         EventId = 11003,
         Level = LogLevel.Trace,
         Message = "API reference removed {method} {path}: {reason}")]
-    public static partial IGenericMessage OperationRemoved(ILogger logger, string method, string path, string reason);
+    public static partial IGenericMessage OperationRemoved(ILogger<T> logger, string method, string path, string reason);
 
     /// <summary>Logs that paths outside a reference's scope were taken out.</summary>
     /// <param name="logger">The logger.</param>
@@ -61,7 +62,7 @@ public static partial class ApiReferenceLog
         EventId = 11030,
         Level = LogLevel.Debug,
         Message = "API reference scoped to its paths: kept {kept}, removed {removed}")]
-    public static partial IGenericMessage PathsScoped(ILogger logger, int removed, int kept);
+    public static partial IGenericMessage PathsScoped(ILogger<T> logger, int removed, int kept);
 
     /// <summary>Logs that schemas no remaining operation uses were taken out.</summary>
     /// <param name="logger">The logger.</param>
@@ -71,7 +72,7 @@ public static partial class ApiReferenceLog
         EventId = 11031,
         Level = LogLevel.Debug,
         Message = "API reference pruned {removed} unused schemas; {kept} remain")]
-    public static partial IGenericMessage SchemasPruned(ILogger logger, int removed, int kept);
+    public static partial IGenericMessage SchemasPruned(ILogger<T> logger, int removed, int kept);
 
     /// <summary>Logs a reference document sent to the caller.</summary>
     /// <param name="logger">The logger.</param>
@@ -82,7 +83,7 @@ public static partial class ApiReferenceLog
         EventId = 11032,
         Level = LogLevel.Debug,
         Message = "API reference {endpoint} served {operations} operations ({length} characters)")]
-    public static partial IGenericMessage DocumentServed(ILogger logger, string endpoint, int operations, int length);
+    public static partial IGenericMessage DocumentServed(ILogger<T> logger, string endpoint, int operations, int length);
 
     /// <summary>Logs the reference pages offered to a caller.</summary>
     /// <param name="logger">The logger.</param>
@@ -92,7 +93,7 @@ public static partial class ApiReferenceLog
         EventId = 11033,
         Level = LogLevel.Debug,
         Message = "Offered {count} API reference links from {pages} registered pages")]
-    public static partial IGenericMessage PagesListed(ILogger logger, int count, int pages);
+    public static partial IGenericMessage PagesListed(ILogger<T> logger, int count, int pages);
 
     /// <summary>Logs an API reference page mapped onto the host.</summary>
     /// <param name="logger">The logger.</param>
@@ -103,7 +104,7 @@ public static partial class ApiReferenceLog
         EventId = 11035,
         Level = LogLevel.Debug,
         Message = "API reference page '{title}' mapped at {route}; {access}")]
-    public static partial IGenericMessage PageMapped(ILogger logger, string route, string title, string access);
+    public static partial IGenericMessage PageMapped(ILogger<T> logger, string route, string title, string access);
 
     /// <summary>Logs the data set operations a workspace contributed to a reference.</summary>
     /// <param name="logger">The logger.</param>
@@ -113,7 +114,17 @@ public static partial class ApiReferenceLog
         EventId = 11034,
         Level = LogLevel.Debug,
         Message = "Workspace '{workspace}' contributed {dataSets} data set operations to the API reference")]
-    public static partial IGenericMessage WorkspaceDescribed(ILogger logger, string workspace, int dataSets);
+    public static partial IGenericMessage WorkspaceDescribed(ILogger<T> logger, string workspace, int dataSets);
+
+    /// <summary>Logs that an API reference page is shown without the caller's token filled in (FDW-10743).</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="path">The page's path.</param>
+    /// <param name="reason">Why there is no token.</param>
+    [MessageLogging(
+        EventId = 91017,
+        Level = LogLevel.Warning,
+        Message = "API reference page {path} is shown without the caller's token: {reason}")]
+    public static partial IGenericMessage TryItTokenNotObtained(ILogger<T> logger, string path, string reason);
 
     /// <summary>Logs that the OpenAPI document could not be generated.</summary>
     /// <param name="logger">The logger.</param>
@@ -123,5 +134,5 @@ public static partial class ApiReferenceLog
         EventId = 91016,
         Level = LogLevel.Error,
         Message = "OpenAPI document '{documentName}' could not be generated")]
-    public static partial IGenericMessage DocumentGenerationFailed(ILogger logger, Exception exception, string documentName);
+    public static partial IGenericMessage DocumentGenerationFailed(ILogger<T> logger, Exception exception, string documentName);
 }

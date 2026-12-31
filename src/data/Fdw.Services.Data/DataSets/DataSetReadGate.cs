@@ -25,20 +25,17 @@ public static class DataSetReadGate
     /// <param name="dataSet">The data set the route is asked to read.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>Success, or the refusal the caller is answered with.</returns>
-    public static IGenericResult Pageable(IDataSetImplementationConfiguration dataSet, ILogger logger)
+    [ReturnsResultCodes(20004)]
+    public static Result Pageable(IDataSetImplementationConfiguration dataSet, ILogger logger)
     {
         if (!DataSetTypes.ByName(dataSet.Implementation).PagesInStore)
-            return GenericResult.Failure(
-                DataServiceResultCodes.ByName("DataSetNotPageable"), logger,
-                ResultDetails.Create("dataSet", dataSet.Name,
+            return Failure.From(DataServiceResultCodes.ByName("DataSetNotPageable"), logger, ResultDetails.Create("dataSet", dataSet.Name,
                     "reason", $"kind '{dataSet.Implementation}' does not page in the store"));
 
         return dataSet.AggregatesOrNone().Count > 0
-            ? GenericResult.Failure(
-                DataServiceResultCodes.ByName("DataSetNotPageable"), logger,
-                ResultDetails.Create("dataSet", dataSet.Name,
+            ? Failure.From(DataServiceResultCodes.ByName("DataSetNotPageable"), logger, ResultDetails.Create("dataSet", dataSet.Name,
                     "reason", "it aggregates, and aggregated queries take no paging"))
-            : GenericResult.Success();
+            : Result.Succeeded();
     }
 
     /// <summary>Refuses a data set whose kind neither pages in the store nor shapes its own read, or that aggregates, so a row route has no page to answer from it.</summary>
@@ -51,9 +48,10 @@ public static class DataSetReadGate
     /// <param name="dataSet">The data set the route is asked to read.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>Success, or the refusal the caller is answered with.</returns>
-    public static IGenericResult Readable(IDataSetImplementationConfiguration dataSet, ILogger logger)
+    [ReturnsResultCodes(20004)]
+    public static Result Readable(IDataSetImplementationConfiguration dataSet, ILogger logger)
         => DataSetTypes.ByName(dataSet.Implementation) is IShapesItsOwnRead { ShapesItsOwnRead: true } && dataSet.AggregatesOrNone().Count == 0
-            ? GenericResult.Success()
+            ? Result.Succeeded()
             : Pageable(dataSet, logger);
 
     /// <summary>Refuses a data set whose kind builds its rows from several reads, or that already aggregates, so a grouping has no one query to join.</summary>
@@ -63,18 +61,15 @@ public static class DataSetReadGate
     /// <param name="dataSet">The data set the route is asked to group.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>Success, or the refusal the caller is answered with.</returns>
-    public static IGenericResult Groupable(IDataSetImplementationConfiguration dataSet, ILogger logger)
+    [ReturnsResultCodes(20005)]
+    public static Result Groupable(IDataSetImplementationConfiguration dataSet, ILogger logger)
     {
         if (!DataSetTypes.ByName(dataSet.Implementation).AggregatesInStore)
-            return GenericResult.Failure(
-                DataServiceResultCodes.ByName("DataSetNotGroupable"), logger,
-                ResultDetails.Create("dataSet", dataSet.Name,
+            return Failure.From(DataServiceResultCodes.ByName("DataSetNotGroupable"), logger, ResultDetails.Create("dataSet", dataSet.Name,
                     "reason", $"kind '{dataSet.Implementation}' does not run a grouped query in the store"));
 
         return dataSet.AggregatesOrNone().Count > 0
-            ? GenericResult.Failure(
-                DataServiceResultCodes.ByName("DataSetNotGroupable"), logger,
-                ResultDetails.Create("dataSet", dataSet.Name, "reason", "it already defines aggregates of its own"))
-            : GenericResult.Success();
+            ? Failure.From(DataServiceResultCodes.ByName("DataSetNotGroupable"), logger, ResultDetails.Create("dataSet", dataSet.Name, "reason", "it already defines aggregates of its own"))
+            : Result.Succeeded();
     }
 }

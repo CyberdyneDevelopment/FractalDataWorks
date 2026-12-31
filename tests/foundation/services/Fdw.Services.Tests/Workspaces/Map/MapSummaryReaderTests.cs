@@ -32,10 +32,10 @@ public class MapSummaryReaderTests
         var summary = await MapSummaryReader.Count(
             new DomainOnlyMapSelection(held: held), Counts(dataSets: 12, pipelines: 3), NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        summary.IsSuccess.ShouldBeTrue();
-        summary.Value!.Nodes[MapKinds.DataSet].ShouldBe(12);
-        summary.Value.Nodes[MapKinds.Pipeline].ShouldBe(3);
-        summary.Value.Nodes[MapKinds.DataStore].ShouldBe(3);
+        summary.HasSucceeded(out var summaryValue).ShouldBeTrue();
+        summaryValue!.Nodes[MapKinds.DataSet].ShouldBe(12);
+        summaryValue.Nodes[MapKinds.Pipeline].ShouldBe(3);
+        summaryValue.Nodes[MapKinds.DataStore].ShouldBe(3);
     }
 
     [Fact]
@@ -44,7 +44,7 @@ public class MapSummaryReaderTests
         var held = new Dictionary<string, IReadOnlyCollection<Guid>>(StringComparer.Ordinal) { [MapKinds.DataStore] = [] };
 
         var summary = (await MapSummaryReader.Count(
-            new DomainOnlyMapSelection(held: held), Counts(dataSets: null, pipelines: 0), NullLogger.Instance, TestContext.Current.CancellationToken)).Value!;
+            new DomainOnlyMapSelection(held: held), Counts(dataSets: null, pipelines: 0), NullLogger.Instance, TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!;
 
         summary.Nodes[MapKinds.DataSet].ShouldBeNull();
         summary.NotCounted.ShouldContain("nodes." + MapKinds.DataSet);
@@ -59,7 +59,7 @@ public class MapSummaryReaderTests
     public async Task AnOrganizationScopeIsChosenByReadingPipelinesSoNothingInItIsCounted()
     {
         var summary = (await MapSummaryReader.Count(
-            new DomainOnlyMapSelection(MapScopeKinds.Organization), Counts(), NullLogger.Instance, TestContext.Current.CancellationToken)).Value!;
+            new DomainOnlyMapSelection(MapScopeKinds.Organization), Counts(), NullLogger.Instance, TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!;
 
         summary.Nodes.Values.ShouldAllBe(count => count == null);
     }
@@ -70,7 +70,7 @@ public class MapSummaryReaderTests
         var held = new Dictionary<string, IReadOnlyCollection<Guid>>(StringComparer.Ordinal) { [MapKinds.DataStore] = [] };
         var counts = Counts(dataSets: 12, pipelines: 3, connections: 7, qualityRules: 5, schedules: 2);
 
-        var summary = (await MapSummaryReader.Count(new DomainOnlyMapSelection(held: held), counts, NullLogger.Instance, TestContext.Current.CancellationToken)).Value!;
+        var summary = (await MapSummaryReader.Count(new DomainOnlyMapSelection(held: held), counts, NullLogger.Instance, TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!;
 
         summary.Nodes[MapKinds.Connection].ShouldBe(7);
         summary.Nodes[MapKinds.QualityRule].ShouldBe(5);
@@ -93,7 +93,7 @@ public class MapSummaryReaderTests
 
         var summary = (await MapSummaryReader.Count(
             new DomainOnlyMapSelection(MapScopeKinds.Workspace, workspace: "sales", held: held), counts, NullLogger.Instance,
-            TestContext.Current.CancellationToken)).Value!;
+            TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!;
 
         summary.Nodes[MapKinds.Connection].ShouldBeNull();
         summary.Nodes[MapKinds.QualityRule].ShouldBeNull();
@@ -118,8 +118,7 @@ public class MapSummaryReaderTests
         var records = new Mock<IDomainRecordProvider<TDomain>>();
         records
             .Setup(r => r.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConfigurationPage<TDomain>>.Success(
-                new ConfigurationPage<TDomain>(0, 1, false, _ => AsyncEnumerable.Empty<TDomain>(), total)));
+            .ReturnsAsync(Result<ConfigurationPage<TDomain>>.Succeeded(new ConfigurationPage<TDomain>(0, 1, false, _ => AsyncEnumerable.Empty<TDomain>(), total)));
         return records.Object;
     }
 }

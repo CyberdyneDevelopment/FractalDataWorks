@@ -25,7 +25,8 @@ public static class BuiltTransformationConverter
     /// <param name="limits">The stated limits; the depth limit bounds how far a stored tree is followed.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The array, or the coded refusal naming the output and what is wrong with its rows.</returns>
-    public static IGenericResult<CalculationArrayDefinition> ToArray(BuiltTransformationConfiguration built, CalculationLimits limits, ILogger logger)
+    [ReturnsResultCodes(22020, 91010)]
+    public static Result<CalculationArrayDefinition> ToArray(BuiltTransformationConfiguration built, CalculationLimits limits, ILogger logger)
     {
         var results = new List<CalculationResultDefinition>(built.Outputs.Count);
         foreach (var output in built.Outputs.OrderBy(candidate => candidate.ExecutionOrder))
@@ -35,15 +36,15 @@ public static class BuiltTransformationConverter
                 .Cast<IBuiltFormulaNodeRow>()
                 .ToList();
             var tree = BuiltFormulaTrees.Read(built.Name, output.Name, pieces, limits.MaxDepth, logger);
-            if (tree.IsFailure)
+            if (!tree.HasSucceeded(out var treeValue))
             {
-                return tree.ToNewResult<CalculationArrayDefinition>();
+                return tree.PassUp<CalculationArrayDefinition>();
             }
 
-            results.Add(new CalculationResultDefinition(output.Name, tree.Value!, output.IsKept));
+            results.Add(new CalculationResultDefinition(output.Name, treeValue!, output.IsKept));
         }
 
-        return GenericResult<CalculationArrayDefinition>.Success(new CalculationArrayDefinition(built.Name, results));
+        return Result<CalculationArrayDefinition>.Succeeded(new CalculationArrayDefinition(built.Name, results));
     }
 
     /// <summary>Writes an array of result trees as the stored outputs and formula rows of a Built transformation.</summary>

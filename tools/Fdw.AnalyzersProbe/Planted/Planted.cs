@@ -9,5 +9,5 @@ namespace Fdw.AnalyzersProbe;
 /// </summary>
 internal static class Planted
 {
-    internal static object Failed(IResultCode code) => GenericResult.Failure(code);
+    internal static object Failed(IResultCode code) => Failure.From(code);
 }

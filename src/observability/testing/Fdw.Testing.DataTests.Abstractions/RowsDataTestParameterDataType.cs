@@ -1,4 +1,5 @@
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Testing.DataTests.Abstractions.Logging;
 using Microsoft.Extensions.Logging;
@@ -23,12 +24,14 @@ public sealed class RowsDataTestParameterDataType : DataTestParameterDataTypeBas
     public override bool CanCapture(string candidate) => false;
 
     /// <inheritdoc />
-    public override IGenericResult<object> ReadText(string parameter, string text, ILogger logger)
-        => GenericResult<object>.Failure(DataTestGrammarLog.TextNotRead(logger, parameter, Name));
+    [ReturnsResultCodes(21011)]
+    public override Result<object> ReadText(string parameter, string text, ILogger logger)
+        => Failure.From(DataTestGrammarLog<RowsDataTestParameterDataType>.TextNotRead(logger.ForOwner<RowsDataTestParameterDataType>(), parameter, Name));
 
     /// <inheritdoc />
-    public override IGenericResult<object> ReadTable(string parameter, DataTestTable table, ILogger logger)
+    [ReturnsResultCodes(21012)]
+    public override Result<object> ReadTable(string parameter, DataTestTable table, ILogger logger)
         => table.Rows.Count > 0
-            ? GenericResult<object>.Success(table)
-            : GenericResult<object>.Failure(DataTestGrammarLog.TableHasNoHeader(logger, parameter));
+            ? Result<object>.Succeeded(table)
+            : Failure.From(DataTestGrammarLog<RowsDataTestParameterDataType>.TableHasNoHeader(logger.ForOwner<RowsDataTestParameterDataType>(), parameter));
 }

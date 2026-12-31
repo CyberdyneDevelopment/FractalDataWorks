@@ -42,14 +42,14 @@ internal sealed class ExecutionRunStatePermissionSteps
         item.SetupGet(found => found.ItemType).Returns(ExecutionItemTypes.ByName(type));
         item.SetupGet(found => found.State).Returns(ExecutionStateTypes.Running);
         _tracker.Setup(tracker => tracker.GetItem(_run, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IExecutionItem>.Success(item.Object));
+            .ReturnsAsync(Result<IExecutionItem>.Succeeded(item.Object));
         _tracker.Setup(tracker => tracker.TransitionState(
                 _run, ExecutionStateTypes.Cancelled, It.IsAny<string?>(), "dana", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
-        _control.Setup(control => control.Cancel(_run)).Returns(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
+        _control.Setup(control => control.Cancel(_run)).Returns(Result.Succeeded());
 
         var users = new Mock<IUserNames>();
-        users.Setup(names => names.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<string>.Success("dana"));
+        users.Setup(names => names.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<string>.Succeeded("dana"));
 
         var authorization = new Mock<IAuthorizationService>();
         authorization.Setup(service => service.AuthorizeAsync(It.IsAny<ClaimsPrincipal>(), It.IsAny<object?>(), It.IsAny<string>()))
@@ -87,5 +87,5 @@ internal sealed class ExecutionRunStatePermissionSteps
     }
 
     private sealed class Cancel(IExecutionTracker tracker, IExecutionRunControl control, IUserNames users)
-        : CancelExecutionEndpointBase(NullLogger.Instance, tracker, control, users);
+        : CancelExecutionEndpointBase(NullLogger<CancelExecutionEndpointBase>.Instance, tracker, control, users);
 }

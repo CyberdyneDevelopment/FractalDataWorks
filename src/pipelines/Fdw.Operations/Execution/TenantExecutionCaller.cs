@@ -23,6 +23,7 @@ public sealed class TenantExecutionCaller : ExecutionCallerKindBase
     public override bool Is(IAuthenticationContext? caller) => caller is not null;
 
     /// <inheritdoc />
-    public override Task<IGenericResult<ExecutionTenantScope>> Rows(IAuthenticationContext? caller, IExecutionReachFacts facts, CancellationToken cancellationToken = default)
-        => Reach(caller?.ActiveTenantId == AuthConstants.SystemTenantId ? ExecutionTenantScope.Nothing : ExecutionTenantScope.Only(caller?.ActiveTenantId));
+    [ReturnsResultCodes]
+    public override Task<Result<ExecutionTenantScope>> Rows(IAuthenticationContext? caller, IExecutionReachFacts facts, CancellationToken cancellationToken = default)
+        => Reach(caller?.ActiveTenantId == AuthConstants.SystemTenantId ? ExecutionTenantScope.Nothing : ExecutionTenantScope.Only(caller?.ActiveTenantId), cancellationToken);
 }

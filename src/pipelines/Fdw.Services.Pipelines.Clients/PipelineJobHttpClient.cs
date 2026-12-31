@@ -23,14 +23,18 @@ public class PipelineJobHttpClient : ApiClientBase, IPipelineJobClient, ITrigger
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<TriggerPipelineResponse>> Trigger(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<TriggerPipelineResponse>> Trigger(
         TriggerPipelineRequest request, CancellationToken cancellationToken = default)
     {
         return Post<TriggerPipelineRequest, TriggerPipelineResponse>("etl/trigger/pipeline", request, cancellationToken);
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<TriggerPipelineResponse>> GetStatus(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<TriggerPipelineResponse>> GetStatus(
         Guid executionId, CancellationToken cancellationToken = default)
     {
         return Get<TriggerPipelineResponse>($"etl/jobs/{executionId}/status", cancellationToken);

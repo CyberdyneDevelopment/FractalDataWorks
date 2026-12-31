@@ -35,9 +35,9 @@ internal sealed class PagedSourceGateway
             .Returns((IDataCommand command, DataSetTarget target, CancellationToken cancellationToken) =>
             {
                 events.Add("open");
-                IGenericResult<IRecordSource<DataRecord>> opened = failReads
-                    ? GenericResult<IRecordSource<DataRecord>>.Failure(new GenericMessage("source unavailable"))
-                    : GenericResult<IRecordSource<DataRecord>>.Success(new CountingRecordSource([.. source], events));
+                Result<IRecordSource<DataRecord>> opened = failReads
+                    ? Failure.From(new GenericMessage("source unavailable"))
+                    : Result<IRecordSource<DataRecord>>.Succeeded(new CountingRecordSource([.. source], events));
                 return Task.FromResult(opened);
             });
 
@@ -49,11 +49,11 @@ internal sealed class PagedSourceGateway
                 {
                     var count = bulk.Data.Count();
                     events.Add($"load:{count}");
-                    return Task.FromResult(GenericResult<int>.Success(count));
+                    return Task.FromResult(Result<int>.Succeeded(count));
                 }
 
                 events.Add("truncate");
-                return Task.FromResult(GenericResult<int>.Success(0));
+                return Task.FromResult(Result<int>.Succeeded(0));
             });
 
         var provider = new Mock<IDataGatewayProvider>();

@@ -7,4 +7,8 @@ namespace Fdw.Services.Etl.Flow;
 /// <param name="PipelineName">The pipeline's name.</param>
 /// <param name="ExecutionId">The execution the run is.</param>
 /// <param name="StartedAt">When the run started.</param>
-public sealed record FlowNotifyRun(Guid PipelineId, string PipelineName, Guid ExecutionId, DateTimeOffset StartedAt);
+public sealed record FlowNotifyRun(Guid PipelineId, string PipelineName, Guid ExecutionId, DateTimeOffset StartedAt)
+{
+    /// <summary>Gets the tenant the run belongs to; null for a run that states none.</summary>
+    public Guid? TenantId { get; init; }
+}

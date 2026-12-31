@@ -31,22 +31,21 @@ public sealed class AddDocumentTranslator : RoslynCommandTranslatorBase<AddDocum
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<MutationResult<AddDocumentResult>>> Translate(
+    [ReturnsResultCodes(31015)]
+    public override Task<Result<MutationResult<AddDocumentResult>>> Translate(
         AddDocumentCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        AddDocumentTranslatorLog.Adding(Logger, command.ProjectName, command.DocumentName);
+        AddDocumentTranslatorLog<RoslynCommandTranslatorBase>.Adding(Logger, command.ProjectName, command.DocumentName);
 
         var project = solution.Projects.FirstOrDefault(p =>
             string.Equals(p.Name, command.ProjectName, StringComparison.OrdinalIgnoreCase));
 
         if (project is null)
         {
-            return Task.FromResult<IGenericResult<MutationResult<AddDocumentResult>>>(
-                GenericResult<MutationResult<AddDocumentResult>>.Failure(
-                RoslynResultCodes.ByName("ProjectNotFound"),
-                Logger,
+            return Task.FromResult<Result<MutationResult<AddDocumentResult>>>(
+                Failure.From(RoslynResultCodes.ByName("ProjectNotFound"), Logger,
                 ResultDetails.Create().With("ProjectName", command.ProjectName)));
         }
 
@@ -57,7 +56,7 @@ public sealed class AddDocumentTranslator : RoslynCommandTranslatorBase<AddDocum
 
         if (existingDoc is not null)
         {
-            AddDocumentTranslatorLog.AlreadyExists(Logger, command.ProjectName, command.DocumentName);
+            AddDocumentTranslatorLog<RoslynCommandTranslatorBase>.AlreadyExists(Logger, command.ProjectName, command.DocumentName);
 
             var existingResult = new AddDocumentResult(
                 projectName: command.ProjectName,
@@ -71,7 +70,7 @@ public sealed class AddDocumentTranslator : RoslynCommandTranslatorBase<AddDocum
                 solution,
                 existingResult);
 
-            return Task.FromResult(GenericResult<MutationResult<AddDocumentResult>>.Success(existingMutationResult));
+            return Task.FromResult(Result<MutationResult<AddDocumentResult>>.Succeeded(existingMutationResult));
         }
 
         // Add the document
@@ -93,8 +92,8 @@ public sealed class AddDocumentTranslator : RoslynCommandTranslatorBase<AddDocum
             newSolution,
             result);
 
-        AddDocumentTranslatorLog.Added(Logger, command.ProjectName, command.DocumentName);
+        AddDocumentTranslatorLog<RoslynCommandTranslatorBase>.Added(Logger, command.ProjectName, command.DocumentName);
 
-        return Task.FromResult(GenericResult<MutationResult<AddDocumentResult>>.Success(mutationResult));
+        return Task.FromResult(Result<MutationResult<AddDocumentResult>>.Succeeded(mutationResult));
     }
 }

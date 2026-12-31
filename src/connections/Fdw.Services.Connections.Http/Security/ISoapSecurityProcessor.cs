@@ -26,7 +26,10 @@ public interface ISoapSecurityProcessor : ITypeOption<int, SoapSecurityProcessor
     /// <param name="context">The protocol context with configuration and resolved secrets.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The secured SOAP envelope.</returns>
-    Task<IGenericResult<XDocument>> Process(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Task<Result<XDocument>> Process(
         XDocument envelope,
         SoapVersion soapVersion,
         HttpProtocolContext context,

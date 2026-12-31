@@ -64,7 +64,10 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand> : DataComma
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The translated command.</returns>
-    public async Task<IGenericResult<TCommand>> Translate(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public async Task<Result<TCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
         TranslationSettings settings,
@@ -73,7 +76,7 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand> : DataComma
     {
         using var scope = KeyListSpillScope.Begin(settings, container.Path is IDatabasePath path ? SqlNames.QualifiedTable(path) : null);
         var translated = await Translate(command, container, logger, cancellationToken).ConfigureAwait(false);
-        if (translated.IsSuccess && translated.Value is { } built && scope.HasStatements)
+        if (translated.HasSucceeded(out var translatedValue) && translatedValue is { } built && scope.HasStatements)
         {
             WrapStatement(built, string.Concat(scope.Before), string.Concat(scope.After));
         }
@@ -300,7 +303,9 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand> : DataComma
     /// text the join carries, so a join type is never put into SQL as given (SQL injection prevention), and one the statement cannot state
     /// is refused rather than written as some other join.
     /// </remarks>
-    protected static IGenericMessage? JoinRefusal(IReadOnlyList<IJoinExpression> joins, string containerName, ILogger logger)
+    [ReturnsResultCodes(22040)]
+    [ReturnsResultCodeRange(22030, 22032)]
+    protected static IGenericMessage? JoinRefusal(IReadOnlyList<IJoinExpression> joins, string containerName, ILogger<SqlDataCommandTranslatorBase<TCommand>> logger)
     {
         if (JoinNameCollision(joins, containerName, logger) is { } collision)
             return collision;
@@ -309,11 +314,11 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand> : DataComma
         {
             var kind = StatedJoinType.Of(join.JoinType);
             if (ReferenceEquals(kind, JoinTypes.NotFound))
-                return QueryCommandLog.JoinTypeNotRecognised(logger, containerName, join.JoinType, PerformedJoinTypeNames());
+                return QueryCommandLog<SqlDataCommandTranslatorBase<TCommand>>.JoinTypeNotRecognised(logger, containerName, join.JoinType, PerformedJoinTypeNames());
             if (!StatedJoinType.PerformedInSql(kind))
-                return QueryCommandLog.JoinTypeNotPerformed(logger, containerName, kind.Name, PerformedJoinTypeNames());
+                return QueryCommandLog<SqlDataCommandTranslatorBase<TCommand>>.JoinTypeNotPerformed(logger, containerName, kind.Name, PerformedJoinTypeNames());
             if (kind.RequiresConditions == (join.JoinConditions.Count == 0))
-                return QueryCommandLog.JoinConditionsDoNotFit(logger, containerName, kind.Name, join.JoinConditions.Count);
+                return QueryCommandLog<SqlDataCommandTranslatorBase<TCommand>>.JoinConditionsDoNotFit(logger, containerName, kind.Name, join.JoinConditions.Count);
         }
 
         return null;

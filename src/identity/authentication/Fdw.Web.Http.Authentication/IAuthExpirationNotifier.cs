@@ -1,5 +1,6 @@
 namespace Fdw.Web.Http.Authentication;
 
+using System.Threading;
 using System.Threading.Tasks;
 
 /// <summary>
@@ -10,5 +11,5 @@ using System.Threading.Tasks;
 public interface IAuthExpirationNotifier
 {
     /// <summary>Notifies that the current session has expired and tokens should be cleared.</summary>
-    Task NotifySessionExpired();
+    Task NotifySessionExpired(CancellationToken cancellationToken = default);
 }

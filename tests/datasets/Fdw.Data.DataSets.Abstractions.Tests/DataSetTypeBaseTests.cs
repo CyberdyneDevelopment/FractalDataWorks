@@ -42,16 +42,16 @@ public class DataSetTypeBaseTests
 
         public override bool ConvertsToGraph => false;
 
-        public override Task<IGenericResult<T>> Execute<T>(
+        public override Task<Result<T>> Execute<T>(
             IDataSetExecutionContext context, IDataCommand command, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult<T>.Success(default!));
+            => Task.FromResult(Result<T>.NoValue());
 
         // A test kind no run reads or writes (FDW-8269: every kind states its reads and writes).
-        public override IGenericResult<DataSetReach> Reads(IGenericConfiguration dataSet, ILogger logger)
-            => GenericResult<DataSetReach>.Success(DataSetReach.NotRun("a test kind"));
+        public override Result<DataSetReach> Reads(IGenericConfiguration dataSet, ILogger logger)
+            => Result<DataSetReach>.Succeeded(DataSetReach.NotRun("a test kind"));
 
-        public override IGenericResult<DataSetReach> Writes(IGenericConfiguration dataSet, ILogger logger)
-            => GenericResult<DataSetReach>.Success(DataSetReach.NotRun("a test kind"));
+        public override Result<DataSetReach> Writes(IGenericConfiguration dataSet, ILogger logger)
+            => Result<DataSetReach>.Succeeded(DataSetReach.NotRun("a test kind"));
     }
 
     private static List<IDataField> CreateTestFields()

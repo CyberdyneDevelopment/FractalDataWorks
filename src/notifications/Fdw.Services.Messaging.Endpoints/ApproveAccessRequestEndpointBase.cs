@@ -17,7 +17,7 @@ namespace Fdw.Services.Messaging.Endpoints;
 public abstract class ApproveAccessRequestEndpointBase : Endpoint<ReviewAccessRequestRequest>
 {
     private readonly IAccessRequestService _accessRequestService;
-    private readonly ILogger _logger;
+    private readonly ILogger<ApproveAccessRequestEndpointBase> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ApproveAccessRequestEndpointBase"/> class.
@@ -26,7 +26,7 @@ public abstract class ApproveAccessRequestEndpointBase : Endpoint<ReviewAccessRe
     /// <param name="logger">The logger.</param>
     protected ApproveAccessRequestEndpointBase(
         IAccessRequestService accessRequestService,
-        ILogger logger)
+        ILogger<ApproveAccessRequestEndpointBase> logger)
     {
         _accessRequestService = accessRequestService;
         _logger = logger;
@@ -64,30 +64,36 @@ public abstract class ApproveAccessRequestEndpointBase : Endpoint<ReviewAccessRe
     {
                 if (!CallerClaims.TryGetUserId(HttpContext.User, out var reviewerUserId))
         {
-            MessagingEndpointLog.UserClaimNotFound(_logger);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(MessagingEndpointLog.ApproveAccessRequestNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
+            MessagingEndpointLog<ApproveAccessRequestEndpointBase>.UserClaimNotFound(_logger);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(MessagingEndpointLog<ApproveAccessRequestEndpointBase>.ApproveAccessRequestNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        MessagingEndpointLog.ApprovingAccessRequest(_logger, req.Id.ToString());
+        MessagingEndpointLog<ApproveAccessRequestEndpointBase>.ApprovingAccessRequest(_logger, req.Id.ToString());
 
         try
         {
             var result = await _accessRequestService.Approve(req.Id, reviewerUserId, req.Notes, ct).ConfigureAwait(false);
 
+            if (result.IsCancelled)
+            {
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
+                return;
+            }
+
             if (!result.IsSuccess)
             {
-                MessagingEndpointLog.AccessRequestApproveFailed(_logger, req.Id.ToString(), result.CurrentMessage!);
+                MessagingEndpointLog<ApproveAccessRequestEndpointBase>.AccessRequestApproveFailed(_logger, req.Id.ToString(), result.CurrentMessage!);
                 if (FailureCategory.IsMissing(result))
                 {
-                    await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(MessagingEndpointLog.ApproveAccessRequestNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+                    await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(MessagingEndpointLog<ApproveAccessRequestEndpointBase>.ApproveAccessRequestNotFound(_logger)), HttpContext)).ConfigureAwait(false);
                     return;
                 }
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            MessagingEndpointLog.AccessRequestApproved(_logger, req.Id.ToString());
+            MessagingEndpointLog<ApproveAccessRequestEndpointBase>.AccessRequestApproved(_logger, req.Id.ToString());
             await Send.NoContentAsync(ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -96,8 +102,8 @@ public abstract class ApproveAccessRequestEndpointBase : Endpoint<ReviewAccessRe
         }
         catch (Exception ex)
         {
-            MessagingEndpointLog.MessagingException(_logger, ex, "approve-access-request");
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(MessagingEndpointLog.ApproveAccessRequestFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            MessagingEndpointLog<ApproveAccessRequestEndpointBase>.MessagingException(_logger, ex, "approve-access-request");
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(MessagingEndpointLog<ApproveAccessRequestEndpointBase>.ApproveAccessRequestFaulted(_logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 }

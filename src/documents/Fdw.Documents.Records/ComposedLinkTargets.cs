@@ -38,24 +38,28 @@ internal sealed class ComposedLinkTargets : ILinkTargets
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<string>>> Kinds(Guid organizationId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<string>>> Kinds(Guid organizationId, CancellationToken cancellationToken = default)
     {
         var own = await _connection.Kinds(organizationId, cancellationToken).ConfigureAwait(false);
-        if (own.IsFailure)
+        if (!own.IsSuccess && !own.IsNone)
         {
             return own;
         }
 
         // An answer with no list names no kind of the connection's: the sources' kinds are still the sources', and the link rule reads a missing list as none.
-        var ownKinds = own.Value ?? [];
+        var ownKinds = own.HasSucceeded(out var ownValue) && ownValue is not null ? ownValue : [];
         var checkedKinds = LinkTargetSources.Check(_sources, ownKinds, _logger);
-        return checkedKinds.IsFailure
-            ? checkedKinds.ToNewResult<IReadOnlyList<string>>()
-            : GenericResult<IReadOnlyList<string>>.Success([.. ownKinds, .. _sources.SelectMany(source => source.Kinds)]);
+        return checkedKinds.IsSuccess
+            ? Result<IReadOnlyList<string>>.Succeeded([.. ownKinds, .. _sources.SelectMany(source => source.Kinds)])
+            : checkedKinds.PassUp<IReadOnlyList<string>>();
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<bool>> Exists(Guid organizationId, string targetKind, Guid targetId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<bool>> Exists(Guid organizationId, string targetKind, Guid targetId, CancellationToken cancellationToken = default)
     {
         var source = _sources.FirstOrDefault(candidate => candidate.Kinds.Contains(targetKind, StringComparer.OrdinalIgnoreCase));
         return source is null

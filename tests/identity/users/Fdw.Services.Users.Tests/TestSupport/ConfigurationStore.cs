@@ -142,16 +142,16 @@ internal sealed class ConfigurationStore<TProvider, TContract, TDomain>
         container.SetupGet(c => c.Keys).Returns(new List<IContainerKey> { key.Object });
 
         var path = new Mock<IDataNodePath>();
-        path.Setup(p => p.Container(It.IsAny<string>())).Returns(GenericResult<IDataContainer>.Success(container.Object));
+        path.Setup(p => p.Container(It.IsAny<string>())).Returns(Result<IDataContainer>.Succeeded(container.Object));
         var dataStore = new Mock<IDataStore>();
         dataStore.SetupGet(d => d.Name).Returns(ConfigurationStore.StoreName);
-        dataStore.Setup(d => d.Path(It.IsAny<string>())).Returns(GenericResult<IDataNodePath>.Success(path.Object));
+        dataStore.Setup(d => d.Path(It.IsAny<string>())).Returns(Result<IDataNodePath>.Succeeded(path.Object));
         gateway.SetupGet(g => g.DataStores).Returns([dataStore.Object]);
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways.SetupGet(p => p.KeyChunkSize).Returns(1000);
         gateways
             .Setup(p => p.Get(It.IsAny<string>()))
-            .Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+            .Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
 
         // The provider is built before the gateway is armed: it only stores the reference at
         // construction and reads through it later, so nothing is asked of the gateway yet.
@@ -169,12 +169,12 @@ internal sealed class ConfigurationStore<TProvider, TContract, TDomain>
             .Callback((IDataCommand command, DataStoreTarget _, CancellationToken __) => store.DomainReads.Add(command))
             .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken __) =>
                 store._readFailure is { } failure
-                    ? GenericResult<IEnumerable<TDomain>>.Failure(failure)
-                    : GenericResult<IEnumerable<TDomain>>.Success(store.Matching(command)));
+                    ? Failure.From(failure)
+                    : Result<IEnumerable<TDomain>>.Succeeded(store.Matching(command)));
         gateway
             .Setup(g => g.Execute<TDomain>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<TDomain>.Success(new TDomain()));
+            .ReturnsAsync(Result<TDomain>.Succeeded(new TDomain()));
 
         // Minting a domain row writes it and reads back its key values; saving onto an existing one
         // reads that row's key values. The implementation participant is faked, so any key values
@@ -187,19 +187,18 @@ internal sealed class ConfigurationStore<TProvider, TContract, TDomain>
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback((IDataCommand command, DataStoreTarget target, CancellationToken _) => store.Writes.Add((command, target)))
             .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken __) =>
-                GenericResult<ConfigurationWriteResult>.Success(
-                    command is IConfigurationRetireCommand
+                Result<ConfigurationWriteResult>.Succeeded(command is IConfigurationRetireCommand
                         ? new ConfigurationWriteResult([DomainKeys()], new Dictionary<string, object?>(StringComparer.Ordinal))
                         : new ConfigurationWriteResult([], DomainKeys())));
         gateway
             .Setup(g => g.Execute<int>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback((IDataCommand command, DataStoreTarget target, CancellationToken _) => store.Updates.Add((command, target)))
-            .ReturnsAsync(GenericResult<int>.Success(1));
+            .ReturnsAsync(Result<int>.Succeeded(1));
         gateway
             .Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success([DomainKeys()]));
+            .ReturnsAsync(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded([DomainKeys()]));
 
         // A list read asks for each record whole; a single read asks for it to a depth.
         store.Implementations
@@ -214,7 +213,7 @@ internal sealed class ConfigurationStore<TProvider, TContract, TDomain>
         store.SaveSucceeds();
         store.Implementations
             .Setup(p => p.Supersede(It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         store.AnswerVersions();
 
@@ -353,12 +352,12 @@ internal sealed class ConfigurationStore<TProvider, TContract, TDomain>
                 var after = AfterVersionIsRead;
                 AfterVersionIsRead = null;
                 after?.Invoke();
-                return GenericResult<IReadOnlyDictionary<string, object?>?>.Success(version);
+                return version is null ? Result<IReadOnlyDictionary<string, object?>?>.NoValue() : Result<IReadOnlyDictionary<string, object?>?>.Succeeded(version);
             });
         versions
             .Setup(p => p.ReadStored(It.IsAny<Guid>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid id, ConfigurationWriteScope _, CancellationToken _) =>
-                GenericResult<TContract?>.Success(_byRow.TryGetValue(id, out var record) ? CopyOf(record) : default));
+                (_byRow.TryGetValue(id, out var record) ? Result<TContract?>.Succeeded(CopyOf(record)) : Result<TContract?>.NoValue()));
         versions
             .Setup(p => p.SupersedeVersion(
                 It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<IReadOnlyDictionary<string, object?>>(),
@@ -366,8 +365,8 @@ internal sealed class ConfigurationStore<TProvider, TContract, TDomain>
             .ReturnsAsync((IDataContainer _, IReadOnlyDictionary<string, object?> _, IReadOnlyDictionary<string, object?> expected,
                 ConfigurationWriteScope _, CancellationToken _) =>
                 expected["RowId"] is int version && _versions.ContainsValue(version)
-                    ? GenericResult.Success()
-                    : GenericResult.Failure(ConfigurationWriteLog.ExpectedVersionReplaced(NullLogger.Instance, "ConfigurationRetire")));
+                    ? Result.Succeeded()
+                    : Failure.From(ConfigurationWriteLog<ConfigurationStore<TProvider, TContract, TDomain>>.ExpectedVersionReplaced(NullLogger<ConfigurationStore<TProvider, TContract, TDomain>>.Instance, "ConfigurationRetire")));
     }
 
     // A save is kept on the record held, so a test that holds the record sees it, and the record gets a new version.
@@ -424,27 +423,27 @@ internal sealed class ConfigurationStore<TProvider, TContract, TDomain>
     public void LosesTheRowAfterItIsRead(Guid id) => _removeAfterServing = id;
 
     // The records a set read answers with, keyed by the id each was asked under; an id the store does not hold has no entry, as a single read answers nothing.
-    private IGenericResult<IReadOnlyDictionary<Guid, TContract>> ServeSet(IEnumerable<Guid> ids)
+    private Result<IReadOnlyDictionary<Guid, TContract>> ServeSet(IEnumerable<Guid> ids)
     {
         var served = new Dictionary<Guid, TContract>();
         foreach (var id in ids.ToList())
         {
             var one = Serve(id);
-            if (!one.IsSuccess)
-                return GenericResult<IReadOnlyDictionary<Guid, TContract>>.Failure(new GenericMessage(one.CurrentMessage ?? string.Empty));
+            if (!one.HasSucceeded(out var oneValue))
+                return Failure.From(new GenericMessage(one.CurrentMessage ?? string.Empty));
 
-            if (one.Value is not null)
-                served[id] = one.Value;
+            if (oneValue is not null)
+                served[id] = oneValue;
         }
 
-        return GenericResult<IReadOnlyDictionary<Guid, TContract>>.Success(served);
+        return Result<IReadOnlyDictionary<Guid, TContract>>.Succeeded(served);
     }
 
     // The record a read by id answers with; the one the store was told to lose is gone from the next read on.
-    private IGenericResult<TContract> Serve(Guid id)
+    private Result<TContract> Serve(Guid id)
     {
         if (!_byRow.TryGetValue(id, out var item))
-            return GenericResult<TContract>.Success(default!);
+            return Result<TContract>.NoValue();
 
         if (_removeAfterServing == id)
         {
@@ -452,7 +451,7 @@ internal sealed class ConfigurationStore<TProvider, TContract, TDomain>
             RemovedElsewhere(id);
         }
 
-        return GenericResult<TContract>.Success(_cached.TryGetValue(id, out var cached) ? CopyOf(cached) : item);
+        return Result<TContract>.Succeeded(_cached.TryGetValue(id, out var cached) ? CopyOf(cached) : item);
     }
 
     /// <summary>Makes every read of this store fail.</summary>
@@ -463,13 +462,13 @@ internal sealed class ConfigurationStore<TProvider, TContract, TDomain>
         => Implementations
             .Setup(p => p.Save(It.IsAny<TContract>(), It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .Callback((TContract record, IDataContainer _, IReadOnlyDictionary<string, object?> _, ConfigurationWriteScope _, CancellationToken _) => Keep(record))
-            .ReturnsAsync((TContract record, IDataContainer _, IReadOnlyDictionary<string, object?> _, ConfigurationWriteScope _, CancellationToken _) => GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], new Dictionary<string, object?>(StringComparer.Ordinal))));
+            .ReturnsAsync((TContract record, IDataContainer _, IReadOnlyDictionary<string, object?> _, ConfigurationWriteScope _, CancellationToken _) => Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult([], new Dictionary<string, object?>(StringComparer.Ordinal))));
 
     /// <summary>Makes the implementation write fail.</summary>
     public void SaveFails(IGenericMessage message)
         => Implementations
             .Setup(p => p.Save(It.IsAny<TContract>(), It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConfigurationWriteResult>.Failure(message));
+            .ReturnsAsync(Failure.From(message));
 }
 
 /// <summary>Convenience constructors for the stores these tests use.</summary>

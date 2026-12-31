@@ -91,7 +91,7 @@ public interface I{Domain}Factory<TConfiguration>
     : IServiceFactory<I{Domain}, TConfiguration>
     where TConfiguration : I{Domain}Configuration
 {
-    Task<IGenericResult<I{Domain}>> Create{Domain}(TConfiguration configuration);
+    Task<Result<I{Domain}>> Create{Domain}(TConfiguration configuration);
 }
 ```
 
@@ -107,12 +107,12 @@ public interface I{Domain}Provider
     // (marker interface with configuration type constraint)
     //
     // Inherits from IFdwServiceProvider<TService>:
-    // IGenericResult<I{Domain}> Get(string name);
-    // IGenericResult<I{Domain}> Get(Guid id);
+    // Result<I{Domain}> Get(string name);
+    // Result<I{Domain}> Get(Guid id);
     //
     // Inherits from IFdwServiceProvider:
-    // IGenericResult<T> Get<T>(string name) where T : IGenericService;
-    // IGenericResult<T> Get<T>(Guid id) where T : IGenericService;
+    // Result<T> Get<T>(string name) where T : IGenericService;
+    // Result<T> Get<T>(Guid id) where T : IGenericService;
     //
     // Note: Register methods are on DefaultServiceProvider, not the interface.
     // Providers are for getting services; registration is an implementation detail.
@@ -189,14 +189,14 @@ The `DefaultServiceProvider<TService, TConfiguration, TFactory, TConfigurationPr
 
 ```csharp
 // Services.{Domain}/Logging/{Domain}Log.cs
-public static partial class {Domain}Log
+public static partial class {Domain}Log<T>
 {
     [MessageLogging(
         EventId = {NNNN},
         Level = LogLevel.Information,
         Message = "[{name}] Creating {domain}")]
     public static partial IGenericMessage Creating{Domain}(
-        ILogger logger,
+        ILogger<T> logger,
         string name);
 
     [MessageLogging(
@@ -204,7 +204,7 @@ public static partial class {Domain}Log
         Level = LogLevel.Error,
         Message = "[{name}] Failed to create {domain}: {error}")]
     public static partial IGenericMessage {Domain}CreationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string name,
         string error);
 
@@ -328,7 +328,7 @@ public sealed class {Implementation}Factory : I{Implementation}Factory
         _secretManagerProvider = secretManagerProvider;
     }
 
-    public IGenericResult<I{Domain}> Create({Implementation}Configuration configuration)
+    public Result<I{Domain}> Create({Implementation}Configuration configuration)
     {
         try
         {
@@ -340,7 +340,7 @@ public sealed class {Implementation}Factory : I{Implementation}Factory
             {
                 var secretResult = _secretManagerProvider?
                     .Get(configuration.SecretManagerName);
-                if (secretResult?.IsSuccess == true && secretResult.Value != null)
+                if (secretResult is { } found && found.HasSucceeded(out var secretManager))
                 {
                     // Use secret manager to retrieve secret
                     // ...
@@ -350,11 +350,11 @@ public sealed class {Implementation}Factory : I{Implementation}Factory
             var instance = new {Implementation}(configuration, _instanceLogger, secret);
 
             {Implementation}Log.{Domain}Created(_logger, configuration.Name);
-            return GenericResult<I{Domain}>.Success(instance);
+            return Result<I{Domain}>.Succeeded(instance);
         }
         catch (Exception ex)
         {
-            return GenericResult<I{Domain}>.Failure(
+            return Failure.From(
                 {Implementation}Log.{Domain}CreationFailed(
                     _logger, configuration.Name, ex.Message));
         }
@@ -390,14 +390,14 @@ public partial class {Implementation}Configuration
 
 ```csharp
 // Services.{Domain}.{Implementation}/Logging/{Implementation}Log.cs
-public static partial class {Implementation}Log
+public static partial class {Implementation}Log<T>
 {
     [MessageLogging(
         EventId = {NNNN},
         Level = LogLevel.Information,
         Message = "[{name}] Creating {implementation} {domain}")]
     public static partial IGenericMessage Creating{Domain}(
-        ILogger logger,
+        ILogger<T> logger,
         string name);
 
     [MessageLogging(
@@ -405,7 +405,7 @@ public static partial class {Implementation}Log
         Level = LogLevel.Information,
         Message = "[{name}] {Implementation} {domain} created successfully")]
     public static partial IGenericMessage {Domain}Created(
-        ILogger logger,
+        ILogger<T> logger,
         string name);
 
     [MessageLogging(
@@ -413,7 +413,7 @@ public static partial class {Implementation}Log
         Level = LogLevel.Error,
         Message = "[{name}] Failed to create {implementation} {domain}: {error}")]
     public static partial IGenericMessage {Domain}CreationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string name,
         string error);
 }
@@ -614,7 +614,7 @@ This binds all MsSql connections from keys like:
 At runtime, the DefaultConnectionProvider looks up configurations by Name from the bound `IOptions<List<MsSqlConnectionConfiguration>>`:
 
 ```csharp
-public IGenericResult<IGenericConnection> Create(string name)
+public Result<IGenericConnection> Create(string name)
 {
     // Get all configurations of the requested type
     var configs = _options.Value; // List<MsSqlConnectionConfiguration>
@@ -622,7 +622,7 @@ public IGenericResult<IGenericConnection> Create(string name)
     // Find by name
     var config = configs.FirstOrDefault(c => c.Name == name);
     if (config == null)
-        return GenericResult<IGenericConnection>.Failure($"Connection not found: {name}");
+        return Failure.From(ConnectionLog<DefaultConnectionProvider>.ConnectionNotFound(_logger, name));
 
     // Get factory and create instance
     var factory = _factories[config.ConnectionType];

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Messages;
 using Fdw.Results;
 using Fdw.ServiceTypes;
 using Fdw.Services.Configuration;
@@ -49,46 +50,46 @@ public class Default$serviceName$Provider : ServiceProvider, I$serviceName$Provi
         _logger.LogDebug("Registered factory for $serviceName$ type: {Name}", name);
     }
 
-    public Task<IGenericResult<I$serviceName$Service>> GetServiceAsync(string name)
+    public Task<Result<I$serviceName$Service>> GetServiceAsync(string name)
     {
         if (string.IsNullOrEmpty(name))
-            return Task.FromResult(GenericResult<I$serviceName$Service>.Failure("Service name cannot be null or empty"));
+            return Task.FromResult<Result<I$serviceName$Service>>(Failure.From(new GenericMessage("Service name cannot be null or empty")));
 
         if (_cachedServices.TryGetValue(name, out var cached))
-            return Task.FromResult(GenericResult<I$serviceName$Service>.Success(cached));
+            return Task.FromResult(Result<I$serviceName$Service>.Succeeded(cached));
 
         var configuration = _configurationProvider.Get(name);
 
         if (configuration == null)
-            return Task.FromResult(GenericResult<I$serviceName$Service>.Failure($"Configuration not found for '{name}'"));
+            return Task.FromResult<Result<I$serviceName$Service>>(Failure.From(new GenericMessage($"Configuration not found for '{name}'")));
 
         return GetServiceAsync(configuration);
     }
 
-    public Task<IGenericResult<I$serviceName$Service>> GetServiceAsync(I$serviceName$Configuration configuration)
+    public Task<Result<I$serviceName$Service>> GetServiceAsync(I$serviceName$Configuration configuration)
     {
         if (configuration == null)
-            return Task.FromResult(GenericResult<I$serviceName$Service>.Failure("Configuration cannot be null"));
+            return Task.FromResult<Result<I$serviceName$Service>>(Failure.From(new GenericMessage("Configuration cannot be null")));
 
         var typeName = configuration.Type;
 
         if (!_factories.TryGetValue(typeName, out var factory))
-            return Task.FromResult(GenericResult<I$serviceName$Service>.Failure($"No factory registered for type: {typeName}"));
+            return Task.FromResult<Result<I$serviceName$Service>>(Failure.From(new GenericMessage($"No factory registered for type: {typeName}")));
 
         try
         {
             var result = factory.Create(configuration);
-            if (!result.IsSuccess)
+            if (!result.HasSucceeded(out var service))
                 return Task.FromResult(result);
 
             var cacheKey = configuration.Name ?? typeName;
-            _cachedServices.TryAdd(cacheKey, result.Value!);
+            _cachedServices.TryAdd(cacheKey, service);
             return Task.FromResult(result);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to create $serviceName$ service for type: {TypeName}", typeName);
-            return Task.FromResult(GenericResult<I$serviceName$Service>.Failure($"Failed to create service: {ex.Message}"));
+            return Task.FromResult<Result<I$serviceName$Service>>(Failure.From(new GenericMessage($"Failed to create service: {ex.Message}")));
         }
     }
 

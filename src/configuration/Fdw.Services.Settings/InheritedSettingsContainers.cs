@@ -21,32 +21,37 @@ namespace Fdw.Services.Settings;
 public static class InheritedSettingsContainers
 {
     /// <summary>Checks each store the layers live in.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="gateways">Gives each store's declared tree.</param>
     /// <param name="layers">The server, tenant and organization settings, as their providers state them.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>Success, or the refusal of the first store that declares part of what the inherited settings read; a failure to reach a store.</returns>
-    public static IGenericResult Check(IConfigurationGatewayProvider gateways, IReadOnlyList<SettingsLayer> layers, ILogger logger)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Result Check<TOwner>(IConfigurationGatewayProvider gateways, IReadOnlyList<SettingsLayer> layers, ILogger<TOwner> logger)
     {
         foreach (var inStore in layers.GroupBy(layer => layer.DataStore, StringComparer.Ordinal))
         {
             var checkedStore = CheckStore(gateways, inStore.Key, [.. inStore], logger);
-            if (checkedStore.IsFailure)
+            if (!checkedStore.IsSuccess)
                 return checkedStore;
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    private static IGenericResult CheckStore(IConfigurationGatewayProvider gateways, string dataStore, IReadOnlyList<SettingsLayer> layers, ILogger logger)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static Result CheckStore<TOwner>(IConfigurationGatewayProvider gateways, string dataStore, IReadOnlyList<SettingsLayer> layers, ILogger<TOwner> logger)
     {
         var gateway = gateways.Get(dataStore);
-        if (gateway.IsFailure)
-            return gateway;
+        if (!gateway.HasSucceeded(out var gatewayValue))
+            return gateway.PassUp();
 
         // A success that holds no gateway checks nothing, so it is a refusal, never a pass. The shipped provider never answers one; another
         // implementation of the interface may.
-        if (gateway.Value is not { } tree)
-            return GenericResult.Failure(SettingsLog.InheritedSettingsStoreUnanswered(logger, dataStore));
+        if (gatewayValue is not { } tree)
+            return Failure.From(SettingsLog<TOwner>.InheritedSettingsStoreUnanswered(logger, dataStore));
 
         var declared = new HashSet<string>(
             tree.DataStores
@@ -58,11 +63,11 @@ public static class InheritedSettingsContainers
 
         var bringing = layers.Where(layer => layer.Inherited).SelectMany(layer => layer.Containers).Where(declared.Contains).ToList();
         if (bringing.Count == 0)
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         var missing = layers.SelectMany(layer => layer.Containers).Where(name => !declared.Contains(name)).ToList();
         return missing.Count == 0
-            ? GenericResult.Success()
-            : GenericResult.Failure(SettingsLog.InheritedSettingsIncomplete(logger, dataStore, string.Join(", ", bringing), string.Join(", ", missing)));
+            ? Result.Succeeded()
+            : Failure.From(SettingsLog<TOwner>.InheritedSettingsIncomplete(logger, dataStore, string.Join(", ", bringing), string.Join(", ", missing)));
     }
 }

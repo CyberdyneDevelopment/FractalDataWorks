@@ -1,6 +1,7 @@
 using Fdw.Data.Abstractions;
 using Fdw.Services.Connections;
 using Fdw.Services.Data.DataNodes;
+using Moq;
 using Shouldly;
 using Xunit;
 
@@ -168,6 +169,21 @@ public sealed class ContainerCompositionTests
         tsv["Separator"].ShouldBe("\t");
         delimited["Separator"].ShouldBe("|");
         noSeparator.ContainsKey("Separator").ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(null, false)]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public void AContainerHoldsConfigurationInstancesOnlyWhenItsConfigurationIsMarked(bool? mark, bool holds)
+    {
+        var container = new Mock<IStorageContainer>();
+        container.Setup(c => c.Metadata).Returns(ContainerComposition.BuildMetadata(
+            new DataContainerConfiguration { Name = "Connection", HoldsConfigurationInstances = mark }, FormatTypes.Tabular));
+
+        container.Object.HoldsConfigurationInstances().ShouldBe(holds);
     }
 
     [Fact]

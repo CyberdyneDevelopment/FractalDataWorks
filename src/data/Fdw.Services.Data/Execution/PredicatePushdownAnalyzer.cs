@@ -71,17 +71,18 @@ public sealed class PredicatePushdownAnalyzer
     /// and a source that does not apply filters got none, while the caller applied nothing to the joined rows.
     /// </para>
     /// </remarks>
-    public IGenericResult<Dictionary<string, IFilterExpression>> DecomposeBySource(
+    [ReturnsResultCodes(21002, 21018, 90002)]
+    public Result<Dictionary<string, IFilterExpression>> DecomposeBySource(
         IFilterExpression? filter,
         IDataSetImplementationConfiguration dataset,
         IReadOnlyList<DataSetSourceConfiguration> sources,
         IDictionary<string, IReadOnlyDictionary<string, string>> fieldMappingsBySource)
     {
-        var validationResult = ValidateDecomposeInputs(filter, dataset, sources);
-        if (validationResult != null)
-            return validationResult;
+        var answered = ValidateDecomposeInputs(filter, dataset, sources);
+        if (!answered.IsNone)
+            return answered;
 
-        PredicatePushdownLog.DecomposingFilter(_logger, dataset.Name, sources.Count);
+        PredicatePushdownLog<PredicatePushdownAnalyzer>.DecomposingFilter(_logger, dataset.Name, sources.Count);
 
         try
         {
@@ -92,7 +93,7 @@ public sealed class PredicatePushdownAnalyzer
                 var fields = string.Join(", ", FieldNames(conjunct));
                 if (PushdownOwner(conjunct, sources, fieldMappingsBySource, optional) is not { } owner)
                 {
-                    PredicatePushdownLog.ConditionKeptForJoinedRows(_logger, dataset.Name, fields);
+                    PredicatePushdownLog<PredicatePushdownAnalyzer>.ConditionKeptForJoinedRows(_logger, dataset.Name, fields);
                     continue;
                 }
 
@@ -100,7 +101,7 @@ public sealed class PredicatePushdownAnalyzer
                 if (!pushed.TryGetValue(owner.SourceName, out var nodes))
                     pushed[owner.SourceName] = nodes = [];
                 nodes.Add(TranslateNode(conjunct, mappings));
-                PredicatePushdownLog.ConditionRouted(_logger, fields, owner.SourceName);
+                PredicatePushdownLog<PredicatePushdownAnalyzer>.ConditionRouted(_logger, fields, owner.SourceName);
             }
 
             var sourceFilters = pushed.ToDictionary(
@@ -110,14 +111,12 @@ public sealed class PredicatePushdownAnalyzer
                     Root = share.Value.Count == 1 ? share.Value[0] : new FilterGroup { Operator = LogicalOperator.And, Nodes = share.Value },
                 },
                 StringComparer.OrdinalIgnoreCase);
-            PredicatePushdownLog.DecompositionComplete(_logger, sourceFilters.Count);
-            return GenericResult<Dictionary<string, IFilterExpression>>.Success(sourceFilters);
+            PredicatePushdownLog<PredicatePushdownAnalyzer>.DecompositionComplete(_logger, sourceFilters.Count);
+            return Result<Dictionary<string, IFilterExpression>>.Succeeded(sourceFilters);
         }
         catch (Exception ex)
         {
-            return GenericResult<Dictionary<string, IFilterExpression>>.Failure(
-                DataServiceResultCodes.ByName("FilterDecompositionFailed"),
-                _logger,
+            return Failure.From(DataServiceResultCodes.ByName("FilterDecompositionFailed"), _logger,
                 ResultDetails.Create("Error", ex.Message));
         }
     }
@@ -179,33 +178,32 @@ public sealed class PredicatePushdownAnalyzer
     }
 
     /// <summary>
-    /// Validates inputs for DecomposeBySource. Returns null if valid, or a failure result.
+    /// Validates inputs for DecomposeBySource: the answer when there is nothing to decompose or the inputs are refused, or a None when decomposing goes on.
     /// </summary>
-    private IGenericResult<Dictionary<string, IFilterExpression>>? ValidateDecomposeInputs(
+    [ReturnsResultCodes(21002, 21018)]
+    private Result<Dictionary<string, IFilterExpression>> ValidateDecomposeInputs(
         IFilterExpression? filter,
         IDataSetImplementationConfiguration dataset,
         IReadOnlyList<DataSetSourceConfiguration> sources)
     {
         if (filter == null || filter.Root == null)
         {
-            PredicatePushdownLog.NoFilterProvided(_logger);
-            return GenericResult<Dictionary<string, IFilterExpression>>.Success([]);
+            PredicatePushdownLog<PredicatePushdownAnalyzer>.NoFilterProvided(_logger);
+            return Result<Dictionary<string, IFilterExpression>>.Succeeded([]);
         }
 
         if (dataset == null)
         {
-            return GenericResult<Dictionary<string, IFilterExpression>>.Failure(
-                DataServiceResultCodes.ByName("DataSetConfigurationNull"), _logger);
+            return Failure.From(DataServiceResultCodes.ByName("DataSetConfigurationNull"), _logger);
         }
 
         if (sources == null)
         {
-            return GenericResult<Dictionary<string, IFilterExpression>>.Failure(
-                DataServiceResultCodes.ByName("SourcesListNull"),
+            return Failure.From(DataServiceResultCodes.ByName("SourcesListNull"),
                 _logger);
         }
 
-        return null;
+        return Result<Dictionary<string, IFilterExpression>>.NoValue();
     }
 
     /// <summary>
@@ -220,26 +218,24 @@ public sealed class PredicatePushdownAnalyzer
     /// Mapping: { "State": "StateCode" }
     /// Result: StateCode = "Texas"
     /// </remarks>
-    public IGenericResult<IFilterExpression> TranslateToPhysical(
+    [ReturnsResultCodes(91002)]
+    public Result<IFilterExpression> TranslateToPhysical(
         IFilterExpression logicalFilter,
         IReadOnlyDictionary<string, string>? fieldMappings)
     {
         if (logicalFilter == null || logicalFilter.Root == null)
         {
-            return GenericResult<IFilterExpression>.Success(new FilterExpression { Root = null });
+            return Result<IFilterExpression>.Succeeded(new FilterExpression { Root = null });
         }
 
         try
         {
             var translatedRoot = TranslateNode(logicalFilter.Root, fieldMappings);
-            return GenericResult<IFilterExpression>.Success(
-                new FilterExpression { Root = translatedRoot });
+            return Result<IFilterExpression>.Succeeded(new FilterExpression { Root = translatedRoot });
         }
         catch (Exception ex)
         {
-            return GenericResult<IFilterExpression>.Failure(
-                DataServiceResultCodes.ByName("FilterTranslationFailed"),
-                _logger,
+            return Failure.From(DataServiceResultCodes.ByName("FilterTranslationFailed"), _logger,
                 ResultDetails.Create("Error", ex.Message));
         }
     }

@@ -26,7 +26,7 @@ public sealed class SecretManagerFailedReadTests
     private sealed class DeleteProbe(ISecretManagerConfigurationProvider provider)
         : DeleteSecretManagerEndpointBase(provider, NullLogger<DeleteSecretManagerEndpointBase>.Instance);
 
-    private static Mock<ISecretManagerConfigurationProvider> Reading(IGenericResult<ISecretManagerImplementationConfiguration> answer)
+    private static Mock<ISecretManagerConfigurationProvider> Reading(Result<ISecretManagerImplementationConfiguration> answer)
     {
         var provider = new Mock<ISecretManagerConfigurationProvider>();
         provider.Setup(p => p.Get("main", It.IsAny<CancellationToken>())).ReturnsAsync(answer);
@@ -42,8 +42,8 @@ public sealed class SecretManagerFailedReadTests
         ctx.AddTestServices(services => services.AddSingleton(roles.Object).AddSingleton<IAuthenticationContextAccessor>(new AuthenticationContextAccessor()));
     };
 
-    private static IGenericResult<ISecretManagerImplementationConfiguration> Failed() =>
-        GenericResult<ISecretManagerImplementationConfiguration>.Failure(new GenericMessage("the store is down"));
+    private static Result<ISecretManagerImplementationConfiguration> Failed() =>
+        Failure.From(new GenericMessage("the store is down"));
 
     [Fact]
     public async Task ACreateWhoseExistenceReadFailedIsAnsweredWithThatFailureAndCreatesNothing()
@@ -73,8 +73,8 @@ public sealed class SecretManagerFailedReadTests
 
     // Release-Supervisor, DR-12776: a cancelled read (on internal, a failure carrying the data gateway's cancel message ABSTRACTIONS6-90001) is answered as
     // that failure: the create makes nothing and the delete deletes nothing and does not answer 404.
-    private static IGenericResult<ISecretManagerImplementationConfiguration> Cancelled() =>
-        GenericResult<ISecretManagerImplementationConfiguration>.Failure(new GenericMessage(MessageSeverity.Debug, "the read was cancelled", "ABSTRACTIONS6-90001"));
+    private static Result<ISecretManagerImplementationConfiguration> Cancelled() =>
+        Failure.From(new GenericMessage(MessageSeverity.Debug, "the read was cancelled", "ABSTRACTIONS6-90001"));
 
     [Fact]
     public async Task ACreateWhoseExistenceReadWasCancelledCreatesNothing()
@@ -105,7 +105,7 @@ public sealed class SecretManagerFailedReadTests
     [Fact]
     public async Task ADeleteOfANameNothingHoldsIsStill404AndDeletesNothing()
     {
-        var provider = Reading(GenericResult<ISecretManagerImplementationConfiguration>.Success(null!));
+        var provider = Reading(Result<ISecretManagerImplementationConfiguration>.NoValue());
         var endpoint = Factory.Create<DeleteProbe>(TenantCaller(), provider.Object);
 
         await endpoint.HandleAsync(new DeleteSecretManagerRequest { Name = "main" }, TestContext.Current.CancellationToken);

@@ -52,18 +52,18 @@ public class PlaceAncestryTests
     {
         var fixture = new Fixture();
         fixture.Tenants.Setup(t => t.Get(Tenant, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(tenant ? GenericResult<ITenant>.Success(new Mock<ITenant>().Object) : GenericResult<ITenant>.Success(default!));
+            .ReturnsAsync(tenant ? Result<ITenant>.Succeeded(new Mock<ITenant>().Object) : Result<ITenant>.NoValue());
         fixture.Organizations.Setup(o => o.Get(Finance, It.IsAny<CancellationToken>()))
             .ReturnsAsync(organization
-                ? GenericResult<IOrganizationImplementationConfiguration>.Success(new OrganizationImplementationConfiguration { Id = Finance, TenantId = Tenant })
-                : GenericResult<IOrganizationImplementationConfiguration>.Success(default!));
+                ? Result<IOrganizationImplementationConfiguration>.Succeeded(new OrganizationImplementationConfiguration { Id = Finance, TenantId = Tenant })
+                : Result<IOrganizationImplementationConfiguration>.NoValue());
         var held = new Mock<IWorkspaceImplementationConfiguration>();
         held.SetupGet(w => w.OrganizationId).Returns(workspaceOrganization.GetValueOrDefault());
         held.SetupGet(w => w.TenantId).Returns(workspaceTenant);
         fixture.Workspaces.Setup(w => w.Get(Workspace, It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(workspace
-                ? GenericResult<IWorkspaceImplementationConfiguration>.Success(held.Object)
-                : GenericResult<IWorkspaceImplementationConfiguration>.Success(default!));
+                ? Result<IWorkspaceImplementationConfiguration>.Succeeded(held.Object)
+                : Result<IWorkspaceImplementationConfiguration>.NoValue());
         return fixture;
     }
 
@@ -74,8 +74,8 @@ public class PlaceAncestryTests
     {
         var steps = await Holding(workspaceOrganization: Finance, workspaceTenant: Tenant).Ancestry.Get(PlaceKinds.Workspace, Workspace, TestContext.Current.CancellationToken);
 
-        steps.IsSuccess.ShouldBeTrue();
-        steps.Value!.ToArray().ShouldBe(new[]
+        steps.HasSucceeded(out var stepsValue).ShouldBeTrue();
+        stepsValue!.ToArray().ShouldBe(new[]
         {
             new PlaceStep(PlaceKinds.Workspace, Workspace, 0),
             new PlaceStep(PlaceKinds.Organization, Finance, 1),
@@ -90,7 +90,7 @@ public class PlaceAncestryTests
     {
         var steps = await Holding().Ancestry.Get(PlaceKinds.Organization, Finance, TestContext.Current.CancellationToken);
 
-        steps.Value!.ToArray().ShouldBe(new[]
+        steps.ShouldHaveSucceeded()!.ToArray().ShouldBe(new[]
         {
             new PlaceStep(PlaceKinds.Organization, Finance, 0),
             new PlaceStep(PlaceKinds.Tenant, Tenant, 1),
@@ -104,7 +104,7 @@ public class PlaceAncestryTests
     {
         var steps = await Holding().Ancestry.Get(PlaceKinds.Tenant, Tenant, TestContext.Current.CancellationToken);
 
-        steps.Value!.ToArray().ShouldBe(new[] { new PlaceStep(PlaceKinds.Tenant, Tenant, 0) });
+        steps.ShouldHaveSucceeded()!.ToArray().ShouldBe(new[] { new PlaceStep(PlaceKinds.Tenant, Tenant, 0) });
     }
 
     [Fact]
@@ -170,7 +170,7 @@ public class PlaceAncestryTests
     {
         var fixture = Holding();
         fixture.Workspaces.Setup(w => w.Get(Workspace, It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Failure(new GenericMessage("the configuration store is down")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the configuration store is down")));
 
         var steps = await fixture.Ancestry.Get(PlaceKinds.Workspace, Workspace, TestContext.Current.CancellationToken);
 
@@ -184,10 +184,10 @@ public class PlaceAncestryTests
     {
         var one = new Mock<IPlaceParentSource>();
         one.SetupGet(s => s.Kind).Returns("One");
-        one.Setup(s => s.Above(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<PlaceRef?>.Success(new PlaceRef("Two", Tenant)));
+        one.Setup(s => s.Above(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<PlaceRef?>.Succeeded(new PlaceRef("Two", Tenant)));
         var two = new Mock<IPlaceParentSource>();
         two.SetupGet(s => s.Kind).Returns("Two");
-        two.Setup(s => s.Above(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<PlaceRef?>.Success(new PlaceRef("One", Tenant)));
+        two.Setup(s => s.Above(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<PlaceRef?>.Succeeded(new PlaceRef("One", Tenant)));
 
         var steps = await new PlaceAncestry([one.Object, two.Object], NullLogger<PlaceAncestry>.Instance).Get("One", Tenant, TestContext.Current.CancellationToken);
 
@@ -226,6 +226,6 @@ public class PlaceAncestryTests
         scope.ServiceProvider.GetServices<IPlaceParentSource>().Select(source => source.Kind).Order(StringComparer.Ordinal).ToArray()
             .ShouldBe(new[] { PlaceKinds.Organization, PlaceKinds.Tenant, PlaceKinds.Workspace });
         var steps = await scope.ServiceProvider.GetRequiredService<IPlaceAncestry>().Get(PlaceKinds.Workspace, Workspace, TestContext.Current.CancellationToken);
-        steps.Value!.Select(step => step.Kind).ToArray().ShouldBe(new[] { PlaceKinds.Workspace, PlaceKinds.Organization, PlaceKinds.Tenant });
+        steps.ShouldHaveSucceeded()!.Select(step => step.Kind).ToArray().ShouldBe(new[] { PlaceKinds.Workspace, PlaceKinds.Organization, PlaceKinds.Tenant });
     }
 }

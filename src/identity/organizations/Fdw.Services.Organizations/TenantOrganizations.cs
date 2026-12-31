@@ -39,10 +39,11 @@ public static class TenantOrganizations
     /// <param name="logger">The logger.</param>
     /// <param name="operation">What the caller was doing, for the refusal's details.</param>
     /// <returns>The tenant; or the coded failure for a token with none.</returns>
-    public static IGenericResult<Guid> CallerTenant(ClaimsPrincipal user, ILogger logger, string operation)
+    [ReturnsResultCodes(50001)]
+    public static Result<Guid> CallerTenant(ClaimsPrincipal user, ILogger logger, string operation)
         => Guid.TryParse(user.FindFirst(ClaimDefinitions.tenantId.Name)?.Value, out var tenantId)
-            ? GenericResult<Guid>.Success(tenantId)
-            : GenericResult.Failure(AuthenticationResultCodes.ByName("CallerHasNoTenant"), logger, ResultDetails.Create("operation", operation)).ToNewResult<Guid>();
+            ? Result<Guid>.Succeeded(tenantId)
+            : Failure.From(AuthenticationResultCodes.ByName("CallerHasNoTenant"), logger, ResultDetails.Create("operation", operation));
 
     /// <summary>Builds the query for a page of one tenant's organizations: the only filter that narrows the organization domain table to a tenant.</summary>
     /// <param name="tenantId">The tenant.</param>
@@ -63,6 +64,7 @@ public static class TenantOrganizations
             null, skip, take, false, null);
 
     /// <summary>Reads every organization of one tenant, as domain records, in one page.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="organizations">The organization provider.</param>
     /// <param name="tenantId">The tenant.</param>
     /// <param name="settings">The settings the read size is stated in.</param>
@@ -70,31 +72,33 @@ public static class TenantOrganizations
     /// <param name="logger">The logger.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The organizations; or the failure when the setting is not set or is below one, when the tenant has more organizations than it states, or when the read fails.</returns>
-    public static async Task<IGenericResult<IReadOnlyList<OrganizationDomainConfiguration>>> OfTenant(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<IReadOnlyList<OrganizationDomainConfiguration>>> OfTenant<TOwner>(
         this IDomainRecordProvider<OrganizationDomainConfiguration> organizations,
         Guid tenantId,
         IEffectiveSettingsProvider settings,
         string readSizeSetting,
-        ILogger logger,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken = default)
     {
         var stated = await settings.Read<int>(readSizeSetting, tenantId, null, cancellationToken).ConfigureAwait(false);
-        if (stated.IsFailure || stated.Value is not { } found)
-            return stated.ToNewResult<IReadOnlyList<OrganizationDomainConfiguration>>();
+        if (!stated.HasSucceeded(out var statedValue) || statedValue is not { } found)
+            return stated.PassUp<IReadOnlyList<OrganizationDomainConfiguration>>();
 
         if (!found.TryGetValue(out var size) || size < 1)
-            return GenericResult<IReadOnlyList<OrganizationDomainConfiguration>>.Failure(OrganizationLookupLog.ReadSizeNotSet(logger, readSizeSetting));
+            return Failure.From(OrganizationLookupLog<TOwner>.ReadSizeNotSet(logger, readSizeSetting));
 
         var page = await organizations.Get(Query(tenantId, 0, size), cancellationToken).ConfigureAwait(false);
-        if (!page.IsSuccess || page.Value is not { } read)
-            return page.ToNewResult<IReadOnlyList<OrganizationDomainConfiguration>>();
+        if (!page.HasSucceeded(out var pageValue) || pageValue is not { } read)
+            return page.PassUp<IReadOnlyList<OrganizationDomainConfiguration>>();
 
         var rows = await read.Items.ToListAsync(cancellationToken).ConfigureAwait(false);
-        if (read.Outcome.IsFailure)
-            return read.Outcome.ToNewResult<IReadOnlyList<OrganizationDomainConfiguration>>();
+        if (!read.Outcome.IsSuccess)
+            return read.Outcome.PassUp<IReadOnlyList<OrganizationDomainConfiguration>>();
 
         return read.HasMore
-            ? GenericResult<IReadOnlyList<OrganizationDomainConfiguration>>.Failure(OrganizationLookupLog.ReadSizeTooSmall(logger, readSizeSetting, size))
-            : GenericResult<IReadOnlyList<OrganizationDomainConfiguration>>.Success(rows);
+            ? Failure.From(OrganizationLookupLog<TOwner>.ReadSizeTooSmall(logger, readSizeSetting, size))
+            : Result<IReadOnlyList<OrganizationDomainConfiguration>>.Succeeded(rows);
     }
 }

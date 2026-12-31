@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions.Flow;
 using Fdw.Services.Etl.Abstractions.OptionTypes;
@@ -41,10 +42,9 @@ public sealed class FlowLoadDestination : IFlowComponent, IFlowStageBound, IFlow
     private readonly string _pipelineName;
     private readonly LoadUnit _unit;
     private readonly LoadUnit? _truncateFirst;
-    private readonly IReadOnlyDictionary<string, object?> _parameters;
     private readonly DateTimeOffset _startedAt;
     private readonly TimeSpan _commitReportInterval;
-    private readonly ILogger _logger;
+    private readonly ILogger<Graphs.Building.FlowBuildContext> _logger;
     private readonly bool _skipWrites;
     private FlowStageRecords? _records;
     private int _stage;
@@ -70,7 +70,6 @@ public sealed class FlowLoadDestination : IFlowComponent, IFlowStageBound, IFlow
     /// <param name="pipelineName">The pipeline the run belongs to, for the executor's messages.</param>
     /// <param name="unit">The load each batch goes through.</param>
     /// <param name="truncateFirst">A truncate of the same target, run once before the first batch; <see langword="null"/> when the target is not replaced.</param>
-    /// <param name="parameters">The run's typed parameter values, for expressions that reference them.</param>
     /// <param name="startedAt">The moment the run began.</param>
     /// <param name="commitReportInterval">
     /// How often the rows committed are written to the run's records (FDW-4957); zero writes after every commit. The first commit, a target emptied
@@ -84,10 +83,9 @@ public sealed class FlowLoadDestination : IFlowComponent, IFlowStageBound, IFlow
         string pipelineName,
         LoadUnit unit,
         LoadUnit? truncateFirst,
-        IReadOnlyDictionary<string, object?> parameters,
         DateTimeOffset startedAt,
         TimeSpan commitReportInterval,
-        ILogger? logger = null,
+        ILogger<Graphs.Building.FlowBuildContext>? logger = null,
         bool skipWrites = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -98,10 +96,9 @@ public sealed class FlowLoadDestination : IFlowComponent, IFlowStageBound, IFlow
         _pipelineName = pipelineName;
         _unit = unit;
         _truncateFirst = truncateFirst;
-        _parameters = parameters;
         _startedAt = startedAt;
         _commitReportInterval = commitReportInterval;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<Graphs.Building.FlowBuildContext>.Instance;
         _skipWrites = skipWrites;
     }
 
@@ -143,7 +140,9 @@ public sealed class FlowLoadDestination : IFlowComponent, IFlowStageBound, IFlow
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Run(IFlowPorts ports, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Run(IFlowPorts ports, CancellationToken cancellationToken = default)
     {
         var input = ports.Input(InputName);
         if (_skipWrites)
@@ -155,9 +154,14 @@ public sealed class FlowLoadDestination : IFlowComponent, IFlowStageBound, IFlow
         if (_unit.StageKey is not null)
         {
             var cleared = await _executor.ClearStage(_pipelineName, _unit, cancellationToken).ConfigureAwait(false);
+            if (cleared.IsCancelled)
+            {
+                return cleared.WithoutValue();
+            }
+
             if (cleared.IsFailure)
             {
-                return FlowFailures.Caused(PipelineRunLog.StageNotCleared(_logger, _name, _unit.StageKey, FlowFailures.ReasonOf(cleared)), cleared);
+                return FlowFailures.Caused(PipelineRunLog<Graphs.Building.FlowBuildContext>.StageNotCleared(_logger, _name, _unit.StageKey, FlowFailures.ReasonOf(cleared.WithoutValue())), cleared.WithoutValue());
             }
         }
 
@@ -166,7 +170,7 @@ public sealed class FlowLoadDestination : IFlowComponent, IFlowStageBound, IFlow
         try
         {
             var loaded = await LoadAll(input, gauge, cancellationToken).ConfigureAwait(false);
-            return loaded.IsFailure || _unit.StageKey is null ? loaded : await Sweep(cancellationToken).ConfigureAwait(false);
+            return !loaded.IsSuccess || _unit.StageKey is null ? loaded : await Sweep(cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -185,7 +189,7 @@ public sealed class FlowLoadDestination : IFlowComponent, IFlowStageBound, IFlow
                 var cleared = await _executor.ClearStage(_pipelineName, _unit, CancellationToken.None).ConfigureAwait(false);
                 if (cleared.IsFailure)
                 {
-                    PipelineRunLog.StageNotCleared(_logger, _name, _unit.StageKey, FlowFailures.ReasonOf(cleared));
+                    PipelineRunLog<Graphs.Building.FlowBuildContext>.StageNotCleared(_logger, _name, _unit.StageKey, FlowFailures.ReasonOf(cleared.WithoutValue()));
                 }
             }
         }
@@ -194,51 +198,60 @@ public sealed class FlowLoadDestination : IFlowComponent, IFlowStageBound, IFlow
     // The sweep of a load that staged its keys (FDW-4956), after its input ended. It runs only when every row arrived (a failing component cancels the run's
     // token before its outputs close), when at least one batch was staged (an empty source never flags every row), and when no row was rejected upstream
     // unless the destination's rule is Proceed: a rejected row's key never reached the stage and would look gone.
-    private async Task<IGenericResult> Sweep(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Sweep(CancellationToken cancellationToken)
     {
         if (cancellationToken.IsCancellationRequested)
         {
-            PipelineRunLog.SweepSkippedRunStopped(_logger, _name);
-            return GenericResult.Success();
+            PipelineRunLog<Graphs.Building.FlowBuildContext>.SweepSkippedRunStopped(_logger, _name);
+            return Result.Succeeded();
         }
 
         if (_staged == 0)
         {
-            PipelineRunLog.SweepSkippedNothingStaged(_logger, _name);
-            return GenericResult.Success();
+            PipelineRunLog<Graphs.Building.FlowBuildContext>.SweepSkippedNothingStaged(_logger, _name);
+            return Result.Succeeded();
         }
 
         if (_rejectedUpstream is not { } rejectedUpstream)
         {
-            return GenericResult.Failure(PipelineRunLog.SweepUnjudged(_logger, _name));
+            return Failure.From(PipelineRunLog<Graphs.Building.FlowBuildContext>.SweepUnjudged(_logger, _name));
         }
 
         var rule = SweepRejectedRowsRules.ByName(_unit.Row.SweepRejectedRowsRule ?? string.Empty);
         if (ReferenceEquals(rule, SweepRejectedRowsRules.NotFound))
         {
-            return GenericResult.Failure(PipelineLoadLog.SweepRejectedRowsRuleUnknown(_logger, _name, _unit.Row.SweepRejectedRowsRule ?? string.Empty));
+            return Failure.From(PipelineLoadLog<Graphs.Building.FlowBuildContext>.SweepRejectedRowsRuleUnknown(_logger, _name, _unit.Row.SweepRejectedRowsRule ?? string.Empty));
         }
 
         var rejected = rejectedUpstream();
         if (rejected > 0 && !rule.SweepsAfterRejections)
         {
-            return GenericResult.Failure(PipelineRunLog.SweepRefusedRejectedRows(_logger, _name, rejected));
+            return Failure.From(PipelineRunLog<Graphs.Building.FlowBuildContext>.SweepRefusedRejectedRows(_logger, _name, rejected));
         }
 
         var swept = await _executor.Sweep(_pipelineName, _unit, _staged, cancellationToken).ConfigureAwait(false);
-        if (swept.IsFailure)
+        if (swept.IsCancelled)
         {
-            return FlowFailures.Caused(FlowLog.DestinationLoadFailed(_logger, _name, 0, FlowFailures.ReasonOf(swept)), swept);
+            return swept.WithoutValue();
         }
 
-        RowsLoaded += swept.Value;
-        PipelineRunLog.KeysSwept(_logger, _name, _staged, swept.Value);
+        if (!swept.HasSucceeded(out var sweptValue))
+        {
+            return FlowFailures.Caused(FlowLog<Graphs.Building.FlowBuildContext>.DestinationLoadFailed(_logger, _name, 0, FlowFailures.ReasonOf(swept.WithoutValue())), swept.WithoutValue());
+        }
+
+        RowsLoaded += sweptValue;
+        PipelineRunLog<Graphs.Building.FlowBuildContext>.KeysSwept(_logger, _name, _staged, sweptValue);
         await Report().ConfigureAwait(false);
-        FlowLog.DestinationLoaded(_logger, _name, RowsLoaded);
-        return GenericResult.Success();
+        FlowLog<Graphs.Building.FlowBuildContext>.DestinationLoaded(_logger, _name, RowsLoaded);
+        return Result.Succeeded();
     }
 
-    private async Task<IGenericResult> LoadAll(IFlowInput input, FlowHeldGauge? gauge, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> LoadAll(IFlowInput input, FlowHeldGauge? gauge, CancellationToken cancellationToken)
     {
         var wholeSet = NeedsWholeSet(_unit);
         var held = new List<IDictionary<string, object?>>();
@@ -258,7 +271,7 @@ public sealed class FlowLoadDestination : IFlowComponent, IFlowStageBound, IFlow
             }
 
             var loaded = await Load(batch.Rows, first, cancellationToken).ConfigureAwait(false);
-            if (loaded.IsFailure)
+            if (!loaded.IsSuccess)
             {
                 return loaded;
             }
@@ -269,37 +282,45 @@ public sealed class FlowLoadDestination : IFlowComponent, IFlowStageBound, IFlow
         if (held.Count > 0)
         {
             var loaded = await Load(held, true, cancellationToken).ConfigureAwait(false);
-            if (loaded.IsFailure)
+            if (!loaded.IsSuccess)
             {
                 return loaded;
             }
         }
 
-        FlowLog.DestinationLoaded(_logger, _name, RowsLoaded);
-        return GenericResult.Success();
+        FlowLog<Graphs.Building.FlowBuildContext>.DestinationLoaded(_logger, _name, RowsLoaded);
+        return Result.Succeeded();
     }
 
     // A destination that writes files empties each file it writes in the same unit of work as it writes it (FDW-3193): the files are known only from the
     // rows, so the truncate cannot run before them, and a file that fails to write is not left emptied.
-    private async Task<IGenericResult> LoadFiles(IReadOnlyList<IDictionary<string, object?>> rows, bool first, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> LoadFiles(IReadOnlyList<IDictionary<string, object?>> rows, bool first, CancellationToken cancellationToken)
     {
         IReadOnlyList<LoadUnit> units = first && _truncateFirst is not null ? [_truncateFirst, _unit] : [_unit];
-        var loaded = await _executor.Run(_pipelineName, units, rows, _parameters, _startedAt, cancellationToken).ConfigureAwait(false);
-        if (loaded.IsFailure)
+        var loaded = await _executor.Run(_pipelineName, units, rows, _startedAt, cancellationToken).ConfigureAwait(false);
+        if (loaded.IsCancelled)
         {
-            return FlowFailures.Caused(FlowLog.DestinationLoadFailed(_logger, _name, rows.Count, FlowFailures.ReasonOf(loaded)), loaded);
+            return loaded.WithoutValue();
         }
 
-        RowsLoaded += loaded.Value;
+        if (!loaded.HasSucceeded(out var loadedValue))
+        {
+            return FlowFailures.Caused(FlowLog<Graphs.Building.FlowBuildContext>.DestinationLoadFailed(_logger, _name, rows.Count, FlowFailures.ReasonOf(loaded.WithoutValue())), loaded.WithoutValue());
+        }
+
+        RowsLoaded += loadedValue;
         _targetEmptied |= first && _truncateFirst is not null;
         await Report().ConfigureAwait(false);
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // Tells the run's records what has been committed so far (FDW-3785), so a run that is stopped or lost still says how many rows reached the target and whether it was
     // emptied. Why not the run's token: the rows are committed already, and a cancel must not lose the figure that says so. A run that is not tracked reports nothing.
     // Only the latest total matters (FDW-4957): the first commit and a change in whether the target was emptied are written at once, which is what the retry
     // check reads; after that the row count is written at most once per interval, and a held figure is written when the destination ends.
+    [RunsToCompletion("The rows are committed; a stop would leave them unrecorded.")]
     private Task Report(bool force = false)
     {
         if (_records is null)
@@ -343,11 +364,12 @@ public sealed class FlowLoadDestination : IFlowComponent, IFlowStageBound, IFlow
         _unmatched += outcome.UnmatchedKeys;
         var room = size - _unmatchedSample.Count;
         _unmatchedSample.AddRange(outcome.UnmatchedSample.Take(Math.Max(0, room)));
-        PipelineRunLog.UnmatchedKeysWarned(_logger, _name, outcome.UnmatchedKeys, _unmatched, UnmatchedKeyText.Of(outcome.UnmatchedSample));
+        PipelineRunLog<Graphs.Building.FlowBuildContext>.UnmatchedKeysWarned(_logger, _name, outcome.UnmatchedKeys, _unmatched, UnmatchedKeyText.Of(outcome.UnmatchedSample));
     }
 
     // A test run: the rows are received and counted by the link, and none is written.
-    private async Task<IGenericResult> CountOnly(IFlowInput input, CancellationToken cancellationToken)
+    [ReturnsResultCodes]
+    private async Task<Result> CountOnly(IFlowInput input, CancellationToken cancellationToken)
     {
         var received = 0;
         while (await input.Read(cancellationToken).ConfigureAwait(false) is { } batch)
@@ -355,13 +377,15 @@ public sealed class FlowLoadDestination : IFlowComponent, IFlowStageBound, IFlow
             received += batch.Count;
         }
 
-        FlowLog.DestinationSkippedWrites(_logger, _name, received);
-        return GenericResult.Success();
+        FlowLog<Graphs.Building.FlowBuildContext>.DestinationSkippedWrites(_logger, _name, received);
+        return Result.Succeeded();
     }
 
     // The truncate, when one is stated, runs once before the first rows are written, so a source that yields nothing never empties the
     // target.
-    private async Task<IGenericResult> Load(IReadOnlyList<IDictionary<string, object?>> rows, bool first, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Load(IReadOnlyList<IDictionary<string, object?>> rows, bool first, CancellationToken cancellationToken)
     {
         if (_unit.Addressing is not null)
         {
@@ -371,11 +395,16 @@ public sealed class FlowLoadDestination : IFlowComponent, IFlowStageBound, IFlow
         if (first && _truncateFirst is not null)
         {
             var emptied = await _executor
-                .Run(_pipelineName, [_truncateFirst], [], _parameters, _startedAt, cancellationToken)
+                .Run(_pipelineName, [_truncateFirst], [], _startedAt, cancellationToken)
                 .ConfigureAwait(false);
+            if (emptied.IsCancelled)
+            {
+                return emptied.WithoutValue();
+            }
+
             if (emptied.IsFailure)
             {
-                return FlowFailures.Caused(FlowLog.DestinationTruncateFailed(_logger, _name, FlowFailures.ReasonOf(emptied)), emptied);
+                return FlowFailures.Caused(FlowLog<Graphs.Building.FlowBuildContext>.DestinationTruncateFailed(_logger, _name, FlowFailures.ReasonOf(emptied.WithoutValue())), emptied.WithoutValue());
             }
 
             _targetEmptied = true;
@@ -383,11 +412,16 @@ public sealed class FlowLoadDestination : IFlowComponent, IFlowStageBound, IFlow
         }
 
         var loaded = await _executor
-            .RunReporting(_pipelineName, [_unit], rows, _parameters, _startedAt, cancellationToken)
+            .RunReporting(_pipelineName, [_unit], rows, _startedAt, cancellationToken)
             .ConfigureAwait(false);
-        if (loaded.IsFailure || loaded.Value is not { } outcome)
+        if (loaded.IsCancelled)
         {
-            return FlowFailures.Caused(FlowLog.DestinationLoadFailed(_logger, _name, rows.Count, FlowFailures.ReasonOf(loaded)), loaded);
+            return loaded.WithoutValue();
+        }
+
+        if (!loaded.HasSucceeded(out var loadedValue) || loadedValue is not { } outcome)
+        {
+            return FlowFailures.Caused(FlowLog<Graphs.Building.FlowBuildContext>.DestinationLoadFailed(_logger, _name, rows.Count, FlowFailures.ReasonOf(loaded.WithoutValue())), loaded.WithoutValue());
         }
 
         CountUnmatched(outcome);
@@ -396,6 +430,6 @@ public sealed class FlowLoadDestination : IFlowComponent, IFlowStageBound, IFlow
         _staged += _unit.StageKey is null ? 0 : rows.Count;
         RowsLoaded += outcome.RowsLoaded;
         await Report().ConfigureAwait(false);
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

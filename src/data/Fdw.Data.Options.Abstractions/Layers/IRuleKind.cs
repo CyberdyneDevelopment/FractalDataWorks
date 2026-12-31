@@ -8,6 +8,8 @@ namespace Fdw.Data.Options;
 /// The last name of a rule's path (FDW-6340): a kind of selection such as In or Between, with the method that follows it (To). A kind
 /// states how many values it takes, so a caller never guesses from a name: a kind that takes one value is a list of one.
 /// </summary>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IRuleKind : IRuleLayer
 {
     /// <summary>Gets the method the path ends in, after the period.</summary>
@@ -25,6 +27,8 @@ public interface IRuleKind : IRuleLayer
 /// learns only when the walk reaches it.
 /// </summary>
 /// <typeparam name="TOut">What the method gives back: the target with the selection applied.</typeparam>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IRuleKind<TOut> : IRuleKind
 {
     /// <summary>Applies the kind to <paramref name="target"/> for <paramref name="field"/> with one value.</summary>
@@ -34,7 +38,7 @@ public interface IRuleKind<TOut> : IRuleKind
     /// <param name="field">The column the rule is about.</param>
     /// <param name="value">The value.</param>
     /// <returns>The target with the selection applied, or the failure.</returns>
-    IGenericResult<TOut> To<T>(ILogger logger, TOut target, string field, T value)
+    Result<TOut> To<T>(ILogger logger, TOut target, string field, T value)
         where T : IEquatable<T>, IComparable<T>;
 
     /// <summary>Applies the kind to <paramref name="target"/> for <paramref name="field"/> with a list of values.</summary>
@@ -44,7 +48,7 @@ public interface IRuleKind<TOut> : IRuleKind
     /// <param name="field">The column the rule is about.</param>
     /// <param name="values">The values, in order.</param>
     /// <returns>The target with the selection applied, or the failure.</returns>
-    IGenericResult<TOut> To<T>(ILogger logger, TOut target, string field, System.Collections.Generic.IReadOnlyList<T> values)
+    Result<TOut> To<T>(ILogger logger, TOut target, string field, System.Collections.Generic.IReadOnlyList<T> values)
         where T : IEquatable<T>, IComparable<T>;
 
     /// <summary>Applies the kind to <paramref name="target"/> for <paramref name="field"/> with a low and a high value.</summary>
@@ -55,6 +59,6 @@ public interface IRuleKind<TOut> : IRuleKind
     /// <param name="low">The first value.</param>
     /// <param name="high">The second value.</param>
     /// <returns>The target with the selection applied, or the failure.</returns>
-    IGenericResult<TOut> To<T>(ILogger logger, TOut target, string field, T low, T high)
+    Result<TOut> To<T>(ILogger logger, TOut target, string field, T low, T high)
         where T : IEquatable<T>, IComparable<T>;
 }

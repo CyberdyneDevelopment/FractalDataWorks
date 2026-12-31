@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Etl.Graphs;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reqnroll;
@@ -21,7 +22,7 @@ internal sealed class GraphPipelineTypeRequirementSteps
 
     [When("the requirements of the graph pipeline type are read")]
     public void TheRequirementsAreRead() =>
-        _required = [.. new GraphPipelineType().Requirements.Select(requirement => (Written(requirement.Service), requirement.Message(NullLogger.Instance).Code))];
+        _required = [.. new GraphPipelineType().Requirements.Select(requirement => (Written(requirement.Service), requirement.Message(NullLogger<ServiceRequirement>.Instance).Code))];
 
     [Then("they are exactly these, each with its code:")]
     public void TheyAreExactly(DataTable table) =>

@@ -11,11 +11,11 @@ namespace Fdw.Services.Connections.Tests.Bindings;
 internal sealed class TheHealthMonitorJudgesEachCheckSteps(TheHealthMonitorJudgesEachCheckScenario scenario)
 {
     [Given("the connection {string} of the tenant {string}, whose probe connects")]
-    public void GivenAConnectingConnection(string name, string tenant) => scenario.Probed(name, tenant, GenericResult.Success());
+    public void GivenAConnectingConnection(string name, string tenant) => scenario.Probed(name, tenant, Result.Succeeded());
 
     [Given("the connection {string} of the tenant {string}, whose probe is refused")]
     public void GivenARefusedConnection(string name, string tenant) =>
-        scenario.Probed(name, tenant, GenericResult.Failure(new GenericMessage("the server refused the login in this scenario")));
+        scenario.Probed(name, tenant, Failure.From(new GenericMessage("the server refused the login in this scenario")));
 
     [Given("the connection {string} of the tenant {string}, which cannot be built")]
     public void GivenAnUnbuildableConnection(string name, string tenant) =>
@@ -31,7 +31,7 @@ internal sealed class TheHealthMonitorJudgesEachCheckSteps(TheHealthMonitorJudge
     public Task WhenItRunsLive() => scenario.RunStartAndFirstScan(ScriptedSlotRole.AlwaysLive());
 
     [When("the health monitor has run its start and its first scan as a standby copy")]
-    public Task WhenItRunsStandby() => scenario.RunStartAndFirstScan(new ScriptedSlotRole(GenericResult<bool>.Success(false)));
+    public Task WhenItRunsStandby() => scenario.RunStartAndFirstScan(new ScriptedSlotRole(Result<bool>.Succeeded(false)));
 
     [Then(@"^the check of ""([^""]*)"" was judged once, as (succeeded|not succeeded), with (a latency|no latency), under the tenant ""([^""]*)""$")]
     public void ThenJudged(string name, string outcome, string latency, string tenant)

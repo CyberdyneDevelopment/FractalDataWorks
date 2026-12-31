@@ -31,7 +31,9 @@ public static class DomainMemberReads
     /// <param name="options">Whether the members another domain supplies are filled, and so whether a description is read.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The members, in the order of the domain's declared keys; or the failure of the query or of a member's composition.</returns>
-    public static Task<IGenericResult<IReadOnlyList<TImplementationConfiguration>>> ReadEvery<TImplementationConfiguration>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Task<Result<IReadOnlyList<TImplementationConfiguration>>> ReadEvery<TImplementationConfiguration>(
         this IDomainMemberPageProvider<TImplementationConfiguration> members,
         IReadOnlyCollection<Guid> ids,
         DomainSearch? search,
@@ -53,7 +55,9 @@ public static class DomainMemberReads
     /// <param name="options">Whether the members another domain supplies are filled, and so whether a description is read.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The members, in the order of the domain's declared keys; or the failure of the query or of a member's composition.</returns>
-    public static async Task<IGenericResult<IReadOnlyList<TImplementationConfiguration>>> ReadEvery<TImplementationConfiguration>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<IReadOnlyList<TImplementationConfiguration>>> ReadEvery<TImplementationConfiguration>(
         this IDomainMemberPageProvider<TImplementationConfiguration> members,
         IFilterExpression? filter,
         DomainSearch? search,
@@ -63,16 +67,16 @@ public static class DomainMemberReads
         where TImplementationConfiguration : IImplementationConfiguration
     {
         var page = await members.Get(new DomainQuery(filter, null, 0, EveryRow, false, search), levels, options, cancellationToken).ConfigureAwait(false);
-        if (page.IsFailure || page.Value is not { } read)
-            return page.ToNewResult<IReadOnlyList<TImplementationConfiguration>>();
+        if (!page.HasSucceeded(out var pageValue) || pageValue is not { } read)
+            return page.PassUp<IReadOnlyList<TImplementationConfiguration>>();
 
         List<TImplementationConfiguration> found = [];
         await foreach (var member in read.Items.WithCancellation(cancellationToken).ConfigureAwait(false))
             found.Add(member);
 
-        return read.Outcome.IsFailure
-            ? read.Outcome.ToNewResult<IReadOnlyList<TImplementationConfiguration>>()
-            : GenericResult<IReadOnlyList<TImplementationConfiguration>>.Success(found, page.Messages);
+        return !read.Outcome.IsSuccess
+            ? read.Outcome.PassUp<IReadOnlyList<TImplementationConfiguration>>()
+            : Result<IReadOnlyList<TImplementationConfiguration>>.Succeeded(found, [.. page.Messages]);
     }
 
     /// <summary>Reads every record of a domain in one query, in the order of the domain's declared keys; no implementation is read (FDW-10850).</summary>
@@ -80,20 +84,22 @@ public static class DomainMemberReads
     /// <param name="records">The domain's record read.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The records the caller may see, or the failure of the query.</returns>
-    public static async Task<IGenericResult<IReadOnlyList<TDomain>>> ReadEveryRecord<TDomain>(this IDomainRecordProvider<TDomain> records, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<IReadOnlyList<TDomain>>> ReadEveryRecord<TDomain>(this IDomainRecordProvider<TDomain> records, CancellationToken cancellationToken = default)
         where TDomain : class, IDomainConfiguration
     {
         var page = await records.Get(new DomainQuery(null, null, 0, EveryRow, false, null), cancellationToken).ConfigureAwait(false);
-        if (page.IsFailure || page.Value is not { } read)
-            return page.ToNewResult<IReadOnlyList<TDomain>>();
+        if (!page.HasSucceeded(out var pageValue) || pageValue is not { } read)
+            return page.PassUp<IReadOnlyList<TDomain>>();
 
         List<TDomain> found = [];
         await foreach (var record in read.Items.WithCancellation(cancellationToken).ConfigureAwait(false))
             found.Add(record);
 
-        return read.Outcome.IsFailure
-            ? read.Outcome.ToNewResult<IReadOnlyList<TDomain>>()
-            : GenericResult<IReadOnlyList<TDomain>>.Success(found);
+        return !read.Outcome.IsSuccess
+            ? read.Outcome.PassUp<IReadOnlyList<TDomain>>()
+            : Result<IReadOnlyList<TDomain>>.Succeeded(found);
     }
 
     // The members asked for by identity, or none when the request asks for any.

@@ -21,12 +21,12 @@ namespace Fdw.Tests;
 /// </summary>
 internal static class SettingRowsMock
 {
-    internal static void HoldsRows<TProvider, TRow>(this Mock<TProvider> provider, Func<IGenericResult<IReadOnlyList<TRow>>> rows)
+    internal static void HoldsRows<TProvider, TRow>(this Mock<TProvider> provider, Func<Result<IReadOnlyList<TRow>>> rows)
         where TProvider : class, IDomainConfigurationProvider<TRow>, IDomainRecordProvider<DomainConfiguration>, IConfigurationImplementationRows
         where TRow : class, IImplementationConfiguration
     {
         provider.Setup(p => p.ImplementationRows(It.IsAny<IReadOnlyList<IFilterNode>>())).Returns((IReadOnlyList<IFilterNode> conditions) =>
-            GenericResult<IFilterNode>.Success(new RelatedRowsFilter
+            Result<IFilterNode>.Succeeded(new RelatedRowsFilter
             {
                 TargetContainerName = "Rows",
                 KeyConditions = [("RowId", "DomainRowId")],
@@ -35,23 +35,33 @@ internal static class SettingRowsMock
         provider.Setup(p => p.Get(It.Is<DomainQuery>(query => ByRows(query)), It.IsAny<CancellationToken>()))
             .Returns((DomainQuery query, CancellationToken _) => Task.FromResult(Records(query, rows())));
         provider.Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .Returns((Guid id, CancellationToken _) => Task.FromResult<IGenericResult<TRow>>(
-                GenericResult<TRow>.Success(rows().Value!.FirstOrDefault(row => row.Id == id)!)));
+            .Returns((Guid id, CancellationToken _) => Task.FromResult(Member(id, rows())));
     }
 
     private static bool ByRows(DomainQuery query) => query.Filter?.Root is RelatedRowsFilter;
 
-    private static IGenericResult<ConfigurationPage<DomainConfiguration>> Records<TRow>(DomainQuery query, IGenericResult<IReadOnlyList<TRow>> rows)
+    private static Result<TRow> Member<TRow>(Guid id, Result<IReadOnlyList<TRow>> rows)
         where TRow : class, IImplementationConfiguration
     {
-        if (rows.IsFailure)
+        if (!rows.HasSucceeded(out var held) || held is null)
         {
-            return rows.ToNewResult<ConfigurationPage<DomainConfiguration>>();
+            return rows.PassUp<TRow>();
+        }
+
+        return held.FirstOrDefault(row => row.Id == id) is { } found ? Result<TRow>.Succeeded(found) : Result<TRow>.NoValue();
+    }
+
+    private static Result<ConfigurationPage<DomainConfiguration>> Records<TRow>(DomainQuery query, Result<IReadOnlyList<TRow>> rows)
+        where TRow : class, IImplementationConfiguration
+    {
+        if (!rows.HasSucceeded(out var held) || held is null)
+        {
+            return rows.PassUp<ConfigurationPage<DomainConfiguration>>();
         }
 
         var conditions = ((FilterGroup)((RelatedRowsFilter)query.Filter!.Root!).TargetFilter!).Nodes.Cast<FilterCondition>().ToList();
         List<DomainConfiguration> records = [];
-        foreach (var row in rows.Value!.Where(row => conditions.All(condition => Meets(row, condition))))
+        foreach (var row in held.Where(row => conditions.All(condition => Meets(row, condition))))
         {
             if (row.Id == Guid.Empty)
             {
@@ -61,7 +71,7 @@ internal static class SettingRowsMock
             records.Add(new DomainConfiguration { Id = row.Id, Name = row.Name });
         }
 
-        return GenericResult<ConfigurationPage<DomainConfiguration>>.Success(
+        return Result<ConfigurationPage<DomainConfiguration>>.Succeeded(
             new ConfigurationPage<DomainConfiguration>(0, records.Count, false, _ => records.ToAsyncEnumerable()));
     }
 

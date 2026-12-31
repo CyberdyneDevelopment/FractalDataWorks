@@ -29,7 +29,7 @@ namespace Fdw.Services.Data;
 /// </remarks>
 public sealed class StoreOrderedRecordSource : IRecordSource<DataRecord>
 {
-    private readonly Func<IDataCommand, CancellationToken, Task<IGenericResult<IEnumerable<Dictionary<string, object?>>>>> _readPage;
+    private readonly Func<IDataCommand, CancellationToken, Task<Result<IEnumerable<Dictionary<string, object?>>>>> _readPage;
     private readonly IQueryCommand _query;
     private readonly int _pageSize;
     private readonly string _target;
@@ -44,7 +44,7 @@ public sealed class StoreOrderedRecordSource : IRecordSource<DataRecord>
     /// <param name="logger">The logger; null for none.</param>
     public StoreOrderedRecordSource(
         RecordSchema schema,
-        Func<IDataCommand, CancellationToken, Task<IGenericResult<IEnumerable<Dictionary<string, object?>>>>> readPage,
+        Func<IDataCommand, CancellationToken, Task<Result<IEnumerable<Dictionary<string, object?>>>>> readPage,
         IQueryCommand query,
         int pageSize,
         string target,
@@ -65,10 +65,10 @@ public sealed class StoreOrderedRecordSource : IRecordSource<DataRecord>
     public RecordSchema Schema { get; }
 
     /// <inheritdoc />
-    public IEnumerable<IGenericResult<DataRecord>> Read() => Read(CancellationToken.None).ToBlockingEnumerable();
+    public IEnumerable<Result<DataRecord>> Read() => Read(CancellationToken.None).ToBlockingEnumerable();
 
     /// <inheritdoc />
-    public async IAsyncEnumerable<IGenericResult<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
+    public async IAsyncEnumerable<Result<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         var skip = 0;
         List<Dictionary<string, object?>> previous = [];
@@ -77,23 +77,21 @@ public sealed class StoreOrderedRecordSource : IRecordSource<DataRecord>
             cancellationToken.ThrowIfCancellationRequested();
 
             var page = await _readPage(PageCommand(skip), cancellationToken).ConfigureAwait(false);
-            if (page.IsFailure)
+            if (!page.HasSucceeded(out var pageValue))
             {
-                yield return page.ToNewResult<DataRecord>();
+                yield return page.PassUp<DataRecord>();
                 yield break;
             }
 
-            var rows = page.Value is { } read ? read.ToList() : [];
+            var rows = pageValue is { } read ? read.ToList() : [];
             if (SamePage(previous, rows))
             {
-                yield return GenericResult<DataRecord>.Failure(
-                    DataServiceResultCodes.ByName("StoreIgnoredSkip"), _logger,
-                    ResultDetails.Create("target", _target, "skip", skip));
+                yield return Failure.From(DataServiceResultCodes.ByName("StoreIgnoredSkip"), _logger, ResultDetails.Create("target", _target, "skip", skip));
                 yield break;
             }
 
             foreach (var row in rows)
-                yield return GenericResult<DataRecord>.Success(RowListRecordSource.Record(Schema, row));
+                yield return Result<DataRecord>.Succeeded(RowListRecordSource.Record(Schema, row));
 
             // Why both ends stop: a short page is the last one, and more rows than a page is a store that answered its whole set.
             if (rows.Count != _pageSize)
@@ -117,10 +115,8 @@ public sealed class StoreOrderedRecordSource : IRecordSource<DataRecord>
         {
             Filter = _query.Filter,
             Projection = _query.Projection,
-            IncludeMetadata = _query.IncludeMetadata,
-            IncludeDescriptions = _query.IncludeDescriptions,
-            IncludeKeys = _query.IncludeKeys,
-            IncludePrivileged = _query.IncludePrivileged,
+            ReturnedDatumTypes = _query.ReturnedDatumTypes,
+            LeftOutDatumTypes = _query.LeftOutDatumTypes,
             Ordering = _query.Ordering,
             Paging = new PagingExpression { Skip = skip, Take = _pageSize },
         };

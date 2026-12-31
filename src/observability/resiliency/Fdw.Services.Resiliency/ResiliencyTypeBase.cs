@@ -46,8 +46,10 @@ public abstract class ResiliencyTypeBase
     }
 
     /// <inheritdoc/>
-    public abstract Task<IGenericResult> Execute(
-        Func<CancellationToken, Task<IGenericResult>> runStage,
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result> Execute(
+        Func<CancellationToken, Task<Result>> runStage,
         IGenericConfiguration config,
         IResiliencyExecutionContext ctx,
         CancellationToken cancellationToken);

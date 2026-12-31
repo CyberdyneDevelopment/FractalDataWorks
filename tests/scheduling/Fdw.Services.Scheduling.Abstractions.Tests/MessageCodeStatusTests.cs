@@ -17,11 +17,11 @@ public sealed class MessageCodeStatusTests
     private static int CategoryOf(IGenericMessage message)
     {
         var code = message.Code.ShouldNotBeNull();
-        return int.Parse(code[(code.LastIndexOf('-') + 1)..], NumberStyles.None, CultureInfo.InvariantCulture) / 10000;
+        return int.Parse(code[(code.AsSpan().LastIndexOf('-') + 1)..], NumberStyles.None, CultureInfo.InvariantCulture) / 10000;
     }
 
     [Fact]
     [Trait("Priority", "P1")]
     public void AnEmptyPipelineLookupIsAnInternalFault()
-        => CategoryOf(SchedulePipelineLog.SchedulePipelineLookupEmpty(NullLogger.Instance, "nightly", Guid.Empty)).ShouldBe(9); // Internal: 500, not retried
+        => CategoryOf(SchedulePipelineLog<MessageCodeStatusTests>.SchedulePipelineLookupEmpty(NullLogger<MessageCodeStatusTests>.Instance, "nightly", Guid.Empty)).ShouldBe(9); // Internal: 500, not retried
 }

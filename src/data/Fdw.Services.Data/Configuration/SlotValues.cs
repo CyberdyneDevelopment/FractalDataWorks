@@ -15,5 +15,8 @@ public sealed class SlotValues : ISlotValues
     public SlotValues(ILogger<SlotValues>? logger = null) => _logger = logger ?? NullLogger<SlotValues>.Instance;
 
     /// <inheritdoc />
-    public IGenericResult<string> Fill(string text, string owner) => SlotPlaceholders.Resolve(text, owner, _logger);
+    [ReturnsResultCodes(91010)]
+    [ReturnsResultCodeRange(61110, 61112)]
+    [ReturnsResultCodeRange(61159, 61161)]
+    public Result<string> Fill(string text, string owner) => SlotPlaceholders.Resolve(text, owner, _logger);
 }

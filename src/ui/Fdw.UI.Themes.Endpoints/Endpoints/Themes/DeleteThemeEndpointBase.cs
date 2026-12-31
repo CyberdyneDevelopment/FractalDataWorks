@@ -46,7 +46,7 @@ public abstract class DeleteThemeEndpointBase : Endpoint<DeleteThemeRequest>
     public override async Task HandleAsync(DeleteThemeRequest req, CancellationToken ct)
     {
         var removed = await _provider.Remove(req.Name, ct).ConfigureAwait(false);
-        if (removed.IsFailure)
+        if (!removed.IsSuccess)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(removed, HttpContext)).ConfigureAwait(false);
             return;

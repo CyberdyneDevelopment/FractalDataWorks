@@ -75,7 +75,7 @@ public abstract class SetConnectionOrganizationEndpointBase : Endpoint<SetConnec
     public override async Task HandleAsync(SetConnectionOrganizationRequest req, CancellationToken ct)
     {
         var moved = await Move(req, ct).ConfigureAwait(false);
-        if (moved.IsFailure || moved.Value is not { } detail)
+        if (!moved.HasSucceeded(out var movedValue) || movedValue is not { } detail)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(moved, HttpContext)).ConfigureAwait(false);
             return;
@@ -84,44 +84,48 @@ public abstract class SetConnectionOrganizationEndpointBase : Endpoint<SetConnec
         await Send.OkAsync(detail, ct).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult<ConnectionDetailDto>> Move(SetConnectionOrganizationRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<ConnectionDetailDto>> Move(SetConnectionOrganizationRequest request, CancellationToken ct)
     {
         if (request.OrganizationId is not null == (request.WholeTenant is true))
-            return GenericResult<ConnectionDetailDto>.Failure(ConnectionEndpointLog.ConnectionOrganizationNotStated(_logger, request.Name));
+            return Failure.From(ConnectionEndpointLog<SetConnectionOrganizationEndpointBase>.ConnectionOrganizationNotStated(_logger, request.Name));
 
         var read = (await _connections.Get(request.Name, ct).ConfigureAwait(false)).WhenAbsent(
-            () => GenericResult<IConnectionImplementationConfiguration>.Failure(ConnectionEndpointLog.ConnectionNotFound(_logger, request.Name)));
-        if (read.IsFailure || read.Value is not { } connection)
-            return read.ToNewResult<ConnectionDetailDto>();
+            () => Failure.From(ConnectionEndpointLog<SetConnectionOrganizationEndpointBase>.ConnectionNotFound(_logger, request.Name)));
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } connection)
+            return read.PassUp<ConnectionDetailDto>();
 
         var connectionType = ConnectionTypes.ByName(connection.Implementation);
         if (connection.OrganizationId != request.OrganizationId)
         {
             var saved = await Save(connectionType, connection, request, ct).ConfigureAwait(false);
-            if (saved.IsFailure)
-                return saved.ToNewResult<ConnectionDetailDto>();
+            if (!saved.IsSuccess)
+                return saved.PassUp<ConnectionDetailDto>();
         }
 
         var detail = ConnectionDetailMapper.Map(connectionType, connection, _logger);
-        if (detail.IsSuccess && detail.Value is { } shown)
+        if (detail.HasSucceeded(out var detailValue) && detailValue is { } shown)
             shown.SchemaDiscovery = SchemaDiscoveryTypeInfo.Of(connection.SchemaDiscovery);
 
         return detail;
     }
 
-    private async Task<IGenericResult> Save(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Save(
         IConnectionType connectionType, IConnectionImplementationConfiguration connection, SetConnectionOrganizationRequest request, CancellationToken ct)
     {
         var admitted = HostIdentityGate.Admit(connectionType, connection, _systemRoles.IsPlatformAdmin(User), _logger);
-        if (admitted.IsFailure)
+        if (!admitted.IsSuccess)
             return admitted;
 
         var tenant = await _tenants.TenantOf(connection.Id, ct).ConfigureAwait(false);
-        if (tenant.IsFailure)
-            return tenant;
+        if (!tenant.HasSucceeded(out var tenantValue))
+            return tenant.PassUp();
 
-        var may = await _owner.MayMove(connection.Name, tenant.Value, connection.OrganizationId, request.OrganizationId, ct).ConfigureAwait(false);
-        if (may.IsFailure)
+        var may = await _owner.MayMove(connection.Name, tenantValue, connection.OrganizationId, request.OrganizationId, ct).ConfigureAwait(false);
+        if (!may.IsSuccess)
             return may;
 
         connection.OrganizationId = request.OrganizationId;

@@ -56,8 +56,7 @@ public sealed class DefaultDescriptionServiceType : DescriptionServiceTypeBase
             // A part of no characters holds no text: refused here, where a host sets it, and not found later as a save that never ends (FDW-6123).
             if (DescriptionServiceTypes.PartLength < 1)
             {
-                return GenericResult<IHostApplicationBuilder>.Failure(
-                    DescriptionsLog.PartLengthInvalid(
+                return Failure.From(DescriptionsLog<DefaultDescriptionServiceType>.PartLengthInvalid(
                         loggerFactory?.CreateLogger<DefaultDescriptionServiceType>() ?? NullLogger<DefaultDescriptionServiceType>.Instance,
                         DescriptionServiceTypes.PartLength));
             }
@@ -102,7 +101,7 @@ public sealed class DefaultDescriptionServiceType : DescriptionServiceTypeBase
                 sp.GetRequiredService<ILogger<DescriptionQueries>>()));
             builder.Services.TryAddSingleton<IDescriptionReader>(sp => sp.GetRequiredService<DescriptionService>());
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
         // Every description type states the permission that reads a thing of it: checked here, where a refusal stops the host with a message (FDW-6208).
@@ -110,7 +109,7 @@ public sealed class DefaultDescriptionServiceType : DescriptionServiceTypeBase
         {
             var stated = DescriptionTypeRequirements.ReadPermissionsStated(
                 DescriptionTypes.All(), (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<DefaultDescriptionServiceType>());
-            return stated.IsFailure ? stated.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+            return !stated.IsSuccess ? stated.PassUp<IHost>() : Result<IHost>.Succeeded(host);
         });
     }
 }

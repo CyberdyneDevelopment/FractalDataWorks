@@ -25,7 +25,7 @@ internal sealed class DataStoreItemLinkTargetsSteps
     private readonly List<IDataStoreImplementationConfiguration> _stores = [];
     private readonly Dictionary<Guid, Guid> _tenants = [];
     private bool _readFails;
-    private IGenericResult<bool>? _answer;
+    private Result<bool>? _answer;
 
     [Given("a store {string} of the organization's tenant that holds the path {string} with the container {string}")]
     public void AStoreOfTheTenant(string store, string path, string container) => Add(store, path, container, OrganizationTenant);
@@ -42,12 +42,12 @@ internal sealed class DataStoreItemLinkTargetsSteps
         var stores = new Mock<IDataStoreConfigurationProvider>();
         stores.Setup(s => s.Get(ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _readFails
-                ? GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Failure(
+                ? Failure.From(
                     DocumentRecordResultCodes.ByName("DocumentRecordCommandRefused"), ResultDetails.Create("command", "Get", "reason", "unreadable"))
-                : GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success(_stores));
+                : Result<IReadOnlyList<IDataStoreImplementationConfiguration>>.Succeeded(_stores));
         stores.Setup(s => s.TenantsOf(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>
-                GenericResult<IReadOnlyDictionary<Guid, Guid>>.Success(ids.ToDictionary(id => id, id => _tenants[id])));
+                Result<IReadOnlyDictionary<Guid, Guid>>.Succeeded(ids.ToDictionary(id => id, id => _tenants[id])));
 
         _answer = await new DataStoreItemLinkTargetSource(stores.Object)
             .Exists(OrganizationTenant, Guid.CreateVersion7(), kind, IdOf(item), TestContext.Current.CancellationToken);
@@ -56,15 +56,15 @@ internal sealed class DataStoreItemLinkTargetsSteps
     [Then("the target is there")]
     public void TheTargetIsThere()
     {
-        _answer.ShouldNotBeNull().IsSuccess.ShouldBeTrue();
-        _answer.Value.ShouldBeTrue();
+        _answer.ShouldNotBeNull().HasSucceeded(out var answer).ShouldBeTrue();
+        answer.ShouldBeTrue();
     }
 
     [Then("the target is not there")]
     public void TheTargetIsNotThere()
     {
-        _answer.ShouldNotBeNull().IsSuccess.ShouldBeTrue();
-        _answer.Value.ShouldBeFalse();
+        _answer.ShouldNotBeNull().HasSucceeded(out var answer).ShouldBeTrue();
+        answer.ShouldBeFalse();
     }
 
     [Then("the check fails with the stores' own failure")]

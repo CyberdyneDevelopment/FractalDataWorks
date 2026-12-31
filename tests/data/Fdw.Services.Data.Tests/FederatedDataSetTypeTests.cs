@@ -45,15 +45,16 @@ public sealed class FederatedDataSetTypeTests
     {
         public RecordSchema Schema => schema;
 
-        public IEnumerable<IGenericResult<DataRecord>> Read() =>
-            rows.Select(row => GenericResult<DataRecord>.Success(new DataRecord(schema, row)));
+        public IEnumerable<Result<DataRecord>> Read() =>
+            rows.Select(row => Result<DataRecord>.Succeeded(new DataRecord(schema, row)));
 
-        public async IAsyncEnumerable<IGenericResult<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
+        public async IAsyncEnumerable<Result<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
             foreach (var row in rows)
             {
                 await Task.Yield();
-                yield return GenericResult<DataRecord>.Success(new DataRecord(schema, row));
+                cancellationToken.ThrowIfCancellationRequested();
+                yield return Result<DataRecord>.Succeeded(new DataRecord(schema, row));
             }
         }
 
@@ -85,13 +86,12 @@ public sealed class FederatedDataSetTypeTests
         => Context(sources, orders, customers, "Join", [join], [], "Sequential", null, null, joinsIgnoreCase);
 
     // The policy a server's settings answer: whether a join in memory ignores case (FDW-8053).
-    internal static IInMemoryJoinPolicy Joins(bool ignoresCase) => Answering(GenericResult<bool>.Success(ignoresCase));
+    internal static IInMemoryJoinPolicy Joins(bool ignoresCase) => Answering(Result<bool>.Succeeded(ignoresCase));
 
     // The policy of a server whose setting cannot be read.
-    internal static IInMemoryJoinPolicy UnreadableJoins() => Answering(GenericResult<bool>.Failure(
-        DataGatewayLogger.JoinPolicyMissing(NullLogger.Instance, "CustomerOrders")));
+    internal static IInMemoryJoinPolicy UnreadableJoins() => Answering(Failure.From(DataGatewayLogger<FederatedDataSetTypeTests>.JoinPolicyMissing(NullLogger<FederatedDataSetTypeTests>.Instance, "CustomerOrders")));
 
-    private static IInMemoryJoinPolicy Answering(IGenericResult<bool> answer) =>
+    private static IInMemoryJoinPolicy Answering(Result<bool> answer) =>
         Mock.Of<IInMemoryJoinPolicy>(policy => policy.IgnoresCase(It.IsAny<CancellationToken>()) == Task.FromResult(answer));
 
     private static DataSetExecutionContext Context(
@@ -132,14 +132,14 @@ public sealed class FederatedDataSetTypeTests
         var gateway = new Mock<IConfigurationGateway>();
         gateway.Setup(g => g.Execute<IEnumerable<FieldMappingTransformationConfiguration>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<FieldMappingTransformationConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IEnumerable<FieldMappingTransformationConfiguration>>.Succeeded([]));
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         var resolver = new FieldMappingTransformationResolver(
             gateways.Object,
             new TransformationConfigurationProvider(
                 NullLogger<TransformationConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "transform", "Transformation",
-                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries()));
+                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries(), Mock.Of<Fdw.Services.Configuration.IRunContentSaveGate>(gate => gate.Admits(It.IsAny<Fdw.Services.Configuration.RunContentChange>(), It.IsAny<System.Threading.CancellationToken>()) == System.Threading.Tasks.Task.FromResult(Fdw.Results.Result.Succeeded()))));
 
         var config = new FederatedDataSetConfiguration
         {
@@ -158,7 +158,7 @@ public sealed class FederatedDataSetTypeTests
             stores.Object,
             new PredicatePushdownAnalyzer(NullLogger<PredicatePushdownAnalyzer>.Instance),
             resolver,
-            NullLogger.Instance,
+            NullLogger.Instance, new ContainerReader(null, null, null),
             federation: federation, joinPolicy: joinsIgnoreCase is { } ignores ? Joins(ignores) : UnreadableJoins());
     }
 
@@ -167,7 +167,7 @@ public sealed class FederatedDataSetTypeTests
         var found = new Mock<IDataContainer> { DefaultValue = DefaultValue.Mock };
         found.Setup(c => c.Parent.Store.ConnectionId).Returns(connectionId);
         stores.Setup(s => s.Get("Store", "dbo", container, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataContainer>.Success(found.Object));
+            .ReturnsAsync(Result<IDataContainer>.Succeeded(found.Object));
     }
 
     private static void Connection(Mock<IDataConnectionProvider> connections, Guid id, IRecordSource<DataRecord> records)
@@ -175,8 +175,8 @@ public sealed class FederatedDataSetTypeTests
         var connection = new Mock<IDataConnection>();
         connection.As<IRecordSourceConnection>()
             .Setup(c => c.OpenRecordSource(It.IsAny<IDataCommand>(), It.IsAny<IDataContainer>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IRecordSource<DataRecord>>.Success(records));
-        connections.Setup(c => c.Get(id, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IDataConnection>.Success(connection.Object));
+            .ReturnsAsync(Result<IRecordSource<DataRecord>>.Succeeded(records));
+        connections.Setup(c => c.Get(id, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IDataConnection>.Succeeded(connection.Object));
     }
 
     private static DataSetJoinConfiguration Join(string type, string left = "CustomerId", string right = "CustomerId") => new()
@@ -196,7 +196,7 @@ public sealed class FederatedDataSetTypeTests
 
     private static Records Customers() => new(Schema("id", "name"), [[7, "Acme"]]);
 
-    internal static Task<IGenericResult<IEnumerable<DataRecord>>> Run(DataSetExecutionContext context) =>
+    internal static Task<Result<IEnumerable<DataRecord>>> Run(DataSetExecutionContext context) =>
         new FederatedDataSetType().Execute<IEnumerable<DataRecord>>(context, new QueryCommand<DataRecord>(), TestContext.Current.CancellationToken);
 
     // Two sources that each map both fields of the data set, under their own column names, for a union (FDW-6946).
@@ -216,8 +216,8 @@ public sealed class FederatedDataSetTypeTests
         var result = await Run(Context(
             UnionSources(), new Records(Schema("cust_id", "label"), [[7, "first"], [8, "second"]]), Customers(), "Union", [], UnionFields()));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var rows = result.Value.ShouldNotBeNull().ToList();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var rows = resultValue.ShouldNotBeNull().ToList();
         rows.Count.ShouldBe(3, "every row of every source is kept");
         rows.ShouldAllBe(row => string.Equals(row.Schema.GetFieldName(0), "Name", StringComparison.Ordinal) && string.Equals(row.Schema.GetFieldName(1), "CustomerId", StringComparison.Ordinal));
         rows.Select(row => row["Name"]).ShouldBe(["first", "second", "Acme"]);
@@ -229,7 +229,7 @@ public sealed class FederatedDataSetTypeTests
     {
         var result = await Run(Context(UnionSources(), Orders(), Customers(), null, [], UnionFields()));
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code!.Code.ShouldBe("DATASETS-20033");
     }
 
@@ -241,7 +241,7 @@ public sealed class FederatedDataSetTypeTests
 
         var result = await Run(Context(unmapped, new Records(Schema("cust_id", "label"), [[7, "first"]]), Customers(), "Union", [], UnionFields()));
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code!.Code.ShouldBe("DATASETS-20036");
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("Customers");
     }
@@ -252,8 +252,8 @@ public sealed class FederatedDataSetTypeTests
     {
         var result = await Run(Context(MappedSources(), Orders(), Customers(), "Join", [Join("Inner")], [], null, Settings("Parallel", new FederationStrategySettings(null, 2, null))));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldNotBeNull().ShouldHaveSingleItem()["CustomerName"].ShouldBe("Acme");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldNotBeNull().ShouldHaveSingleItem()["CustomerName"].ShouldBe("Acme");
     }
 
     private static FederationSettings Settings(string strategy, FederationStrategySettings options) =>
@@ -266,8 +266,8 @@ public sealed class FederatedDataSetTypeTests
         // Sequential declares reading in turn; the FDW-level setting makes it read in parallel, two at once, and the rows are the same.
         var result = await Run(Context(MappedSources(), Orders(), Customers(), "Join", [Join("Inner")], [], "Sequential", Settings("Sequential", new FederationStrategySettings(true, 2, true))));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldNotBeNull().ShouldHaveSingleItem()["CustomerName"].ShouldBe("Acme");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldNotBeNull().ShouldHaveSingleItem()["CustomerName"].ShouldBe("Acme");
     }
 
     [Fact]
@@ -276,7 +276,7 @@ public sealed class FederatedDataSetTypeTests
     {
         var result = await Run(Context(MappedSources(), Orders(), Customers(), "Join", [Join("Inner")], [], null, null));
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("no FederationSettings");
     }
 
@@ -286,8 +286,8 @@ public sealed class FederatedDataSetTypeTests
     {
         var result = await Run(Context(MappedSources(), Join("Inner"), Orders(), Customers()));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var row = result.Value.ShouldNotBeNull().ShouldHaveSingleItem();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var row = resultValue.ShouldNotBeNull().ShouldHaveSingleItem();
         row["CustomerName"].ShouldBe("Acme");
         row["OrderTotal"].ShouldBe(10m);
         row.Schema.GetFieldOrdinal("cust_id").ShouldBe(-1, "the result speaks the data set's names, not the store's");
@@ -299,8 +299,8 @@ public sealed class FederatedDataSetTypeTests
     {
         var result = await Run(Context(MappedSources(), Join("Left"), Orders(), Customers()));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var rows = result.Value.ShouldNotBeNull().ToList();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var rows = resultValue.ShouldNotBeNull().ToList();
         rows.Count.ShouldBe(2);
         rows.Single(r => Equals(r["OrderTotal"], 25m))["CustomerName"].ShouldBeNull();
     }
@@ -311,8 +311,8 @@ public sealed class FederatedDataSetTypeTests
     {
         var result = await Run(Context(MappedSources(), Join("Left"), Orders(), Customers()));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var unmatched = result.Value.ShouldNotBeNull().Single(r => Equals(r["OrderTotal"], 25m));
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var unmatched = resultValue.ShouldNotBeNull().Single(r => Equals(r["OrderTotal"], 25m));
         unmatched["CustomerId"].ShouldBe(8, "the right side's null must not shadow the left row's own key");
         unmatched.Schema.Fields.Count(f => string.Equals(f.Name, "CustomerId", StringComparison.OrdinalIgnoreCase)).ShouldBe(1);
     }
@@ -323,7 +323,7 @@ public sealed class FederatedDataSetTypeTests
     {
         var result = await Run(Context(MappedSources(), Join("Inner", left: "Region"), Orders(), Customers()));
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("Region");
     }
 
@@ -337,13 +337,13 @@ public sealed class FederatedDataSetTypeTests
             Orders(),
             Customers()));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldNotBeNull().ShouldHaveSingleItem()["name"].ShouldBe("Acme");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldNotBeNull().ShouldHaveSingleItem()["name"].ShouldBe("Acme");
     }
 
     // FDW-5049: the whole read filter applies to the joined rows. These sources answer every row whatever they are asked, so what the
     // result keeps is what the data set filtered after the join.
-    private static Task<IGenericResult<IEnumerable<DataRecord>>> RunFiltered(DataSetExecutionContext context, IFilterNode root) =>
+    private static Task<Result<IEnumerable<DataRecord>>> RunFiltered(DataSetExecutionContext context, IFilterNode root) =>
         new FederatedDataSetType().Execute<IEnumerable<DataRecord>>(
             context, new QueryCommand<DataRecord> { Filter = new FilterExpression { Root = root } }, TestContext.Current.CancellationToken);
 
@@ -356,8 +356,8 @@ public sealed class FederatedDataSetTypeTests
     {
         var result = await RunFiltered(Context(MappedSources(), Join("Left"), Orders(), Customers()), Where("OrderTotal", "GreaterThan", 15m));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldNotBeNull().ShouldHaveSingleItem()["OrderTotal"].ShouldBe(25m);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldNotBeNull().ShouldHaveSingleItem()["OrderTotal"].ShouldBe(25m);
     }
 
     [Fact]
@@ -366,8 +366,8 @@ public sealed class FederatedDataSetTypeTests
     {
         var result = await RunFiltered(Context(MappedSources(), Join("Left"), Orders(), Customers()), Where("CustomerId", "Equal", 8));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var row = result.Value.ShouldNotBeNull().ShouldHaveSingleItem();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var row = resultValue.ShouldNotBeNull().ShouldHaveSingleItem();
         row["OrderTotal"].ShouldBe(25m);
         row["CustomerName"].ShouldBeNull();
     }
@@ -378,8 +378,8 @@ public sealed class FederatedDataSetTypeTests
     {
         var result = await RunFiltered(Context(MappedSources(), Join("Left"), Orders(), Customers()), Where("CustomerName", "IsNull", null));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldNotBeNull().ShouldHaveSingleItem()["OrderTotal"].ShouldBe(25m);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldNotBeNull().ShouldHaveSingleItem()["OrderTotal"].ShouldBe(25m);
     }
 
     [Fact]
@@ -430,9 +430,9 @@ public sealed class FederatedDataSetTypeTests
         var decomposed = new PredicatePushdownAnalyzer(NullLogger<PredicatePushdownAnalyzer>.Instance)
             .DecomposeBySource(filter, dataSet, sources, mappings);
 
-        decomposed.IsSuccess.ShouldBeTrue(decomposed.CurrentMessage);
+        decomposed.HasSucceeded(out var decomposedValue).ShouldBeTrue(decomposed.CurrentMessage);
         // OrderTotal is the Orders source's alone; CustomerId is held by both; CustomerName is on the left join's optional side.
-        var pushed = decomposed.Value.ShouldNotBeNull().ShouldHaveSingleItem();
+        var pushed = decomposedValue.ShouldNotBeNull().ShouldHaveSingleItem();
         pushed.Key.ShouldBe("Orders");
         pushed.Value.Root.ShouldBeAssignableTo<IFilterCondition>().ShouldNotBeNull().PropertyName.ShouldBe("total");
     }
@@ -446,8 +446,8 @@ public sealed class FederatedDataSetTypeTests
     {
         var result = await Run(Context(MappedSources(), Join("Right"), Orders(), TwoCustomers()));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var rows = result.Value.ShouldNotBeNull().ToList();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var rows = resultValue.ShouldNotBeNull().ToList();
         rows.Count.ShouldBe(2, "the matched pair and the customer with no order; the order with no customer is dropped");
         var unmatched = rows.Single(r => Equals(r["CustomerName"], "Zenith"));
         unmatched["CustomerId"].ShouldBe(9, "the right row's key fills the shared key's place");
@@ -461,8 +461,8 @@ public sealed class FederatedDataSetTypeTests
     {
         var result = await Run(Context(MappedSources(), Join("Full"), Orders(), TwoCustomers()));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var rows = result.Value.ShouldNotBeNull().ToList();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var rows = resultValue.ShouldNotBeNull().ToList();
         rows.Select(r => (r["CustomerId"], r["OrderTotal"], r["CustomerName"])).ShouldBe(
             new (object?, object?, object?)[] { (7, 10m, "Acme"), (8, 25m, null), (9, null, "Zenith") }, ignoreOrder: true);
     }
@@ -473,8 +473,8 @@ public sealed class FederatedDataSetTypeTests
     {
         var result = await Run(Context(MappedSources(), Join("Cross"), Orders(), TwoCustomers()));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldNotBeNull().Select(r => (r["OrderTotal"], r["CustomerName"])).ShouldBe(
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldNotBeNull().Select(r => (r["OrderTotal"], r["CustomerName"])).ShouldBe(
             new (object?, object?)[] { (10m, "Acme"), (10m, "Zenith"), (25m, "Acme"), (25m, "Zenith") }, ignoreOrder: true);
     }
 
@@ -501,8 +501,8 @@ public sealed class FederatedDataSetTypeTests
     {
         var result = await Run(Context(MappedSources(), Join(joinType), Orders(), Customers()));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldNotBeNull().Count().ShouldBe(2, "a left join keeps the order with no customer");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldNotBeNull().Count().ShouldBe(2, "a left join keeps the order with no customer");
     }
 
     // FDW-6810: a join of several column pairs. Order 25 differs from customer 7 only by region, order 40 states no region, order 55 differs
@@ -550,8 +550,8 @@ public sealed class FederatedDataSetTypeTests
     {
         var result = await Run(Context(KeyedSources(), KeyedBy(joinType, pairs), KeyedOrders(), KeyedCustomers()));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        Pairings(result.Value.ShouldNotBeNull()).ShouldBe(string.Join(";", expected.Split(';').Order(StringComparer.Ordinal)));
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        Pairings(resultValue.ShouldNotBeNull()).ShouldBe(string.Join(";", expected.Split(';').Order(StringComparer.Ordinal)));
     }
 
     [Fact]
@@ -561,8 +561,8 @@ public sealed class FederatedDataSetTypeTests
     {
         var result = await Run(Context(KeyedSources(), KeyedBy("Right", 3), KeyedOrders(), KeyedCustomers()));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var unmatched = result.Value.ShouldNotBeNull().Single(row => Equals(row["CustomerName"], "Bolt"));
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var unmatched = resultValue.ShouldNotBeNull().Single(row => Equals(row["CustomerName"], "Bolt"));
         (unmatched["CustomerId"], unmatched["Region"], unmatched["Year"], unmatched["OrderTotal"]).ShouldBe(((object?)8, (object?)"east", (object?)2020, (object?)null));
         foreach (var shared in new[] { "CustomerId", "Region", "Year" })
             unmatched.Schema.Fields.Count(f => string.Equals(f.Name, shared, StringComparison.OrdinalIgnoreCase)).ShouldBe(1, shared);
@@ -583,8 +583,8 @@ public sealed class FederatedDataSetTypeTests
 
         var result = await Run(Context(sources, join, KeyedOrders(), KeyedCustomers()));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var bolt = result.Value.ShouldNotBeNull().Single(row => Equals(row["CustomerName"], "Bolt"));
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var bolt = resultValue.ShouldNotBeNull().Single(row => Equals(row["CustomerName"], "Bolt"));
         (bolt["CustomerId"], bolt["Region"], bolt["HomeRegion"]).ShouldBe(((object?)8, (object?)null, (object?)"east"));
     }
 
@@ -610,9 +610,9 @@ public sealed class FederatedDataSetTypeTests
 
         var result = await Run(Context(sources, KeyedOrders(), KeyedCustomers(), "Join", [KeyedBy("Inner", 2), second], [], "Sequential", null, regions));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
         // East has two managers: the customer, the second pair, decides which one order 55 reads.
-        result.Value.ShouldNotBeNull().Select(r => (r["OrderTotal"], r["Manager"])).ShouldBe(
+        resultValue.ShouldNotBeNull().Select(r => (r["OrderTotal"], r["Manager"])).ShouldBe(
             new (object?, object?)[] { (10m, "Ann"), (55m, "Eve") }, ignoreOrder: true);
     }
 
@@ -623,8 +623,8 @@ public sealed class FederatedDataSetTypeTests
     {
         var result = await RunFiltered(Context(KeyedSources(), KeyedBy("Left", 2), KeyedOrders(), KeyedCustomers()), Where("OrderTotal", "GreaterThan", 15m));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        Pairings(result.Value.ShouldNotBeNull()).ShouldBe("25:;40:;55:Bolt");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        Pairings(resultValue.ShouldNotBeNull()).ShouldBe("25:;40:;55:Bolt");
     }
 
     [Fact]
@@ -634,7 +634,7 @@ public sealed class FederatedDataSetTypeTests
     {
         var result = await Run(Context(KeyedSources(), Keyed("Inner", ("CustomerId", "CustomerId"), ("Region", "Warehouse")), KeyedOrders(), KeyedCustomers()));
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("Warehouse");
     }
 

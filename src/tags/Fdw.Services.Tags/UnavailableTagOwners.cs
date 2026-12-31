@@ -24,7 +24,8 @@ public sealed class UnavailableTagOwners : ITagOwners
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<TagOwner>>> List(CancellationToken cancellationToken = default)
-        => Task.FromResult<IGenericResult<IReadOnlyList<TagOwner>>>(
-            GenericResult<IReadOnlyList<TagOwner>>.Failure(TagsResultCodes.ByName("TagOwnersUnavailable"), _logger, TagDetails.Of()));
+    [ReturnsResultCodes(61312)]
+    public Task<Result<IReadOnlyList<TagOwner>>> List(CancellationToken cancellationToken = default)
+        => Task.FromResult<Result<IReadOnlyList<TagOwner>>>(
+            Failure.From(TagsResultCodes.ByName("TagOwnersUnavailable"), _logger, TagDetails.Of()));
 }

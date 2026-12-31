@@ -36,7 +36,9 @@ public class NoFallbackAnalyzerTests
 
         namespace Fdw.Results
         {
-            public interface IGenericResult { string? CurrentMessage { get; } }
+            public struct Result { public string? CurrentMessage => null; }
+
+            public sealed class Failure { }
         }
 
         namespace Fdw.Messages
@@ -99,7 +101,9 @@ public class NoFallbackAnalyzerTests
 
                 public string Derived() => _derived ??= Name("x");
 
-                public Fdw.Results.IGenericResult? FirstFailure(Fdw.Results.IGenericResult? a, Fdw.Results.IGenericResult? b) => a ?? b;
+                public Fdw.Results.Result FirstUnion(Fdw.Results.Result? a, Fdw.Results.Result b) => a ?? b;
+
+                public Fdw.Results.Failure FirstRefusal(Fdw.Results.Failure? a, Fdw.Results.Failure b) => a ?? b;
 
                 public string Shown(string? value) => value ?? Placeholders.None;
 
@@ -297,9 +301,9 @@ public class NoFallbackAnalyzerTests
         var test = Support + """
             public class Sample
             {
-                public string Reason(Fdw.Results.IGenericResult result) => {|#0:result.CurrentMessage ?? Placeholders.None|};
+                public string Reason(Fdw.Results.Result result) => {|#0:result.CurrentMessage ?? Placeholders.None|};
 
-                public string Literal(Fdw.Results.IGenericResult result) => {|#1:result.CurrentMessage ?? "Unknown error"|};
+                public string Literal(Fdw.Results.Result result) => {|#1:result.CurrentMessage ?? "Unknown error"|};
             }
             """;
 

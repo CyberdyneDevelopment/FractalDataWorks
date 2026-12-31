@@ -21,16 +21,13 @@ public static class DataSetNames
     /// <param name="dataSetName">The data set's name, for the message.</param>
     /// <param name="logger">The logger the refusal is reported through.</param>
     /// <returns>Success, or <c>DisplayNameTooLong</c> or <c>AbbreviationTooLong</c> naming the data set and the length.</returns>
-    public static IGenericResult<bool> Check(string? displayName, string? abbreviation, string dataSetName, ILogger logger) =>
+    [ReturnsResultCodeRange(20031, 20032)]
+    public static Result<bool> Check(string? displayName, string? abbreviation, string dataSetName, ILogger logger) =>
         displayName is { Length: > DisplayNameLength }
-            ? GenericResult<bool>.Failure(
-                DataSetsResultCodes.DisplayNameTooLong, logger,
-                ResultDetails.Create("name", dataSetName, "length", displayName.Length, "maximum", DisplayNameLength))
+            ? Failure.From(DataSetsResultCodes.DisplayNameTooLong, logger, ResultDetails.Create("name", dataSetName, "length", displayName.Length, "maximum", DisplayNameLength))
             : abbreviation is { Length: > AbbreviationLength }
-                ? GenericResult<bool>.Failure(
-                    DataSetsResultCodes.AbbreviationTooLong, logger,
-                    ResultDetails.Create("name", dataSetName, "length", abbreviation.Length, "maximum", AbbreviationLength))
-                : GenericResult<bool>.Success(true);
+                ? Failure.From(DataSetsResultCodes.AbbreviationTooLong, logger, ResultDetails.Create("name", dataSetName, "length", abbreviation.Length, "maximum", AbbreviationLength))
+                : Result<bool>.Succeeded(true);
 
     /// <summary>Sets the names a request states: a name left out keeps the stored one, an empty one clears it.</summary>
     /// <param name="config">The data set's configuration, new or stored.</param>

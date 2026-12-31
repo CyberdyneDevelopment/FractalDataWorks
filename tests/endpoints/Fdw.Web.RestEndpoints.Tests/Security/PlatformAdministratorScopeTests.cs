@@ -37,7 +37,7 @@ public sealed class PlatformAdministratorScopeTests
     {
         var (accessor, own) = Session();
 
-        using (var scope = PlatformAdministratorScope.Enter(RouteText, Caller(), Roles(true).Object, accessor, NullLogger.Instance))
+        using (var scope = PlatformAdministratorScope.Enter(RouteText, Caller(), Roles(true).Object, accessor, NullLogger<PlatformAdministratorScopeTests>.Instance))
         {
             scope.ShouldNotBeNull();
             accessor.Current.ShouldNotBeNull();
@@ -52,7 +52,7 @@ public sealed class PlatformAdministratorScopeTests
     {
         var (accessor, own) = Session();
 
-        using (var scope = PlatformAdministratorScope.Enter(RouteText, Caller(), Roles(false).Object, accessor, NullLogger.Instance))
+        using (var scope = PlatformAdministratorScope.Enter(RouteText, Caller(), Roles(false).Object, accessor, NullLogger<PlatformAdministratorScopeTests>.Instance))
         {
             scope.ShouldBeNull();
             accessor.Current.ShouldBeSameAs(own);
@@ -70,7 +70,7 @@ public sealed class PlatformAdministratorScopeTests
         var roles = Roles(platformAdministrator);
         var caller = Caller();
 
-        using var scope = PlatformAdministratorScope.Enter(RouteText, caller, roles.Object, accessor, NullLogger.Instance);
+        using var scope = PlatformAdministratorScope.Enter(RouteText, caller, roles.Object, accessor, NullLogger<PlatformAdministratorScopeTests>.Instance);
 
         (scope is not null).ShouldBe(SecretReferenceRoute.IsPlatformAdministrator(caller, roles.Object));
         roles.Verify(r => r.IsPlatformAdmin(caller), Times.Exactly(2));
@@ -82,7 +82,7 @@ public sealed class PlatformAdministratorScopeTests
         var (accessor, own) = Session();
         var owner = Guid.Parse("DDDDDDDD-DDDD-DDDD-DDDD-DDDDDDDDDDDD");
 
-        using (PlatformAdministratorScope.EnterOwnedBy("PATCH /secret-managers/{Name}", accessor, owner, NullLogger.Instance))
+        using (PlatformAdministratorScope.EnterOwnedBy("PATCH /secret-managers/{Name}", accessor, owner, NullLogger<PlatformAdministratorScopeTests>.Instance))
         {
             accessor.Current.ShouldNotBeNull();
             accessor.Current.IsSystemContext.ShouldBeTrue();
@@ -95,8 +95,8 @@ public sealed class PlatformAdministratorScopeTests
     [Fact]
     public void TheDecisionLogLinesCarryTheirCodes()
     {
-        SecurityEndpointLog.PlatformScopeEntered(NullLogger.Instance, RouteText).Code.ShouldBe("RESTENDPOINTS-11050");
-        SecurityEndpointLog.CallerScopeKept(NullLogger.Instance, RouteText).Code.ShouldBe("RESTENDPOINTS-11051");
-        SecurityEndpointLog.PlatformScopeOwnedBy(NullLogger.Instance, RouteText, Guid.Empty).Code.ShouldBe("RESTENDPOINTS-11052");
+        SecurityEndpointLog<PlatformAdministratorScopeTests>.PlatformScopeEntered(NullLogger<PlatformAdministratorScopeTests>.Instance, RouteText).Code.ShouldBe("RESTENDPOINTS-11050");
+        SecurityEndpointLog<PlatformAdministratorScopeTests>.CallerScopeKept(NullLogger<PlatformAdministratorScopeTests>.Instance, RouteText).Code.ShouldBe("RESTENDPOINTS-11051");
+        SecurityEndpointLog<PlatformAdministratorScopeTests>.PlatformScopeOwnedBy(NullLogger<PlatformAdministratorScopeTests>.Instance, RouteText, Guid.Empty).Code.ShouldBe("RESTENDPOINTS-11052");
     }
 }

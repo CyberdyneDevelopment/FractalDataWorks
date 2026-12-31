@@ -1,6 +1,9 @@
-﻿using System.Diagnostics.CodeAnalysis;
+using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Fdw.Commands.Data.Logging;
 using Fdw.Messages;
+using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Results;
 
 namespace Fdw.Commands.Data.SoftDeletes;
 
@@ -23,10 +26,11 @@ public sealed class KeyMatchesSoftDeleteMode : SoftDeleteModeBase
     }
 
     /// <inheritdoc />
+    [ReturnsResultCodeRange(22083, 22084)]
     public override IGenericMessage? Problem(SoftDeleteOptions options)
     {
         if (options.Marker is not null)
-            return Problem("a key-matches soft delete takes no marker");
-        return options.AbsentFromSource is not null || options.AbsentFromStage is not null ? Problem("a key-matches soft delete takes no source set") : null;
+            return SoftDeleteOptionsLog<KeyMatchesSoftDeleteMode>.MarkerNotTaken(NullLogger<KeyMatchesSoftDeleteMode>.Instance, Name);
+        return options.AbsentFromSource is not null || options.AbsentFromStage is not null ? SoftDeleteOptionsLog<KeyMatchesSoftDeleteMode>.SourceSetNotTaken(NullLogger<KeyMatchesSoftDeleteMode>.Instance, Name) : null;
     }
 }

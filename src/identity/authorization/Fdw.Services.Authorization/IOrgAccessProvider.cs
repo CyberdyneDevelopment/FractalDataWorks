@@ -12,12 +12,14 @@ namespace Fdw.Services.Authorization;
 /// Used by <see cref="DefaultAuthorizationService"/> to build the org-scoped tier of the
 /// effective permission set.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IOrgAccessProvider
 {
     /// <summary>
     /// Returns all access grants for the given user in the given tenant-org combination.
     /// </summary>
-    Task<IGenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>> Get(
+    Task<Result<IReadOnlyList<TenantOrgAccessConfiguration>>> Get(
         Guid userId,
         Guid tenantId,
         Guid orgId,
@@ -32,7 +34,7 @@ public interface IOrgAccessProvider
     /// already know the tenant and org. A caller that needs to enumerate a user's tenants has no
     /// way to ask the narrower overload, because the tenant is the answer, not the input.
     /// </remarks>
-    Task<IGenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>> Get(
+    Task<Result<IReadOnlyList<TenantOrgAccessConfiguration>>> Get(
         Guid userId,
         CancellationToken cancellationToken = default);
 }

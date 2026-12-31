@@ -31,10 +31,10 @@ public sealed class InitOnlyNotificationConfigurationMapper : PocoMapperBase
     public override IReadOnlyList<string> InitOnlyPropertyNames => [nameof(InitOnlyNotificationConfiguration.Channel)];
 
     /// <inheritdoc/>
-    public override IGenericResult<object> MapFromReader(DbDataReader reader, IStorageContainer container, ILogger logger) => throw new NotSupportedException();
+    public override Result<object> MapFromReader(DbDataReader reader, IStorageContainer container, ILogger logger) => throw new NotSupportedException();
 
     /// <inheritdoc/>
-    public override IGenericResult<object> MapFromDictionary(IDictionary<string, object?> data, ILogger logger) => throw new NotSupportedException();
+    public override Result<object> MapFromDictionary(IDictionary<string, object?> data, ILogger logger) => throw new NotSupportedException();
 
     /// <inheritdoc/>
     public override IReadOnlyList<string> GetPropertyNames() => [nameof(InitOnlyNotificationConfiguration.Channel), nameof(InitOnlyNotificationConfiguration.Severity)];
@@ -43,7 +43,7 @@ public sealed class InitOnlyNotificationConfigurationMapper : PocoMapperBase
     public override IReadOnlyDictionary<string, object?> MapToParameters(object instance) => throw new NotSupportedException();
 
     /// <inheritdoc/>
-    public override IGenericResult SetValue(object instance, string columnName, object? value)
+    public override Result SetValue(object instance, string columnName, object? value)
     {
         switch (columnName)
         {
@@ -56,7 +56,7 @@ public sealed class InitOnlyNotificationConfigurationMapper : PocoMapperBase
                 break;
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <inheritdoc/>

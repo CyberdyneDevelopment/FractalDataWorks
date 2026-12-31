@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks>$(FdwTargetFrameworks)</TargetFrameworks>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <PackageDescription>Applications kept as configuration: each one an assembly of the platform's services, made from an app type.</PackageDescription>
@@ -27,6 +27,7 @@
     <ProjectReference Include="..\..\commands\Fdw.Commands.Data.Fluency\Fdw.Commands.Data.Fluency.csproj" />
     <ProjectReference Include="..\..\identity\authorization\Fdw.Services.Authorization.Abstractions\Fdw.Services.Authorization.Abstractions.csproj" />
     <ProjectReference Include="..\..\identity\authentication\Fdw.Services.Authentication.Abstractions\Fdw.Services.Authentication.Abstractions.csproj" />
+    <ProjectReference Include="..\..\identity\multitenancy\Fdw.Services.Multitenancy.Database\Fdw.Services.Multitenancy.Database.csproj" />
   </ItemGroup>
 
   <!-- FDW-6919: the database tables this package owns ship with it (see Fdw.Schema.Database.Build). -->

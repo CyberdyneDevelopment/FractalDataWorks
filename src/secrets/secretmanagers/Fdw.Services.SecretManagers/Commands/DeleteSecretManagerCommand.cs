@@ -15,7 +15,7 @@ namespace Fdw.Services.SecretManagers.Commands;
 /// The managementCommand can specify whether to perform a soft delete (if supported)
 /// or a permanent deletion through its parameters.
 /// </remarks>
-public sealed class DeleteSecretManagerCommand : SecretManagerCommandBase, ISecretManagerCommand<IGenericResult>
+public sealed class DeleteSecretManagerCommand : SecretManagerCommandBase, ISecretManagerCommand<Result>
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="DeleteSecretManagerCommand"/> class.
@@ -32,15 +32,15 @@ public sealed class DeleteSecretManagerCommand : SecretManagerCommandBase, ISecr
         IReadOnlyDictionary<string, object?>? parameters = null,
         IReadOnlyDictionary<string, object>? metadata = null,
         TimeSpan? timeout = null)
-        : base("DeleteSecret", container, secretKey, typeof(IGenericResult), parameters, metadata, timeout)
+        : base("DeleteSecret", container, secretKey, typeof(Result), parameters, metadata, timeout)
     {
         if (string.IsNullOrWhiteSpace(secretKey))
         {
-            DeleteSecretManagerCommandLog.RequiredValueMissing(NullLogger<DeleteSecretManagerCommand>.Instance, nameof(secretKey));
+            DeleteSecretManagerCommandLog<DeleteSecretManagerCommand>.RequiredValueMissing(NullLogger<DeleteSecretManagerCommand>.Instance, nameof(secretKey));
             throw new ArgumentException("Secret key cannot be null or empty for DeleteSecret operation.", nameof(secretKey));
         }
 
-        DeleteSecretManagerCommandLog.Constructed(NullLogger<DeleteSecretManagerCommand>.Instance, container, secretKey);
+        DeleteSecretManagerCommandLog<DeleteSecretManagerCommand>.Constructed(NullLogger<DeleteSecretManagerCommand>.Instance, container, secretKey);
     }
 
     /// <inheritdoc/>
@@ -130,13 +130,13 @@ public sealed class DeleteSecretManagerCommand : SecretManagerCommandBase, ISecr
     }
 
     /// <inheritdoc/>
-    ISecretManagerCommand<IGenericResult> ISecretManagerCommand<IGenericResult>.WithParameters(IReadOnlyDictionary<string, object?> newParameters)
+    ISecretManagerCommand<Result> ISecretManagerCommand<Result>.WithParameters(IReadOnlyDictionary<string, object?> newParameters)
     {
         return new DeleteSecretManagerCommand(Container, SecretKey!, newParameters, Metadata, Timeout);
     }
 
     /// <inheritdoc/>
-    ISecretManagerCommand<IGenericResult> ISecretManagerCommand<IGenericResult>.WithMetadata(IReadOnlyDictionary<string, object> newMetadata)
+    ISecretManagerCommand<Result> ISecretManagerCommand<Result>.WithMetadata(IReadOnlyDictionary<string, object> newMetadata)
     {
         return new DeleteSecretManagerCommand(Container, SecretKey!, Parameters, newMetadata, Timeout);
     }

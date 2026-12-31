@@ -18,7 +18,7 @@ public abstract class RegistrationMessage : MessageTemplate<MessageSeverity>, IS
     /// <param name="severity">The message severity.</param>
     /// <param name="message">The message text.</param>
     /// <param name="code">The optional error code.</param>
-    protected RegistrationMessage(int id, string name, MessageSeverity severity,
+    protected RegistrationMessage([Fdw.Collections.Attributes.TypeOptionId] int id, string name, MessageSeverity severity,
                                 string message, string? code = null)
         : base(id, name, severity, message, code, "Services", null, null) { }
 }

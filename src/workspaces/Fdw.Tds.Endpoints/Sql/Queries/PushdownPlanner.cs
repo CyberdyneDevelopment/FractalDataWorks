@@ -33,33 +33,36 @@ internal static class PushdownPlanner
     /// <param name="qualifier">The alias or name the query qualifies the table's columns by.</param>
     /// <param name="scope">The scope its values are evaluated in.</param>
     /// <returns>The plan, or the refusal.</returns>
-    public static IGenericResult<PushdownPlan> Plan(QuerySpecification query, SqlTable table, string qualifier, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<PushdownPlan> Plan(QuerySpecification query, SqlTable table, string qualifier, SqlScope scope)
     {
         var filter = Filter(query, table, qualifier, scope);
-        if (filter.IsFailure)
-            return filter.ToNewResult<PushdownPlan>();
+        if (!filter.HasSucceeded(out var filterValue))
+            return filter.PassUp<PushdownPlan>();
 
         var sorts = Ordering(query, table, scope);
-        if (sorts.IsFailure)
-            return sorts.ToNewResult<PushdownPlan>();
+        if (!sorts.HasSucceeded(out var sortsValue))
+            return sorts.PassUp<PushdownPlan>();
 
         var paging = Paging(query, table, scope);
-        if (paging.IsFailure)
-            return paging.ToNewResult<PushdownPlan>();
+        if (!paging.HasSucceeded(out var pagingValue))
+            return paging.PassUp<PushdownPlan>();
 
-        var command = Command(table, filter.Value, sorts.Value!, paging.Value, scope, query.StartLine);
-        var steps = new ProjectionSteps(Filter: false, Order: sorts.Value!.Count == 0, Page: paging.Value is null);
-        return command.IsFailure
-            ? command.ToNewResult<PushdownPlan>()
-            : GenericResult<PushdownPlan>.Success(new PushdownPlan(command.Value!, steps));
+        var command = Command(table, filterValue, sortsValue!, pagingValue, scope, query.StartLine);
+        var steps = new ProjectionSteps(Filter: false, Order: sortsValue!.Count == 0, Page: pagingValue is null);
+        return !command.HasSucceeded(out var commandValue)
+            ? command.PassUp<PushdownPlan>()
+            : Result<PushdownPlan>.Succeeded(new PushdownPlan(commandValue!, steps));
     }
 
     // An aggregated query answers one row, so its ordering runs in memory; any other ORDER BY goes to a store
     // that orders rows itself, and is refused by one that does not.
-    private static IGenericResult<IReadOnlyList<QuerySort>> Ordering(QuerySpecification query, SqlTable table, SqlScope scope)
+    [ReturnsResultCodes(20001)]
+    private static Result<IReadOnlyList<QuerySort>> Ordering(QuerySpecification query, SqlTable table, SqlScope scope)
     {
         if (query.OrderByClause is null || IsAggregated(query))
-            return GenericResult<IReadOnlyList<QuerySort>>.Success([]);
+            return Result<IReadOnlyList<QuerySort>>.Succeeded([]);
 
         if (!table.PagesInStore)
             return SqlRefusal.Refuse<IReadOnlyList<QuerySort>>(SqlServerErrors.NotSupported($"ORDER BY on {table}, whose store does not order rows", query.StartLine), scope.Context.Logger);
@@ -69,32 +72,37 @@ internal static class PushdownPlanner
 
     // The paging the store applies, or null when it is applied to the rows returned: the store cannot page,
     // or aggregates or DISTINCT must see every row first.
-    private static IGenericResult<RowPaging?> Paging(QuerySpecification query, SqlTable table, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<RowPaging?> Paging(QuerySpecification query, SqlTable table, SqlScope scope)
     {
         if (!table.PagesInStore || IsAggregated(query) || query.UniqueRowFilter == UniqueRowFilter.Distinct)
-            return GenericResult<RowPaging?>.Success(null);
+            return Result<RowPaging?>.NoValue();
 
         var paging = RowPaging.Of(query, scope);
-        if (paging.IsFailure)
-            return paging.ToNewResult<RowPaging?>();
+        if (!paging.HasSucceeded(out var pagingValue))
+            return paging.PassUp<RowPaging?>();
 
-        return paging.Value.Skip > 0 || paging.Value.Take is not null
-            ? GenericResult<RowPaging?>.Success(paging.Value)
-            : GenericResult<RowPaging?>.Success(null);
+        return pagingValue.Skip > 0 || pagingValue.Take is not null
+            ? Result<RowPaging?>.Succeeded(pagingValue)
+            : Result<RowPaging?>.NoValue();
     }
 
     private static bool IsAggregated(QuerySpecification query) => query.SelectElements.SelectMany(FragmentSearch.Aggregates).Any();
 
-    private static IGenericResult<QueryFilterNode?> Filter(QuerySpecification query, SqlTable table, string qualifier, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<QueryFilterNode?> Filter(QuerySpecification query, SqlTable table, string qualifier, SqlScope scope)
     {
         if (query.WhereClause?.SearchCondition is not { } condition)
-            return GenericResult<QueryFilterNode?>.Success(null);
+            return Result<QueryFilterNode?>.NoValue();
 
         var translated = PushdownFilter.Translate(condition, table, qualifier, scope);
-        return translated.IsFailure ? translated.ToNewResult<QueryFilterNode?>() : GenericResult<QueryFilterNode?>.Success(translated.Value);
+        return !translated.HasSucceeded(out var translatedValue) ? translated.PassUp<QueryFilterNode?>() : translatedValue is null ? Result<QueryFilterNode?>.NoValue() : Result<QueryFilterNode?>.Succeeded(translatedValue);
     }
 
-    private static IGenericResult<IReadOnlyList<QuerySort>> Sorts(QuerySpecification query, SqlTable table, SqlScope scope)
+    [ReturnsResultCodes(20001)]
+    private static Result<IReadOnlyList<QuerySort>> Sorts(QuerySpecification query, SqlTable table, SqlScope scope)
     {
         var sorts = new List<QuerySort>();
         foreach (var element in query.OrderByClause.OrderByElements)
@@ -110,7 +118,7 @@ internal static class PushdownPlanner
             sorts.Add(new QuerySort { Field = column, Direction = element.SortOrder == SortOrder.Descending ? "Descending" : "Ascending" });
         }
 
-        return GenericResult<IReadOnlyList<QuerySort>>.Success(sorts);
+        return Result<IReadOnlyList<QuerySort>>.Succeeded(sorts);
     }
 
     // A sort key the store can apply: a column of the table, named, by alias or by its position in the select list.
@@ -146,28 +154,30 @@ internal static class PushdownPlanner
             .Select(e => e.Expression is ColumnReferenceExpression { MultiPartIdentifier: { } parts } ? parts.Identifiers.Last().Value : null)
             .FirstOrDefault();
 
-    private static IGenericResult<QueryCommand<Dictionary<string, object?>>> Command(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<QueryCommand<Dictionary<string, object?>>> Command(
         SqlTable table, QueryFilterNode? filter, IReadOnlyList<QuerySort> sorts, RowPaging? paging, SqlScope scope, int line)
     {
         var fields = table.Columns.Select(c => new QueryableField(c.Name, c.Name, c.ClrType, !c.IsQueryable, c.IsFilterable));
         var translator = QueryTranslator.Create(fields, $"table {table}", new SqlQueryRefusals(scope, line));
-        if (translator.IsFailure)
-            return translator.ToNewResult<QueryCommand<Dictionary<string, object?>>>();
+        if (!translator.HasSucceeded(out var translatorValue))
+            return translator.PassUp<QueryCommand<Dictionary<string, object?>>>();
 
         // Why here: the whole WHERE of a data set's table is sent to the store, so this is the one filter the caller asked for,
         // and the same refusal the HTTP routes give a filter on a field the data set has not made filterable (FDW-1075).
-        var filterable = translator.Value!.RequireFilterable(filter);
-        if (filterable.IsFailure)
-            return filterable.ToNewResult<QueryCommand<Dictionary<string, object?>>>();
+        var filterable = translatorValue!.RequireFilterable(filter);
+        if (!filterable.IsSuccess)
+            return filterable.PassUp<QueryCommand<Dictionary<string, object?>>>();
 
-        var domain = translator.Value!.ToDomainQuery(new ResourceQueryRequest { Filter = filter, Sort = sorts.ToList() }, 0);
-        if (domain.IsFailure)
-            return domain.ToNewResult<QueryCommand<Dictionary<string, object?>>>();
+        var domain = translatorValue!.ToDomainQuery(new ResourceQueryRequest { Filter = filter, Sort = sorts.ToList() }, 0);
+        if (!domain.HasSucceeded(out var domainValue))
+            return domain.PassUp<QueryCommand<Dictionary<string, object?>>>();
 
-        return GenericResult<QueryCommand<Dictionary<string, object?>>>.Success(new QueryCommand<Dictionary<string, object?>>
+        return Result<QueryCommand<Dictionary<string, object?>>>.Succeeded(new QueryCommand<Dictionary<string, object?>>
         {
-            Filter = domain.Value!.Filter,
-            Ordering = domain.Value.Ordering,
+            Filter = domainValue!.Filter,
+            Ordering = domainValue.Ordering,
             Paging = paging is { } page ? new PagingExpression { Skip = (int)Math.Min(page.Skip, int.MaxValue), Take = Take(page) } : null,
         });
     }

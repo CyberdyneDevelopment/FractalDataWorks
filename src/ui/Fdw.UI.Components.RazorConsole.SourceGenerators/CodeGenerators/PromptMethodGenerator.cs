@@ -13,8 +13,9 @@ internal sealed class PromptMethodGenerator
     {
         var builder = new StringBuilder();
 
-        builder.AppendLine("    public override async Task<object?> Prompt(IAnsiConsole console)");
+        builder.AppendLine("    public override async Task<object?> Prompt(IAnsiConsole console, System.Threading.CancellationToken cancellationToken = default)");
         builder.AppendLine("    {");
+        builder.AppendLine("        cancellationToken.ThrowIfCancellationRequested();");
         builder.AppendLine("        Console = console;");
         builder.AppendLine("        await OnInitializedAsync();");
         builder.AppendLine();

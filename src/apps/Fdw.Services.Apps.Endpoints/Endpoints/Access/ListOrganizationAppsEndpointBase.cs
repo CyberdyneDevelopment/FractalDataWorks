@@ -45,12 +45,12 @@ public abstract class ListOrganizationAppsEndpointBase : Endpoint<OrganizationAp
     public override async Task HandleAsync(OrganizationAppsRequest req, CancellationToken ct)
     {
         var listed = await _access.ForOrganization(req.OrganizationId, ct).ConfigureAwait(false);
-        if (listed.IsFailure)
+        if (!listed.HasSucceeded(out var listedValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(listed, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync([.. listed.Value!.Select(AppStateResponse.From)], ct).ConfigureAwait(false);
+        await Send.OkAsync([.. listedValue!.Select(AppStateResponse.From)], ct).ConfigureAwait(false);
     }
 }

@@ -74,11 +74,15 @@ public sealed class ScriptConfigurationProvider
 
     /// <inheritdoc />
     /// <remarks>A member saved with no text removes the one it had; nothing invents one.</remarks>
-    public Task<IGenericResult> Written(ISqlScriptImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Written(ISqlScriptImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => _writer.Describe(OwnType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken);
 
     /// <inheritdoc />
     /// <remarks>A member's descriptions name it, so they go with it, in every language, before it is retired.</remarks>
-    public Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => _writer.DeleteAbout(OwnType, memberId, unit, cancellationToken);
 }

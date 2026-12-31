@@ -1,6 +1,7 @@
 using System;
 using Fdw.Orchestration.Abstractions;
 using Fdw.Orchestration.Abstractions.TypeCollections.ExecutionStatusOptions;
+using Fdw.Results;
 
 namespace Fdw.Orchestration.Execution;
 
@@ -171,6 +172,25 @@ public class OrchestrationStepResult : IOrchestrationStepResult
             RetryAttempts = retryAttempts
         };
     }
+
+    /// <summary>
+    /// Creates a failed step result from the failure or the cancel that ended the step.
+    /// </summary>
+    /// <param name="stepId">The step ID.</param>
+    /// <param name="stepName">The step name.</param>
+    /// <param name="startTime">The start time.</param>
+    /// <param name="refusal">The failure or the cancel.</param>
+    /// <param name="exception">The exception that caused the failure.</param>
+    /// <param name="retryAttempts">Number of retry attempts made.</param>
+    /// <returns>A failed step result.</returns>
+    public static OrchestrationStepResult Failure(
+        string stepId,
+        string stepName,
+        DateTimeOffset startTime,
+        Result refusal,
+        Exception? exception = null,
+        int retryAttempts = 0) =>
+        Failure(stepId, stepName, startTime, string.Concat(refusal.CurrentMessage), exception, retryAttempts);
 
     /// <summary>
     /// Creates a skipped step result.

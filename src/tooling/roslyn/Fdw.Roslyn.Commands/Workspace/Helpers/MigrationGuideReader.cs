@@ -57,13 +57,13 @@ public static class MigrationGuideReader
 
             // A blank line or any new heading ends this section's table; later sections re-open it.
             if (trimmed.Length == 0) continue;
-            if (trimmed.StartsWith('#'))
+            if (trimmed is ['#', ..])
             {
                 inTable = false;
                 continue;
             }
 
-            if (!trimmed.StartsWith('|')) { inTable = false; continue; }
+            if (trimmed is not ['|', ..]) { inTable = false; continue; }
             if (string.Equals(trimmed, AssemblyMovesColumns, StringComparison.Ordinal)) continue;
             if (trimmed.Replace("|", string.Empty, StringComparison.Ordinal).Trim().Trim('-').Length == 0) continue;
 

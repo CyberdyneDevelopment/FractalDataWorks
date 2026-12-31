@@ -36,20 +36,23 @@ internal sealed class IdentityReach
     }
 
     /// <summary>Makes the reach of the current caller.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="services">The request's services.</param>
     /// <param name="logger">The logger the endpoint reports through.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The reach; the failure of the read of the reach; or a coded refusal when the caller reaches no tenant's identities.</returns>
-    internal static async Task<IGenericResult<IdentityReach>> Of(IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<IdentityReach>> Of<TOwner>(IServiceProvider services, ILogger<TOwner> logger, CancellationToken cancellationToken = default)
     {
         var reach = await services.GetRequiredService<IExecutionTenantScopes>()
             .ToReachRows(services.GetRequiredService<IAuthenticationContextAccessor>().Current, cancellationToken).ConfigureAwait(false);
-        if (reach.IsFailure)
-            return reach.ToNewResult<IdentityReach>();
+        if (!reach.HasSucceeded(out var reachValue))
+            return reach.PassUp<IdentityReach>();
 
-        return reach.Value!.ReachesNothing
-            ? GenericResult<IdentityReach>.Failure(IdentityEndpointLog.CallerReachesNoIdentity(logger))
-            : GenericResult<IdentityReach>.Success(new IdentityReach(reach.Value, services.GetRequiredService<IIdentityServiceConfigurationProvider>()));
+        return reachValue!.ReachesNothing
+            ? Failure.From(IdentityEndpointLog<TOwner>.CallerReachesNoIdentity(logger))
+            : Result<IdentityReach>.Succeeded(new IdentityReach(reachValue, services.GetRequiredService<IIdentityServiceConfigurationProvider>()));
     }
 
     /// <summary>Gets the caller's own conditions held to the tenants the caller reaches: AND-ed, so the reach can only narrow.</summary>
@@ -76,18 +79,20 @@ internal sealed class IdentityReach
     /// <param name="name">The identity's name.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The identity's domain row, or nothing when no identity of that name is in reach (whether it is held by a tenant outside it or by none); a failure when the read failed.</returns>
-    internal async Task<IGenericResult<DomainConfiguration?>> Find(string name, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal async Task<Result<DomainConfiguration?>> Find(string name, CancellationToken cancellationToken = default)
     {
         var asked = new FilterCondition { PropertyName = nameof(DomainConfiguration.Name), Operator = FilterOperators.ByName("Equal"), Value = name };
         var page = await _identities.Get(Reached(new DomainQuery(new FilterExpression { Root = asked }, null, 0, 1, false, null)), cancellationToken).ConfigureAwait(false);
-        if (page.IsFailure || page.Value is not { } read)
-            return page.ToNewResult<DomainConfiguration?>();
+        if (!page.HasSucceeded(out var read) || read is null)
+            return page.PassUp<DomainConfiguration?>();
 
         await foreach (var row in read.Items.WithCancellation(cancellationToken).ConfigureAwait(false))
-            return GenericResult<DomainConfiguration?>.Success(row);
+            return Result<DomainConfiguration?>.Succeeded(row);
 
-        return read.Outcome.IsFailure
-            ? read.Outcome.ToNewResult<DomainConfiguration?>()
-            : GenericResult<DomainConfiguration?>.Success(null);
+        return read.Outcome.IsSuccess
+            ? Result<DomainConfiguration?>.NoValue()
+            : read.Outcome.PassUp<DomainConfiguration?>();
     }
 }

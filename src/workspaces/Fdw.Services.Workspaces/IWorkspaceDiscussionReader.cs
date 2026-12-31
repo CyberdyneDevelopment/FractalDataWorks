@@ -14,6 +14,8 @@ namespace Fdw.Services.Workspaces;
 /// across the workspaces the promotion record names. Every note is read as the caller, so the row-level policy applies, and every source workspace is
 /// asked <see cref="IWorkspaceAccessPolicy.MayView"/> first: one the caller may not view leaves its notes out and is not said to exist.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IWorkspaceDiscussionReader
 {
     /// <summary>Reads the notes about one subject raised in a workspace and in the workspaces the subject was promoted out of that the caller may view, newest first.</summary>
@@ -22,6 +24,6 @@ public interface IWorkspaceDiscussionReader
     /// <param name="subjectId">The subject's Id.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The notes, none when there are none; the failure reading them or deciding who may view a source, passed up as it was.</returns>
-    Task<IGenericResult<IReadOnlyList<WorkspaceNoteAbout>>> About(
+    Task<Result<IReadOnlyList<WorkspaceNoteAbout>>> About(
         IWorkspaceImplementationConfiguration workspace, string subjectKind, Guid subjectId, CancellationToken cancellationToken = default);
 }

@@ -31,7 +31,7 @@ namespace Fdw.Services.Pipelines.Tests;
 /// The run history routes (FDW-10431): each reads through the gateway of the host's own services, which reaches a declared operational store as the caller, and
 /// asks for the runs of the caller's tenant only.
 /// </summary>
-[Collection(nameof(PipelineOperationalConnectionCollection))]
+[Collection("PipelineTypes.Registration")]
 public sealed class PipelineHistoryGatewayTests
 {
     private const string Pipeline = "zzNightly";
@@ -87,7 +87,7 @@ public sealed class PipelineHistoryGatewayTests
         gateways.Setup(p => p.ByName(DataGatewayNames.HostServices)).Returns(Store());
         var scopes = new Mock<IExecutionTenantScopes>();
         scopes.Setup(s => s.ToReachRows(It.IsAny<IAuthenticationContext?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ExecutionTenantScope>.Success(ExecutionTenantScope.Only(Tenant)));
+            .ReturnsAsync(Result<ExecutionTenantScope>.Succeeded(ExecutionTenantScope.Only(Tenant)));
 
         using var body = new MemoryStream();
         var endpoint = Factory.Create<TEndpoint>(
@@ -114,12 +114,12 @@ public sealed class PipelineHistoryGatewayTests
         gateway
             .Setup(g => g.Execute<IEnumerable<PipelineExecutionDbRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback<IDataCommand, DataStoreTarget, CancellationToken>((command, target, _) => Asked(target, ((QueryCommand<PipelineExecutionDbRecord>)command).Filter))
-            .ReturnsAsync(GenericResult<IEnumerable<PipelineExecutionDbRecord>>.Success(
+            .ReturnsAsync(Result<IEnumerable<PipelineExecutionDbRecord>>.Succeeded(
                 [new PipelineExecutionDbRecord { Id = Run, TenantId = Tenant, PipelineName = Pipeline, Status = "Succeeded" }]));
         gateway
             .Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback<IDataCommand, DataStoreTarget, CancellationToken>((command, target, _) => Asked(target, ((QueryCommand<Dictionary<string, object?>>)command).Filter))
-            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success([new Dictionary<string, object?>(StringComparer.Ordinal) { ["Total"] = 1 }]));
+            .ReturnsAsync(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded([new Dictionary<string, object?>(StringComparer.Ordinal) { ["Total"] = 1 }]));
         return gateway.Object;
     }
 
@@ -141,13 +141,13 @@ public sealed class PipelineHistoryGatewayTests
         var settings = new Mock<IEffectiveSettingsProvider>();
         settings
             .Setup(s => s.Read<int>(It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(100)));
+            .ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(100)));
         return settings.Object;
     }
 
-    private sealed class Listed(IDataGatewayProvider gateways) : ListPipelineHistoryEndpointBase(NullLogger.Instance, gateways);
+    private sealed class Listed(IDataGatewayProvider gateways) : ListPipelineHistoryEndpointBase(NullLogger<ListPipelineHistoryEndpointBase>.Instance, gateways);
 
-    private sealed class OfAPipeline(IDataGatewayProvider gateways) : GetPipelineHistoryEndpointBase(NullLogger.Instance, gateways);
+    private sealed class OfAPipeline(IDataGatewayProvider gateways) : GetPipelineHistoryEndpointBase(NullLogger<GetPipelineHistoryEndpointBase>.Instance, gateways);
 
-    private sealed class One(IDataGatewayProvider gateways) : GetPipelineExecutionEndpointBase(NullLogger.Instance, gateways);
+    private sealed class One(IDataGatewayProvider gateways) : GetPipelineExecutionEndpointBase(NullLogger<GetPipelineExecutionEndpointBase>.Instance, gateways);
 }

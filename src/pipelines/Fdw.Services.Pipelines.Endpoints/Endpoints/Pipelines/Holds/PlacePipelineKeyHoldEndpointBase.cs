@@ -28,7 +28,7 @@ public abstract class PlacePipelineKeyHoldEndpointBase : Endpoint<PlacePipelineK
     /// <param name="logger">The logger.</param>
     /// <param name="holds">Places the hold.</param>
     /// <param name="authentication">Says who the caller is.</param>
-    protected PlacePipelineKeyHoldEndpointBase(ILogger logger, IPipelineKeyHolds holds, IAuthenticationContextAccessor authentication)
+    protected PlacePipelineKeyHoldEndpointBase(ILogger<PlacePipelineKeyHoldEndpointBase> logger, IPipelineKeyHolds holds, IAuthenticationContextAccessor authentication)
     {
         EndpointLogger = logger;
         _holds = holds;
@@ -36,7 +36,7 @@ public abstract class PlacePipelineKeyHoldEndpointBase : Endpoint<PlacePipelineK
     }
 
     /// <summary>Gets the logger.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<PlacePipelineKeyHoldEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc />
     public override void Configure()
@@ -60,18 +60,18 @@ public abstract class PlacePipelineKeyHoldEndpointBase : Endpoint<PlacePipelineK
     {
         if (RunPerson.Of(_authentication.Current) is not { } person)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(PipelineRunClaimLog.HoldCallerIsNoPerson(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(PipelineRunClaimLog<PlacePipelineKeyHoldEndpointBase>.HoldCallerIsNoPerson(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         if (RunTenant.Of(_authentication.Current) is not { } tenant)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(PipelineRunClaimLog.HoldCallerHasNoTenant(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(PipelineRunClaimLog<PlacePipelineKeyHoldEndpointBase>.HoldCallerHasNoTenant(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var placed = await _holds.Place(tenant, req.Key, person, req.Reason, ct).ConfigureAwait(false);
-        if (placed.IsFailure || placed.Value is not { } hold)
+        if (!placed.HasSucceeded(out var placedValue) || placedValue is not { } hold)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(placed, HttpContext)).ConfigureAwait(false);
             return;

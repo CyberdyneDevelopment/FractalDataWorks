@@ -10,40 +10,13 @@ namespace Fdw.Collections.SourceGenerators.Shared;
 internal static class TypeCollectionGeneratorDiagnostics
 {
     public static readonly DiagnosticDescriptor IdHashCollision = new(
-        id: "TC001",
+        id: "TC017",
         title: "Id Hash Collision",
         messageFormat: "Collection '{0}' has types with same generated Id ({1}): {2}",
         category: "TypeCollection",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: "Multiple TypeOptions have the same auto-generated Id hash. Consider using explicit Ids.");
-
-    public static readonly DiagnosticDescriptor InterfaceNotImplemented = new(
-        id: "TC002",
-        title: "Interface Not Implemented",
-        messageFormat: "Type '{0}' must implement '{1}' to be a TypeOption of '{2}'",
-        category: "TypeCollection",
-        defaultSeverity: DiagnosticSeverity.Error,
-        isEnabledByDefault: true,
-        description: "TypeOption must implement the interface specified in the TypeCollection attribute.");
-
-    public static readonly DiagnosticDescriptor NoTypeOptionsFound = new(
-        id: "TC003",
-        title: "No TypeOptions Found",
-        messageFormat: "TypeCollection '{0}' has no TypeOptions",
-        category: "TypeCollection",
-        defaultSeverity: DiagnosticSeverity.Warning,
-        isEnabledByDefault: true,
-        description: "The TypeCollection has no discovered TypeOptions. Ensure TypeOptions reference this collection.");
-
-    public static readonly DiagnosticDescriptor CollectionNotFound = new(
-        id: "TC004",
-        title: "Collection Not Found",
-        messageFormat: "TypeOption '{0}' references collection '{1}' which was not found",
-        category: "TypeCollection",
-        defaultSeverity: DiagnosticSeverity.Error,
-        isEnabledByDefault: true,
-        description: "The TypeOption references a TypeCollection that doesn't exist or isn't accessible.");
 
     public static readonly DiagnosticDescriptor NoLookupProperties = new(
         id: "TC005",
@@ -173,6 +146,15 @@ internal static class TypeCollectionGeneratorDiagnostics
         isEnabledByDefault: true,
         description: "The ServiceType collection generators use an Implementation's name, unchanged, as the name of the static accessor they emit for it (FDW-9813). A name such as 'orchestration-node' cannot be a member name, so the generator emits nothing for the Implementation and reports this instead of leaving the C# compiler to report errors inside generated code the author cannot open.");
 
+    public static readonly DiagnosticDescriptor CollectionTypeUnresolved = new(
+        id: "TC018",
+        title: "Collection Type Cannot Be Found",
+        messageFormat: "Collection '{0}': the type '{1}' it declares cannot be found, so the members its sentinel must implement are unknown",
+        category: "TypeCollection",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "A collection generator reads the abstract members of the collection's base and interface types (FDW-3499). A type that does not exist, or an unbound generic that the collection's own base class does not close, cannot be read.");
+
     public static readonly DiagnosticDescriptor DeclaredIdUnreadable = new(
         id: "TC013",
         title: "TypeOption Id Cannot Be Read",
@@ -181,6 +163,15 @@ internal static class TypeCollectionGeneratorDiagnostics
         defaultSeverity: DiagnosticSeverity.Info,
         isEnabledByDefault: true,
         description: "TC008 refuses two options of one collection that declare the same Id (FDW-4045). It reads the Id by following the option's constructor chain to the parameter marked [TypeOptionId], passing constants through. An Id computed at run time, or passed through a base compiled into another assembly that marks no parameter, cannot be read; such a duplicate still throws when the collection freezes at first use.");
+
+    public static readonly DiagnosticDescriptor DeclaredIdAttributeMissing = new(
+        id: "TC015",
+        title: "DeclaredTypeOptionIdAttribute Is Missing",
+        messageFormat: "Assembly '{0}' declares {1} type options, but the Fdw.Collections it references has no DeclaredTypeOptionIdAttribute, so neither their names nor their Ids are published. Reference an Fdw.Collections that has it.",
+        category: "TypeCollection",
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "DeclaredTypeOptionIdsGenerator publishes every type option of an assembly as an assembly attribute (FDW-5893), so a reader that has only metadata can find an option's Id by collection and name. The attribute lives in Fdw.Collections; a project that has the generator and an older Fdw.Collections cannot write it, and the generator writes nothing rather than a file that does not compile. Release builds treat this warning as an error.");
 
     // NotFound sentinel diagnostics
     public static readonly DiagnosticDescriptor UnknownConstructorParameterType = new(

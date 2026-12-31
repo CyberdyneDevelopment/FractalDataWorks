@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.MessageLogging;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Etl.Execution;
 using Fdw.Services.Etl.Execution.Claims;
@@ -50,17 +51,17 @@ public abstract class ListPipelineRunQueueEndpointBase : EndpointWithoutRequest<
 
     /// <summary>Initializes a new instance of the <see cref="ListPipelineRunQueueEndpointBase"/> class.</summary>
     protected ListPipelineRunQueueEndpointBase(
-        ILogger logger, PipelineRunScheduler scheduler, RunningFlows running, IPipelineKeyHolds holds, IUserConfigurationProvider users, IAuthorizationService authorization)
+        ILogger<ListPipelineRunQueueEndpointBase> logger, PipelineRunScheduler scheduler, RunningFlows running, IPipelineKeyHolds holds, IUserConfigurationProvider users, IAuthorizationService authorization)
     {
         EndpointLogger = logger;
         _scheduler = scheduler;
         _running = running;
         _holds = holds;
-        _people = new PersonNames(users, authorization, logger);
+        _people = new PersonNames(users, authorization, logger.ForOwner<PersonNames>());
     }
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<ListPipelineRunQueueEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -82,14 +83,14 @@ public abstract class ListPipelineRunQueueEndpointBase : EndpointWithoutRequest<
         if (!reachesAll && caller is null)
         {
             OnNoTenant();
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(PipelinesAnswerLog.ListPipelineRunQueueTheRunQueueIsListed(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(PipelinesAnswerLog<ListPipelineRunQueueEndpointBase>.ListPipelineRunQueueTheRunQueueIsListed(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         // Whether run events reach the hub on this tier is always stated (FDW-5242): a page picks the hub or this list from it, so a setting that cannot be read
         // refuses the request; it is never taken as off.
         var relay = await Resolve<IEffectiveSettingsProvider>().Read<bool>(SettingDefinitions.PipelineEventRelayEnabled, null, null, ct).ConfigureAwait(false);
-        if (relay.IsFailure || relay.Value is not { } relayStated)
+        if (!relay.HasSucceeded(out var relayValue) || relayValue is not { } relayStated)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(relay, HttpContext)).ConfigureAwait(false);
             return;
@@ -97,13 +98,12 @@ public abstract class ListPipelineRunQueueEndpointBase : EndpointWithoutRequest<
 
         if (!relayStated.TryGetValue(out var relayEnabled))
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(
-                PipelinesAnswerLog.ListPipelineRunQueueRelaySettingNotRead(EndpointLogger, SettingDefinitions.PipelineEventRelayEnabled)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(PipelinesAnswerLog<ListPipelineRunQueueEndpointBase>.ListPipelineRunQueueRelaySettingNotRead(EndpointLogger, SettingDefinitions.PipelineEventRelayEnabled)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var refresh = await RefreshSecondsFor(caller, ct).ConfigureAwait(false);
-        if (refresh.IsFailure || refresh.Value is not { } refreshStated)
+        if (!refresh.HasSucceeded(out var refreshValue) || refreshValue is not { } refreshStated)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(refresh, HttpContext)).ConfigureAwait(false);
             return;
@@ -114,7 +114,7 @@ public abstract class ListPipelineRunQueueEndpointBase : EndpointWithoutRequest<
         PipelineRunQueueEntry[] running = [.. snapshot.Running.Where(entry => Reaches(entry, reachesAll, caller))];
         PipelineRunQueueEntry[] waiting = [.. snapshot.Waiting.Where(entry => Reaches(entry, reachesAll, caller))];
         var holds = await HeldOn([.. running, .. waiting], ct).ConfigureAwait(false);
-        if (holds.IsFailure || holds.Value is not { } held)
+        if (!holds.HasSucceeded(out var holdsValue) || holdsValue is not { } held)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(holds, HttpContext)).ConfigureAwait(false);
             return;
@@ -142,10 +142,12 @@ public abstract class ListPipelineRunQueueEndpointBase : EndpointWithoutRequest<
 
     // The interval the setting gives the caller's scope; none is assumed, so a setting that is not set or not positive answers null and the page does not read again by itself.
     // A setting that cannot be read answers the read's own failure (FDW-8119); it is not "no interval".
-    private async Task<IGenericResult<StatedSetting<int>>> RefreshSecondsFor(Guid? tenantId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<StatedSetting<int>>> RefreshSecondsFor(Guid? tenantId, CancellationToken cancellationToken)
     {
         var read = await Resolve<IEffectiveSettingsProvider>().Read<int>(SettingDefinitions.LiveViewRefreshSeconds, tenantId, null, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } stated)
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } stated)
         {
             return read;
         }
@@ -156,35 +158,37 @@ public abstract class ListPipelineRunQueueEndpointBase : EndpointWithoutRequest<
         }
 
         OnRefreshNotSet(tenantId, SettingDefinitions.LiveViewRefreshSeconds);
-        return GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Nothing);
+        return Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Nothing);
     }
 
     private static bool Reaches(PipelineRunQueueEntry entry, bool reachesAll, Guid? caller) => reachesAll || entry.Run.TenantId == caller;
 
     // One read of the holds for every listed run's key, none when no listed run has one, and then one read of the persons who placed those that stand. A caller who has gone away is a cancel, never a failed read.
-    private async Task<IGenericResult<IReadOnlyDictionary<PipelineTenantKey, PipelineKeyHoldResponse>>> HeldOn(IReadOnlyList<PipelineRunQueueEntry> listed, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyDictionary<PipelineTenantKey, PipelineKeyHoldResponse>>> HeldOn(IReadOnlyList<PipelineRunQueueEntry> listed, CancellationToken cancellationToken)
     {
         PipelineTenantKey[] keys = [.. listed.Select(KeyOf).OfType<PipelineTenantKey>().Distinct()];
         if (keys.Length == 0)
         {
-            return GenericResult<IReadOnlyDictionary<PipelineTenantKey, PipelineKeyHoldResponse>>.Success(new Dictionary<PipelineTenantKey, PipelineKeyHoldResponse>());
+            return Result<IReadOnlyDictionary<PipelineTenantKey, PipelineKeyHoldResponse>>.Succeeded(new Dictionary<PipelineTenantKey, PipelineKeyHoldResponse>());
         }
 
         var standing = await _holds.Standing(keys, cancellationToken).ConfigureAwait(false);
-        if (standing.IsFailure || standing.Value is not { } held)
+        if (standing.IsCancelled) return standing.PassUp<IReadOnlyDictionary<PipelineTenantKey, PipelineKeyHoldResponse>>();
+        if (!standing.HasSucceeded(out var standingValue) || standingValue is not { } held)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return GenericResult<IReadOnlyDictionary<PipelineTenantKey, PipelineKeyHoldResponse>>.Failure(
-                [PipelinesAnswerLog.ListPipelineRunQueueHoldsNotRead(EndpointLogger), .. standing.Messages]);
+            return Failure.From([PipelinesAnswerLog<ListPipelineRunQueueEndpointBase>.ListPipelineRunQueueHoldsNotRead(EndpointLogger), .. standing.PassUp().Messages]);
         }
 
         var people = await _people.Read([.. held.Values.Select(hold => hold.HeldBy)], User, cancellationToken).ConfigureAwait(false);
-        if (people.IsFailure || people.Value is not { } names)
+        if (!people.HasSucceeded(out var peopleValue) || peopleValue is not { } names)
         {
-            return people.ToNewResult<IReadOnlyDictionary<PipelineTenantKey, PipelineKeyHoldResponse>>();
+            return people.PassUp<IReadOnlyDictionary<PipelineTenantKey, PipelineKeyHoldResponse>>();
         }
 
-        return GenericResult<IReadOnlyDictionary<PipelineTenantKey, PipelineKeyHoldResponse>>.Success(held.ToDictionary(pair => pair.Key, pair => names.Answer(pair.Value)));
+        return Result<IReadOnlyDictionary<PipelineTenantKey, PipelineKeyHoldResponse>>.Succeeded(held.ToDictionary(pair => pair.Key, pair => names.Answer(pair.Value)));
     }
 
     // A hold is a tenant's, so a run of no tenant has no key to look one up by.

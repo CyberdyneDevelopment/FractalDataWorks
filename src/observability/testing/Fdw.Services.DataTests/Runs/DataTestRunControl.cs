@@ -37,18 +37,21 @@ public sealed class DataTestRunControl : IExecutionRunHolder
     public bool Holds(Guid executionId) => _runs.ContainsKey(executionId);
 
     /// <inheritdoc/>
-    public IGenericResult Cancel(Guid executionId)
+    [ReturnsResultCodes(22210)]
+    public Result Cancel(Guid executionId)
     {
         if (!_runs.TryGetValue(executionId, out var run) || !run.Cancel())
-            return GenericResult.Failure(DataTestRunsLog.RunNotHeld(_logger, executionId, "stop"));
+            return Failure.From(DataTestRunsLog<DataTestRunControl>.RunNotHeld(_logger, executionId, "stop"));
 
-        DataTestRunsLog.CancelRequested(_logger, executionId);
-        return GenericResult.Success();
+        DataTestRunsLog<DataTestRunControl>.CancelRequested(_logger, executionId);
+        return Result.Succeeded();
     }
 
     /// <inheritdoc/>
-    public IGenericResult Pause(Guid executionId) => GenericResult.Failure(DataTestRunsLog.RunCannotPause(_logger, executionId, "pause"));
+    [ReturnsResultCodes(22211)]
+    public Result Pause(Guid executionId) => Failure.From(DataTestRunsLog<DataTestRunControl>.RunCannotPause(_logger, executionId, "pause"));
 
     /// <inheritdoc/>
-    public IGenericResult Resume(Guid executionId) => GenericResult.Failure(DataTestRunsLog.RunCannotPause(_logger, executionId, "resume"));
+    [ReturnsResultCodes(22211)]
+    public Result Resume(Guid executionId) => Failure.From(DataTestRunsLog<DataTestRunControl>.RunCannotPause(_logger, executionId, "resume"));
 }

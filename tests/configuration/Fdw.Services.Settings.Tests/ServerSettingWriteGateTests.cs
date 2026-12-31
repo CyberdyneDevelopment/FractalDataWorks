@@ -218,7 +218,7 @@ public sealed class ServerSettingWriteGateTests
     [Trait("Category", "Settings.FDW8428")]
     public void ARefusedValueOfTheManualTriggerSettingIsAnsweredWithTheValidationCodeAndTheChoices()
     {
-        var result = ConfigurationValidatorRunner.Validate(Row(SettingDefinitions.ManualTriggerRecordsTenantOf, "Tenant", "String"), NullLogger.Instance);
+        var result = ConfigurationValidatorRunner.Validate(Row(SettingDefinitions.ManualTriggerRecordsTenantOf, "Tenant", "String"), NullLogger<ServerSettingWriteGateTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
         result.Messages[^1].Code.ShouldBe("VALIDATION-20003");

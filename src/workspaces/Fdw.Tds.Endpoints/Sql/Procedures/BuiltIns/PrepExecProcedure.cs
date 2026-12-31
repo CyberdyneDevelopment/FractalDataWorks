@@ -22,19 +22,21 @@ public sealed class PrepExecProcedure : SqlProcedureBase
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<SqlProcedureResult>> Execute(SqlProcedureCall call, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<SqlProcedureResult>> Execute(SqlProcedureCall call, CancellationToken cancellationToken = default)
     {
         var prepared = Prepared.Keep(call);
-        if (prepared.IsFailure)
-            return prepared.ToNewResult<SqlProcedureResult>();
+        if (!prepared.HasSucceeded(out var preparedValue))
+            return prepared.PassUp<SqlProcedureResult>();
 
-        var (handle, statement) = prepared.Value;
+        var (handle, statement) = preparedValue;
         var ran = await ParameterizedBatch.Run(call, statement.ParameterDeclarations, statement.Text, firstValue: 3, cancellationToken).ConfigureAwait(false);
-        if (ran.IsFailure)
+        if (!ran.HasSucceeded(out var ranValue))
             return ran;
 
         var outputs = new List<SqlProcedureOutput> { ProcedureArguments.HandleOutput(call, handle) };
-        outputs.AddRange(ran.Value!.Outputs);
-        return GenericResult<SqlProcedureResult>.Success(new SqlProcedureResult(outputs));
+        outputs.AddRange(ranValue!.Outputs);
+        return Result<SqlProcedureResult>.Succeeded(new SqlProcedureResult(outputs));
     }
 }

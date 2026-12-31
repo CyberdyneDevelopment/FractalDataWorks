@@ -27,17 +27,19 @@ internal static class HclLclChecks
     /// <param name="where">What does not report it, as the refusal says it.</param>
     /// <param name="logger">The logger the refusal writes its line to.</param>
     /// <returns>The refusal.</returns>
-    public static IGenericResult FactNotReported(string evaluation, string fact, string where, ILogger logger)
-        => GenericResult.Failure(OperationsResultCodes.ByName("EvaluationFactNotReported"), logger, ResultDetails.Create("Evaluation", evaluation).With("Fact", fact).With("Where", where));
+    [ReturnsResultCodes(20022)]
+    public static Result FactNotReported(string evaluation, string fact, string where, ILogger logger)
+        => Failure.From(OperationsResultCodes.ByName("EvaluationFactNotReported"), logger, ResultDetails.Create("Evaluation", evaluation).With("Fact", fact).With("Where", where));
 
     /// <summary>The limit source an evaluation states.</summary>
     /// <param name="configuration">The evaluation's configuration.</param>
     /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>The source; <c>EvaluationConfigurationInvalid</c> when it is not an option of <see cref="ControlLimitSources"/>.</returns>
-    public static IGenericResult<IControlLimitSource> Source(HclLclEvaluationConfiguration configuration, ILogger logger)
+    [ReturnsResultCodes(20020)]
+    public static Result<IControlLimitSource> Source(HclLclEvaluationConfiguration configuration, ILogger logger)
         => ControlLimitSources.All().FirstOrDefault(source => string.Equals(source.Name, configuration.LimitSource, StringComparison.Ordinal)) is { } source
-            ? GenericResult<IControlLimitSource>.Success(source)
-            : GenericResult<IControlLimitSource>.Failure(
+            ? Result<IControlLimitSource>.Succeeded(source)
+            : Failure.From(
                 OperationsResultCodes.ByName("EvaluationConfigurationInvalid"),
                 logger,
                 ResultDetails.Create("Evaluation", configuration.Name).With("EvaluationType", "HclLcl").With("Member", nameof(HclLclEvaluationConfiguration.LimitSource))
@@ -49,28 +51,30 @@ internal static class HclLclChecks
     /// <param name="keptSamples">How many samples the host keeps of a fact on a subject.</param>
     /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>Success; or <c>ControlLimitsInvalid</c> (OPS-20027) with every fault in its reason.</returns>
-    public static IGenericResult Fits(HclLclEvaluationConfiguration configuration, IControlLimitSource source, int keptSamples, ILogger logger)
+    [ReturnsResultCodes(20027)]
+    public static Result Fits(HclLclEvaluationConfiguration configuration, IControlLimitSource source, int keptSamples, ILogger logger)
         => source.Faults(configuration, keptSamples) is { Count: > 0 } faults
-            ? GenericResult.Failure(
+            ? Failure.From(
                 OperationsResultCodes.ByName("ControlLimitsInvalid"),
                 logger,
                 ResultDetails.Create("Evaluation", configuration.Name).With("LimitSource", source.Name).With("Reason", string.Join("; ", faults)))
-            : GenericResult.Success();
+            : Result.Succeeded();
 
     /// <summary>Whether an evaluation's source is an option and its members fit it.</summary>
     /// <param name="configuration">The evaluation's configuration.</param>
     /// <param name="keptSamples">How many samples the host keeps of a fact on a subject.</param>
     /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>The source; the refusal of <see cref="Source"/> or <see cref="Fits"/>.</returns>
-    public static IGenericResult<IControlLimitSource> Limits(HclLclEvaluationConfiguration configuration, int keptSamples, ILogger logger)
+    [ReturnsResultCodes(20020, 20027, 91010)]
+    public static Result<IControlLimitSource> Limits(HclLclEvaluationConfiguration configuration, int keptSamples, ILogger logger)
     {
         var source = Source(configuration, logger);
-        if (source.IsFailure || source.Value is not { } found)
+        if (!source.HasSucceeded(out var sourceValue) || sourceValue is not { } found)
         {
             return source;
         }
 
         var fits = Fits(configuration, found, keptSamples, logger);
-        return fits.IsFailure ? fits.ToNewResult<IControlLimitSource>() : source;
+        return !fits.IsSuccess ? fits.PassUp<IControlLimitSource>() : source;
     }
 }

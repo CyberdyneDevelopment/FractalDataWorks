@@ -40,8 +40,8 @@ internal sealed class ReadDataOptionsStepSettingsSteps(ReadDataOptionsStepSettin
     {
         var mapper = Mapper();
         var read = mapper.MapFromDictionary(scenario.Row, NullLogger.Instance);
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        scenario.Step = read.Value.ShouldBeOfType<PipelineComponentConfiguration>();
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        scenario.Step = readValue.ShouldBeOfType<PipelineComponentConfiguration>();
         scenario.Written = mapper.MapToParameters(scenario.Step);
     }
 

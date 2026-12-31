@@ -56,7 +56,7 @@ public sealed class DataSetFillReadsTests
     private void FieldTexts(params (Guid Id, string Text)[] texts)
         => _reader
             .Setup(r => r.ReadOwnedBy("DataSetField", DescriptionTextSubType.OptionName, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Success(texts.ToDictionary(text => text.Id, text => Entry("DataSetField", text.Id, text.Text))));
+            .ReturnsAsync(Result<IReadOnlyDictionary<Guid, DescriptionEntry>>.Succeeded(texts.ToDictionary(text => text.Id, text => Entry("DataSetField", text.Id, text.Text))));
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -107,7 +107,7 @@ public sealed class DataSetFillReadsTests
     {
         _reader
             .Setup(r => r.ReadOwnedBy("DataSetField", DescriptionTextSubType.OptionName, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Failure(new GenericMessage(MessageSeverity.Error, "no language stated", "TST-61401")));
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, "no language stated", "TST-61401")));
 
         var filled = await Provider().Read([DataSet(WithFields, Field)], null, TestContext.Current.CancellationToken);
 

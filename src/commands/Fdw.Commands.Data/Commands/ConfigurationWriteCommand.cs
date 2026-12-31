@@ -43,34 +43,42 @@ public abstract class ConfigurationWriteCommand<TInput> : DataCommandBase<Config
     }
 
     /// <inheritdoc/>
-    public abstract IGenericResult<IReadOnlyList<ExpandedCommand>> Expand(IStorageContainer container);
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 79999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result<IReadOnlyList<ExpandedCommand>> Expand(IStorageContainer container);
 
     /// <inheritdoc/>
-    public abstract IGenericResult<ConfigurationWriteResult> Assemble(IReadOnlyList<ExpansionAnswer> answers);
+    [ReturnsResultCodeRange(20000, 49999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result<ConfigurationWriteResult> Assemble(IReadOnlyList<ExpansionAnswer> answers);
 
     /// <summary>The fields the Foreign keys referencing a container point at: the key values its children are filled from.</summary>
     /// <param name="container">The container written.</param>
     /// <returns>The referenced field names, none when nothing references the container; or why a referenced field cannot be resolved.</returns>
-    protected IGenericResult<IReadOnlyList<string>> ReferencedFields(IDataContainer container)
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected Result<IReadOnlyList<string>> ReferencedFields(IDataContainer container)
     {
         var referencing = container.ReferencingKeys;
-        if (referencing.IsFailure)
-            return referencing.ToNewResult<IReadOnlyList<string>>();
+        if (!referencing.HasSucceeded(out var referencingValue))
+            return referencing.PassUp<IReadOnlyList<string>>();
 
         var fields = new List<string>();
-        foreach (var binding in referencing.Value!)
+        foreach (var binding in referencingValue!)
         {
             foreach (var keyField in binding.Key.KeyFields)
             {
                 if (keyField.ReferencedField is not { } referenced)
-                    return GenericResult<IReadOnlyList<string>>.Failure(
-                        ConfigurationWriteLog.ReferencedFieldNotResolved(NullLogger.Instance, CommandType, binding.Key.KeyName, binding.Owner.Name, container.Name));
+                    return Failure.From(ConfigurationWriteLog<ConfigurationWriteCommand<TInput>>.ReferencedFieldNotResolved(NullLogger<ConfigurationWriteCommand<TInput>>.Instance, CommandType, binding.Key.KeyName, binding.Owner.Name, container.Name));
                 if (!fields.Contains(referenced.Name, StringComparer.Ordinal))
                     fields.Add(referenced.Name);
             }
         }
 
-        return GenericResult<IReadOnlyList<string>>.Success(fields);
+        return Result<IReadOnlyList<string>>.Succeeded(fields);
     }
 
     /// <summary>
@@ -116,8 +124,10 @@ public abstract class ConfigurationWriteCommand<TInput> : DataCommandBase<Config
     /// <summary>Makes a failed result of the steps from a message.</summary>
     /// <param name="message">Why the steps cannot be made.</param>
     /// <returns>The failed result.</returns>
-    protected static IGenericResult<IReadOnlyList<ExpandedCommand>> Refused(Fdw.Messages.IGenericMessage message)
-        => GenericResult<IReadOnlyList<ExpandedCommand>>.Failure(message);
+    [ReturnsResultCodes]
+    [ReturnsCodesOfArgument(nameof(message))]
+    protected static Result<IReadOnlyList<ExpandedCommand>> Refused(Fdw.Messages.IGenericMessage message)
+        => Failure.From(message);
 
     private static FilterExpression CurrentRows(IReadOnlyDictionary<string, object?> match, bool notDeleted)
     {

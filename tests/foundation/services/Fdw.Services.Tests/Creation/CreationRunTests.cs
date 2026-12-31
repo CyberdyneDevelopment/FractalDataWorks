@@ -20,22 +20,21 @@ public sealed class CreationRunTests
     private static readonly Guid Id = Guid.NewGuid();
     private readonly List<string> _calls = [];
 
-    private Task<IGenericResult> Row(string what, bool succeeds = true)
+    private Task<Result> Row(string what, bool succeeds = true)
     {
         _calls.Add(what);
-        return Task.FromResult<IGenericResult>(succeeds ? GenericResult.Success() : GenericResult.Failure(new GenericMessage($"could not {what}")));
+        return Task.FromResult<Result>(succeeds ? Result.Succeeded() : Failure.From(new GenericMessage($"could not {what}")));
     }
 
-    private Task<IGenericResult<Guid>> Run(RecordedRequest request, IEnumerable<ICreatedWith<RecordedRequest>> makers, bool writes = true, bool deletes = true, CancellationToken token = default)
-        => CreationRun.Run(request, Id, "thing 'a'", makers, _ => Row("write", writes), _ => Row("delete", deletes), NullLogger.Instance, token);
+    private Task<Result<Guid>> Run(RecordedRequest request, IEnumerable<ICreatedWith<RecordedRequest>> makers, bool writes = true, bool deletes = true, CancellationToken token = default)
+        => CreationRun.Run(request, Id, "thing 'a'", makers, _ => Row("write", writes), _ => Row("delete", deletes), NullLogger<CreationRunTests>.Instance, token);
 
     [Fact]
     public async Task ThePartsAskedForAreCheckedThenTheRecordIsWrittenThenThePartsAreMadeInTheirOrder()
     {
         var made = await Run(new RecordedRequest("late", "early"), [new RecordedPart("late", 20, _calls), new RecordedPart("early", 10, _calls), new RecordedPart("other", 5, _calls)], token: TestContext.Current.CancellationToken);
 
-        made.IsSuccess.ShouldBeTrue(made.CurrentMessage);
-        made.Value.ShouldBe(Id);
+        made.ShouldHaveSucceeded().ShouldBe(Id);
         _calls.ShouldBe(["check early", "check late", "write", "make early", "make late"]);
     }
 
@@ -66,7 +65,7 @@ public sealed class CreationRunTests
 
         var made = await Run(new RecordedRequest("early"), [new RecordedPart("early", 10, _calls)], token: dropped.Token);
 
-        made.IsFailure.ShouldBeTrue();
+        made.IsCancelled.ShouldBeTrue(made.CurrentMessage);
         _calls.ShouldNotContain("write");
     }
 
@@ -83,7 +82,7 @@ public sealed class CreationRunTests
                 await dropped.CancelAsync();
                 return await Row("write");
             },
-            _ => Row("delete"), NullLogger.Instance, dropped.Token);
+            _ => Row("delete"), NullLogger<CreationRunTests>.Instance, dropped.Token);
 
         made.IsSuccess.ShouldBeTrue(made.CurrentMessage);
         part.SawALiveToken.ShouldBeFalse();
@@ -125,10 +124,53 @@ public sealed class CreationRunTests
     }
 
     [Fact]
+    public async Task ACancelledRemovalCountsAsLeftAndTheAnswerIsThePartsFailure()
+    {
+        var made = await Run(
+            new RecordedRequest("a", "b"),
+            [new RecordedPart("a", 1, _calls, cancelledAt: "remove"), new RecordedPart("b", 2, _calls, makes: false)], token: TestContext.Current.CancellationToken);
+
+        made.IsFailure.ShouldBeTrue();
+        made.Messages[0].Message.ShouldBe("b would not make");
+        made.CurrentMessage.ShouldNotBeNull().ShouldContain("removed again: a;");
+        _calls.ShouldBe(["check a", "check b", "write", "make a", "make b", "remove b", "remove a", "delete"]);
+    }
+
+    [Fact]
+    public async Task ACancelledPartThatIsRemovedWholeAnswersTheCancel()
+    {
+        var made = await Run(new RecordedRequest("a"), [new RecordedPart("a", 1, _calls, cancelledAt: "make")], token: TestContext.Current.CancellationToken);
+
+        made.IsCancelled.ShouldBeTrue(made.CurrentMessage);
+        _calls.ShouldBe(["check a", "write", "make a", "remove a", "delete"]);
+    }
+
+    [Fact]
+    public async Task ACancelledPartThatIsNotRemovedAnswersWhatWasLeft()
+    {
+        var made = await Run(
+            new RecordedRequest("a"), [new RecordedPart("a", 1, _calls, removes: false, cancelledAt: "make")], token: TestContext.Current.CancellationToken);
+
+        made.IsFailure.ShouldBeTrue(made.CurrentMessage);
+        made.CurrentMessage.ShouldNotBeNull().ShouldContain("removed again: a;");
+    }
+
+    [Fact]
+    public async Task ACancelledRemovalOfACreatedThingIsAFailureWithWhatWasLeft()
+    {
+        var removed = await CreationRun.Remove(
+            new RecordedRequest("a"), Id, "thing 'a'", [new RecordedPart("a", 1, _calls, cancelledAt: "remove")], _ => Row("delete"), NullLogger<CreationRunTests>.Instance);
+
+        removed.IsFailure.ShouldBeTrue(removed.CurrentMessage);
+        removed.CurrentMessage.ShouldNotBeNull().ShouldContain("removed again: a;");
+        _calls.ShouldBe(["remove a", "delete"]);
+    }
+
+    [Fact]
     public async Task RemovingACreatedThingRemovesItsPartsNewestFirstThenItsRecord()
     {
         var removed = await CreationRun.Remove(
-            new RecordedRequest("a", "b"), Id, "thing 'a'", [new RecordedPart("a", 1, _calls), new RecordedPart("b", 2, _calls)], _ => Row("delete"), NullLogger.Instance);
+            new RecordedRequest("a", "b"), Id, "thing 'a'", [new RecordedPart("a", 1, _calls), new RecordedPart("b", 2, _calls)], _ => Row("delete"), NullLogger<CreationRunTests>.Instance);
 
         removed.IsSuccess.ShouldBeTrue(removed.CurrentMessage);
         _calls.ShouldBe(["remove b", "remove a", "delete"]);

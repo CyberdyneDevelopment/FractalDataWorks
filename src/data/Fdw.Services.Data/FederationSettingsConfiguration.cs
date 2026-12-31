@@ -43,63 +43,69 @@ public static class FederationSettingsConfiguration
         [FederationStrategyDefaults.ReadsInParallel, FederationStrategyDefaults.MaxParallelReads, FederationStrategyDefaults.OrdersSources];
 
     /// <summary>Resolves the settings for the host being built.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="builder">The host being built, whose configuration is read.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The settings, every strategy's values resolved; or the refusal naming the key whose value cannot be used.</returns>
-    public static IGenericResult<FederationSettings> Read(IHostApplicationBuilder builder, ILogger logger)
+    [ReturnsResultCodes(21209, 91010)]
+    [ReturnsResultCodeRange(61033, 61037)]
+    [ReturnsResultCodeRange(61047, 61048)]
+    public static Result<FederationSettings> Read<TOwner>(IHostApplicationBuilder builder, ILogger<TOwner> logger)
     {
         var stated = Unknown(builder, logger);
-        if (stated.IsFailure) return stated.ToNewResult<FederationSettings>();
+        if (!stated.IsSuccess) return stated.PassUp<FederationSettings>();
 
         var defaultStrategy = DeclaredSetting.ConfiguredName(
             builder, "DataStores", DataSetTypes.ByName("Federated"), DataSetDeclaredDefaults.FederationDefaultStrategy, logger);
-        if (defaultStrategy.IsFailure || defaultStrategy.Value is null)
-            return defaultStrategy.ToNewResult<FederationSettings>();
-        if (!IsStrategy(defaultStrategy.Value))
-            return GenericResult<FederationSettings>.Failure(
-                DataGatewayLogger.FederationSettingInvalid(logger, $"{Section}:DefaultStrategy", defaultStrategy.Value, $"a federation strategy ({Names()})"));
+        if (!defaultStrategy.HasSucceeded(out var defaultStrategyValue) || defaultStrategyValue is null)
+            return defaultStrategy.PassUp<FederationSettings>();
+        if (!IsStrategy(defaultStrategyValue))
+            return Failure.From(DataGatewayLogger<TOwner>.FederationSettingInvalid(logger, $"{Section}:DefaultStrategy", defaultStrategyValue, $"a federation strategy ({Names()})"));
 
         var strategies = new Dictionary<string, FederationStrategySettings>(StringComparer.OrdinalIgnoreCase);
         foreach (var strategy in FederationStrategies.All())
         {
             var resolved = Strategy(builder, strategy, logger);
-            if (resolved.IsFailure || resolved.Value is null)
-                return resolved.ToNewResult<FederationSettings>();
-            strategies[strategy.Name] = resolved.Value;
+            if (!resolved.HasSucceeded(out var resolvedValue) || resolvedValue is null)
+                return resolved.PassUp<FederationSettings>();
+            strategies[strategy.Name] = resolvedValue;
         }
 
-        return GenericResult<FederationSettings>.Success(new FederationSettings(defaultStrategy.Value, strategies));
+        return Result<FederationSettings>.Succeeded(new FederationSettings(defaultStrategyValue, strategies));
     }
 
     // One strategy's values: each the configuration's, else the host's override, else the strategy's declared one.
-    private static IGenericResult<FederationStrategySettings> Strategy(IHostApplicationBuilder builder, IFederationStrategy strategy, ILogger logger)
+    [ReturnsResultCodes(61047, 91010)]
+    [ReturnsResultCodeRange(61033, 61037)]
+    private static Result<FederationStrategySettings> Strategy<TOwner>(IHostApplicationBuilder builder, IFederationStrategy strategy, ILogger<TOwner> logger)
     {
         var section = $"{Section}:{StrategiesKey}:{strategy.Name}";
         var parallel = DeclaredSetting.ConfiguredFlag(builder, section, strategy, FederationStrategyDefaults.ReadsInParallel, logger);
-        if (parallel.IsFailure) return parallel.ToNewResult<FederationStrategySettings>();
+        if (!parallel.HasSucceeded(out var parallelValue)) return parallel.PassUp<FederationStrategySettings>();
         var limit = DeclaredSetting.ConfiguredCount(builder, section, strategy, FederationStrategyDefaults.MaxParallelReads, logger);
-        if (limit.IsFailure) return limit.ToNewResult<FederationStrategySettings>();
+        if (!limit.HasSucceeded(out var limitValue)) return limit.PassUp<FederationStrategySettings>();
         var ordered = DeclaredSetting.ConfiguredFlag(builder, section, strategy, FederationStrategyDefaults.OrdersSources, logger);
-        if (ordered.IsFailure) return ordered.ToNewResult<FederationStrategySettings>();
+        if (!ordered.HasSucceeded(out var orderedValue)) return ordered.PassUp<FederationStrategySettings>();
 
-        return GenericResult<FederationStrategySettings>.Success(new FederationStrategySettings(parallel.Value, limit.Value, ordered.Value));
+        return Result<FederationStrategySettings>.Succeeded(new FederationStrategySettings(parallelValue, limitValue, orderedValue));
     }
 
     // A strategy or an option under Strategies the configuration states that is not one: refused, so a misspelt key never reads as "states none".
-    private static IGenericResult Unknown(IHostApplicationBuilder builder, ILogger logger)
+    [ReturnsResultCodes(21209)]
+    private static Result Unknown<TOwner>(IHostApplicationBuilder builder, ILogger<TOwner> logger)
     {
         foreach (var strategy in builder.Configuration.GetSection($"{Section}:{StrategiesKey}").GetChildren())
         {
             var key = $"{Section}:{StrategiesKey}:{strategy.Key}";
             if (!IsStrategy(strategy.Key))
-                return GenericResult.Failure(DataGatewayLogger.FederationSettingInvalid(logger, key, strategy.Key, $"a federation strategy ({Names()})"));
+                return Failure.From(DataGatewayLogger<TOwner>.FederationSettingInvalid(logger, key, strategy.Key, $"a federation strategy ({Names()})"));
 
             if (strategy.GetChildren().FirstOrDefault(option => !Options.Contains(option.Key, StringComparer.OrdinalIgnoreCase)) is { } option)
-                return GenericResult.Failure(DataGatewayLogger.FederationSettingInvalid(
+                return Failure.From(DataGatewayLogger<TOwner>.FederationSettingInvalid(
                     logger, $"{key}:{option.Key}", option.Value ?? string.Empty, $"one of {string.Join(", ", Options)}"));
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     private static bool IsStrategy(string name) => !ReferenceEquals(FederationStrategies.ByName(name), FederationStrategies.NotFound);

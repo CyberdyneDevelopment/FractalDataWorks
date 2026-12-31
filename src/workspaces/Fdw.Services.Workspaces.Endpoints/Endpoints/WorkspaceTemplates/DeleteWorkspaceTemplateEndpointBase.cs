@@ -55,13 +55,13 @@ public abstract class DeleteWorkspaceTemplateEndpointBase : Endpoint<WorkspaceTe
         if (_authentication.Current is not { ActiveTenantId: { } tenantId })
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(
-                GenericResult.Failure(WorkspacesResultCodes.ByName("WorkspaceTemplateInvalid"), _logger, ResultDetails.Create("name", req.Name, "reason", "the caller is acting in no tenant")),
+                Failure.From(WorkspacesResultCodes.ByName("WorkspaceTemplateInvalid"), _logger, ResultDetails.Create("name", req.Name, "reason", "the caller is acting in no tenant")),
                 HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var removed = await _templates.Remove(tenantId, req.Name, ct).ConfigureAwait(false);
-        if (removed.IsFailure)
+        if (!removed.IsSuccess)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(removed, HttpContext)).ConfigureAwait(false);
             return;

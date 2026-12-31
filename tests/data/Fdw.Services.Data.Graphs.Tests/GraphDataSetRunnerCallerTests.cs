@@ -55,12 +55,12 @@ public sealed class GraphDataSetRunnerCallerTests
                 opened.Add(user);
                 IReadOnlyList<IReadOnlyDictionary<string, object?>> rows =
                     [.. Enumerable.Range(0, rowsPerCaller[user]).Select(i => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>(StringComparer.Ordinal) { ["Id"] = i, ["Owner"] = user })];
-                return GenericResult<IRecordSource<DataRecord>>.Success(new RowListRecordSource(RowListRecordSource.SchemaOfRows(rows), rows));
+                return Result<IRecordSource<DataRecord>>.Succeeded(new RowListRecordSource(RowListRecordSource.SchemaOfRows(rows), rows));
             });
         return gateway.Object;
     }
 
-    private static async Task<IGenericResult<IReadOnlyList<IDictionary<string, object?>>>> ReadAs(
+    private static async Task<Result<IReadOnlyList<IDictionary<string, object?>>>> ReadAs(
         AuthenticationContextAccessor accessor, string userId, IDataGateway gateway, CancellationToken cancellationToken)
     {
         // Why Task.Run: each caller's read starts in a flow of its own, as two requests do, and sets its own ambient context there.
@@ -84,8 +84,8 @@ public sealed class GraphDataSetRunnerCallerTests
 
         var result = await ReadAs(accessor, "alice", gateway, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var rows = result.Value.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var rows = resultValue.ShouldNotBeNull();
         rows.Count.ShouldBe(3);
         rows.Select(row => row["Owner"]).Distinct().ShouldBe(["alice"]);
         opened.ShouldBe(["alice"]);
@@ -106,8 +106,8 @@ public sealed class GraphDataSetRunnerCallerTests
 
         both[0].IsSuccess.ShouldBeTrue(both[0].CurrentMessage);
         both[1].IsSuccess.ShouldBeTrue(both[1].CurrentMessage);
-        var alice = both[0].Value.ShouldNotBeNull();
-        var bob = both[1].Value.ShouldNotBeNull();
+        var alice = both[0].ShouldHaveSucceeded().ShouldNotBeNull();
+        var bob = both[1].ShouldHaveSucceeded().ShouldNotBeNull();
         alice.Count.ShouldBe(3);
         alice.Select(row => row["Owner"]).Distinct().ShouldBe(["alice"]);
         bob.Count.ShouldBe(2);
@@ -128,9 +128,9 @@ public sealed class GraphDataSetRunnerCallerTests
         var first = await Task.Run(async () => { accessor.Current = Caller("alice"); return await runner.Read(gateway, OneSource(), TestContext.Current.CancellationToken); }, TestContext.Current.CancellationToken);
         var second = await Task.Run(async () => { accessor.Current = Caller("bob"); return await runner.Read(gateway, OneSource(), TestContext.Current.CancellationToken); }, TestContext.Current.CancellationToken);
 
-        first.IsSuccess.ShouldBeTrue(first.CurrentMessage);
-        second.IsSuccess.ShouldBeTrue(second.CurrentMessage);
-        first.Value.ShouldNotBeNull().Select(row => row["Owner"]).Distinct().ShouldBe(["alice"]);
-        second.Value.ShouldNotBeNull().Select(row => row["Owner"]).Distinct().ShouldBe(["bob"]);
+        first.HasSucceeded(out var firstValue).ShouldBeTrue(first.CurrentMessage);
+        second.HasSucceeded(out var secondValue).ShouldBeTrue(second.CurrentMessage);
+        firstValue.ShouldNotBeNull().Select(row => row["Owner"]).Distinct().ShouldBe(["alice"]);
+        secondValue.ShouldNotBeNull().Select(row => row["Owner"]).Distinct().ShouldBe(["bob"]);
     }
 }

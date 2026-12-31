@@ -24,10 +24,10 @@ public abstract class ListConnectionGrantsEndpointBase : Endpoint<TenantConnecti
     private readonly ISystemRoleConfiguration _systemRoles;
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<ListConnectionGrantsEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="ListConnectionGrantsEndpointBase"/> class.</summary>
-    protected ListConnectionGrantsEndpointBase(ILogger logger, IConnectionGrants grants, ISystemRoleConfiguration systemRoles)
+    protected ListConnectionGrantsEndpointBase(ILogger<ListConnectionGrantsEndpointBase> logger, IConnectionGrants grants, ISystemRoleConfiguration systemRoles)
     {
         EndpointLogger = logger;
         _grants = grants;
@@ -50,21 +50,21 @@ public abstract class ListConnectionGrantsEndpointBase : Endpoint<TenantConnecti
         var actsIn = Guid.TryParse(User.FindFirst(ClaimDefinitions.tenantId.Name)?.Value, out var activeTenant) && activeTenant == req.TenantId;
         if (!actsIn && !_systemRoles.IsPlatformAdmin(User))
         {
-            ConnectionStoreEndpointLog.OtherTenant(EndpointLogger, req.TenantId);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(ConnectionStoreEndpointLog.ListConnectionGrantsForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            ConnectionStoreEndpointLog<ListConnectionGrantsEndpointBase>.OtherTenant(EndpointLogger, req.TenantId);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(ConnectionStoreEndpointLog<ListConnectionGrantsEndpointBase>.ListConnectionGrantsForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var listed = await _grants.List(req.TenantId, ct).ConfigureAwait(false);
-        if (listed.IsFailure || listed.Value is null)
+        if (!listed.HasSucceeded(out var listedValue) || listedValue is null)
         {
-            await Send.ResultAsync(ConnectionStoreProblem.Of(listed, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ConnectionStoreProblem.Of(listed.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         await Send.OkAsync(new ConnectionGrantsResponse
         {
-            Grants = [.. listed.Value.Select(grant => new ConnectionGrantResponse
+            Grants = [.. listedValue.Select(grant => new ConnectionGrantResponse
             {
                 Id = grant.Id, TenantId = grant.TenantId, ConnectionName = grant.ConnectionName, Purpose = grant.Purpose, FolderPath = grant.FolderPath, MayRegisterOwn = grant.MayRegisterOwn,
             })],

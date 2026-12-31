@@ -39,13 +39,14 @@ public sealed class PostgreSqlTableContainer : DataContainer
     /// The container, or a failure when ContainerTypes holds no PostgreSqlTable option: a container is never built with the NotFound
     /// placeholder as its type (FDW-6387).
     /// </returns>
-    public static IGenericResult<PostgreSqlTableContainer> Create(
+    [ReturnsResultCodes(31003)]
+    public static Result<PostgreSqlTableContainer> Create(
         string name,
         string? description,
         IDataNodePath parent,
         IReadOnlyList<IPostgreSqlDataField> fields,
         IReadOnlyList<IContainerKey> keys,
-        IGenericResult<IReadOnlyList<ReferencingKeyBinding>> referencingKeys,
+        Result<IReadOnlyList<ReferencingKeyBinding>> referencingKeys,
         PostgreSqlDatabasePath physicalPath,
         IFormatType format,
         IReadOnlyDictionary<string, object> metadata,
@@ -53,9 +54,8 @@ public sealed class PostgreSqlTableContainer : DataContainer
     {
         var containerType = ContainerTypes.ByName("PostgreSqlTable");
         return ReferenceEquals(containerType, ContainerTypes.NotFound)
-            ? GenericResult<PostgreSqlTableContainer>.Failure(
-                PostgreSqlContainerLog.TableContainerTypeNotRegistered(logger ?? NullLogger<PostgreSqlTableContainer>.Instance, name))
-            : GenericResult<PostgreSqlTableContainer>.Success(new PostgreSqlTableContainer(
+            ? Failure.From(PostgreSqlContainerLog<PostgreSqlTableContainer>.TableContainerTypeNotRegistered(logger ?? NullLogger<PostgreSqlTableContainer>.Instance, name))
+            : Result<PostgreSqlTableContainer>.Succeeded(new PostgreSqlTableContainer(
                 name, description, parent, fields, keys, referencingKeys, containerType, physicalPath, format, metadata, logger));
     }
 
@@ -65,7 +65,7 @@ public sealed class PostgreSqlTableContainer : DataContainer
         IDataNodePath parent,
         IReadOnlyList<IPostgreSqlDataField> fields,
         IReadOnlyList<IContainerKey> keys,
-        IGenericResult<IReadOnlyList<ReferencingKeyBinding>> referencingKeys,
+        Result<IReadOnlyList<ReferencingKeyBinding>> referencingKeys,
         IContainerType containerType,
         PostgreSqlDatabasePath physicalPath,
         IFormatType format,

@@ -29,7 +29,7 @@ internal sealed class IdentitySlotValuesSteps : IDisposable
     private readonly (string Name, string? Value) _before = (Variable, Environment.GetEnvironmentVariable(Variable));
     private JwtAssertionConfiguration? _stored;
     private JwtAssertionConfiguration? _built;
-    private IGenericResult<IIdentityService>? _result;
+    private Result<IIdentityService>? _result;
 
     public IdentitySlotValuesSteps() => Environment.SetEnvironmentVariable(Variable, null);
 
@@ -58,12 +58,12 @@ internal sealed class IdentitySlotValuesSteps : IDisposable
     {
         var rows = new Mock<IDomainConfigurationProvider<IIdentityServiceImplementationConfiguration>>();
         rows.Setup(r => r.Get(name, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IIdentityServiceImplementationConfiguration>.Success(Row()));
+            .ReturnsAsync(Result<IIdentityServiceImplementationConfiguration>.Succeeded(Row()));
 
         var implementation = new Mock<IImplementationServiceProvider<IIdentityService, IIdentityServiceImplementationConfiguration>>();
         implementation.Setup(i => i.Create(It.IsAny<IIdentityServiceImplementationConfiguration>(), It.IsAny<CancellationToken>()))
             .Callback<IIdentityServiceImplementationConfiguration, CancellationToken>((configuration, _) => _built = configuration.ShouldBeOfType<JwtAssertionConfiguration>())
-            .ReturnsAsync(GenericResult<IIdentityService>.Success(new Mock<IIdentityService>().Object));
+            .ReturnsAsync(Result<IIdentityService>.Succeeded(new Mock<IIdentityService>().Object));
 
         var domain = new IdentityServiceProvider(NullLogger<IdentityServiceProvider>.Instance, new SlotValues());
         domain.Register(rows.Object).IsSuccess.ShouldBeTrue();
@@ -95,5 +95,5 @@ internal sealed class IdentitySlotValuesSteps : IDisposable
 
     private JwtAssertionConfiguration Row() => _stored ?? throw new InvalidOperationException("The scenario states no row.");
 
-    private IGenericResult<IIdentityService> Result() => _result ?? throw new InvalidOperationException("The scenario reads the result before it resolved.");
+    private Result<IIdentityService> Result() => _result ?? throw new InvalidOperationException("The scenario reads the result before it resolved.");
 }

@@ -78,10 +78,10 @@ public abstract class PipelineTypeBase<TService, TFactory, TConfiguration> :
 
         // Why required of every option: the domain row every implementation row hangs from is read through the pipe.Pipeline configuration provider,
         // which PipelineTypes registers; a host that replaced the domain's Registration without it is refused at Initialize, naming it.
-        Requires<IPipelineConfigurationProvider>(PipelineTypesLog.ConfigurationProviderNotRegistered);
+        Requires<IPipelineConfigurationProvider>(PipelineTypesLog<Services.Abstractions.ServiceRequirement>.ConfigurationProviderNotRegistered);
 
         // Why required of every option (FDW-7323): the pipeline provider writes each pipeline's and parameter's description in the unit of the save, which needs the descriptions writer.
-        Requires<IDescriptionWriter>(PipelineTypesLog.DescriptionWriterNotRegistered);
+        Requires<IDescriptionWriter>(PipelineTypesLog<Services.Abstractions.ServiceRequirement>.DescriptionWriterNotRegistered);
     }
 
     /// <inheritdoc />

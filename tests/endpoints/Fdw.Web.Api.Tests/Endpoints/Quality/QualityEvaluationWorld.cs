@@ -118,7 +118,7 @@ internal sealed class QualityEvaluationWorld
     /// <param name="severity">The severity.</param>
     /// <param name="stated">The settings.</param>
     /// <returns>The configuration, or the refusal.</returns>
-    public static IGenericResult<IEvaluationImplementationConfiguration> Build(string typeName, Guid id, string name, string severity, string stated) =>
+    public static Result<IEvaluationImplementationConfiguration> Build(string typeName, Guid id, string name, string severity, string stated) =>
         EvaluationMapper.ToConfiguration(
             new EvaluationPayload { Name = name, Type = typeName, IsEnabled = true, FiresOnEntry = false, Configuration = Body(Type(typeName), severity, stated) },
             id,
@@ -168,7 +168,7 @@ internal sealed class QualityEvaluationWorld
     {
         var built = Build(typeName, Guid.NewGuid(), name, "Warning", stated);
         Assert.True(built.IsSuccess, built.CurrentMessage);
-        Replace(Assert.IsAssignableFrom<IEvaluationImplementationConfiguration>(built.Value));
+        Replace(built.ShouldHaveSucceeded());
     }
 
     /// <summary>Stores an evaluation whose type does not check a data set.</summary>
@@ -257,8 +257,8 @@ internal sealed class QualityEvaluationWorld
             {
                 Written.Add((command, target));
                 return Task.FromResult(WritesRefused
-                    ? GenericResult<int>.Failure(new GenericMessage("the store refused the write in this scenario"))
-                    : GenericResult<int>.Success(1));
+                    ? Failure.From(new GenericMessage("the store refused the write in this scenario"))
+                    : Result<int>.Succeeded(1));
             });
         return gateway.Object;
     }
@@ -296,35 +296,38 @@ internal sealed class QualityEvaluationWorld
         var evaluations = new Mock<IEvaluationConfigurationProvider>();
         evaluations.Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .Returns((Guid id, CancellationToken _) =>
-                Task.FromResult(GenericResult<IEvaluationImplementationConfiguration>.Success(_stored.TryGetValue(id, out var stored) ? stored : null!)));
+                Task.FromResult(_stored.TryGetValue(id, out var stored)
+                    ? Result<IEvaluationImplementationConfiguration>.Succeeded(stored)
+                    : Result<IEvaluationImplementationConfiguration>.NoValue()));
         evaluations.Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .Returns((DomainQuery query, int _, ConfigurationReadOptions _, CancellationToken _) =>
-                Task.FromResult(GenericResult<ConfigurationPage<IEvaluationImplementationConfiguration>>.Success(
+                Task.FromResult(Result<ConfigurationPage<IEvaluationImplementationConfiguration>>.Succeeded(
                     new ConfigurationPage<IEvaluationImplementationConfiguration>(query.Skip, query.Take, false, _ => _stored.Values.ToList().ToAsyncEnumerable()))));
 
         var links = new Mock<IEvaluationLinks>();
         links.Setup(l => l.SubjectsOf(DataSetKind, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .Returns((string _, Guid evaluationId, CancellationToken _) =>
-                Task.FromResult(GenericResult<IReadOnlyList<Guid>>.Success(_attachedTo.TryGetValue(evaluationId, out var subjects) ? subjects : [])));
+                Task.FromResult(Result<IReadOnlyList<Guid>>.Succeeded(_attachedTo.TryGetValue(evaluationId, out var subjects) ? subjects : [])));
         links.Setup(l => l.EvaluationsOf(DataSetKind, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .Returns((string _, Guid dataSetId, CancellationToken _) =>
-                Task.FromResult(GenericResult<IReadOnlyList<IEvaluationImplementationConfiguration>>.Success(
+                Task.FromResult(Result<IReadOnlyList<IEvaluationImplementationConfiguration>>.Succeeded(
                     [.. _attachedTo.Where(pair => pair.Value.Contains(dataSetId)).Select(pair => _stored[pair.Key])])));
 
         var dataSets = new Mock<IDataSetConfigurationProvider>();
         dataSets.Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .Returns((Guid id, CancellationToken _) =>
-                Task.FromResult(GenericResult<IDataSetImplementationConfiguration>.Success(
-                    _dataSets.Where(pair => pair.Value == id).Select(pair => DataSet(pair.Value, pair.Key)).FirstOrDefault()!)));
+                Task.FromResult(_dataSets.Where(pair => pair.Value == id).Select(pair => DataSet(pair.Value, pair.Key)).FirstOrDefault() is { } found
+                    ? Result<IDataSetImplementationConfiguration>.Succeeded(found)
+                    : Result<IDataSetImplementationConfiguration>.NoValue()));
 
         var policies = new Mock<IPolicies>();
         policies.Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .Returns((Guid id, CancellationToken _) => Task.FromResult(GenericResult<Policy>.Success(_policies[id])));
+            .Returns((Guid id, CancellationToken _) => Task.FromResult(Result<Policy>.Succeeded(_policies[id])));
         policies.Setup(p => p.Act(It.IsAny<Guid>(), It.IsAny<PolicyFiring<IEvaluationSubject>>(), It.IsAny<CancellationToken>()))
             .Returns((Guid id, PolicyFiring<IEvaluationSubject> firing, CancellationToken _) =>
             {
                 Acted.Add((id, firing));
-                return Task.FromResult(GenericResult.Success());
+                return Task.FromResult(Result.Succeeded());
             });
 
         var runner = new SubjectEvaluations<DataSetRead>(
@@ -340,18 +343,18 @@ internal sealed class QualityEvaluationWorld
     {
         private readonly HashSet<EvaluationEntryKey> _open = [];
 
-        public Task<IGenericResult<bool>> Enter(EvaluationEntryKey key, DateTimeOffset at, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult<bool>.Success(_open.Add(key)));
+        public Task<Result<bool>> Enter(EvaluationEntryKey key, DateTimeOffset at, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<bool>.Succeeded(_open.Add(key)));
 
-        public Task<IGenericResult> Leave(EvaluationEntryKey key, DateTimeOffset at, CancellationToken cancellationToken = default)
+        public Task<Result> Leave(EvaluationEntryKey key, DateTimeOffset at, CancellationToken cancellationToken = default)
         {
             _open.Remove(key);
-            return Task.FromResult(GenericResult.Success());
+            return Task.FromResult(Result.Succeeded());
         }
     }
 
     private sealed class Judgments : IEvaluationJudgments
     {
-        public Task<IGenericResult> Keep(EvaluationJudgment judgment, CancellationToken cancellationToken = default) => Task.FromResult(GenericResult.Success());
+        public Task<Result> Keep(EvaluationJudgment judgment, CancellationToken cancellationToken = default) => Task.FromResult(Result.Succeeded());
     }
 }

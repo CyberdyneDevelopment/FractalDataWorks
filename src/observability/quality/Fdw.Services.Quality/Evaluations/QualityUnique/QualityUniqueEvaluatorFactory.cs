@@ -1,5 +1,7 @@
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Microsoft.Extensions.Logging;
+using Fdw.Results;
 
 namespace Fdw.Services.Quality.Evaluations.QualityUnique;
 
@@ -14,8 +16,9 @@ public sealed class QualityUniqueEvaluatorFactory : QualityEvaluatorFactoryBase<
     }
 
     /// <inheritdoc/>
+    [ReturnsResultCodes(22002)]
     protected override IGenericMessage? Refusal(QualityUniqueEvaluationConfiguration configuration) => FieldRefusal(configuration, configuration.FieldName);
 
     /// <inheritdoc/>
-    protected override QualityUniqueEvaluator Build(QualityUniqueEvaluationConfiguration configuration) => new(configuration, Logger);
+    protected override QualityUniqueEvaluator Build(QualityUniqueEvaluationConfiguration configuration) => new(configuration, Logger.ForOwner<QualityUniqueEvaluator>());
 }

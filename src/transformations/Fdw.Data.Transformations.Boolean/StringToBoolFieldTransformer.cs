@@ -37,25 +37,26 @@ public sealed class StringToBoolFieldTransformer : FieldTransformationBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<object?>> Transform(
+    [ReturnsResultCodes]
+    public override Task<Result<object?>> Transform(
         object? input,
         TransformationContext context,
         CancellationToken cancellationToken = default)
     {
         if (input is null)
         {
-            return Task.FromResult(GenericResult<object?>.Success((object)false));
+            return Task.FromResult(Result<object?>.Succeeded((object)false));
         }
 
         var value = input.ToString() ?? string.Empty;
 
         if (!context.Parameters.TryGetValue("trueValue", out var trueValue))
         {
-            return Task.FromResult(GenericResult<object?>.Success((object)false));
+            return Task.FromResult(Result<object?>.Succeeded((object)false));
         }
 
         var result = string.Equals(value, trueValue, StringComparison.OrdinalIgnoreCase);
 
-        return Task.FromResult(GenericResult<object?>.Success((object)result));
+        return Task.FromResult(Result<object?>.Succeeded((object)result));
     }
 }

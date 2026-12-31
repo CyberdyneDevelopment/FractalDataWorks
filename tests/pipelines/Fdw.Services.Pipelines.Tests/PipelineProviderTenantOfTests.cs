@@ -21,7 +21,8 @@ public sealed class PipelineProviderTenantOfTests
 
     private static PipelineServiceConfigurationProvider Provider(InMemoryConfigurationStore store) =>
         new(NullLogger<PipelineServiceConfigurationProvider>.Instance, store.Gateways, "Store", "pipe", "Pipeline", new UnavailablePlacement(),
-            Mock.Of<IDescriptionWriter>(), Mock.Of<IDescriptionReader>(), Mock.Of<IDescriptionQueries>(), [], new UnavailableAppLinks());
+            Mock.Of<IDescriptionWriter>(), Mock.Of<IDescriptionReader>(), Mock.Of<IDescriptionQueries>(), [], new UnavailableAppLinks(),
+            new Mock<IPipelineChangeRight>(MockBehavior.Strict).Object, new Mock<IRunContentSaveGate>(MockBehavior.Strict).Object);
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -33,7 +34,7 @@ public sealed class PipelineProviderTenantOfTests
         var read = await Provider(store).TenantOf(Pipeline, TestContext.Current.CancellationToken);
 
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldBe(Tenant);
+        read.ShouldHaveSucceeded().ShouldBe(Tenant);
     }
 
     [Fact]

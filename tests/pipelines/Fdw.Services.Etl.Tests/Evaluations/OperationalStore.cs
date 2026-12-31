@@ -48,7 +48,7 @@ internal sealed class OperationalStore
     /// <returns>The gateways, whose main gateway reads and writes this store.</returns>
     public IDataGatewayProvider Gateways()
     {
-        var writes = new Dictionary<string, Func<IDataCommand, IGenericResult<int>>>(StringComparer.Ordinal)
+        var writes = new Dictionary<string, Func<IDataCommand, Result<int>>>(StringComparer.Ordinal)
         {
             [EntryContainer] = _entries.Write,
             [JudgmentContainer] = _judgments.Write,
@@ -76,7 +76,7 @@ internal sealed class OperationalStore
         return container;
     }
 
-    private IGenericResult<IEnumerable<EvaluationEntryRow>> ReadEntries(IDataCommand command, string container)
+    private Result<IEnumerable<EvaluationEntryRow>> ReadEntries(IDataCommand command, string container)
     {
         if (!_missNextEntryRead)
         {
@@ -84,7 +84,7 @@ internal sealed class OperationalStore
         }
 
         _missNextEntryRead = false;
-        return GenericResult<IEnumerable<EvaluationEntryRow>>.Success([]);
+        return Result<IEnumerable<EvaluationEntryRow>>.Succeeded([]);
     }
 
     // One table: a query answers copies of the rows its filter matches; an insert adds copies unless the table refuses them; an update writes the members it sets.
@@ -93,14 +93,14 @@ internal sealed class OperationalStore
     {
         public List<TRow> Rows { get; } = [];
 
-        public IGenericResult<IEnumerable<TRow>> Query(IDataCommand command, string container)
+        public Result<IEnumerable<TRow>> Query(IDataCommand command, string container)
         {
             var filter = Assert.IsType<QueryCommand<TRow>>(command).Filter?.Root;
             Assert.NotNull(filter);
-            return GenericResult<IEnumerable<TRow>>.Success([.. Rows.Where(row => InMemoryQuery.Matches(Values(row), filter, NullLogger.Instance).Value).Select(Copy)]);
+            return Result<IEnumerable<TRow>>.Succeeded([.. Rows.Where(row => InMemoryQuery.Matches(Values(row), filter, NullLogger.Instance).ShouldHaveSucceeded()).Select(Copy)]);
         }
 
-        public IGenericResult<int> Write(IDataCommand command) =>
+        public Result<int> Write(IDataCommand command) =>
             command is InsertCommand<TRow> insert ? Insert([.. insert.Data]) : Update(Assert.IsType<UpdateCommand<TRow>>(command));
 
         private static Dictionary<string, object?> Values(TRow row) =>
@@ -108,29 +108,29 @@ internal sealed class OperationalStore
 
         private static TRow Copy(TRow row) => Assert.IsType<TRow>(JsonSerializer.Deserialize<TRow>(JsonSerializer.Serialize(row)));
 
-        private IGenericResult<int> Insert(IReadOnlyList<TRow> rows)
+        private Result<int> Insert(IReadOnlyList<TRow> rows)
         {
             if (rows.Any(row => refuses(Rows, row)))
             {
-                return GenericResult<int>.Failure(new GenericMessage($"Cannot insert a duplicate key row in object '{typeof(TRow).Name}'."));
+                return Failure.From(new GenericMessage($"Cannot insert a duplicate key row in object '{typeof(TRow).Name}'."));
             }
 
             Rows.AddRange(rows.Select(Copy));
-            return GenericResult<int>.Success(rows.Count);
+            return Result<int>.Succeeded(rows.Count);
         }
 
-        private IGenericResult<int> Update(UpdateCommand<TRow> command)
+        private Result<int> Update(UpdateCommand<TRow> command)
         {
             var filter = command.Filter?.Root;
             Assert.NotNull(filter);
             var sets = Assert.IsAssignableFrom<IReadOnlyList<string>>(command.Sets);
-            var matched = Rows.Where(row => InMemoryQuery.Matches(Values(row), filter, NullLogger.Instance).Value).ToList();
+            var matched = Rows.Where(row => InMemoryQuery.Matches(Values(row), filter, NullLogger.Instance).ShouldHaveSucceeded()).ToList();
             foreach (var property in sets.Select(set => Assert.IsAssignableFrom<System.Reflection.PropertyInfo>(typeof(TRow).GetProperty(set))))
             {
                 matched.ForEach(row => property.SetValue(row, property.GetValue(command.Data)));
             }
 
-            return GenericResult<int>.Success(matched.Count);
+            return Result<int>.Succeeded(matched.Count);
         }
     }
 }

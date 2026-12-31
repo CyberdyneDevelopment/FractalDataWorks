@@ -87,7 +87,7 @@ public sealed class NotificationTenantSaveTests : TenantSaveTestsBase<INotificat
         TenantRows<NotificationDomainConfiguration> rows)
     {
         var writer = new Mock<IDescriptionWriter>();
-        writer.SetReturnsDefault(Task.FromResult(GenericResult.Success()));
+        writer.SetReturnsDefault(Task.FromResult(Result.Succeeded()));
         return new NotificationConfigurationProvider(
             NullLogger<NotificationConfigurationProvider>.Instance, rows.Gateways, TenantRows<NotificationDomainConfiguration>.Store,
             TenantRows<NotificationDomainConfiguration>.Schema, Domain, writer.Object, Mock.Of<IDescriptionReader>(), Mock.Of<IDescriptionQueries>());
@@ -105,10 +105,10 @@ public sealed class NotificationTenantSaveTests : TenantSaveTestsBase<INotificat
                 It.IsAny<INotificationImplementationConfiguration>(), It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(),
                 It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .Callback((INotificationImplementationConfiguration record, IDataContainer _, IReadOnlyDictionary<string, object?> _, ConfigurationWriteScope _, CancellationToken _) => _written.Add(record.Id))
-            .ReturnsAsync(GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], null)));
+            .ReturnsAsync(Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult([], null)));
         implementation.Setup(p => p.Delete(
                 It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var provider = Provider(rows);
         var registered = provider.Register(Kind, implementation.Object);

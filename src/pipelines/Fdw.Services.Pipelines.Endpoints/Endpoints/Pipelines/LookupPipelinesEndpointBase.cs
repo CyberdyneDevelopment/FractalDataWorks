@@ -35,7 +35,9 @@ public abstract class LookupPipelinesEndpointBase : LookupEndpointBase<DomainCon
     protected override string ResourceName => "pipelines";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<ConfigurationPage<DomainConfiguration>>> Read(DomainQuery query, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<ConfigurationPage<DomainConfiguration>>> Read(DomainQuery query, CancellationToken ct)
         => PlainRecords.Of(await _configProvider.Get(query, ct).ConfigureAwait(false), ct);
 
     /// <summary>Leaves out the rows the pipeline list leaves out.</summary>

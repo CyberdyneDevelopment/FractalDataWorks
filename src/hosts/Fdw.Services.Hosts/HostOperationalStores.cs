@@ -17,7 +17,9 @@ public sealed class HostOperationalStores : IOperationalStores
     public HostOperationalStores(IHostPipelineRuns runs) => _runs = runs;
 
     /// <inheritdoc/>
-    public Task<IGenericResult<IReadOnlyList<string>>> Names(CancellationToken cancellationToken = default)
-        => Task.FromResult<IGenericResult<IReadOnlyList<string>>>(
-            GenericResult<IReadOnlyList<string>>.Success(_runs.OperationalConnection is { Length: > 0 } store ? [store] : []));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<string>>> Names(CancellationToken cancellationToken = default)
+        => Task.FromResult<Result<IReadOnlyList<string>>>(
+            Result<IReadOnlyList<string>>.Succeeded(_runs.OperationalConnection is { Length: > 0 } store ? [store] : []));
 }

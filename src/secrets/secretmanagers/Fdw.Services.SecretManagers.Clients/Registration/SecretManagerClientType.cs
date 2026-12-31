@@ -26,7 +26,7 @@ public sealed class SecretManagerClientType : ApiClientTypeBase<SecretManagerApi
         Configuration(builder =>
         {
             builder.Services.AddApiHttpClient(Name);
-                    return GenericResult<IHostApplicationBuilder>.Success(builder);
+                    return Result<IHostApplicationBuilder>.Succeeded(builder);
 });
 
         Registration((builder, loggerFactory) =>
@@ -36,7 +36,7 @@ public sealed class SecretManagerClientType : ApiClientTypeBase<SecretManagerApi
                 var logger = sp.GetService<ILogger<SecretManagerApiClient>>() ?? NullLogger<SecretManagerApiClient>.Instance;
                 return new SecretManagerApiClient(sp.GetRequiredService<IHttpClientFactory>().CreateClient(Name), logger);
             });
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
  }
 

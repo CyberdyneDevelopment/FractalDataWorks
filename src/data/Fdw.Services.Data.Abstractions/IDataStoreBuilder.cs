@@ -27,7 +27,7 @@ namespace Fdw.Services.Data.Abstractions;
 /// assembles the tree. There is no alternative node-by-node source.
 /// </para>
 /// <para>
-/// Conventions: every fallible step returns <see cref="IGenericResult{T}"/>, never a
+/// Conventions: every fallible step returns <see cref="Result{T}"/>, never a
 /// <c>Try*</c>/<c>bool</c>/nullable.
 /// </para>
 /// </remarks>
@@ -41,7 +41,10 @@ public interface IDataStoreBuilder
     /// the configuration shape it understands and fails loud if the type is unexpected.
     /// </param>
     /// <returns>Success when the configuration was accepted; Failure (with MessageLogging) otherwise.</returns>
-    IGenericResult Configure(IGenericConfiguration storeConfig);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result Configure(IGenericConfiguration storeConfig);
 
     /// <summary>
     /// Marks the store this builder builds as declared by the host in its <c>configurationSchema.json</c>
@@ -70,5 +73,8 @@ public interface IDataStoreBuilder
     /// </summary>
     /// <param name="cancellationToken">Cancellation token propagated to any backing-store fetch.</param>
     /// <returns>Success with the built store, or Failure (with MessageLogging) when assembly fails.</returns>
-    Task<IGenericResult<IDataStore>> Build(CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 49999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Task<Result<IDataStore>> Build(CancellationToken cancellationToken = default);
 }

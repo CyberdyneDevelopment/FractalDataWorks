@@ -27,7 +27,7 @@ public static class RulePaths
     /// <returns><see langword="true"/> when the text has a path and a method; <see langword="false"/> when it has no period, or nothing before or after it.</returns>
     public static bool TrySplit(string stored, out IReadOnlyList<string> path, out string method)
     {
-        var split = stored.LastIndexOf(MethodSeparator);
+        var split = stored.AsSpan().LastIndexOf(MethodSeparator);
         if (split <= 0 || split == stored.Length - 1)
         {
             path = [];
@@ -45,7 +45,9 @@ public static class RulePaths
     /// <param name="path">The path's names, from the DataConfigurationRules root down to the kind.</param>
     /// <param name="method">The method the path ends in, after the period.</param>
     /// <returns>The kind, or the failure that says which level did not resolve.</returns>
-    public static IGenericResult<IRuleKind> Resolve(ILogger logger, IReadOnlyList<string> path, string method)
+    [ReturnsResultCodes(30001, 30004)]
+    [ReturnsResultCodeRange(20002, 20003)]
+    public static Result<IRuleKind> Resolve(ILogger logger, IReadOnlyList<string> path, string method)
     {
         var text = string.Join(":", path);
         if (path.Count == 0 || !string.Equals(path[0], nameof(DataConfigurationRules), StringComparison.OrdinalIgnoreCase))
@@ -83,40 +85,36 @@ public static class RulePaths
 
     private static string Known(IReadOnlyList<IRuleLayer> layers) => string.Join(", ", layers.Select(layer => layer.Name));
 
-    private static IGenericResult<IRuleKind> AtKind(ILogger logger, string text, IRuleKind kind, string method)
+    [ReturnsResultCodes(30004)]
+    private static Result<IRuleKind> AtKind(ILogger logger, string text, IRuleKind kind, string method)
     {
         if (string.Equals(kind.Method, method, StringComparison.Ordinal))
         {
-            return GenericResult<IRuleKind>.Success(kind);
+            return Result<IRuleKind>.Succeeded(kind);
         }
 
-        return GenericResult<IRuleKind>.Failure(
-            DataOptionResultCodes.ByName("DataOptionMethodNotFound"),
-            logger,
-            ResultDetails.Create("Path", text, "Method", method).With("KindMethod", kind.Method));
+        return Failure.From(DataOptionResultCodes.ByName("DataOptionMethodNotFound"),
+            logger, ResultDetails.Create("Path", text, "Method", method).With("KindMethod", kind.Method));
     }
 
-    private static IGenericResult<IRuleKind> LevelNotFound(ILogger logger, string text, int level, string name, string known)
+    [ReturnsResultCodes(30001)]
+    private static Result<IRuleKind> LevelNotFound(ILogger logger, string text, int level, string name, string known)
     {
-        return GenericResult<IRuleKind>.Failure(
-            DataOptionResultCodes.ByName("DataOptionPathLevelNotFound"),
-            logger,
-            ResultDetails.Create("Path", text, "Level", level).With("Name", name).With("Known", known));
+        return Failure.From(DataOptionResultCodes.ByName("DataOptionPathLevelNotFound"),
+            logger, ResultDetails.Create("Path", text, "Level", level).With("Name", name).With("Known", known));
     }
 
-    private static IGenericResult<IRuleKind> BeforeKind(ILogger logger, string text, string name, string known)
+    [ReturnsResultCodes(20002)]
+    private static Result<IRuleKind> BeforeKind(ILogger logger, string text, string name, string known)
     {
-        return GenericResult<IRuleKind>.Failure(
-            DataOptionResultCodes.ByName("DataOptionPathEndsBeforeKind"),
-            logger,
-            ResultDetails.Create("Path", text, "Name", name).With("Known", known));
+        return Failure.From(DataOptionResultCodes.ByName("DataOptionPathEndsBeforeKind"),
+            logger, ResultDetails.Create("Path", text, "Name", name).With("Known", known));
     }
 
-    private static IGenericResult<IRuleKind> PastKind(ILogger logger, string text, string extra, string kind)
+    [ReturnsResultCodes(20003)]
+    private static Result<IRuleKind> PastKind(ILogger logger, string text, string extra, string kind)
     {
-        return GenericResult<IRuleKind>.Failure(
-            DataOptionResultCodes.ByName("DataOptionPathContinuesPastKind"),
-            logger,
-            ResultDetails.Create("Path", text, "Extra", extra).With("Kind", kind));
+        return Failure.From(DataOptionResultCodes.ByName("DataOptionPathContinuesPastKind"),
+            logger, ResultDetails.Create("Path", text, "Extra", extra).With("Kind", kind));
     }
 }

@@ -24,13 +24,13 @@ internal sealed class HttpRecordLoads
 {
     private readonly LoadTargetResolver _resolver;
     private readonly IConnectionProvider? _connections;
-    private readonly ILogger _logger;
+    private readonly ILogger<PipelineLoadExecutor> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="HttpRecordLoads"/> class.</summary>
     /// <param name="resolver">Resolves each load's destination.</param>
     /// <param name="connections">The connection provider; none means no load is taken for an HTTP endpoint.</param>
     /// <param name="logger">The logger.</param>
-    internal HttpRecordLoads(LoadTargetResolver resolver, IConnectionProvider? connections, ILogger logger)
+    internal HttpRecordLoads(LoadTargetResolver resolver, IConnectionProvider? connections, ILogger<PipelineLoadExecutor> logger)
     {
         _resolver = resolver;
         _connections = connections;
@@ -42,7 +42,9 @@ internal sealed class HttpRecordLoads
     /// <param name="units">The loads, in the order they run.</param>
     /// <param name="cancellationToken">Cancels the lookup.</param>
     /// <returns>The loads for the unit of work and the loads for an HTTP endpoint, or the refusal of a keyed load aimed at an endpoint.</returns>
-    internal async Task<IGenericResult<LoadSplit>> Split(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal async Task<Result<LoadSplit>> Split(
         string pipelineName, IReadOnlyList<LoadUnit> units, CancellationToken cancellationToken)
     {
         var database = new List<LoadUnit>();
@@ -50,18 +52,18 @@ internal sealed class HttpRecordLoads
         foreach (var unit in units)
         {
             var found = await Find(unit, cancellationToken).ConfigureAwait(false);
-            if (found.IsFailure)
+            if (!found.HasSucceeded(out var foundValue))
             {
-                return found.ToNewResult<LoadSplit>();
+                return found.PassUp<LoadSplit>();
             }
 
-            if (found.Value is not { } load)
+            if (foundValue is not { } load)
             {
                 database.Add(unit);
             }
             else if (unit.Kind.UsesKeyColumns)
             {
-                return GenericResult<LoadSplit>.Failure(PipelineRunLog.LoadModeNotForDestination(
+                return Failure.From(PipelineRunLog<PipelineLoadExecutor>.LoadModeNotForDestination(
                     _logger, pipelineName, unit.Kind.Name, "an HTTP record writer sends rows and cannot match them on keys"));
             }
             else
@@ -70,7 +72,7 @@ internal sealed class HttpRecordLoads
             }
         }
 
-        return GenericResult<LoadSplit>.Success(new LoadSplit(database, http));
+        return Result<LoadSplit>.Succeeded(new LoadSplit(database, http));
     }
 
     /// <summary>Sends the rows of each load to its endpoint.</summary>
@@ -79,50 +81,58 @@ internal sealed class HttpRecordLoads
     /// <param name="rows">The rows to send.</param>
     /// <param name="cancellationToken">Cancels the writes.</param>
     /// <returns>How many rows the endpoints took, or the first failure.</returns>
-    internal async Task<IGenericResult<int>> Write(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal async Task<Result<int>> Write(
         string pipelineName, IReadOnlyList<HttpRecordLoad> loads, IReadOnlyList<IDictionary<string, object?>> rows, CancellationToken cancellationToken)
     {
         IReadOnlyList<IReadOnlyDictionary<string, object?>> sent = [.. rows.Select(row => (IReadOnlyDictionary<string, object?>)new ReadOnlyDictionary<string, object?>(row))];
         var written = 0;
         foreach (var load in loads)
         {
-            EtlLog.LoadingViaHttpRecordWriter(_logger, pipelineName, sent.Count, load.Description);
+            EtlLog<PipelineLoadExecutor>.LoadingViaHttpRecordWriter(_logger, pipelineName, sent.Count, load.Description);
             var result = await load.Writer.WriteRecords(load.Container, sent, cancellationToken).ConfigureAwait(false);
-            if (result.IsFailure)
+            if (result.IsCancelled)
             {
-                return GenericResult<int>.Failure(EtlLog.LoadViaHttpRecordWriterFailed(_logger, pipelineName, load.Description, LoadFailureText.Of(result)));
+                return result.PassUp<int>();
             }
 
-            EtlLog.LoadViaHttpRecordWriterCompleted(_logger, pipelineName, result.Value, load.Description);
-            written += result.Value;
+            if (!result.HasSucceeded(out var resultValue))
+            {
+                return Failure.From(EtlLog<PipelineLoadExecutor>.LoadViaHttpRecordWriterFailed(_logger, pipelineName, load.Description, LoadFailureText.Of(result.WithoutValue())));
+            }
+
+            EtlLog<PipelineLoadExecutor>.LoadViaHttpRecordWriterCompleted(_logger, pipelineName, resultValue, load.Description);
+            written += resultValue;
         }
 
-        return GenericResult<int>.Success(written);
+        return Result<int>.Succeeded(written);
     }
 
     // The load as an HTTP load, or none when it is not a load of rows into a container reached over an HTTP record writer.
-    private async Task<IGenericResult<HttpRecordLoad?>> Find(LoadUnit unit, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<HttpRecordLoad?>> Find(LoadUnit unit, CancellationToken cancellationToken)
     {
-        if (_connections is null || !unit.Kind.UsesRows || unit.Kind.UsesSourceDataSet)
+        if (_connections is null || !unit.Kind.UsesRows)
         {
-            return GenericResult<HttpRecordLoad?>.Success(null);
+            return Result<HttpRecordLoad?>.NoValue();
         }
 
         var target = unit.DataSet is not null
             ? await _resolver.ForDataSet(unit.Owner, unit.DataSet, cancellationToken).ConfigureAwait(false)
             : await _resolver.ForContainer(unit.Owner, unit.DataStore!, unit.Path!, unit.Container!, cancellationToken).ConfigureAwait(false);
-        if (target.IsFailure || target.Value is null)
+        if (!target.HasSucceeded(out var targetValue) || targetValue is null)
         {
-            return target.ToNewResult<HttpRecordLoad?>();
+            return target.PassUp<HttpRecordLoad?>();
         }
 
-        var connection = await _connections.Get(target.Value.ConnectionId, cancellationToken).ConfigureAwait(false);
-        if (connection.IsFailure)
+        var connection = await _connections.Get(targetValue.ConnectionId, cancellationToken).ConfigureAwait(false);
+        if (!connection.HasSucceeded(out var connectionValue))
         {
-            return connection.ToNewResult<HttpRecordLoad?>();
+            return connection.PassUp<HttpRecordLoad?>();
         }
 
-        return GenericResult<HttpRecordLoad?>.Success(
-            connection.Value is IHttpRecordWriterConnection writer ? new HttpRecordLoad(unit, writer, target.Value.Container, target.Value.Description) : null);
+        return connectionValue is IHttpRecordWriterConnection writer ? Result<HttpRecordLoad?>.Succeeded(new HttpRecordLoad(unit, writer, targetValue.Container, targetValue.Description)) : Result<HttpRecordLoad?>.NoValue();
     }
 }

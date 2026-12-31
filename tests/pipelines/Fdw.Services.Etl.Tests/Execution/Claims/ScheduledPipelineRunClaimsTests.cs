@@ -28,7 +28,7 @@ public sealed class ScheduledPipelineRunClaimsTests
 
     private void Answers(Guid executionId, string state) =>
         _claims.Setup(c => c.Claim(It.IsAny<PipelineRunClaimRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<PipelineRunClaimOutcome>.Success(new PipelineRunClaimOutcome(executionId, PipelineRunClaimStates.ByName(state), 0, [])));
+            .ReturnsAsync(Result<PipelineRunClaimOutcome>.Succeeded(new PipelineRunClaimOutcome(executionId, PipelineRunClaimStates.ByName(state), 0, [])));
 
     private PipelineRunQueueEntry Listed() => _scheduler.Snapshot().Running.ShouldHaveSingleItem();
 
@@ -58,7 +58,7 @@ public sealed class ScheduledPipelineRunClaimsTests
         await Admit();
         Answers(Execution, "Claimed");
         _claims.Setup(c => c.Release(Execution, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<PipelineRunReleased>.Success(new PipelineRunReleased([], [])));
+            .ReturnsAsync(Result<PipelineRunReleased>.Succeeded(new PipelineRunReleased([], [])));
         await Sut().Claim(Request, TestContext.Current.CancellationToken);
 
         await Sut().Release(Execution, TestContext.Current.CancellationToken);
@@ -74,7 +74,7 @@ public sealed class ScheduledPipelineRunClaimsTests
         await Admit();
         Answers(Execution, "Claimed");
         _claims.Setup(c => c.Release(Execution, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<PipelineRunReleased>.Failure(new GenericMessage("not released")));
+            .ReturnsAsync(Failure.From(new GenericMessage("not released")));
         await Sut().Claim(Request, TestContext.Current.CancellationToken);
 
         await Sut().Release(Execution, TestContext.Current.CancellationToken);

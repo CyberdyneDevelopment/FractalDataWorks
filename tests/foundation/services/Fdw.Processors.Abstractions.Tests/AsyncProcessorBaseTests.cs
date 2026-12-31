@@ -22,7 +22,7 @@ public class AsyncProcessorBaseTests
         {
         }
 
-        public override async Task<IGenericResult<string>> Process(
+        public override async Task<Result<string>> Process(
             string command,
             TestContext context,
             CancellationToken cancellationToken = default)
@@ -30,11 +30,11 @@ public class AsyncProcessorBaseTests
             var validationResult = Validate(context);
             if (!validationResult.IsSuccess)
             {
-                return GenericResult<string>.Failure(new GenericMessage(validationResult.CurrentMessage ?? "Validation failed"));
+                return Failure.From(new GenericMessage(validationResult.CurrentMessage ?? "Validation failed"));
             }
 
             await Task.Delay(10, cancellationToken);
-            return GenericResult<string>.Success($"{command}:{context.Username}");
+            return Result<string>.Succeeded($"{command}:{context.Username}");
         }
     }
 
@@ -45,12 +45,12 @@ public class AsyncProcessorBaseTests
         {
         }
 
-        public override Task<IGenericResult<string>> Process(
+        public override Task<Result<string>> Process(
             string command,
             TestContext context,
             CancellationToken cancellationToken = default)
         {
-            return Task.FromResult(GenericResult<string>.Success(command));
+            return Task.FromResult(Result<string>.Succeeded(command));
         }
     }
 
@@ -60,12 +60,12 @@ public class AsyncProcessorBaseTests
         {
         }
 
-        public override Task<IGenericResult<string>> Process(
+        public override Task<Result<string>> Process(
             string command,
             TestContext context,
             CancellationToken cancellationToken = default)
         {
-            return Task.FromResult(GenericResult<string>.Failure(new GenericMessage("Empty processor cannot process")));
+            return Task.FromResult<Result<string>>(Failure.From(new GenericMessage("Empty processor cannot process")));
         }
     }
 
@@ -76,13 +76,13 @@ public class AsyncProcessorBaseTests
         {
         }
 
-        public override async Task<IGenericResult<string>> Process(
+        public override async Task<Result<string>> Process(
             string command,
             TestContext context,
             CancellationToken cancellationToken = default)
         {
             await Task.Delay(5000, cancellationToken);
-            return GenericResult<string>.Success(command);
+            return Result<string>.Succeeded(command);
         }
     }
 
@@ -214,8 +214,8 @@ public class AsyncProcessorBaseTests
 #pragma warning restore xUnit1051
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe("test-command:testuser");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe("test-command:testuser");
     }
 
     [Fact]

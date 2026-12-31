@@ -22,7 +22,7 @@ public abstract class CrudUpdateEndpointBase<TUpdateRequest, TDetail> : Endpoint
     where TDetail : class
 {
     /// <summary>Initializes a new instance of the <see cref="CrudUpdateEndpointBase{TUpdateRequest, TDetail}"/> class.</summary>
-    protected CrudUpdateEndpointBase(ILogger logger)
+    protected CrudUpdateEndpointBase(ILogger<CrudUpdateEndpointBase<TUpdateRequest, TDetail>> logger)
     {
         Logger = logger;
     }
@@ -77,7 +77,7 @@ public abstract class CrudUpdateEndpointBase<TUpdateRequest, TDetail> : Endpoint
     /// <summary>
     /// Gets the logger instance.
     /// </summary>
-    protected new ILogger Logger { get; }
+    protected new ILogger<CrudUpdateEndpointBase<TUpdateRequest, TDetail>> Logger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -132,13 +132,13 @@ public abstract class CrudUpdateEndpointBase<TUpdateRequest, TDetail> : Endpoint
 
             // Find existing resource
             var findResult = await FindForUpdate(req, ct).ConfigureAwait(false);
-            if (!findResult.IsSuccess)
+            if (!findResult.HasSucceeded(out var find))
             {
-                await SendErrorResponse(findResult, "find", ct).ConfigureAwait(false);
+                await SendErrorResponse(findResult.PassUp(), "find", ct).ConfigureAwait(false);
                 return;
             }
 
-            if (findResult.Value is null)
+            if (find is null)
             {
                 OnNotFound(resourceName);
                 await Send.ResultAsync(TypedResults.Json(NotFoundProblem($"{ResourceName} '{resourceName}' was not found."), statusCode: 404)).ConfigureAwait(false);
@@ -146,7 +146,7 @@ public abstract class CrudUpdateEndpointBase<TUpdateRequest, TDetail> : Endpoint
             }
 
             // Validate update
-            var validationResult = await ValidateUpdate(req, findResult.Value, ct).ConfigureAwait(false);
+            var validationResult = await ValidateUpdate(req, find, ct).ConfigureAwait(false);
             if (!validationResult.IsSuccess)
             {
                 await SendErrorResponse(validationResult, "validate", ct).ConfigureAwait(false);
@@ -154,19 +154,19 @@ public abstract class CrudUpdateEndpointBase<TUpdateRequest, TDetail> : Endpoint
             }
 
             // Perform update
-            var updateResult = await Update(req, findResult.Value, ct).ConfigureAwait(false);
-            if (!updateResult.IsSuccess)
+            var updateResult = await Update(req, find, ct).ConfigureAwait(false);
+            if (!updateResult.HasSucceeded(out var update))
             {
-                await SendErrorResponse(updateResult, "update", ct).ConfigureAwait(false);
+                await SendErrorResponse(updateResult.PassUp(), "update", ct).ConfigureAwait(false);
                 return;
             }
 
             OnAfterUpdate(resourceName);
-            await Send.OkAsync(updateResult.Value!, ct).ConfigureAwait(false);
+            await Send.OkAsync(update!, ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            var msg = EndpointLogger.EndpointError(Logger, ex, GetType().Name);
+            var msg = EndpointLogger<CrudUpdateEndpointBase<TUpdateRequest, TDetail>>.EndpointError(Logger, ex, GetType().Name);
             await Send.ResultAsync(TypedResults.Json(new FdwErrorResponse
             {
                 Code = msg.Code ?? EndpointPlaceholders.InternalErrorCode,
@@ -187,20 +187,26 @@ public abstract class CrudUpdateEndpointBase<TUpdateRequest, TDetail> : Endpoint
     /// Finds the existing resource for update. Return null value for 404.
     /// The returned object represents the current state before update.
     /// </summary>
-    protected abstract Task<IGenericResult<TDetail?>> FindForUpdate(TUpdateRequest request, CancellationToken ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<TDetail?>> FindForUpdate(TUpdateRequest request, CancellationToken ct);
 
     /// <summary>
     /// Performs the update by merging the request into the existing resource.
     /// Returns the updated detail DTO.
     /// </summary>
-    protected abstract Task<IGenericResult<TDetail>> Update(TUpdateRequest request, TDetail existing, CancellationToken ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<TDetail>> Update(TUpdateRequest request, TDetail existing, CancellationToken ct);
 
     /// <summary>
     /// Validates the update request against the existing resource.
     /// Override for custom business rules. Default returns success.
     /// </summary>
-    protected virtual Task<IGenericResult> ValidateUpdate(TUpdateRequest request, TDetail existing, CancellationToken ct)
-        => Task.FromResult<IGenericResult>(GenericResult.Success());
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected virtual Task<Result> ValidateUpdate(TUpdateRequest request, TDetail existing, CancellationToken ct)
+        => Task.FromResult<Result>(Result.Succeeded());
 
     /// <summary>
     /// Called before the update operation. Override for logging.
@@ -226,10 +232,10 @@ public abstract class CrudUpdateEndpointBase<TUpdateRequest, TDetail> : Endpoint
     /// <summary>
     /// Sends an error response for failed operations.
     /// </summary>
-    protected virtual Task SendErrorResponse(IGenericResult result, string operation, CancellationToken ct)
+    protected virtual Task SendErrorResponse(Result result, string operation, CancellationToken ct)
     {
         var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(result, HttpContext);
-        return Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode));
+        return Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).WaitAsync(ct);
     }
 
 

@@ -8,6 +8,7 @@ using Fdw.Commands.Data.Upserts;
 using Fdw.Data.Abstractions;
 using Fdw.Data.PostgreSql.Logging;
 using Fdw.Data.PostgreSql.Results;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Sql;
@@ -39,7 +40,10 @@ public abstract class PostgreSqlUpsertTranslatorBase : PostgreSqlDataCommandTran
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<NpgsqlCommand>> Translate(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Task<Result<NpgsqlCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
         ILogger logger,
@@ -47,36 +51,37 @@ public abstract class PostgreSqlUpsertTranslatorBase : PostgreSqlDataCommandTran
     {
         try
         {
-            return Task.FromResult(TranslateCommand(command, container, logger));
+            return Task.FromResult(TranslateCommand(command, container, logger.ForOwner<PostgreSqlUpsertTranslatorBase>()));
         }
         catch (Exception ex)
         {
-            return Task.FromResult(GenericResult<NpgsqlCommand>.Failure(
-                PostgreSqlDataResultCodes.ByName("InsertTranslationFailed"), logger,
-                ResultDetails.Create("ErrorMessage", ex.Message)));
+            return Task.FromResult<Result<NpgsqlCommand>>(Failure.From(PostgreSqlDataResultCodes.ByName("InsertTranslationFailed"), logger, ResultDetails.Create("ErrorMessage", ex.Message)));
         }
     }
 
-    private IGenericResult<NpgsqlCommand> TranslateCommand(IDataCommand command, IStorageContainer? container, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<NpgsqlCommand> TranslateCommand(IDataCommand command, IStorageContainer? container, ILogger<PostgreSqlUpsertTranslatorBase> logger)
     {
         if (container is null)
-            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("ContainerNull"), logger);
+            return Failure.From(PostgreSqlDataResultCodes.ByName("ContainerNull"), logger);
         if (container.Path is not IDatabasePath path)
-            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("InvalidContainerPath"), logger);
+            return Failure.From(PostgreSqlDataResultCodes.ByName("InvalidContainerPath"), logger);
         if (command is not IUpsertCommand upsert)
-            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlTranslatorLog.InvalidCommandType(
+            return Failure.From(PostgreSqlTranslatorLog<PostgreSqlUpsertTranslatorBase>.InvalidCommandType(
                 logger, Name, nameof(IUpsertCommand), command.GetType().Name));
 
         var data = GetCommandData(command);
         if (data is null)
-            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("MissingInputData"), logger, ResultDetails.Create("CommandType", command.CommandType));
+            return Failure.From(PostgreSqlDataResultCodes.ByName("MissingInputData"), logger, ResultDetails.Create("CommandType", command.CommandType));
         if (data is not IEnumerable rows)
-            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("InvalidDataType"), logger, ResultDetails.Create("ActualType", data.GetType().Name));
+            return Failure.From(PostgreSqlDataResultCodes.ByName("InvalidDataType"), logger, ResultDetails.Create("ActualType", data.GetType().Name));
 
         var problem = SetBasedUpsert.Problem(upsert.Options, container, "PostgreSQL", logger);
         return problem is not null
-            ? GenericResult<NpgsqlCommand>.Failure(problem)
-            : GenericResult<NpgsqlCommand>.Success(Statement(upsert.Options, rows, container, path));
+            ? Failure.From(problem)
+            : Result<NpgsqlCommand>.Succeeded(Statement(upsert.Options, rows, container, path));
     }
 
     private static NpgsqlCommand Statement(UpsertOptions options, IEnumerable rows, IStorageContainer container, IDatabasePath path)

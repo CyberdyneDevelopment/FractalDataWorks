@@ -74,24 +74,27 @@ public class DataSchema : IDataSchema
     }
 
     /// <inheritdoc/>
-    public IGenericResult ValidateRecord(IReadOnlyDictionary<string, object> record)
+    [ReturnsResultCodes]
+    public Result ValidateRecord(IReadOnlyDictionary<string, object> record)
     {
         // Basic validation - can be expanded
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <inheritdoc/>
-    public IGenericResult ValidateRecord<T>(T record) where T : class
+    [ReturnsResultCodes]
+    public Result ValidateRecord<T>(T record) where T : class
     {
         // Basic validation - can be expanded
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <inheritdoc/>
-    public IGenericResult CheckCompatibility(IDataSchema otherSchema, ISchemaCompatibilityMode compatibilityMode)
+    [ReturnsResultCodes]
+    public Result CheckCompatibility(IDataSchema otherSchema, ISchemaCompatibilityMode compatibilityMode)
     {
         // Basic compatibility check - can be expanded
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <inheritdoc/>

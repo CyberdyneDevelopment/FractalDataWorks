@@ -23,19 +23,21 @@ internal static class WorkspaceDocumentAccess
     /// <param name="logger">The logger the absence is written to.</param>
     /// <param name="cancellationToken">Cancels the lookup.</param>
     /// <returns>The workspace, or the refusal.</returns>
-    public static async Task<IGenericResult<IWorkspaceImplementationConfiguration>> ToAdd(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<IWorkspaceImplementationConfiguration>> ToAdd(
         IWorkspaceConfigurationProvider workspaces, IWorkspaceAccessPolicy access, string name, ILogger logger, CancellationToken cancellationToken = default)
     {
         var found = await ToView(workspaces, access, name, logger, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is not { } workspace)
+        if (!found.HasSucceeded(out var foundValue) || foundValue is not { } workspace)
             return found;
 
         var permitted = await access.MayAddItems(workspace, DocumentItemType.KindName, cancellationToken).ConfigureAwait(false);
-        if (permitted.IsFailure)
-            return permitted.ToNewResult<IWorkspaceImplementationConfiguration>();
+        if (!permitted.IsSuccess)
+            return permitted.PassUp<IWorkspaceImplementationConfiguration>();
 
         var held = WorkspaceItemAllowance.Check(workspace, WorkspaceItemTypes.ByName(DocumentItemType.KindName), logger);
-        return held.IsFailure ? held.ToNewResult<IWorkspaceImplementationConfiguration>() : found;
+        return !held.IsSuccess ? held.PassUp<IWorkspaceImplementationConfiguration>() : found;
     }
 
     /// <summary>Finds a workspace the caller may change the documents of.</summary>
@@ -45,15 +47,17 @@ internal static class WorkspaceDocumentAccess
     /// <param name="logger">The logger the absence is written to.</param>
     /// <param name="cancellationToken">Cancels the lookup.</param>
     /// <returns>The workspace, or the refusal.</returns>
-    public static async Task<IGenericResult<IWorkspaceImplementationConfiguration>> ToManage(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<IWorkspaceImplementationConfiguration>> ToManage(
         IWorkspaceConfigurationProvider workspaces, IWorkspaceAccessPolicy access, string name, ILogger logger, CancellationToken cancellationToken = default)
     {
         var found = await ToView(workspaces, access, name, logger, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is not { } workspace)
+        if (!found.HasSucceeded(out var foundValue) || foundValue is not { } workspace)
             return found;
 
         var permitted = await access.MayManageItems(workspace, DocumentItemType.KindName, cancellationToken).ConfigureAwait(false);
-        return permitted.IsFailure ? permitted.ToNewResult<IWorkspaceImplementationConfiguration>() : found;
+        return !permitted.IsSuccess ? permitted.PassUp<IWorkspaceImplementationConfiguration>() : found;
     }
 
     /// <summary>Finds a workspace the caller may read the documents of.</summary>
@@ -63,31 +67,35 @@ internal static class WorkspaceDocumentAccess
     /// <param name="logger">The logger the absence is written to.</param>
     /// <param name="cancellationToken">Cancels the lookup.</param>
     /// <returns>The workspace, or the refusal.</returns>
-    public static async Task<IGenericResult<IWorkspaceImplementationConfiguration>> ToRead(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<IWorkspaceImplementationConfiguration>> ToRead(
         IWorkspaceConfigurationProvider workspaces, IWorkspaceAccessPolicy access, string name, ILogger logger, CancellationToken cancellationToken = default)
     {
         var found = await ToView(workspaces, access, name, logger, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is not { } workspace)
+        if (!found.HasSucceeded(out var foundValue) || foundValue is not { } workspace)
             return found;
 
         var permitted = await access.MayReadItems(workspace, DocumentItemType.KindName, cancellationToken).ConfigureAwait(false);
-        return permitted.IsFailure ? permitted.ToNewResult<IWorkspaceImplementationConfiguration>() : found;
+        return !permitted.IsSuccess ? permitted.PassUp<IWorkspaceImplementationConfiguration>() : found;
     }
 
-    private static async Task<IGenericResult<IWorkspaceImplementationConfiguration>> ToView(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<IWorkspaceImplementationConfiguration>> ToView(
         IWorkspaceConfigurationProvider workspaces, IWorkspaceAccessPolicy access, string name, ILogger logger, CancellationToken cancellationToken)
     {
         var found = await workspaces.Get(name, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure)
-            return found.ToNewResult<IWorkspaceImplementationConfiguration>();
+        if (!found.HasSucceeded(out var foundValue))
+            return found.PassUp<IWorkspaceImplementationConfiguration>();
 
-        if (found.Value is not { } workspace)
+        if (foundValue is not { } workspace)
             return WorkspaceAccessRefusals.Absent<IWorkspaceImplementationConfiguration>(name, logger);
 
         // Asked first, so someone who may not view the workspace is told that it was not found, whatever they ask to do.
         var viewed = await access.MayViewItems(workspace, DocumentItemType.KindName, cancellationToken).ConfigureAwait(false);
-        return viewed.IsFailure
-            ? viewed.ToNewResult<IWorkspaceImplementationConfiguration>()
-            : GenericResult<IWorkspaceImplementationConfiguration>.Success(workspace);
+        return !viewed.IsSuccess
+            ? viewed.PassUp<IWorkspaceImplementationConfiguration>()
+            : Result<IWorkspaceImplementationConfiguration>.Succeeded(workspace);
     }
 }

@@ -36,11 +36,11 @@ public sealed class GetSecretManagerCommand : SecretManagerCommandBase, ISecretM
     {
         if (string.IsNullOrWhiteSpace(secretKey))
         {
-            GetSecretManagerCommandLog.RequiredValueMissing(NullLogger<GetSecretManagerCommand>.Instance, nameof(secretKey));
+            GetSecretManagerCommandLog<GetSecretManagerCommand>.RequiredValueMissing(NullLogger<GetSecretManagerCommand>.Instance, nameof(secretKey));
             throw new ArgumentException("Secret key cannot be null or empty for GetSecret operation.", nameof(secretKey));
         }
 
-        GetSecretManagerCommandLog.Constructed(NullLogger<GetSecretManagerCommand>.Instance, container, secretKey);
+        GetSecretManagerCommandLog<GetSecretManagerCommand>.Constructed(NullLogger<GetSecretManagerCommand>.Instance, container, secretKey);
     }
 
     /// <inheritdoc/>
@@ -90,7 +90,7 @@ public sealed class GetSecretManagerCommand : SecretManagerCommandBase, ISecretM
     {
         if (string.IsNullOrWhiteSpace(version))
         {
-            GetSecretManagerCommandLog.RequiredValueMissing(NullLogger<GetSecretManagerCommand>.Instance, nameof(version));
+            GetSecretManagerCommandLog<GetSecretManagerCommand>.RequiredValueMissing(NullLogger<GetSecretManagerCommand>.Instance, nameof(version));
             throw new ArgumentException("Version cannot be null or empty.", nameof(version));
         }
 

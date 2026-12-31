@@ -15,12 +15,12 @@ namespace Fdw.Services.Users.Endpoints;
 public abstract class ClearUserAudienceEndpointBase : Endpoint<UserScopedRequest>
 {
     private readonly IUserConfigurationProvider _users;
-    private readonly ILogger _logger;
+    private readonly ILogger<ClearUserAudienceEndpointBase> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="ClearUserAudienceEndpointBase"/> class.</summary>
     /// <param name="users">The users.</param>
     /// <param name="logger">The logger.</param>
-    protected ClearUserAudienceEndpointBase(IUserConfigurationProvider users, ILogger logger)
+    protected ClearUserAudienceEndpointBase(IUserConfigurationProvider users, ILogger<ClearUserAudienceEndpointBase> logger)
     {
         _users = users;
         _logger = logger;
@@ -51,7 +51,7 @@ public abstract class ClearUserAudienceEndpointBase : Endpoint<UserScopedRequest
     public override async Task HandleAsync(UserScopedRequest req, CancellationToken ct)
     {
         var changed = await Change(req, ct).ConfigureAwait(false);
-        if (changed.IsFailure)
+        if (!changed.IsSuccess)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(changed, HttpContext)).ConfigureAwait(false);
             return;
@@ -60,16 +60,18 @@ public abstract class ClearUserAudienceEndpointBase : Endpoint<UserScopedRequest
         await Send.NoContentAsync(ct).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult> Change(UserScopedRequest req, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Change(UserScopedRequest req, CancellationToken ct)
     {
         var roles = Resolve<ISystemRoleConfiguration>();
         var admitted = UserAudienceChange.Admit(roles, Resolve<UserAudiencePolicy>(), User, req.IdOrName, _logger);
-        if (admitted.IsFailure)
+        if (!admitted.IsSuccess)
             return admitted;
 
         var permitted = await UserAudienceChange.Permitted(_users, roles, User, req.IdOrName, null, _logger, ct).ConfigureAwait(false);
-        if (permitted.IsFailure || permitted.Value is not { } user)
-            return permitted;
+        if (!permitted.HasSucceeded(out var permittedValue) || permittedValue is not { } user)
+            return permitted.PassUp();
 
         return await UserAudienceChange.Apply(
             _users, Resolve<ITokenRevocationStore>(), Resolve<IAdministrativeAudit>(), roles, User, user.Id, req.IdOrName, null, _logger, ct)

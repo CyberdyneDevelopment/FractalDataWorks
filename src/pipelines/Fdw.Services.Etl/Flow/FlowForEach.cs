@@ -25,7 +25,7 @@ public sealed class FlowForEach : IFlowStep
     private readonly string _list;
     private readonly int? _batchSize;
     private readonly IReadOnlyList<IFlowStep> _body;
-    private readonly ILogger _logger;
+    private readonly ILogger<Graphs.Building.FlowBuildContext> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="FlowForEach"/> class.</summary>
     /// <param name="name">The step's name.</param>
@@ -34,7 +34,7 @@ public sealed class FlowForEach : IFlowStep
     /// <param name="body">The steps run each iteration; at least one.</param>
     /// <param name="batchSize">How many items a round takes, as a list; none for one item a round. At least one.</param>
     /// <param name="logger">The logger.</param>
-    public FlowForEach(string name, string variable, string list, IReadOnlyList<IFlowStep> body, int? batchSize = null, ILogger? logger = null)
+    public FlowForEach(string name, string variable, string list, IReadOnlyList<IFlowStep> body, int? batchSize = null, ILogger<Graphs.Building.FlowBuildContext>? logger = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentException.ThrowIfNullOrWhiteSpace(variable);
@@ -54,29 +54,31 @@ public sealed class FlowForEach : IFlowStep
         _list = list;
         _batchSize = batchSize;
         _body = body;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<Graphs.Building.FlowBuildContext>.Instance;
     }
 
     /// <inheritdoc />
     public string Name { get; }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Run(FlowStepContext context, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Run(FlowStepContext context, CancellationToken cancellationToken = default)
     {
         if (!context.Variables.TryGet(_list, out var held))
         {
-            return GenericResult.Failure(FlowLog.VariableNotDeclared(_logger, Name, _list));
+            return Failure.From(FlowLog<Graphs.Building.FlowBuildContext>.VariableNotDeclared(_logger, Name, _list));
         }
 
         if (held is string || held is not IEnumerable elements)
         {
-            return GenericResult.Failure(FlowLog.LoopNeedsList(_logger, Name, _list));
+            return Failure.From(FlowLog<Graphs.Building.FlowBuildContext>.LoopNeedsList(_logger, Name, _list));
         }
 
         var items = elements.Cast<object?>().ToList();
         if (_batchSize is { } size)
         {
-            FlowLog.LoopBatched(_logger, Name, _list, items.Count, size);
+            FlowLog<Graphs.Building.FlowBuildContext>.LoopBatched(_logger, Name, _list, items.Count, size);
         }
 
         var round = 0;
@@ -85,13 +87,13 @@ public sealed class FlowForEach : IFlowStep
             var scope = context.CreateChild();
             scope.Variables.Declare(_variable, element);
             var ran = await FlowSequence.RunRound(_body, scope, ++round, cancellationToken).ConfigureAwait(false);
-            if (ran.IsFailure)
+            if (!ran.IsSuccess)
             {
                 return ran;
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // What each round's variable holds: the item, or with a batch size the next that many items as a list.

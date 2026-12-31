@@ -1,3 +1,4 @@
+using Fdw.Services.Pipelines.Abstractions.Content;
 using System;
 using System.Collections.Generic;
 
@@ -17,6 +18,9 @@ public sealed class AnswerRequestAsk
 
     /// <summary>Gets the person the run acts as, who is the only one who may answer.</summary>
     public required Guid PersonId { get; init; }
+
+    /// <summary>The content the run's rights were given for.</summary>
+    public IReadOnlyList<RunContentEntry>? Content { get; init; }
 
     /// <summary>Gets the run that asks.</summary>
     public required Guid ExecutionId { get; init; }

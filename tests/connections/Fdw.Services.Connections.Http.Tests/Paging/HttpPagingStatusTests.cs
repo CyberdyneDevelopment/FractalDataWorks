@@ -22,27 +22,27 @@ public sealed class HttpPagingStatusTests
     private const int HostSetup = 500;
     private const int Remote = 502;
 
-    private static readonly (string Code, int Status, Func<ILogger, IGenericMessage> Failure)[] Failures =
+    private static readonly (string Code, int Status, Func<ILogger<HttpPagingStatusTests>, IGenericMessage> Failure)[] Failures =
     [
-        ("HTTP-21010", CallerCorrectable, logger => HttpPagingLog.PagingStyleNotStated(logger, "remote")),
-        ("HTTP-21011", CallerCorrectable, logger => HttpPagingLog.PagingStyleUnknown(logger, "remote", "Nope")),
-        ("HTTP-21012", CallerCorrectable, logger => HttpPagingLog.PagingPropertyMissing(logger, "remote", "OffsetLimit", "PagingOffsetParameter")),
-        ("HTTP-21013", CallerCorrectable, logger => HttpPagingLog.PagingPropertyNotWholeNumber(logger, "remote", "PagingPageSize", "ten", 1)),
-        ("HTTP-61014", HostSetup, logger => HttpPagingLog.PagingDefaultNotDeclared(logger, "remote", "OffsetLimit", "PagingPageSize")),
-        ("HTTP-21015", CallerCorrectable, logger => HttpPagingLog.PagingWindowNotAddressable(logger, "remote", "PageNumber", 7, "the skip is not a multiple of the page size")),
-        ("HTTP-61016", HostSetup, logger => HttpPagingLog.PagingStyleNotForProtocol(logger, "remote", "OffsetLimit", "Soap")),
-        ("HTTP-61017", HostSetup, logger => HttpPagingLog.ContainerFieldsNotDeclared(logger, "remote", "teams")),
-        ("HTTP-21017", CallerCorrectable, logger => HttpPagingLog.PagingSkipNegative(logger, "remote", -1)),
-        ("HTTP-21018", CallerCorrectable, logger => HttpPagingLog.PagingTakeTooSmall(logger, "remote", 0, 1)),
-        ("HTTP-21019", CallerCorrectable, logger => HttpPagingLog.PagingPropertyNotExpected(logger, "remote", "SingleResponse", "PagingPageSize")),
-        ("HTTP-21020", CallerCorrectable, logger => HttpPagingLog.PagingConnectionNotHttp(logger, "ops", "orders")),
-        ("HTTP-21021", CallerCorrectable, logger => HttpPagingLog.PagingSettingsWithoutStyle(logger, "remote/orders")),
-        ("HTTP-71007", Remote, logger => HttpPagingLog.PageLargerThanAsked(logger, "remote", 2, 100)),
-        ("HTTP-71008", Remote, logger => HttpPagingLog.NextPageRepeats(logger, "remote", 3, "https://remote.example/next")),
-        ("HTTP-71009", Remote, logger => HttpPagingLog.NextLinkMalformed(logger, "remote", 3, "ftp://remote.example/next")),
-        ("HTTP-71010", Remote, logger => HttpPagingLog.NextLinkLeavesOrigin(logger, "remote", 3, "https://other.example/next", "https://remote.example")),
-        ("HTTP-71011", Remote, logger => HttpPagingLog.MaxPagesExceeded(logger, "remote", "LinkHeader", 100000)),
-        ("HTTP-71012", Remote, logger => HttpPagingLog.PageBodyUnreadable(logger, "remote", 2, "$.next", "no such member")),
+        ("HTTP-21010", CallerCorrectable, logger => HttpPagingLog<HttpPagingStatusTests>.PagingStyleNotStated(logger, "remote")),
+        ("HTTP-21011", CallerCorrectable, logger => HttpPagingLog<HttpPagingStatusTests>.PagingStyleUnknown(logger, "remote", "Nope")),
+        ("HTTP-21012", CallerCorrectable, logger => HttpPagingLog<HttpPagingStatusTests>.PagingPropertyMissing(logger, "remote", "OffsetLimit", "PagingOffsetParameter")),
+        ("HTTP-21013", CallerCorrectable, logger => HttpPagingLog<HttpPagingStatusTests>.PagingPropertyNotWholeNumber(logger, "remote", "PagingPageSize", "ten", 1)),
+        ("HTTP-61014", HostSetup, logger => HttpPagingLog<HttpPagingStatusTests>.PagingDefaultNotDeclared(logger, "remote", "OffsetLimit", "PagingPageSize")),
+        ("HTTP-21015", CallerCorrectable, logger => HttpPagingLog<HttpPagingStatusTests>.PagingWindowNotAddressable(logger, "remote", "PageNumber", 7, "the skip is not a multiple of the page size")),
+        ("HTTP-61016", HostSetup, logger => HttpPagingLog<HttpPagingStatusTests>.PagingStyleNotForProtocol(logger, "remote", "OffsetLimit", "Soap")),
+        ("HTTP-61017", HostSetup, logger => HttpPagingLog<HttpPagingStatusTests>.ContainerFieldsNotDeclared(logger, "remote", "teams")),
+        ("HTTP-21017", CallerCorrectable, logger => HttpPagingLog<HttpPagingStatusTests>.PagingSkipNegative(logger, "remote", -1)),
+        ("HTTP-21018", CallerCorrectable, logger => HttpPagingLog<HttpPagingStatusTests>.PagingTakeTooSmall(logger, "remote", 0, 1)),
+        ("HTTP-21019", CallerCorrectable, logger => HttpPagingLog<HttpPagingStatusTests>.PagingPropertyNotExpected(logger, "remote", "SingleResponse", "PagingPageSize")),
+        ("HTTP-21020", CallerCorrectable, logger => HttpPagingLog<HttpPagingStatusTests>.PagingConnectionNotHttp(logger, "ops", "orders")),
+        ("HTTP-21021", CallerCorrectable, logger => HttpPagingLog<HttpPagingStatusTests>.PagingSettingsWithoutStyle(logger, "remote/orders")),
+        ("HTTP-71007", Remote, logger => HttpPagingLog<HttpPagingStatusTests>.PageLargerThanAsked(logger, "remote", 2, 100)),
+        ("HTTP-71008", Remote, logger => HttpPagingLog<HttpPagingStatusTests>.NextPageRepeats(logger, "remote", 3, "https://remote.example/next")),
+        ("HTTP-71009", Remote, logger => HttpPagingLog<HttpPagingStatusTests>.NextLinkMalformed(logger, "remote", 3, "ftp://remote.example/next")),
+        ("HTTP-71010", Remote, logger => HttpPagingLog<HttpPagingStatusTests>.NextLinkLeavesOrigin(logger, "remote", 3, "https://other.example/next", "https://remote.example")),
+        ("HTTP-71011", Remote, logger => HttpPagingLog<HttpPagingStatusTests>.MaxPagesExceeded(logger, "remote", "LinkHeader", 100000)),
+        ("HTTP-71012", Remote, logger => HttpPagingLog<HttpPagingStatusTests>.PageBodyUnreadable(logger, "remote", 2, "$.next", "no such member")),
     ];
 
     [Fact]
@@ -52,8 +52,8 @@ public sealed class HttpPagingStatusTests
         var wrong = new List<string>();
         foreach (var (code, status, failure) in Failures)
         {
-            var message = failure(NullLogger.Instance);
-            var answered = FailureCategory.Of(GenericResult.Failure(message))?.HttpStatus;
+            var message = failure(NullLogger<HttpPagingStatusTests>.Instance);
+            var answered = FailureCategory.Of(Failure.From(message))?.HttpStatus;
             if (!string.Equals(message.Code, code, StringComparison.Ordinal) || answered != status)
                 wrong.Add($"{code}: the message carries '{message.Code}' and answers {answered}, expected {status}");
         }
@@ -65,8 +65,8 @@ public sealed class HttpPagingStatusTests
     [Trait("Priority", "P1")]
     public void EveryFailureOfThePagingLogIsInTheTable()
     {
-        var declared = typeof(HttpPagingLog).GetMethods()
-            .Where(method => method.DeclaringType == typeof(HttpPagingLog) && method.ReturnType == typeof(IGenericMessage))
+        var declared = typeof(HttpPagingLog<>).GetMethods()
+            .Where(method => method.DeclaringType == typeof(HttpPagingLog<>) && method.ReturnType == typeof(IGenericMessage))
             .Select(method => method.GetCustomAttributes(inherit: false).OfType<MessageLoggingAttribute>().FirstOrDefault())
             .OfType<MessageLoggingAttribute>()
             .Where(attribute => attribute.EventId >= 20000)

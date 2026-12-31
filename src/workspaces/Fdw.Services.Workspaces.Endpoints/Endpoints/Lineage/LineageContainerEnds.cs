@@ -33,7 +33,7 @@ internal static class LineageContainerEnds
     /// <param name="logger">The logger.</param>
     /// <param name="ct">The cancellation token.</param>
     public static async Task Add(
-        MapState state, MapSources sources, List<MapNodeDto> nodes, List<MapEdgeDto> edges, ILogger logger, CancellationToken ct)
+        MapState state, MapSources sources, List<MapNodeDto> nodes, List<MapEdgeDto> edges, ILogger<LineageReader> logger, CancellationToken ct)
     {
         var named = state.Pipelines
             .SelectMany(pipeline => pipeline.SourceContainers.Select(container => (pipeline.Id, Container: container, Reads: true))
@@ -60,7 +60,7 @@ internal static class LineageContainerEnds
             var store = MapSources.Resolve(read, MapKinds.DataStore, storeName, "a pipeline", state, logger);
             if (store is null)
             {
-                if (state.Outcome.IsFailure) return;
+                if (!state.Outcome.IsSuccess) return;
                 continue;
             }
 
@@ -97,7 +97,7 @@ internal static class LineageContainerEnds
         bool reads,
         List<MapNodeDto> nodes,
         List<MapEdgeDto> edges,
-        ILogger logger)
+        ILogger<LineageReader> logger)
     {
         if (!stores.TryGetValue(reference.Store, out var store)) return;
 
@@ -110,7 +110,7 @@ internal static class LineageContainerEnds
         if (found is not { } container)
         {
             state.NoteUnresolved();
-            WorkspaceMapLog.ReferenceUnresolved(
+            WorkspaceMapLog<LineageReader>.ReferenceUnresolved(
                 logger, MapKinds.Container, reference.Name, $"a pipeline, in data store '{reference.Store}' path '{reference.Path}'");
             return;
         }

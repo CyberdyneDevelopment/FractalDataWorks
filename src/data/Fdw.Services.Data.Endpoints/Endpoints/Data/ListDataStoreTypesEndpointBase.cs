@@ -35,7 +35,9 @@ public abstract class ListDataStoreTypesEndpointBase : CrudListEndpointBase<Data
         "Returns a list of all available DataStore types registered via source-generated TypeCollections.";
 
     /// <summary>Loads all registered DataStore types as summary DTOs.</summary>
-    protected override Task<IGenericResult<List<DataStoreTypeSummaryPayload>>> LoadItems(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<List<DataStoreTypeSummaryPayload>>> LoadItems(CancellationToken ct)
     {
         var items = DataStoreTypes.All()
             .Select(t => new DataStoreTypeSummaryPayload
@@ -47,6 +49,6 @@ public abstract class ListDataStoreTypesEndpointBase : CrudListEndpointBase<Data
             })
             .ToList();
 
-        return Task.FromResult(GenericResult<List<DataStoreTypeSummaryPayload>>.Success(items));
+        return Task.FromResult(Result<List<DataStoreTypeSummaryPayload>>.Succeeded(items));
     }
 }

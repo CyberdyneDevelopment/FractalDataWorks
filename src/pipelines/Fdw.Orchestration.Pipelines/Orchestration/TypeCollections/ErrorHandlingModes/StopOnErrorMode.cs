@@ -35,13 +35,14 @@ public sealed class StopOnErrorMode : ErrorHandlingModeBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult> HandleError(
+    [ReturnsResultCodes(91000)]
+    public override Task<Result> HandleError(
         Exception error,
         IOrchestrationStepExecutionContext context,
         CancellationToken cancellationToken = default)
     {
-        return Task.FromResult<IGenericResult>(
-            GenericResult.Failure(ErrorHandlingLogger.StepFailedStopOnError(
-                NullLogger.Instance, context.StepId, error.Message)));
+        return Task.FromResult<Result>(
+            Failure.From(ErrorHandlingLogger<StopOnErrorMode>.StepFailedStopOnError(
+                NullLogger<StopOnErrorMode>.Instance, context.StepId, error.Message)));
     }
 }

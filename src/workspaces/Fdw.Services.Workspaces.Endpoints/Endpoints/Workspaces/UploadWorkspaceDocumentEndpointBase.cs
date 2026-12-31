@@ -60,7 +60,7 @@ public abstract class UploadWorkspaceDocumentEndpointBase : Endpoint<UploadWorks
     public override async Task HandleAsync(UploadWorkspaceDocumentRequest req, CancellationToken ct)
     {
         var upload = await Upload(req, ct).ConfigureAwait(false);
-        if (upload.IsFailure || upload.Value is not { } item)
+        if (!upload.HasSucceeded(out var uploadValue) || uploadValue is not { } item)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(upload, HttpContext)).ConfigureAwait(false);
             return;
@@ -69,19 +69,20 @@ public abstract class UploadWorkspaceDocumentEndpointBase : Endpoint<UploadWorks
         await Send.ResultAsync(TypedResults.Json(WorkspaceDocumentResponse.From(item), statusCode: StatusCodes.Status201Created)).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult<WorkspaceDocumentItem>> Upload(UploadWorkspaceDocumentRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<WorkspaceDocumentItem>> Upload(UploadWorkspaceDocumentRequest request, CancellationToken ct)
     {
         var workspace = await WorkspaceDocumentAccess.ToAdd(_workspaces, _access, request.Name, Logger, ct).ConfigureAwait(false);
-        if (workspace.IsFailure || workspace.Value is not { } writable)
-            return workspace.ToNewResult<WorkspaceDocumentItem>();
+        if (!workspace.HasSucceeded(out var workspaceValue) || workspaceValue is not { } writable)
+            return workspace.PassUp<WorkspaceDocumentItem>();
 
         var reason = Refusal(request);
         if (reason is not null)
         {
-            return GenericResult.Failure(
+            return Failure.From(
                     WorkspacesResultCodes.ByName("WorkspaceDocumentInvalid"), Logger,
-                    ResultDetails.Create("name", request.Name, "reason", reason))
-                .ToNewResult<WorkspaceDocumentItem>();
+                    ResultDetails.Create("name", request.Name, "reason", reason));
         }
 
         var file = HttpContext.Request.Form.Files[0];

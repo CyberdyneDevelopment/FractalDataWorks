@@ -30,13 +30,13 @@ public sealed class RunPieceQueueTests
 
         public List<string?> ForPersonAlone { get; } = [];
 
-        public Task<IGenericResult> WriteForPersonAlone(FlowRunIdentity identity, string kind, string? step, string? text, CancellationToken cancellationToken = default)
+        public Task<Result> WriteForPersonAlone(FlowRunIdentity identity, string kind, string? step, string? text, CancellationToken cancellationToken = default)
         {
             ForPersonAlone.Add(text);
             return Write(identity, kind, step, text, cancellationToken);
         }
 
-        public async Task<IGenericResult> Write(FlowRunIdentity identity, string kind, string? step, string? text, CancellationToken cancellationToken = default)
+        public async Task<Result> Write(FlowRunIdentity identity, string kind, string? step, string? text, CancellationToken cancellationToken = default)
         {
             await Open.WaitAsync(cancellationToken);
             Tries++;
@@ -44,34 +44,34 @@ public sealed class RunPieceQueueTests
             if (FailuresLeft > 0)
             {
                 FailuresLeft--;
-                return GenericResult.Failure(new GenericMessage("the store is down"));
+                return Failure.From(new GenericMessage("the store is down"));
             }
 
             Texts.Add(text);
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
-        public Task<IGenericResult<IReadOnlyList<RunStreamPiece>>> ReadAfter(Guid tenantId, Guid person, Guid executionId, long afterSequence, int? take, CancellationToken cancellationToken = default) =>
+        public Task<Result<IReadOnlyList<RunStreamPiece>>> ReadAfter(Guid tenantId, Guid person, Guid executionId, long afterSequence, int? take, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("the queue only writes");
     }
 
-    private sealed class Host(Func<RunPieceFailure, IGenericResult<IRunPieceAnswer>> answer) : IRunPieceFailures
+    private sealed class Host(Func<RunPieceFailure, Result<IRunPieceAnswer>> answer) : IRunPieceFailures
     {
         public List<RunPieceFailure> Asked { get; } = [];
 
-        public Task<IGenericResult<IRunPieceAnswer>> Answer(RunPieceFailure failure, CancellationToken cancellationToken = default)
+        public Task<Result<IRunPieceAnswer>> Answer(RunPieceFailure failure, CancellationToken cancellationToken = default)
         {
             Asked.Add(failure);
             return Task.FromResult(answer(failure));
         }
     }
 
-    private static Host Answers(string name) => new(_ => GenericResult<IRunPieceAnswer>.Success(RunPieceAnswers.ByName(name)));
+    private static Host Answers(string name) => new(_ => Result<IRunPieceAnswer>.Succeeded(RunPieceAnswers.ByName(name)));
 
     private static RunPieceQueue Queue(IRunStream store, IRunPieceFailures host, int capacity = 100, int settleSeconds = 30) =>
-        new(store, host, new RunPieceQueueSettings(capacity, TimeSpan.FromSeconds(settleSeconds), TimeSpan.FromHours(1)), _ => { }, NullLogger.Instance);
+        new(store, host, new RunPieceQueueSettings(capacity, TimeSpan.FromSeconds(settleSeconds), TimeSpan.FromHours(1)), _ => { }, NullLogger<QueuedRunStream>.Instance);
 
-    private static async Task<IGenericResult> Write(RunPieceQueue queue, string text) =>
+    private static async Task<Result> Write(RunPieceQueue queue, string text) =>
         (await queue.Take(new RunPieceToWrite(Run, RunStreamKinds.Text, "answer", text), TestContext.Current.CancellationToken)).ShouldNotBeNull();
 
     [Fact]
@@ -168,7 +168,7 @@ public sealed class RunPieceQueueTests
     [Trait("Category", "DataIntegrity")]
     public async Task AHostThatCannotAnswerStopsTheRun()
     {
-        await using var queue = Queue(new Store { FailuresLeft = 1 }, new Host(_ => GenericResult<IRunPieceAnswer>.Failure(new GenericMessage("no answer"))));
+        await using var queue = Queue(new Store { FailuresLeft = 1 }, new Host(_ => Failure.From(new GenericMessage("no answer"))));
 
         await Write(queue, "a");
 
@@ -231,7 +231,7 @@ public sealed class RunPieceQueueTests
     public async Task AClosedQueueTakesNoPiece()
     {
         var closed = 0;
-        var queue = new RunPieceQueue(new Store(), Answers("Stop"), new RunPieceQueueSettings(1, TimeSpan.FromSeconds(30), TimeSpan.FromHours(1)), _ => closed++, NullLogger.Instance);
+        var queue = new RunPieceQueue(new Store(), Answers("Stop"), new RunPieceQueueSettings(1, TimeSpan.FromSeconds(30), TimeSpan.FromHours(1)), _ => closed++, NullLogger<QueuedRunStream>.Instance);
         await Write(queue, "a");
 
         await queue.DisposeAsync();

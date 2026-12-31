@@ -119,12 +119,12 @@ public sealed class ListNflTeamsEndpoint : CrudListEndpoint<NflTeamSummary>
 
     protected override string ResourceName => "nfl-teams";
 
-    protected override Task<IGenericResult<List<NflTeamSummary>>> LoadItems(CancellationToken ct)
+    protected override Task<Result<List<NflTeamSummary>>> LoadItems(CancellationToken ct)
     {
         var items = _teams.CurrentValue
             .Select(t => new NflTeamSummary { Name = t.Name, Division = t.Division })
             .ToList();
-        return Task.FromResult(GenericResult<List<NflTeamSummary>>.Success(items));
+        return Task.FromResult(Result<List<NflTeamSummary>>.Succeeded(items));
     }
 }
 ```

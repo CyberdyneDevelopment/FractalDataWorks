@@ -16,6 +16,7 @@ public static class PipelineRunClaimRequests
     private static readonly IReadOnlyDictionary<string, object?> NoParameters = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Makes the claim of one run.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="request">The run.</param>
     /// <param name="claim">What the scheduler works out for the run (<see cref="PipelineRunClaims.For"/>).</param>
     /// <param name="claimKeyTemplate">The pipeline's key template; null or empty when the pipeline states none.</param>
@@ -23,35 +24,38 @@ public static class PipelineRunClaimRequests
     /// <param name="executingSlot">The slot of the host's copy; null for a host that is not on slots.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The claim to make, or the coded failure.</returns>
-    public static IGenericResult<PipelineRunClaimRequest> Of(
-        PipelineExecutionRequest request, PipelineRunClaim claim, string? claimKeyTemplate, string executingHost, string? executingSlot, ILogger logger)
+    [ReturnsResultCodes(60864, 91010)]
+    [ReturnsResultCodeRange(60861, 60862)]
+    [ReturnsResultCodeRange(60871, 60873)]
+    public static Result<PipelineRunClaimRequest> Of<TOwner>(
+        PipelineExecutionRequest request, PipelineRunClaim claim, string? claimKeyTemplate, string executingHost, string? executingSlot, ILogger<TOwner> logger)
     {
         if (request.TenantId is not { } tenant)
-            return GenericResult<PipelineRunClaimRequest>.Failure(PipelineRunClaimLog.RunHasNoTenant(logger, request.ExecutionId));
+            return Failure.From(PipelineRunClaimLog<TOwner>.RunHasNoTenant(logger, request.ExecutionId));
 
         var keys = new List<PipelineRunClaimKey>();
         if (claim.Cap is { } cap)
         {
             var capKey = PipelineRunClaimKeys.PipelineCap(request.PipelineId, cap.Limit, logger);
-            if (capKey.IsFailure || capKey.Value is null)
-                return capKey.ToNewResult<PipelineRunClaimRequest>();
+            if (!capKey.HasSucceeded(out var capKeyValue) || capKeyValue is null)
+                return capKey.PassUp<PipelineRunClaimRequest>();
 
-            keys.Add(capKey.Value);
+            keys.Add(capKeyValue);
         }
 
         if (!string.IsNullOrEmpty(claimKeyTemplate))
         {
             var expanded = PipelineRunClaimKeyTemplate.Expand(claimKeyTemplate, request.Parameters is { } supplied ? supplied : NoParameters, logger);
-            if (expanded.IsFailure || expanded.Value is null)
-                return expanded.ToNewResult<PipelineRunClaimRequest>();
+            if (!expanded.HasSucceeded(out var expandedValue) || expandedValue is null)
+                return expanded.PassUp<PipelineRunClaimRequest>();
 
-            var stated = PipelineRunClaimKeys.Stated(tenant, expanded.Value, logger);
-            if (stated.IsFailure || stated.Value is null)
-                return stated.ToNewResult<PipelineRunClaimRequest>();
+            var stated = PipelineRunClaimKeys.Stated(tenant, expandedValue, logger);
+            if (!stated.HasSucceeded(out var statedValue) || statedValue is null)
+                return stated.PassUp<PipelineRunClaimRequest>();
 
-            keys.Add(stated.Value);
+            keys.Add(statedValue);
         }
 
-        return GenericResult<PipelineRunClaimRequest>.Success(new PipelineRunClaimRequest(tenant, request.ExecutionId, request.PipelineId, keys, executingHost, executingSlot));
+        return Result<PipelineRunClaimRequest>.Succeeded(new PipelineRunClaimRequest(tenant, request.ExecutionId, request.PipelineId, keys, executingHost, executingSlot));
     }
 }

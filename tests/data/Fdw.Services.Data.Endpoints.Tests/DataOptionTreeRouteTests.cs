@@ -78,8 +78,8 @@ public sealed class DataOptionTreeRouteTests
         {
             var resolved = RulePaths.Resolve(NullLogger.Instance, path, node.Leaf!.Method);
 
-            resolved.IsSuccess.ShouldBeTrue($"{string.Join(':', path)}.{node.Leaf.Method}: {resolved.CurrentMessage}");
-            resolved.Value!.Name.ShouldBe(node.Name);
+            resolved.HasSucceeded(out var resolvedValue).ShouldBeTrue($"{string.Join(':', path)}.{node.Leaf.Method}: {resolved.CurrentMessage}");
+            resolvedValue!.Name.ShouldBe(node.Name);
         }
     }
 
@@ -136,7 +136,7 @@ public sealed class DataOptionTreeRouteTests
     private sealed class Tree : GetDataOptionTreeEndpointBase
     {
         public Tree()
-            : base(NullLogger.Instance)
+            : base(NullLogger<GetDataOptionTreeEndpointBase>.Instance)
         {
         }
     }

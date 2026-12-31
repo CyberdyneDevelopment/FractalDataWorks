@@ -8,6 +8,8 @@ namespace Fdw.Services.DataVault.Abstractions;
 /// <summary>
 /// Provider for configured data vault instances.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IDataVaultProvider : IDomainServiceProvider<IDataVault, IDataVaultImplementationConfiguration>
 {
     /// <summary>
@@ -16,5 +18,5 @@ public interface IDataVaultProvider : IDomainServiceProvider<IDataVault, IDataVa
     /// </summary>
     /// <param name="request">The typed vault lookup request.</param>
     /// <param name="cancellationToken">Propagated cancellation token.</param>
-    Task<IGenericResult<IDataVault>> Get(DataVaultRequest request, CancellationToken cancellationToken = default);
+    Task<Result<IDataVault>> Get(DataVaultRequest request, CancellationToken cancellationToken = default);
 }

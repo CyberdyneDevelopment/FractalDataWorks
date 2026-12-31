@@ -229,8 +229,11 @@ public sealed class NoFallbackAnalyzer : DiagnosticAnalyzer
         return operation;
     }
 
+    // Why the held type (FDW-8212): the 2.0 result unions are structs, so a chain of them reads `Result? first ?? second`.
     private static bool IsFailureCarrier(ITypeSymbol? type, KnownSymbols known) =>
-        type is not null && (IsOrImplements(type, known.GenericResult) || IsOrImplements(type, known.GenericMessage));
+        type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var held] }
+            ? IsFailureCarrier(held, known)
+            : type is not null && known.FailureCarriers.Any(carrier => IsOrImplements(type, carrier));
 
     private static bool IsOrImplements(ITypeSymbol type, INamedTypeSymbol? target) =>
         target is not null &&
@@ -425,9 +428,16 @@ public sealed class NoFallbackAnalyzer : DiagnosticAnalyzer
     /// <summary>The attribute and interface symbols FDW055 looks for, resolved once per compilation.</summary>
     private sealed class KnownSymbols(Compilation compilation)
     {
-        public INamedTypeSymbol? GenericResult { get; } = compilation.GetTypeByMetadataName("Fdw.Results.IGenericResult");
-
-        public INamedTypeSymbol? GenericMessage { get; } = compilation.GetTypeByMetadataName("Fdw.Messages.IGenericMessage");
+        // The result unions and their cases (FDW-8212): a chain of them is a chain of failures. A success is a result the caller already decided to
+        // pass on.
+        public ImmutableArray<INamedTypeSymbol> FailureCarriers { get; } =
+        [
+            .. new[]
+            {
+                "Fdw.Results.Result", "Fdw.Results.Result`1", "Fdw.Results.Unsuccessful", "Fdw.Results.Failure",
+                "Fdw.Results.Cancelled", "Fdw.Messages.IGenericMessage",
+            }.Select(compilation.GetTypeByMetadataName).OfType<INamedTypeSymbol>(),
+        ];
 
         public INamedTypeSymbol? PlaceholderText { get; } = compilation.GetTypeByMetadataName(PlaceholderTextName);
 

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.Abstractions;
@@ -54,7 +55,7 @@ public sealed class AlertActionService : IAlertActionService
         AlertLimits limits)
     {
         _logger = logger ?? NullLogger<AlertActionService>.Instance;
-        _store = new AlertStore(_logger, dataGateways, messaging);
+        _store = new AlertStore(_logger.ForOwner<AlertStore>(), dataGateways, messaging);
         _choices = new AlertKindChoices(_store);
         _authContext = authContext;
         _userNames = userNames;
@@ -67,25 +68,27 @@ public sealed class AlertActionService : IAlertActionService
     public AlertLimits Limits { get; }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<AlertList>> List(IReadOnlyList<AlertKey> alerts, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<AlertList>> List(IReadOnlyList<AlertKey> alerts, CancellationToken cancellationToken = default)
     {
-        MessagingLog.TraceAlertEntry(_logger, "List");
+        MessagingLog<AlertActionService>.TraceAlertEntry(_logger, "List");
 
         try
         {
             var caller = Caller("list");
-            if (!caller.IsSuccess)
-                return caller.ToNewResult<AlertList>();
+            if (!caller.HasSucceeded(out var callerValue))
+                return caller.PassUp<AlertList>();
 
             if (alerts.Count == 0)
-                return GenericResult<AlertList>.Failure(MessagingLog.AlertAskedWrong(_logger, "alert", "must name at least one alert"));
+                return Failure.From(MessagingLog<AlertActionService>.AlertAskedWrong(_logger, "alert", "must name at least one alert"));
 
             if (alerts.Count > Limits.MaxAlerts)
-                return GenericResult<AlertList>.Failure(MessagingLog.AlertAskedWrong(_logger, "alert", $"may name at most {Limits.MaxAlerts} alerts"));
+                return Failure.From(MessagingLog<AlertActionService>.AlertAskedWrong(_logger, "alert", $"may name at most {Limits.MaxAlerts} alerts"));
 
             var unknown = alerts.Select(alert => alert.Kind).FirstOrDefault(kind => !_sources.ContainsKey(kind));
             if (unknown is not null)
-                return GenericResult<AlertList>.Failure(MessagingLog.AlertKindUnknown(_logger, unknown, Kinds()));
+                return Failure.From(MessagingLog<AlertActionService>.AlertKindUnknown(_logger, unknown, Kinds()));
 
             var now = _clock.GetUtcNow();
             var summaries = new Dictionary<(string Kind, Guid Id), AlertSummary>();
@@ -98,24 +101,24 @@ public sealed class AlertActionService : IAlertActionService
                 foreach (var id in group.Select(alert => alert.Id).Distinct())
                 {
                     var subject = await source.Find(id, cancellationToken).ConfigureAwait(false);
-                    if (!subject.IsSuccess)
-                        return subject.ToNewResult<AlertList>();
+                    if (!subject.HasSucceeded(out var subjectValue))
+                        return subject.PassUp<AlertList>();
 
-                    if (subject.Value is { } alert)
+                    if (subjectValue is { } alert)
                         found.Add(alert);
                     else
                         missing.Add(new AlertKey(source.Kind, id));
                 }
 
-                var described = await Describe(source, found, caller.Value, now, cancellationToken).ConfigureAwait(false);
-                if (!described.IsSuccess)
-                    return described.ToNewResult<AlertList>();
+                var described = await Describe(source, found, callerValue, now, cancellationToken).ConfigureAwait(false);
+                if (!described.HasSucceeded(out var describedValue))
+                    return described.PassUp<AlertList>();
 
-                foreach (var summary in described.Value!)
+                foreach (var summary in describedValue!)
                     summaries[(source.Kind, summary.Id)] = summary;
             }
 
-            return GenericResult<AlertList>.Success(new AlertList
+            return Result<AlertList>.Succeeded(new AlertList
             {
                 Items = [.. alerts.Select(alert => (_sources[alert.Kind].Kind, alert.Id)).Distinct().Where(summaries.ContainsKey).Select(key => summaries[key])],
                 Missing = missing
@@ -123,145 +126,159 @@ public sealed class AlertActionService : IAlertActionService
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return GenericResult<AlertList>.Failure(MessagingLog.AlertUnexpected(_logger, "list", ex.Message));
+            return Failure.From(MessagingLog<AlertActionService>.AlertUnexpected(_logger, "list", ex.Message));
         }
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<AlertSummary>> Apply(string kind, Guid id, string action, string? choice, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<AlertSummary>> Apply(string kind, Guid id, string action, string? choice, CancellationToken cancellationToken = default)
     {
-        MessagingLog.TraceAlertEntry(_logger, "Apply");
+        MessagingLog<AlertActionService>.TraceAlertEntry(_logger, "Apply");
 
         try
         {
             var caller = Caller("act on");
-            if (!caller.IsSuccess)
-                return caller.ToNewResult<AlertSummary>();
+            if (!caller.HasSucceeded(out var callerValue))
+                return caller.PassUp<AlertSummary>();
 
             var located = await Locate(kind, id, action, cancellationToken).ConfigureAwait(false);
-            if (!located.IsSuccess)
-                return located.ToNewResult<AlertSummary>();
+            if (!located.HasSucceeded(out var locatedValue))
+                return located.PassUp<AlertSummary>();
 
-            var (source, subject, option) = located.Value;
+            var (source, subject, option) = locatedValue;
 
-            if (option.RequiredPermission is { } permission && !PermissionCoverage.Covers(caller.Value.Permissions, permission))
-                return GenericResult<AlertSummary>.Failure(MessagingLog.AlertActionForbidden(_logger, caller.Value.UserId.ToString("D"), option.Name, permission));
+            if (option.RequiredPermission is { } permission && !PermissionCoverage.Covers(callerValue.Permissions, permission))
+                return Failure.From(MessagingLog<AlertActionService>.AlertActionForbidden(_logger, callerValue.UserId.ToString("D"), option.Name, permission));
+
+            // Why the alert's tenant and not the right alone: the right is held in the caller's own tenant, and an alert the platform shows to every tenant is not theirs to
+            // take away from everybody.
+            if (option.ForEveryone && !callerValue.ActsFor(subject.TenantId))
+                return Failure.From(MessagingLog<AlertActionService>.AlertActionOfAnotherTenant(_logger, callerValue.UserId.ToString("D"), option.Name, source.Kind, id.ToString("D")));
 
             var length = Length(option, choice);
-            if (!length.IsSuccess)
-                return length.ToNewResult<AlertSummary>();
+            if (!length.HasSucceeded(out var lengthValue))
+                return length.PassUp<AlertSummary>();
 
-            var acting = await _userNames.Get(caller.Value.UserId, cancellationToken).ConfigureAwait(false);
-            if (!acting.IsSuccess)
-                return acting.ToNewResult<AlertSummary>();
+            var acting = await _userNames.Get(callerValue.UserId, cancellationToken).ConfigureAwait(false);
+            if (!acting.HasSucceeded(out var actingValue))
+                return acting.PassUp<AlertSummary>();
 
             var now = _clock.GetUtcNow();
-            var written = await Write(source, subject, option, caller.Value, acting.Value!, length.Value, now, cancellationToken).ConfigureAwait(false);
+            var written = await Write(source, subject, option, callerValue, actingValue!, lengthValue, now, cancellationToken).ConfigureAwait(false);
             if (!written.IsSuccess)
-                return written.ToNewResult<AlertSummary>();
+                return written.PassUp<AlertSummary>();
 
             var told = await source.Acted(id, option, cancellationToken).ConfigureAwait(false);
             if (!told.IsSuccess)
-                return told.ToNewResult<AlertSummary>();
+                return told.PassUp<AlertSummary>();
 
-            return await DescribeOne(source, subject, caller.Value, now, cancellationToken).ConfigureAwait(false);
+            return await DescribeOne(source, subject, callerValue, now, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return GenericResult<AlertSummary>.Failure(MessagingLog.AlertUnexpected(_logger, "act on", ex.Message));
+            return Failure.From(MessagingLog<AlertActionService>.AlertUnexpected(_logger, "act on", ex.Message));
         }
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<AlertSummary>> TakeBack(string kind, Guid id, string action, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<AlertSummary>> TakeBack(string kind, Guid id, string action, CancellationToken cancellationToken = default)
     {
-        MessagingLog.TraceAlertEntry(_logger, "TakeBack");
+        MessagingLog<AlertActionService>.TraceAlertEntry(_logger, "TakeBack");
 
         try
         {
             var caller = Caller("take back an action on");
-            if (!caller.IsSuccess)
-                return caller.ToNewResult<AlertSummary>();
+            if (!caller.HasSucceeded(out var callerValue))
+                return caller.PassUp<AlertSummary>();
 
             var located = await Locate(kind, id, action, cancellationToken).ConfigureAwait(false);
-            if (!located.IsSuccess)
-                return located.ToNewResult<AlertSummary>();
+            if (!located.HasSucceeded(out var locatedValue))
+                return located.PassUp<AlertSummary>();
 
-            var (source, subject, option) = located.Value;
+            var (source, subject, option) = locatedValue;
 
             if (option.ForEveryone)
-                return GenericResult<AlertSummary>.Failure(MessagingLog.AlertActionNotYoursToTakeBack(_logger, option.Name, caller.Value.UserId.ToString("D")));
+                return Failure.From(MessagingLog<AlertActionService>.AlertActionNotYoursToTakeBack(_logger, option.Name, callerValue.UserId.ToString("D")));
 
-            var removed = await _store.Remove(source.Kind, id, caller.Value.UserId, option.Name, cancellationToken).ConfigureAwait(false);
+            var removed = await _store.Remove(source.Kind, id, callerValue.UserId, option.Name, cancellationToken).ConfigureAwait(false);
             if (!removed.IsSuccess)
-                return removed.ToNewResult<AlertSummary>();
+                return removed.PassUp<AlertSummary>();
 
-            MessagingLog.AlertActionWithdrawn(_logger, source.Kind, id.ToString("D"), caller.Value.UserId.ToString("D"), option.Name);
-            return await DescribeOne(source, subject, caller.Value, _clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+            MessagingLog<AlertActionService>.AlertActionWithdrawn(_logger, source.Kind, id.ToString("D"), callerValue.UserId.ToString("D"), option.Name);
+            return await DescribeOne(source, subject, callerValue, _clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return GenericResult<AlertSummary>.Failure(MessagingLog.AlertUnexpected(_logger, "take back an action on", ex.Message));
+            return Failure.From(MessagingLog<AlertActionService>.AlertUnexpected(_logger, "take back an action on", ex.Message));
         }
     }
 
     // Finds the kind, the action and the alert, and checks that the kind offers the action: the checks Apply and TakeBack share, in the order a caller can mend.
-    private async Task<IGenericResult<(IAlertSource Source, AlertSubject Subject, IAlertAction Action)>> Locate(string kind, Guid id, string action, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<(IAlertSource Source, AlertSubject Subject, IAlertAction Action)>> Locate(string kind, Guid id, string action, CancellationToken cancellationToken)
     {
         if (!_sources.TryGetValue(kind, out var source))
-            return GenericResult<(IAlertSource, AlertSubject, IAlertAction)>.Failure(MessagingLog.AlertKindUnknown(_logger, kind, Kinds()));
+            return Failure.From(MessagingLog<AlertActionService>.AlertKindUnknown(_logger, kind, Kinds()));
 
         var option = AlertActions.ByName(action);
         if (ReferenceEquals(option, AlertActions.NotFound))
-            return GenericResult<(IAlertSource, AlertSubject, IAlertAction)>.Failure(MessagingLog.AlertActionUnknown(_logger, action, string.Join(", ", AlertActions.All().Select(a => a.Name))));
+            return Failure.From(MessagingLog<AlertActionService>.AlertActionUnknown(_logger, action, string.Join(", ", AlertActions.All().Select(a => a.Name))));
 
         var subject = await source.Find(id, cancellationToken).ConfigureAwait(false);
-        if (!subject.IsSuccess)
-            return subject.ToNewResult<(IAlertSource, AlertSubject, IAlertAction)>();
+        if (!subject.HasSucceeded(out var subjectValue))
+            return subject.PassUp<(IAlertSource, AlertSubject, IAlertAction)>();
 
-        if (subject.Value is not { } alert)
-            return GenericResult<(IAlertSource, AlertSubject, IAlertAction)>.Failure(MessagingLog.AlertNotFound(_logger, source.Kind, id.ToString("D")));
+        if (subjectValue is not { } alert)
+            return Failure.From(MessagingLog<AlertActionService>.AlertNotFound(_logger, source.Kind, id.ToString("D")));
 
         // Why the alert's tenant: the company that owns the alert decides which actions its people are offered.
         var offered = await _choices.For(source, [alert.TenantId], cancellationToken).ConfigureAwait(false);
-        if (!offered.IsSuccess)
-            return offered.ToNewResult<(IAlertSource, AlertSubject, IAlertAction)>();
+        if (!offered.HasSucceeded(out var offeredValue))
+            return offered.PassUp<(IAlertSource, AlertSubject, IAlertAction)>();
 
-        return offered.Value![alert.TenantId].Contains(option.Name, StringComparer.OrdinalIgnoreCase)
-            ? GenericResult<(IAlertSource, AlertSubject, IAlertAction)>.Success((source, alert, option))
-            : GenericResult<(IAlertSource, AlertSubject, IAlertAction)>.Failure(MessagingLog.AlertActionNotOffered(_logger, source.Kind, id.ToString("D"), option.Name));
+        return offeredValue![alert.TenantId].Contains(option.Name, StringComparer.OrdinalIgnoreCase)
+            ? Result<(IAlertSource, AlertSubject, IAlertAction)>.Succeeded((source, alert, option))
+            : Failure.From(MessagingLog<AlertActionService>.AlertActionNotOffered(_logger, source.Kind, id.ToString("D"), option.Name));
     }
 
     // The length of time an action lasts, from the choice sent: none for an action that offers none, and a choice that is one of the action's for one that does.
-    private IGenericResult<int?> Length(IAlertAction option, string? choice)
+    [ReturnsResultCodes(21012)]
+    private Result<int?> Length(IAlertAction option, string? choice)
     {
         if (option.Choices.Count == 0)
             return string.IsNullOrWhiteSpace(choice)
-                ? GenericResult<int?>.Success(null)
-                : GenericResult<int?>.Failure(MessagingLog.AlertChoiceInvalid(_logger, option.Name, $"is not taken by {option.Name}"));
+                ? Result<int?>.NoValue()
+                : Failure.From(MessagingLog<AlertActionService>.AlertChoiceInvalid(_logger, option.Name, $"is not taken by {option.Name}"));
 
         if (string.IsNullOrWhiteSpace(choice))
-            return GenericResult<int?>.Failure(MessagingLog.AlertChoiceInvalid(_logger, option.Name, $"is needed; the choices are {string.Join(", ", option.Choices.Select(c => c.Name))}"));
+            return Failure.From(MessagingLog<AlertActionService>.AlertChoiceInvalid(_logger, option.Name, $"is needed; the choices are {string.Join(", ", option.Choices.Select(c => c.Name))}"));
 
         var picked = option.Choices.FirstOrDefault(c => string.Equals(c.Name, choice, StringComparison.OrdinalIgnoreCase));
         return picked is null
-            ? GenericResult<int?>.Failure(MessagingLog.AlertChoiceInvalid(_logger, option.Name, $"{choice} is not one of {string.Join(", ", option.Choices.Select(c => c.Name))}"))
-            : GenericResult<int?>.Success(picked.Minutes);
+            ? Failure.From(MessagingLog<AlertActionService>.AlertChoiceInvalid(_logger, option.Name, $"{choice} is not one of {string.Join(", ", option.Choices.Select(c => c.Name))}"))
+            : Result<int?>.Succeeded(picked.Minutes);
     }
 
     // Writes the action as the person's or as one for everyone. An action that lasts a chosen time is written again each time it is taken, so its end moves; one that
     // does not is written once and left as it was when taken again.
-    private async Task<IGenericResult> Write(IAlertSource source, AlertSubject subject, IAlertAction option, AlertCaller caller, string userName, int? minutes, DateTimeOffset now, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Write(IAlertSource source, AlertSubject subject, IAlertAction option, AlertCaller caller, string userName, int? minutes, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var until = minutes is { } length ? now.AddMinutes(length) : (DateTimeOffset?)null;
 
         if (option.ForEveryone)
         {
             var held = await _store.FindEveryoneActions(source.Kind, [subject.Id], cancellationToken).ConfigureAwait(false);
-            if (!held.IsSuccess)
-                return held;
+            if (!held.HasSucceeded(out var heldValue))
+                return held.PassUp();
 
-            if (until is null && held.Value!.Any(row => Named(row.Action, option)))
+            if (until is null && heldValue!.Any(row => Named(row.Action, option)))
                 return Unchanged(source, subject, option, caller);
 
             var row = new AlertEveryoneActionRow { TenantId = subject.TenantId, Kind = source.Kind, AlertId = subject.Id, Action = option.Name, ActedByUserId = caller.UserId, ActedByName = userName, ActedAt = now, Until = until };
@@ -270,89 +287,97 @@ public sealed class AlertActionService : IAlertActionService
         }
 
         var mine = await _store.FindActions(source.Kind, [subject.Id], caller.UserId, cancellationToken).ConfigureAwait(false);
-        if (!mine.IsSuccess)
-            return mine;
+        if (!mine.HasSucceeded(out var mineValue))
+            return mine.PassUp();
 
-        if (until is null && mine.Value!.Any(row => Named(row.Action, option)))
+        if (until is null && mineValue!.Any(row => Named(row.Action, option)))
             return Unchanged(source, subject, option, caller);
 
         var own = new AlertActionRow { TenantId = subject.TenantId, Kind = source.Kind, AlertId = subject.Id, UserId = caller.UserId, Action = option.Name, UserName = userName, ActedAt = now, Until = until };
         return Taken(await _store.Put(own, cancellationToken).ConfigureAwait(false), source, subject, option, userName);
     }
 
-    private IGenericResult Unchanged(IAlertSource source, AlertSubject subject, IAlertAction option, AlertCaller caller)
+    [ReturnsResultCodes]
+    private Result Unchanged(IAlertSource source, AlertSubject subject, IAlertAction option, AlertCaller caller)
     {
-        MessagingLog.AlertActionAlreadyTaken(_logger, source.Kind, subject.Id.ToString("D"), caller.UserId.ToString("D"), option.Name);
-        return GenericResult.Success();
+        MessagingLog<AlertActionService>.AlertActionAlreadyTaken(_logger, source.Kind, subject.Id.ToString("D"), caller.UserId.ToString("D"), option.Name);
+        return Result.Succeeded();
     }
 
-    private IGenericResult Taken(IGenericResult put, IAlertSource source, AlertSubject subject, IAlertAction option, string userName)
+    [ReturnsResultCodes]
+    [ReturnsCodesOfArgument(nameof(put))]
+    private Result Taken(Result put, IAlertSource source, AlertSubject subject, IAlertAction option, string userName)
     {
         if (put.IsSuccess)
-            MessagingLog.AlertActionApplied(_logger, source.Kind, subject.Id.ToString("D"), userName, option.Name);
+            MessagingLog<AlertActionService>.AlertActionApplied(_logger, source.Kind, subject.Id.ToString("D"), userName, option.Name);
 
         return put;
     }
 
-    private async Task<IGenericResult<AlertSummary>> DescribeOne(IAlertSource source, AlertSubject subject, AlertCaller caller, DateTimeOffset now, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<AlertSummary>> DescribeOne(IAlertSource source, AlertSubject subject, AlertCaller caller, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var described = await Describe(source, [subject], caller, now, cancellationToken).ConfigureAwait(false);
-        return described.IsSuccess ? GenericResult<AlertSummary>.Success(described.Value![0]) : described.ToNewResult<AlertSummary>();
+        return described.HasSucceeded(out var describedValue) ? Result<AlertSummary>.Succeeded(describedValue![0]) : described.PassUp<AlertSummary>();
     }
 
     // What the alerts allow the caller and what stands on them now. An action still in force is one with no end or an end in the future; one whose time is over no
     // longer hides the alert and is not listed, so the alert returns by itself.
-    private async Task<IGenericResult<IReadOnlyList<AlertSummary>>> Describe(IAlertSource source, List<AlertSubject> subjects, AlertCaller caller, DateTimeOffset now, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<AlertSummary>>> Describe(IAlertSource source, List<AlertSubject> subjects, AlertCaller caller, DateTimeOffset now, CancellationToken cancellationToken)
     {
         if (subjects.Count == 0)
-            return GenericResult<IReadOnlyList<AlertSummary>>.Success([]);
+            return Result<IReadOnlyList<AlertSummary>>.Succeeded([]);
 
         var ids = subjects.Select(subject => subject.Id).ToList();
         var mine = await _store.FindActions(source.Kind, ids, caller.UserId, cancellationToken).ConfigureAwait(false);
-        if (!mine.IsSuccess)
-            return mine.ToNewResult<IReadOnlyList<AlertSummary>>();
+        if (!mine.HasSucceeded(out var mineValue))
+            return mine.PassUp<IReadOnlyList<AlertSummary>>();
 
         var everyone = await _store.FindEveryoneActions(source.Kind, ids, cancellationToken).ConfigureAwait(false);
-        if (!everyone.IsSuccess)
-            return everyone.ToNewResult<IReadOnlyList<AlertSummary>>();
+        if (!everyone.HasSucceeded(out var everyoneValue))
+            return everyone.PassUp<IReadOnlyList<AlertSummary>>();
 
         var offered = await _choices.For(source, subjects.Select(subject => subject.TenantId), cancellationToken).ConfigureAwait(false);
-        if (!offered.IsSuccess)
-            return offered.ToNewResult<IReadOnlyList<AlertSummary>>();
+        if (!offered.HasSucceeded(out var offeredValue))
+            return offered.PassUp<IReadOnlyList<AlertSummary>>();
 
         var summaries = new List<AlertSummary>();
         foreach (var subject in subjects)
         {
-            var summary = Summarize(source, subject, caller, now, mine.Value!.Where(row => row.AlertId == subject.Id).ToList(), everyone.Value!.Where(row => row.AlertId == subject.Id).ToList(), offered.Value![subject.TenantId]);
-            if (!summary.IsSuccess)
-                return summary.ToNewResult<IReadOnlyList<AlertSummary>>();
+            var summary = Summarize(source, subject, caller, now, mineValue!.Where(row => row.AlertId == subject.Id).ToList(), everyoneValue!.Where(row => row.AlertId == subject.Id).ToList(), offeredValue![subject.TenantId]);
+            if (!summary.HasSucceeded(out var summaryValue))
+                return summary.PassUp<IReadOnlyList<AlertSummary>>();
 
-            summaries.Add(summary.Value!);
+            summaries.Add(summaryValue!);
         }
 
-        return GenericResult<IReadOnlyList<AlertSummary>>.Success(summaries);
+        return Result<IReadOnlyList<AlertSummary>>.Succeeded(summaries);
     }
 
-    private IGenericResult<AlertSummary> Summarize(IAlertSource source, AlertSubject subject, AlertCaller caller, DateTimeOffset now, List<AlertActionRow> mine, List<AlertEveryoneActionRow> everyone, List<string> offeredNames)
+    [ReturnsResultCodes(91010)]
+    private Result<AlertSummary> Summarize(IAlertSource source, AlertSubject subject, AlertCaller caller, DateTimeOffset now, List<AlertActionRow> mine, List<AlertEveryoneActionRow> everyone, List<string> offeredNames)
     {
         var taken = new List<(IAlertAction Option, AlertActionTaken Fact)>();
 
         foreach (var row in mine.Where(row => row.Until is null || row.Until > now))
         {
             var option = Declared(row.Action, "a stored action");
-            if (!option.IsSuccess)
-                return option.ToNewResult<AlertSummary>();
+            if (!option.HasSucceeded(out var optionValue))
+                return option.PassUp<AlertSummary>();
 
-            taken.Add((option.Value!, new AlertActionTaken { Action = row.Action, ForEveryone = false, At = row.ActedAt, Until = row.Until }));
+            taken.Add((optionValue!, new AlertActionTaken { Action = row.Action, ForEveryone = false, At = row.ActedAt, Until = row.Until }));
         }
 
         foreach (var row in everyone.Where(row => row.Until is null || row.Until > now))
         {
             var option = Declared(row.Action, "a stored action");
-            if (!option.IsSuccess)
-                return option.ToNewResult<AlertSummary>();
+            if (!option.HasSucceeded(out var optionValue))
+                return option.PassUp<AlertSummary>();
 
-            taken.Add((option.Value!, new AlertActionTaken { Action = row.Action, ForEveryone = true, At = row.ActedAt, ByName = row.ActedByName, Until = row.Until }));
+            taken.Add((optionValue!, new AlertActionTaken { Action = row.Action, ForEveryone = true, At = row.ActedAt, ByName = caller.ActsFor(subject.TenantId) ? row.ActedByName : null, Until = row.Until }));
         }
 
         var hiding = taken.Where(fact => fact.Option.HidesTheAlert).ToList();
@@ -368,26 +393,29 @@ public sealed class AlertActionService : IAlertActionService
             foreach (var name in offeredNames)
             {
                 var option = Declared(name, source.Kind);
-                if (!option.IsSuccess)
-                    return option.ToNewResult<AlertSummary>();
+                if (!option.HasSucceeded(out var optionValue))
+                    return option.PassUp<AlertSummary>();
 
-                if (option.Value!.RequiredPermission is { } permission && !PermissionCoverage.Covers(caller.Permissions, permission))
+                if (optionValue!.RequiredPermission is { } permission && !PermissionCoverage.Covers(caller.Permissions, permission))
+                    continue;
+
+                if (optionValue.ForEveryone && !caller.ActsFor(subject.TenantId))
                     continue;
 
                 offers.Add(new AlertActionOffer
                 {
-                    Name = option.Value.Name,
-                    DisplayName = option.Value.DisplayName,
-                    Description = option.Value.Description,
-                    ForEveryone = option.Value.ForEveryone,
-                    Done = taken.Any(fact => Named(fact.Fact.Action, option.Value)),
-                    NeedsChoice = option.Value.Choices.Count > 0,
-                    Choices = option.Value.Choices
+                    Name = optionValue.Name,
+                    DisplayName = optionValue.DisplayName,
+                    Description = optionValue.Description,
+                    ForEveryone = optionValue.ForEveryone,
+                    Done = taken.Any(fact => Named(fact.Fact.Action, optionValue)),
+                    NeedsChoice = optionValue.Choices.Count > 0,
+                    Choices = optionValue.Choices
                 });
             }
         }
 
-        return GenericResult<AlertSummary>.Success(new AlertSummary
+        return Result<AlertSummary>.Succeeded(new AlertSummary
         {
             Kind = source.Kind,
             Id = subject.Id,
@@ -399,23 +427,25 @@ public sealed class AlertActionService : IAlertActionService
     }
 
     // An action named by a stored row or by a source must still be an option of the collection: one removed while still in use is a failure, never skipped.
-    private IGenericResult<IAlertAction> Declared(string name, string namedBy)
+    [ReturnsResultCodes(91010)]
+    private Result<IAlertAction> Declared(string name, string namedBy)
     {
         var option = AlertActions.ByName(name);
         return ReferenceEquals(option, AlertActions.NotFound)
-            ? GenericResult<IAlertAction>.Failure(MessagingLog.AlertActionNotDeclared(_logger, name, namedBy))
-            : GenericResult<IAlertAction>.Success(option);
+            ? Failure.From(MessagingLog<AlertActionService>.AlertActionNotDeclared(_logger, name, namedBy))
+            : Result<IAlertAction>.Succeeded(option);
     }
 
     private static bool Named(string name, IAlertAction option) => string.Equals(name, option.Name, StringComparison.OrdinalIgnoreCase);
 
     private string Kinds() => string.Join(", ", _sources.Values.Select(source => source.Kind));
 
-    private IGenericResult<AlertCaller> Caller(string operation)
+    [ReturnsResultCodes(51010)]
+    private Result<AlertCaller> Caller(string operation)
     {
         if (_authContext.Current is not { IsAuthenticated: true } context || !Guid.TryParse(context.UserId, out var userId))
-            return GenericResult<AlertCaller>.Failure(MessagingLog.AlertCallerRequired(_logger, operation));
+            return Failure.From(MessagingLog<AlertActionService>.AlertCallerRequired(_logger, operation));
 
-        return GenericResult<AlertCaller>.Success(new AlertCaller(userId, [.. context.Permissions]));
+        return Result<AlertCaller>.Succeeded(new AlertCaller(userId, [.. context.Permissions], context.ActiveTenantId));
     }
 }

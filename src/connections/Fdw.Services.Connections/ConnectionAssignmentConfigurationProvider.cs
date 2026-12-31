@@ -32,25 +32,27 @@ public sealed class ConnectionAssignmentConfigurationProvider
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> Supersede(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Supersede(
         ConnectionAssignmentImplementationConfiguration superseded,
         ConnectionAssignmentImplementationConfiguration replacement,
         CancellationToken cancellationToken = default)
     {
         var scope = await BeginWriteScope(cancellationToken).ConfigureAwait(false);
-        if (scope.IsFailure) return scope;
+        if (!scope.HasSucceeded(out var scopeValue)) return scope.PassUp();
 
-        await using var unit = scope.Value!;
+        await using var unit = scopeValue!;
 
         var retired = await Save(superseded, DomainName, DomainName, superseded.Name, unit, cancellationToken).ConfigureAwait(false);
-        if (retired.IsFailure)
+        if (!retired.IsSuccess)
         {
             await unit.Rollback(cancellationToken).ConfigureAwait(false);
             return retired;
         }
 
         var saved = await Save(replacement, DomainName, DomainName, replacement.Name, unit, cancellationToken).ConfigureAwait(false);
-        if (saved.IsFailure)
+        if (!saved.IsSuccess)
         {
             await unit.Rollback(cancellationToken).ConfigureAwait(false);
             return saved;

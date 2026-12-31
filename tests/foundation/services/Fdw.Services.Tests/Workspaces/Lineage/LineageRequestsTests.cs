@@ -18,7 +18,7 @@ public class LineageRequestsTests
         Declared(nameof(WorkspaceLimits.LineageMaxNodes)), Declared(nameof(WorkspaceLimits.LineageMaxDepth)), Declared(nameof(WorkspaceLimits.LineageMaxPathDepth)),
         Declared(nameof(WorkspaceLimits.LineageSearchDefaultTake)), Declared(nameof(WorkspaceLimits.LineageSearchMaxTake)), Declared(nameof(WorkspaceLimits.NoteMaxBodyLength)));
 
-    private static int Declared(string field) => DeclaredSetting.Count(new DefaultWorkspaceServiceType(), field, null).Value;
+    private static int Declared(string field) => DeclaredSetting.Count<LineageRequestsTests>(new DefaultWorkspaceServiceType(), field, null).ShouldHaveSucceeded();
 
     [Fact]
     public void TheDeclaredLineageLimitsAreFiveHundredNodesDepthFivePathEightAndSearchPagesOfTwentyUpToAHundred()
@@ -55,12 +55,12 @@ public class LineageRequestsTests
     {
         var query = LineageRequests.Neighbourhood(Neighbourhood(), Limits, NullLogger.Instance);
 
-        query.IsSuccess.ShouldBeTrue();
-        query.Value!.Direction.ShouldBeSameAs(LineageDirections.Both);
-        query.Value.Depth.ShouldBe(2);
-        query.Value.Kinds.DataSets.ShouldBeTrue();
-        query.Value.Kinds.Pipelines.ShouldBeTrue();
-        query.Value.Kinds.DataStores.ShouldBeFalse();
+        query.HasSucceeded(out var queryValue).ShouldBeTrue();
+        queryValue!.Direction.ShouldBeSameAs(LineageDirections.Both);
+        queryValue.Depth.ShouldBe(2);
+        queryValue.Kinds.DataSets.ShouldBeTrue();
+        queryValue.Kinds.Pipelines.ShouldBeTrue();
+        queryValue.Kinds.DataStores.ShouldBeFalse();
     }
 
     [Fact]
@@ -84,7 +84,7 @@ public class LineageRequestsTests
         var request = Neighbourhood();
         request.Direction = wire;
 
-        var direction = LineageRequests.Neighbourhood(request, Limits, NullLogger.Instance).Value!.Direction;
+        var direction = LineageRequests.Neighbourhood(request, Limits, NullLogger.Instance).ShouldHaveSucceeded()!.Direction;
 
         direction.Name.ShouldBe(name);
         direction.Wire.ShouldBe(wire);
@@ -146,7 +146,7 @@ public class LineageRequestsTests
         connection.Kinds = "DataSet,Connection";
 
         LineageRequests.Neighbourhood(unknown, Limits, NullLogger.Instance).IsFailure.ShouldBeTrue();
-        LineageRequests.Neighbourhood(connection, Limits, NullLogger.Instance).Value!.Kinds.Unavailable.ShouldBe(new[] { "Connection" });
+        LineageRequests.Neighbourhood(connection, Limits, NullLogger.Instance).ShouldHaveSucceeded()!.Kinds.Unavailable.ShouldBe(new[] { "Connection" });
     }
 
     [Fact]
@@ -163,14 +163,14 @@ public class LineageRequestsTests
     {
         LineageRequests.Search(new LineageSearchRequest { Q = " " }, Limits, NullLogger.Instance).IsFailure.ShouldBeTrue();
         LineageRequests.Search(new LineageSearchRequest { Q = "o", Take = 101 }, Limits, NullLogger.Instance).IsFailure.ShouldBeTrue();
-        LineageRequests.Search(new LineageSearchRequest { Q = "o" }, Limits, NullLogger.Instance).Value!.Take.ShouldBe(20);
+        LineageRequests.Search(new LineageSearchRequest { Q = "o" }, Limits, NullLogger.Instance).ShouldHaveSucceeded()!.Take.ShouldBe(20);
     }
 
     [Fact]
     public void ASearchPageStartsAtAnOffsetAndMatchesByContainsOrStartsWith()
     {
-        var plain = LineageRequests.Search(new LineageSearchRequest { Q = "o" }, Limits, NullLogger.Instance).Value!;
-        var paged = LineageRequests.Search(new LineageSearchRequest { Q = "o", Skip = 40, Match = "startsWith" }, Limits, NullLogger.Instance).Value!;
+        var plain = LineageRequests.Search(new LineageSearchRequest { Q = "o" }, Limits, NullLogger.Instance).ShouldHaveSucceeded()!;
+        var paged = LineageRequests.Search(new LineageSearchRequest { Q = "o", Skip = 40, Match = "startsWith" }, Limits, NullLogger.Instance).ShouldHaveSucceeded()!;
 
         plain.Skip.ShouldBe(0);
         plain.StartsWith.ShouldBeFalse();
@@ -187,7 +187,7 @@ public class LineageRequestsTests
     [Fact]
     public void ASearchWithNoKindsSearchesDataSetsDataStoresAndPipelines()
     {
-        var kinds = LineageRequests.Search(new LineageSearchRequest { Q = "o" }, Limits, NullLogger.Instance).Value!.Kinds;
+        var kinds = LineageRequests.Search(new LineageSearchRequest { Q = "o" }, Limits, NullLogger.Instance).ShouldHaveSucceeded()!.Kinds;
 
         kinds.Admits(MapKinds.DataSet).ShouldBeTrue();
         kinds.Admits(MapKinds.DataStore).ShouldBeTrue();
@@ -201,7 +201,7 @@ public class LineageRequestsTests
         var pipelineEnd = new LineagePathRequest { From = DataSetId(1), To = PipelineId(1) };
         var tooDeep = new LineagePathRequest { From = DataSetId(1), To = DataSetId(2), MaxDepth = 9 };
 
-        LineageRequests.Path(ok, Limits, NullLogger.Instance).Value!.MaxDepth.ShouldBe(8);
+        LineageRequests.Path(ok, Limits, NullLogger.Instance).ShouldHaveSucceeded()!.MaxDepth.ShouldBe(8);
         LineageRequests.Path(pipelineEnd, Limits, NullLogger.Instance).IsFailure.ShouldBeTrue();
         LineageRequests.Path(tooDeep, Limits, NullLogger.Instance).IsFailure.ShouldBeTrue();
         LineageRequests.Path(new LineagePathRequest { From = DataSetId(1) }, Limits, NullLogger.Instance).IsFailure.ShouldBeTrue();
@@ -223,9 +223,9 @@ public class LineageRequestsTests
     [Fact]
     public void AGroupsRequestNamesItsGroupingInAnyCase()
     {
-        LineageRequests.Groups(new LineageGroupsRequest { GroupBy = "Tag", Tag = "gas", ContainerGroups = "StorePath" }, NullLogger.Instance).Value!
+        LineageRequests.Groups(new LineageGroupsRequest { GroupBy = "Tag", Tag = "gas", ContainerGroups = "StorePath" }, NullLogger.Instance).ShouldHaveSucceeded()!
             .ShouldBe(new LineageGroupsAsk(LineageGroups.ByTag, null, "gas", false));
-        LineageRequests.Groups(new LineageGroupsRequest { GroupBy = "CATEGORY", Category = "Sports" }, NullLogger.Instance).Value!
+        LineageRequests.Groups(new LineageGroupsRequest { GroupBy = "CATEGORY", Category = "Sports" }, NullLogger.Instance).ShouldHaveSucceeded()!
             .ShouldBe(new LineageGroupsAsk(LineageGroups.ByCategory, "Sports", null, false));
     }
 
@@ -248,7 +248,7 @@ public class LineageRequestsTests
     [Fact]
     public void StoreTagsMakesContainersTakeTheirDataStoresTagsAndIsRefusedWhenGroupingByCategory()
     {
-        LineageRequests.Groups(new LineageGroupsRequest { GroupBy = "tag", ContainerGroups = "storeTags" }, NullLogger.Instance).Value!.ContainersTakeStoreTags.ShouldBeTrue();
+        LineageRequests.Groups(new LineageGroupsRequest { GroupBy = "tag", ContainerGroups = "storeTags" }, NullLogger.Instance).ShouldHaveSucceeded()!.ContainersTakeStoreTags.ShouldBeTrue();
         LineageRequests.Groups(new LineageGroupsRequest { GroupBy = "category", ContainerGroups = "storeTags" }, NullLogger.Instance).IsFailure.ShouldBeTrue();
     }
 }

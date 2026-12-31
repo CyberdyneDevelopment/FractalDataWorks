@@ -23,9 +23,9 @@ public sealed class RunEvaluationFindings
     /// </summary>
     /// <param name="subjectName">The subject whose figures were judged.</param>
     /// <param name="judged">The evaluator's answer.</param>
-    public void Add(string subjectName, IGenericResult<EvaluationReport> judged)
+    public void Add(string subjectName, Result<EvaluationReport> judged)
     {
-        if (!judged.IsSuccess || judged.Value is null)
+        if (!judged.HasSucceeded(out var judgedValue) || judgedValue is null)
         {
             NotJudged(subjectName, judged.NoValueReason().Message);
             return;
@@ -33,9 +33,9 @@ public sealed class RunEvaluationFindings
 
         lock (_gate)
         {
-            _fired.AddRange(judged.Value.Fired);
-            _notMeasured.AddRange(judged.Value.NotMeasured);
-            _notJudged.AddRange(judged.Value.NotJudged.Select(unjudged => new EvaluationNotJudged(subjectName, string.Concat(unjudged.EvaluationName, ": ", unjudged.Detail))));
+            _fired.AddRange(judgedValue.Fired);
+            _notMeasured.AddRange(judgedValue.NotMeasured);
+            _notJudged.AddRange(judgedValue.NotJudged.Select(unjudged => new EvaluationNotJudged(subjectName, string.Concat(unjudged.EvaluationName, ": ", unjudged.Detail))));
         }
     }
 
@@ -58,15 +58,5 @@ public sealed class RunEvaluationFindings
         {
             return new EvaluationFindings([.. _fired], [.. _notMeasured], [.. _notJudged]);
         }
-    }
-
-    /// <summary>The answer of a run that succeeded: its value with what was collected so far.</summary>
-    /// <typeparam name="TValue">What the run answers with.</typeparam>
-    /// <param name="value">The run's value.</param>
-    /// <returns>The answer; what is added later is not in it.</returns>
-    public Evaluated<TValue> Answer<TValue>(TValue value)
-    {
-        var found = Snapshot();
-        return new Evaluated<TValue>(value, found.Fired, found.NotMeasured, found.NotJudged);
     }
 }

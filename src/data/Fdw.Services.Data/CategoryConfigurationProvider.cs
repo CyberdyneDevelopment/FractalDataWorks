@@ -75,21 +75,29 @@ public sealed class CategoryConfigurationProvider
 
     /// <inheritdoc />
     /// <remarks>A category saved with no text removes the one it had; nothing invents one.</remarks>
-    public Task<IGenericResult> Written(ICategoryImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Written(ICategoryImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => _writer.Describe(OwnType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken);
 
     /// <inheritdoc />
     /// <remarks>A category with no description row keeps an empty description; no other language's text and no column stands in for it.</remarks>
-    public Task<IGenericResult> Read(IReadOnlyList<ICategoryImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Read(IReadOnlyList<ICategoryImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)
         => _reader.Fill(OwnType, DescriptionSubType, records, category => category.Id, (category, text) => category.Description = text, cancellationToken);
 
     /// <inheritdoc />
     /// <remarks>The category tree reads one page of domain records, which the domain table answers without the text: it is filled here, once for the page.</remarks>
-    public Task<IGenericResult> Read(IReadOnlyList<CategoryDomainConfiguration> records, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Read(IReadOnlyList<CategoryDomainConfiguration> records, CancellationToken cancellationToken = default)
         => _reader.Fill(OwnType, DescriptionSubType, records, category => category.Id, (category, text) => category.Description = text, cancellationToken);
 
     /// <inheritdoc />
     /// <remarks>A category's descriptions name it, so they go with it, in every language, before it is retired.</remarks>
-    public Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => _writer.DeleteAbout(OwnType, memberId, unit, cancellationToken);
 }

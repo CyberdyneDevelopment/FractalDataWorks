@@ -21,5 +21,6 @@ public sealed class ExactlyMonitorSelection : MonitorSelectionBase
     public override bool Matches(int count) => count == 1;
 
     /// <inheritdoc />
-    public override IGenericResult<string> Answer(IReadOnlyList<string> names, ILogger logger) => GenericResult<string>.Success(names[0]);
+    [ReturnsResultCodes]
+    public override Result<string> Answer(IReadOnlyList<string> names, ILogger logger) => Result<string>.Succeeded(names[0]);
 }

@@ -53,22 +53,23 @@ public sealed class DataTestRunHost : IHostedService, IDisposable
         var first = await Task.WhenAny(ended, Task.Delay(Timeout.InfiniteTimeSpan, cutoff.Token)).ConfigureAwait(false);
         await cutoff.CancelAsync().ConfigureAwait(false);
         if (!ReferenceEquals(first, ended))
-            DataTestRunsLog.StopCutOff(_logger, _running.Count);
+            DataTestRunsLog<DataTestRunHost>.StopCutOff(_logger, _running.Count);
     }
 
     /// <inheritdoc/>
     public void Dispose() => _stopping.Dispose();
 
-    internal IGenericResult<IDisposable> Take(string suiteName)
+    [ReturnsResultCodes(152213)]
+    internal Result<IDisposable> Take(string suiteName)
     {
         if (Interlocked.Increment(ref _taken) <= _places)
-            return GenericResult<IDisposable>.Success(new Place(this));
+            return Result<IDisposable>.Succeeded(new Place(this));
 
         Interlocked.Decrement(ref _taken);
-        return GenericResult<IDisposable>.Failure(DataTestRunsLog.RunsFull(_logger, suiteName, _places));
+        return Failure.From(DataTestRunsLog<DataTestRunHost>.RunsFull(_logger, suiteName, _places));
     }
 
-    internal void Start(Guid executionId, IDisposable place, IDisposable hold, Func<IServiceProvider, Task<IGenericResult<DataTestRun>>> run)
+    internal void Start(Guid executionId, IDisposable place, IDisposable hold, Func<IServiceProvider, Task<Result<DataTestRun>>> run)
     {
         var task = Task.Run(
             async () =>
@@ -79,13 +80,14 @@ public sealed class DataTestRunHost : IHostedService, IDisposable
                     await using (scope.ConfigureAwait(false))
                     {
                         var ran = await run(scope.ServiceProvider).ConfigureAwait(false);
-                        if (ran.IsFailure)
-                            DataTestRunsLog.RunNotRecorded(_logger, executionId, ran.CurrentMessage ?? string.Empty);
+
+                        // The run goes on after its start was answered, so its failure has no caller to go to.
+                        ran.LogAndEnd(reason => DataTestRunsLog<DataTestRunHost>.RunNotRecorded(_logger, executionId, reason.Message));
                     }
                 }
                 catch (Exception exception)
                 {
-                    DataTestRunsLog.RunEndedWithException(_logger, exception, executionId);
+                    DataTestRunsLog<DataTestRunHost>.RunEndedWithException(_logger, exception, executionId);
                 }
                 finally
                 {

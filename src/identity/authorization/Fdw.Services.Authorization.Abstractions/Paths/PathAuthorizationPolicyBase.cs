@@ -17,5 +17,8 @@ public abstract class PathAuthorizationPolicyBase : TypeOptionBase<PathAuthoriza
     }
 
     /// <inheritdoc />
-    public abstract IGenericResult<IPathAuthorizationDecision> Evaluate(string canonicalAddress, IRequestContext context);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 109999)]
+    public abstract Result<IPathAuthorizationDecision> Evaluate(string canonicalAddress, IRequestContext context);
 }

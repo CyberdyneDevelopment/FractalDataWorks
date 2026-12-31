@@ -15,21 +15,24 @@ namespace Fdw.Services.Etl.Execution;
 public static class RunStreamRetention
 {
     /// <summary>Reads the retention for a run of a tenant.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="settings">The settings it is read from.</param>
     /// <param name="tenantId">The run's tenant, whose own value overrides the server's.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The retention, the read's own failure, or the refusal of a run whose retention is not set to a positive number; no retention is assumed.</returns>
-    public static async Task<IGenericResult<TimeSpan>> Read(IEffectiveSettingsProvider settings, Guid tenantId, ILogger logger, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<TimeSpan>> Read<TOwner>(IEffectiveSettingsProvider settings, Guid tenantId, ILogger<TOwner> logger, CancellationToken cancellationToken = default)
     {
         var read = await settings.Read<int>(SettingDefinitions.RunStreamRetentionSeconds, tenantId, null, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } stated)
+        if (!read.HasSucceeded(out var readValue))
         {
-            return read.ToNewResult<TimeSpan>();
+            return read.PassUp<TimeSpan>();
         }
 
-        return stated.TryGetValue(out var seconds) && seconds > 0
-            ? GenericResult<TimeSpan>.Success(TimeSpan.FromSeconds(seconds))
-            : GenericResult<TimeSpan>.Failure(GraphLog.RunStreamRetentionNotSet(logger, SettingDefinitions.RunStreamRetentionSeconds));
+        return readValue is { } stated && stated.TryGetValue(out var seconds) && seconds > 0
+            ? Result<TimeSpan>.Succeeded(TimeSpan.FromSeconds(seconds))
+            : Failure.From(GraphLog<TOwner>.RunStreamRetentionNotSet(logger, SettingDefinitions.RunStreamRetentionSeconds));
     }
 }

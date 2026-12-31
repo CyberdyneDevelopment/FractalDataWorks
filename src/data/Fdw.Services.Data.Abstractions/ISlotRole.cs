@@ -12,6 +12,8 @@ namespace Fdw.Services.Data.Abstractions;
 /// work may run, as it always has; a host that runs on a slot and cannot say which role it has answers with a failure,
 /// and its work does not run.
 /// </remarks>
+[ReturnsResultCodeRange(60000, 69999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface ISlotRole
 {
     /// <summary>Reads the role this copy has now.</summary>
@@ -19,7 +21,7 @@ public interface ISlotRole
     /// <see langword="true"/> when the host is not on a slot or its role file says <c>live</c>; <see langword="false"/> when the role file says
     /// <c>standby</c>; otherwise a failure that names the file and what it holds.
     /// </returns>
-    IGenericResult<bool> BackgroundWorkMayRun();
+    Result<bool> BackgroundWorkMayRun();
 
     /// <summary>
     /// Gets the slot's own name, as the slot file states it (<c>a</c> or <c>b</c>), or <see langword="null"/> when this copy does not run on a slot or its slot file states none (FDW-6519).

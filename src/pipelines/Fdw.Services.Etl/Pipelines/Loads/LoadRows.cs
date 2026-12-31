@@ -19,25 +19,27 @@ namespace Fdw.Services.Etl.Pipelines.Loads;
 public static class LoadRows
 {
     /// <summary>Shapes the rows for a load.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="owner">What the load is, for refusal messages.</param>
     /// <param name="rows">The transformed output rows.</param>
     /// <param name="columns">The columns to keep, or <see langword="null"/> to keep every field of each row.</param>
     /// <param name="values">The producers of the column values the value sources give the rows; each is called once for each row.</param>
     /// <param name="logger">The logger the refusals are written to.</param>
     /// <returns>New rows, or a failure naming the column a row lacks or a column supplied twice.</returns>
-    public static IGenericResult<List<IDictionary<string, object?>>> Shape(
+    [ReturnsResultCodeRange(20214, 20215)]
+    public static Result<List<IDictionary<string, object?>>> Shape<TOwner>(
         string owner,
         IReadOnlyList<IDictionary<string, object?>> rows,
         IReadOnlyList<string>? columns,
         IReadOnlyList<KeyValuePair<string, Func<object?>>> values,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         var twice = FirstSuppliedTwice(columns, values);
         if (twice is not null)
-            return GenericResult<List<IDictionary<string, object?>>>.Failure(PipelineRunLog.ColumnSuppliedTwice(logger, owner, twice));
+            return Failure.From(PipelineRunLog<TOwner>.ColumnSuppliedTwice(logger, owner, twice));
 
         if (columns is null && values.Count == 0)
-            return GenericResult<List<IDictionary<string, object?>>>.Success(rows.ToList());
+            return Result<List<IDictionary<string, object?>>>.Succeeded(rows.ToList());
 
         var shaped = new List<IDictionary<string, object?>>(rows.Count);
         foreach (var row in rows)
@@ -45,16 +47,15 @@ public static class LoadRows
             string? missing = null;
             var one = columns is null ? Copy(row) : Pick(row, columns, out missing);
             if (one is null)
-                return GenericResult<List<IDictionary<string, object?>>>.Failure(PipelineRunLog.RowColumnMissing(logger, owner, missing!));
+                return Failure.From(PipelineRunLog<TOwner>.RowColumnMissing(logger, owner, missing!));
             if (columns is null && values.Any(pair => one.ContainsKey(pair.Key)))
-                return GenericResult<List<IDictionary<string, object?>>>.Failure(
-                    PipelineRunLog.ColumnSuppliedTwice(logger, owner, values.First(pair => one.ContainsKey(pair.Key)).Key));
+                return Failure.From(PipelineRunLog<TOwner>.ColumnSuppliedTwice(logger, owner, values.First(pair => one.ContainsKey(pair.Key)).Key));
             foreach (var pair in values)
                 one[pair.Key] = pair.Value();
             shaped.Add(one);
         }
 
-        return GenericResult<List<IDictionary<string, object?>>>.Success(shaped);
+        return Result<List<IDictionary<string, object?>>>.Succeeded(shaped);
     }
 
     /// <summary>Finds a field of a row by column name, ignoring case.</summary>

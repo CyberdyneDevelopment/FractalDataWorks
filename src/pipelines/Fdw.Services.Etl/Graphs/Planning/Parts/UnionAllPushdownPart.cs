@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
+using Fdw.Results;
 using Fdw.Services.Etl.Flow;
 
 namespace Fdw.Services.Etl.Graphs.Planning;
@@ -27,12 +28,14 @@ public sealed class UnionAllPushdownPart : PushdownPartBase
     }
 
     /// <inheritdoc />
-    public override async Task<PushdownAttempt> Resolve(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<PushdownAttempt>> Resolve(
         PushdownScope scope, PipelineComponentConfiguration component, bool top, CancellationToken cancellationToken = default)
     {
         var plain = PushdownChecks.Plain(scope, component);
         if (plain.Length > 0 || !top)
-            return PushdownAttempt.Stays(plain.Length > 0 ? plain : "its rows are pushed only where they leave the query");
+            return Result<PushdownAttempt>.Succeeded(PushdownAttempt.Stays(plain.Length > 0 ? plain : "its rows are pushed only where they leave the query"));
 
         var inputs = scope.Rows
             .Where(line => string.Equals(line.ToComponent, component.Name, StringComparison.OrdinalIgnoreCase))
@@ -40,13 +43,14 @@ public sealed class UnionAllPushdownPart : PushdownPartBase
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
         if (inputs.Count < 2)
-            return PushdownAttempt.Stays("it stacks fewer than two inputs");
+            return Result<PushdownAttempt>.Succeeded(PushdownAttempt.Stays("it stacks fewer than two inputs"));
 
         var sides = new List<PushdownSide>(inputs.Count);
         foreach (var input in inputs)
         {
+            // Why an input that is not pushed is handed back as it came: it is the answer (why the union runs in memory), or a cancel, which passes up whole.
             var fed = await PushdownInputs.Side(scope, component, input, false, cancellationToken).ConfigureAwait(false);
-            if (fed.Side is not { } side)
+            if (!(fed.HasSucceeded(out var fedRead) && fedRead is { Side: { } side }))
                 return fed;
 
             sides.Add(side);
@@ -54,13 +58,13 @@ public sealed class UnionAllPushdownPart : PushdownPartBase
 
         var refusal = Refusal(sides);
         if (refusal.Length > 0)
-            return PushdownAttempt.Stays(refusal);
+            return Result<PushdownAttempt>.Succeeded(PushdownAttempt.Stays(refusal));
 
         // Why the sources' batch size: a union states none of its own and forwards each input's batches; one query has one, so its inputs must agree.
         var batchSizes = sides.Select(side => scope.Component(side.Members[0])?.BatchSize).Distinct().ToList();
-        return batchSizes is [{ } batchSize]
+        return Result<PushdownAttempt>.Succeeded(batchSizes is [{ } batchSize]
             ? PushdownAttempt.Pushed(Stacked(component, sides)) with { BatchSize = batchSize }
-            : PushdownAttempt.Stays("its inputs' sources do not state one batch size");
+            : PushdownAttempt.Stays("its inputs' sources do not state one batch size"));
     }
 
     // Why the inputs cannot be one UNION ALL, or empty when they can.

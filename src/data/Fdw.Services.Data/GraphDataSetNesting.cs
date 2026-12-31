@@ -32,7 +32,9 @@ public static class GraphDataSetNesting
     /// <param name="logger">The logger a failure is written to.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Success; or the cycle (DATA-21407), the depth exceeded (DATA-21411), or the failure of a read.</returns>
-    public static Task<IGenericResult> Check(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Task<Result> Check(
         IGraphDataSetConfiguration dataSet, IGraphDataSetSources sources, int maxDepth, ILogger logger, CancellationToken cancellationToken = default)
         => Judge(dataSet.Name, GraphDataSetNestedReads.Of(dataSet), sources, maxDepth, logger, cancellationToken);
 
@@ -46,54 +48,55 @@ public static class GraphDataSetNesting
     /// <param name="logger">The logger a failure is written to.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Success; or the cycle (DATA-21407), the depth exceeded (DATA-21411), or the failure of a read.</returns>
-    public static async Task<IGenericResult> Check(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result> Check(
         string dataSetName, IGraphDataSetSources sources, int maxDepth, ILogger logger, CancellationToken cancellationToken = default)
     {
         var own = await Reads(sources, [dataSetName], cancellationToken).ConfigureAwait(false);
-        if (own.IsFailure || own.Value is not { } reads)
+        if (!own.HasSucceeded(out var ownValue) || ownValue is not { } reads)
         {
-            return own;
+            return own.PassUp();
         }
 
         return await Judge(dataSetName, reads.TryGetValue(dataSetName, out var first) ? first : [], sources, maxDepth, logger, cancellationToken).ConfigureAwait(false);
     }
 
     // The walk from a data set's own reads, and the answer: a cycle, a depth past the limit, or success.
-    private static async Task<IGenericResult> Judge(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result> Judge(
         string dataSetName, IReadOnlyList<string> startReads, IGraphDataSetSources sources, int maxDepth, ILogger logger, CancellationToken cancellationToken)
     {
         var found = await GraphDataSetCycles.Find(
             dataSetName, startReads, (names, token) => Reads(sources, names, token), cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is not { } result)
+        if (!found.HasSucceeded(out var foundValue) || foundValue is not { } result)
         {
-            return found;
+            return found.PassUp();
         }
 
         if (result.HasCycle)
         {
-            return GenericResult.Failure(
-                DataServiceResultCodes.ByName("GraphDataSetCycle"), logger,
-                ResultDetails.Create("dataSet", dataSetName, "cycle", string.Join(" -> ", result.Cycle)));
+            return Failure.From(DataServiceResultCodes.ByName("GraphDataSetCycle"), logger, ResultDetails.Create("dataSet", dataSetName, "cycle", string.Join(" -> ", result.Cycle)));
         }
 
         return result.Depth > maxDepth
-            ? GenericResult.Failure(
-                DataServiceResultCodes.ByName("GraphDataSetDepthExceeded"), logger,
-                ResultDetails.Create("dataSet", dataSetName, "depth", result.Depth, "limit", maxDepth))
-            : GenericResult.Success();
+            ? Failure.From(DataServiceResultCodes.ByName("GraphDataSetDepthExceeded"), logger, ResultDetails.Create("dataSet", dataSetName, "depth", result.Depth, "limit", maxDepth))
+            : Result.Succeeded();
     }
 
     // What each named data set reads; a name the store does not hold reads nothing.
-    private static async Task<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<string>>>> Reads(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<IReadOnlyDictionary<string, IReadOnlyList<string>>>> Reads(
         IGraphDataSetSources sources, IReadOnlyCollection<string> names, CancellationToken cancellationToken)
     {
         var read = await sources.DataSets(names, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is null)
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
         {
-            return read.ToNewResult<IReadOnlyDictionary<string, IReadOnlyList<string>>>();
+            return read.PassUp<IReadOnlyDictionary<string, IReadOnlyList<string>>>();
         }
 
-        return GenericResult<IReadOnlyDictionary<string, IReadOnlyList<string>>>.Success(
-            read.Value.ToDictionary(fact => fact.Key, fact => fact.Value.Reads, StringComparer.OrdinalIgnoreCase));
+        return Result<IReadOnlyDictionary<string, IReadOnlyList<string>>>.Succeeded(readValue.ToDictionary(fact => fact.Key, fact => fact.Value.Reads, StringComparer.OrdinalIgnoreCase));
     }
 }

@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Fdw.Abstractions;
 using Fdw.Collections.Attributes;
 
 namespace Fdw.Services.Etl.Predicates;
@@ -20,7 +21,7 @@ public sealed class DoubleRecordValueShape : RecordValueShapeBase
     /// <inheritdoc />
     public override bool TryDecimal(object value, out decimal number)
     {
-        number = (decimal)(double)value;
+        number = DecimalValues.FromDouble((double)value);
         return true;
     }
 }

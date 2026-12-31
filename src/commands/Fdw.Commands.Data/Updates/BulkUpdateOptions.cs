@@ -5,6 +5,7 @@ using Fdw.Commands.Data.Abstractions;
 using Fdw.Commands.Data.Logging;
 using Fdw.Messages;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Results;
 
 namespace Fdw.Commands.Data.Updates;
 
@@ -73,20 +74,18 @@ public sealed class BulkUpdateOptions
 
     /// <summary>Says what is wrong with these options, or nothing when they are consistent.</summary>
     /// <returns>The first problem, or <see langword="null"/>.</returns>
+    [ReturnsResultCodeRange(22070, 22073)]
     public IGenericMessage? FirstProblem()
     {
         if (KeyColumns.Count == 0)
-            return Problem("a bulk update names at least one key column");
+            return BulkUpdateOptionsLog<BulkUpdateOptions>.KeyColumnsMissing(NullLogger<BulkUpdateOptions>.Instance);
         if (KeyColumns.Any(string.IsNullOrWhiteSpace) || WriteColumns.Any(string.IsNullOrWhiteSpace))
-            return Problem("a bulk update column needs a name");
+            return BulkUpdateOptionsLog<BulkUpdateOptions>.ColumnUnnamed(NullLogger<BulkUpdateOptions>.Instance);
         if (KeyColumns.Distinct(StringComparer.OrdinalIgnoreCase).Count() != KeyColumns.Count
             || WriteColumns.Distinct(StringComparer.OrdinalIgnoreCase).Count() != WriteColumns.Count)
-            return Problem("a column is listed twice");
+            return BulkUpdateOptionsLog<BulkUpdateOptions>.ColumnListedTwice(NullLogger<BulkUpdateOptions>.Instance);
         return SetColumns.Count == 0
-            ? Problem("a bulk update writes at least one column that is not a key column")
+            ? BulkUpdateOptionsLog<BulkUpdateOptions>.NoColumnSet(NullLogger<BulkUpdateOptions>.Instance)
             : null;
     }
-
-    private static IGenericMessage Problem(string reason)
-        => CommandOptionsLog.BulkUpdateOptionsInconsistent(NullLogger.Instance, reason);
 }

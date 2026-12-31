@@ -12,7 +12,7 @@ internal sealed class StageStartsOnlyExecutor : IFlowExecutor
     private readonly FlowExecutor _executor = new();
 
     /// <inheritdoc />
-    public Task<IGenericResult<FlowRunReport>> Run(FlowGraph graph, FlowRunOptions options, CancellationToken cancellationToken = default)
+    public Task<Result<FlowRunReport>> Run(FlowGraph graph, FlowRunOptions options, CancellationToken cancellationToken = default)
         => _executor.Run(graph, StartsOnly(options), cancellationToken);
 
     /// <inheritdoc />

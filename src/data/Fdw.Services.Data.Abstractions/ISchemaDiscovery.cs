@@ -18,6 +18,8 @@ namespace Fdw.Services.Data.Abstractions;
 /// against the kind's declared options. A kind that declares a discovering option and does not
 /// implement this is a registration defect, and discovery fails loud on it.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ISchemaDiscovery
 {
     /// <summary>
@@ -31,7 +33,7 @@ public interface ISchemaDiscovery
     /// </param>
     /// <param name="options">Which schemas and object kinds to include.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task<IGenericResult<IReadOnlyList<IStorageContainer>>> DiscoverSchema(
+    Task<Result<IReadOnlyList<IStorageContainer>>> DiscoverSchema(
         IGenericConnection connection,
         ISchemaDiscoveryType discoveryType,
         DataStoreDiscoveryOptions options,
@@ -43,6 +45,8 @@ public interface ISchemaDiscovery
 /// Implemented by concrete connection type options (e.g., MsSqlConnectionType).
 /// </summary>
 /// <typeparam name="TConnection">The concrete connection type.</typeparam>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ISchemaDiscovery<in TConnection> : ISchemaDiscovery
     where TConnection : IGenericConnection
 {
@@ -53,7 +57,7 @@ public interface ISchemaDiscovery<in TConnection> : ISchemaDiscovery
     /// <param name="discoveryType">The connection's chosen option; see <see cref="ISchemaDiscovery"/>.</param>
     /// <param name="options">Which schemas and object kinds to include.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task<IGenericResult<IReadOnlyList<IStorageContainer>>> DiscoverSchema(
+    Task<Result<IReadOnlyList<IStorageContainer>>> DiscoverSchema(
         TConnection connection,
         ISchemaDiscoveryType discoveryType,
         DataStoreDiscoveryOptions options,

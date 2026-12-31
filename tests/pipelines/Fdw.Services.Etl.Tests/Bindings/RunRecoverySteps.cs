@@ -47,7 +47,7 @@ internal sealed class RunRecoverySteps(RunRequestStoreScenario scenario)
     [Given("the record of the run {string} cannot be read: {string}")]
     public void TheRecordCannotBeRead(string run, string reason)
         => scenario.Tracker.Setup(t => t.GetItem(scenario.IdOf(run), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IExecutionItem>.Failure(new GenericMessage(reason)));
+            .ReturnsAsync(Failure.From(new GenericMessage(reason)));
 
     [Given("no unstarted record is without a stored request")]
     public void NoUnstartedRecordIsWithoutARequest() => scenario.NoUnstartedRecordsWithoutRow();
@@ -67,30 +67,30 @@ internal sealed class RunRecoverySteps(RunRequestStoreScenario scenario)
     [Given("the keys of the stored requests read as none")]
     public void TheKeysReadAsNone()
         => scenario.Gateway.Setup(g => g.Execute<IEnumerable<EtlPipelineRunRequestKey>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<EtlPipelineRunRequestKey>>.Success([]));
+            .ReturnsAsync(Result<IEnumerable<EtlPipelineRunRequestKey>>.Succeeded([]));
 
     [Given("the keys of the stored requests cannot be read: {string}")]
     public void TheKeysCannotBeRead(string reason)
         => scenario.Gateway.Setup(g => g.Execute<IEnumerable<EtlPipelineRunRequestKey>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<EtlPipelineRunRequestKey>>.Failure(new GenericMessage(reason)));
+            .ReturnsAsync(Failure.From(new GenericMessage(reason)));
 
     [Given("the stored requests cannot be read: {string}")]
     public void TheStoredRequestsCannotBeRead(string reason)
         => scenario.Gateway.Setup(g => g.Execute<IEnumerable<EtlPipelineRunRequestRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<EtlPipelineRunRequestRecord>>.Failure(new GenericMessage(reason)));
+            .ReturnsAsync(Failure.From(new GenericMessage(reason)));
 
     [Given("the tracker completes the run {string} as failed with the code {string}")]
     public void TheTrackerCompletesTheRun(string run, string code)
-        => scenario.Tracker.Setup(t => t.Complete(scenario.IdOf(run), false, code, It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        => scenario.Tracker.Setup(t => t.Complete(scenario.IdOf(run), false, code, It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
     [When("the run request store recovers")]
     public async Task TheStoreRecovers() => scenario.Recovery = await scenario.Store.Recover(TestContext.Current.CancellationToken);
 
     [Then("the recovery succeeds")]
-    public void TheRecoverySucceeds() => Assert.True(scenario.Recovery!.IsSuccess, scenario.Recovery.CurrentMessage);
+    public void TheRecoverySucceeds() => Assert.True(scenario.Recovery.ShouldNotBeNull().IsSuccess, scenario.Recovery.ShouldNotBeNull().CurrentMessage);
 
     [Then("the recovery fails")]
-    public void TheRecoveryFails() => Assert.True(scenario.Recovery!.IsFailure);
+    public void TheRecoveryFails() => Assert.True(scenario.Recovery.ShouldNotBeNull().IsFailure);
 
     [Then("the recovered waiting runs are {string}")]
     public void TheWaitingRunsAre(string runs) => Assert.Equal(Names(runs), Recovered().Requests.Select(request => request.PipelineName));
@@ -139,8 +139,8 @@ internal sealed class RunRecoverySteps(RunRequestStoreScenario scenario)
 
     private PipelineRunRecovery Recovered()
     {
-        Assert.True(scenario.Recovery!.IsSuccess, scenario.Recovery.CurrentMessage);
-        return scenario.Recovery.Value!;
+        Assert.True(scenario.Recovery.ShouldNotBeNull().IsSuccess, scenario.Recovery.ShouldNotBeNull().CurrentMessage);
+        return scenario.Recovery.ShouldNotBeNull().ShouldHaveSucceeded();
     }
 
     private Fdw.Services.Etl.Abstractions.Execution.PipelineExecutionRequest WaitingRun(string run)

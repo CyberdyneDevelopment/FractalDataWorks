@@ -40,12 +40,12 @@ internal sealed class SchemaRefusalException : Exception
     /// <summary>Initializes a new instance of the <see cref="SchemaRefusalException"/> class.</summary>
     /// <param name="message">What the exception says.</param>
     /// <param name="refusal">Makes the coded message from the logger the loader holds.</param>
-    public SchemaRefusalException(string? message, Func<ILogger, IGenericMessage> refusal)
+    public SchemaRefusalException(string? message, Func<ILogger<SchemaRefusalException>, IGenericMessage> refusal)
         : base(message)
     {
         Refusal = refusal;
     }
 
     /// <summary>Gets the way to make the coded message, given the logger to record it with; none for an exception made without one.</summary>
-    public Func<ILogger, IGenericMessage>? Refusal { get; }
+    public Func<ILogger<SchemaRefusalException>, IGenericMessage>? Refusal { get; }
 }

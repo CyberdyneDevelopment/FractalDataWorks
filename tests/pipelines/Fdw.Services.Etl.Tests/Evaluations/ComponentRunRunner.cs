@@ -33,19 +33,19 @@ internal sealed class ComponentRunRunner
     {
         private readonly HashSet<EvaluationEntryKey> _open = [];
 
-        public Task<IGenericResult<bool>> Enter(EvaluationEntryKey key, DateTimeOffset at, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult<bool>.Success(_open.Add(key)));
+        public Task<Result<bool>> Enter(EvaluationEntryKey key, DateTimeOffset at, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<bool>.Succeeded(_open.Add(key)));
 
-        public Task<IGenericResult> Leave(EvaluationEntryKey key, DateTimeOffset at, CancellationToken cancellationToken = default)
+        public Task<Result> Leave(EvaluationEntryKey key, DateTimeOffset at, CancellationToken cancellationToken = default)
         {
             _open.Remove(key);
-            return Task.FromResult(GenericResult.Success());
+            return Task.FromResult(Result.Succeeded());
         }
     }
 
     private sealed class Judgments : IEvaluationJudgments
     {
-        public Task<IGenericResult> Keep(EvaluationJudgment judgment, CancellationToken cancellationToken = default) => Task.FromResult(GenericResult.Success());
+        public Task<Result> Keep(EvaluationJudgment judgment, CancellationToken cancellationToken = default) => Task.FromResult(Result.Succeeded());
     }
 
     /// <summary>Attaches a ComponentIo evaluation whose one rule fires the policy when the component passed on fewer rows than the number.</summary>
@@ -95,26 +95,26 @@ internal sealed class ComponentRunRunner
         gateway.Setup(g => g.Execute<IEnumerable<EvaluationLinkConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Returns((IDataCommand command, DataStoreTarget target, CancellationToken _) => Task.FromResult(Links(command, target)));
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(p => p.Get(DataStore)).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(p => p.Get(DataStore)).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         var evaluations = new Mock<IEvaluationConfigurationProvider>();
         evaluations.Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .Returns((Guid id, int _, ConfigurationReadOptions _, CancellationToken _) =>
-                Task.FromResult(GenericResult<IEvaluationImplementationConfiguration>.Success(_stored[id])));
+                Task.FromResult(Result<IEvaluationImplementationConfiguration>.Succeeded(_stored[id])));
         var evaluators = new Mock<IEvaluationServiceProvider>();
         evaluators.Setup(p => p.Get(It.IsAny<IGenericConfiguration>(), It.IsAny<CancellationToken>()))
             .Returns((IGenericConfiguration configuration, CancellationToken _) => Task.FromResult(
-                GenericResult<IEvaluatorService>.Success(new ComponentIoEvaluator((ComponentIoEvaluationConfiguration)configuration, NullLogger.Instance))));
+                Result<IEvaluatorService>.Succeeded(new ComponentIoEvaluator((ComponentIoEvaluationConfiguration)configuration, NullLogger<ComponentIoEvaluator>.Instance))));
         return new SubjectEvaluations<ComponentRun>(
             new AttachedEvaluations(gateways.Object, evaluations.Object, DataStore), evaluators.Object, policies, new Entries(), new Judgments());
     }
 
     // Answers a query of the component's link table from the scenario's links, filtered by the query's own criteria (SubjectId, IsCurrent, IsDeleted).
-    private IGenericResult<IEnumerable<EvaluationLinkConfiguration>> Links(IDataCommand command, DataStoreTarget target)
+    private Result<IEnumerable<EvaluationLinkConfiguration>> Links(IDataCommand command, DataStoreTarget target)
     {
         Assert.Equal(EvaluationSubjectKinds.ByName("Component").ContainerName, target.Container);
         var filter = Assert.IsType<QueryCommand<EvaluationLinkConfiguration>>(command).Filter?.Root;
         Assert.NotNull(filter);
-        return GenericResult<IEnumerable<EvaluationLinkConfiguration>>.Success(
+        return Result<IEnumerable<EvaluationLinkConfiguration>>.Succeeded(
         [
             .. _links.Where(link => InMemoryQuery.Matches(
                     new Dictionary<string, object?>(StringComparer.Ordinal)
@@ -122,7 +122,7 @@ internal sealed class ComponentRunRunner
                         ["SubjectId"] = link.SubjectId, ["IsCurrent"] = link.IsCurrent, ["IsDeleted"] = link.IsDeleted,
                     },
                     filter,
-                    NullLogger.Instance).Value),
+                    NullLogger.Instance).ShouldHaveSucceeded()),
         ]);
     }
 }

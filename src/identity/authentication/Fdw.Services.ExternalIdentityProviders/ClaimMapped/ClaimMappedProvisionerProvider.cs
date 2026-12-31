@@ -46,7 +46,9 @@ public sealed class ClaimMappedProvisionerProvider
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IExternalIdentityProvisioner>> Create(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Task<Result<IExternalIdentityProvisioner>> Create(
         IExternalIdentityProvisionerImplementationConfiguration configuration,
         CancellationToken cancellationToken = default)
         => Task.FromResult(_factory.Create(configuration));

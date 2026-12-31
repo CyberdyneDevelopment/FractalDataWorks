@@ -58,7 +58,7 @@ public static class OperationTags
     private static bool IsResource(string segment)
         => !string.Equals(segment, "api", StringComparison.OrdinalIgnoreCase)
            && !IsVersion(segment)
-           && !segment.StartsWith('{');
+           && !segment.AsSpan().StartsWith('{');
 
     private static bool IsVersion(string segment)
         => segment.Length >= 2 && (segment[0] == 'v' || segment[0] == 'V') && segment[1..].All(char.IsAsciiDigit);

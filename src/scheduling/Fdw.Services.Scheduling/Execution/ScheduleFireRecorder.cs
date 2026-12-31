@@ -49,14 +49,16 @@ public sealed class ScheduleFireRecorder : IScheduleFireRecorder
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<Guid?>> Opened(ScheduleFire fire, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<Guid?>> Opened(ScheduleFire fire, CancellationToken cancellationToken = default)
     {
         // Why a fire with no tenant opens nothing and is not an error: an execution item always belongs to a tenant, and the tracker refuses one
         // with none, so asking would fail on every fire of such a schedule. Its history row is still written when it closes.
         if (fire.TenantId is null)
         {
-            ScheduleFireLog.FireNotTracked(_logger, fire.ScheduleName);
-            return GenericResult<Guid?>.Success(null);
+            ScheduleFireLog<ScheduleFireRecorder>.FireNotTracked(_logger, fire.ScheduleName);
+            return Result<Guid?>.NoValue();
         }
 
         var dueAt = DueAt(fire);
@@ -75,30 +77,42 @@ public sealed class ScheduleFireRecorder : IScheduleFireRecorder
                 ["RetryAttempt"] = fire.RetryAttempt,
             },
             cancellationToken).ConfigureAwait(false);
-        if (created.IsFailure || created.Value is not { } item)
+        if (created.IsCancelled)
         {
-            return GenericResult.Caused(created, ScheduleFireLog.FireNotOpened(_logger, fire.ScheduleName, created.CurrentMessage ?? string.Empty)).ToNewResult<Guid?>();
+            return created.PassUp<Guid?>();
+        }
+
+        if (!created.HasSucceeded(out var createdValue) || createdValue is not { } item)
+        {
+            return created.Caused(ScheduleFireLog<ScheduleFireRecorder>.FireNotOpened(_logger, fire.ScheduleName, created.CurrentMessage ?? string.Empty)).PassUp<Guid?>();
         }
 
         foreach (var state in ToRunning)
         {
             var moved = await _tracker.TransitionState(item.Id, state, message: null, actor: fire.ExecutingHost, cancellationToken).ConfigureAwait(false);
+            if (moved.IsCancelled)
+            {
+                return moved.PassUp<Guid?>();
+            }
+
             if (moved.IsFailure)
             {
                 // Why the item is closed Failed: an item left before Running would be listed as a fire that never ended.
-                await _tracker.Close(item.Id, ExecutionStateTypes.Failed, resultCode: null, resultMessage: moved.CurrentMessage, cancellationToken).ConfigureAwait(false);
-                return GenericResult.Caused(moved, ScheduleFireLog.FireNotOpened(_logger, fire.ScheduleName, moved.CurrentMessage ?? string.Empty)).ToNewResult<Guid?>();
+                await _tracker.Close(item.Id, ExecutionStateTypes.Failed, resultCode: null, resultMessage: FailureRecordText.Of(moved), cancellationToken).ConfigureAwait(false);
+                return moved.Caused(ScheduleFireLog<ScheduleFireRecorder>.FireNotOpened(_logger, fire.ScheduleName, moved.CurrentMessage ?? string.Empty)).PassUp<Guid?>();
             }
         }
 
-        ScheduleFireLog.FireOpened(_logger, fire.ScheduleName, item.Id, dueAt);
-        return GenericResult<Guid?>.Success(item.Id);
+        ScheduleFireLog<ScheduleFireRecorder>.FireOpened(_logger, fire.ScheduleName, item.Id, dueAt);
+        return Result<Guid?>.Succeeded(item.Id);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Closed(ScheduleFire fire, Guid? fireItemId, IProcessState outcome, IGenericResult? reason, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Closed(ScheduleFire fire, Guid? fireItemId, IProcessState outcome, Result? reason, CancellationToken cancellationToken = default)
     {
-        IGenericResult closed = GenericResult.Success();
+        Result closed = Result.Succeeded();
         if (fireItemId is { } itemId)
         {
             closed = ReferenceEquals(outcome, ProcessStates.NotFound)
@@ -107,36 +121,65 @@ public sealed class ScheduleFireRecorder : IScheduleFireRecorder
         }
 
         var written = await WriteHistory(fire, outcome, reason, cancellationToken).ConfigureAwait(false);
-        return written.IsFailure ? written : closed;
+        return written.IsSuccess ? closed : written;
     }
 
     // Why the outcome is refused but the item is still closed (FDW-9524, Release-Supervisor 12-07): the NotFound state declares no close state (its
     // generated ClosesWith is null), so the outcome is refused. An item left open would read as a fire still running to the execution monitor and is never
     // reaped, so the item is closed Failed with the refusal's own code and text. The answer is the refusal; a failed close is answered as that instead.
-    private async Task<IGenericResult> CloseUnknown(ScheduleFire fire, Guid itemId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> CloseUnknown(ScheduleFire fire, Guid itemId, CancellationToken cancellationToken)
     {
-        var unknown = ScheduleFireLog.FireOutcomeUnknown(_logger, fire.ScheduleName, itemId);
+        var unknown = ScheduleFireLog<ScheduleFireRecorder>.FireOutcomeUnknown(_logger, fire.ScheduleName, itemId);
         var closed = await _tracker.Close(itemId, ExecutionStateTypes.Failed, resultCode: unknown.Code, resultMessage: unknown.Message, cancellationToken).ConfigureAwait(false);
+        if (closed.IsCancelled)
+            return closed;
+
         return closed.IsFailure
-            ? GenericResult.Caused(closed, ScheduleFireLog.FireNotClosed(_logger, fire.ScheduleName, itemId, closed.CurrentMessage ?? string.Empty))
-            : GenericResult.Failure(unknown);
+            ? closed.Caused(ScheduleFireLog<ScheduleFireRecorder>.FireNotClosed(_logger, fire.ScheduleName, itemId, closed.CurrentMessage ?? string.Empty))
+            : Failure.From(unknown);
     }
 
     // Closes the fire's item with the state the outcome declares, and the code and text of why it failed when it did.
-    private async Task<IGenericResult> CloseItem(ScheduleFire fire, Guid itemId, IProcessState outcome, IGenericResult? reason, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> CloseItem(ScheduleFire fire, Guid itemId, IProcessState outcome, Result? reason, CancellationToken cancellationToken)
     {
-        var closed = await _tracker.Close(itemId, outcome.ClosesWith, resultCode: reason?.ReasonCode(), resultMessage: reason?.FailureReason().Message, cancellationToken).ConfigureAwait(false);
-        if (closed.IsFailure)
+        var closed = await _tracker.Close(
+            itemId,
+            outcome.ClosesWith,
+            resultCode: reason is { } reasonValue ? reasonValue.ReasonCode() : null,
+            resultMessage: ReasonText(reason),
+            cancellationToken).ConfigureAwait(false);
+        if (closed.IsCancelled)
         {
-            return GenericResult.Caused(closed, ScheduleFireLog.FireNotClosed(_logger, fire.ScheduleName, itemId, closed.CurrentMessage ?? string.Empty));
+            return closed;
         }
 
-        ScheduleFireLog.FireClosed(_logger, fire.ScheduleName, itemId, outcome.ClosesWith.Name);
+        if (closed.IsFailure)
+        {
+            return closed.Caused(ScheduleFireLog<ScheduleFireRecorder>.FireNotClosed(_logger, fire.ScheduleName, itemId, closed.CurrentMessage ?? string.Empty));
+        }
+
+        ScheduleFireLog<ScheduleFireRecorder>.FireClosed(_logger, fire.ScheduleName, itemId, outcome.ClosesWith.Name);
         return closed;
     }
 
+    // Why the fire did not succeed, as its item and its history row store it (FailureRecordText), and none
+    // when the fire gave no reason or its reason succeeded (FailureReason has no answer for a success).
+    private static string? ReasonText(Result? reason)
+    {
+        if (reason is not { } stated)
+            return null;
+
+        return stated.IsFailure || stated.IsCancelled ? FailureRecordText.Of(stated) : null;
+    }
+
     // The schedule's history row, as the reference scheduler's job wrote it before (FDW-902): read back by the scheduling service's history read.
-    private async Task<IGenericResult> WriteHistory(ScheduleFire fire, IProcessState outcome, IGenericResult? reason, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> WriteHistory(ScheduleFire fire, IProcessState outcome, Result? reason, CancellationToken cancellationToken)
     {
         var completedAt = _time.GetUtcNow();
         var startedAt = new DateTimeOffset(DateTime.SpecifyKind(fire.ActualFireTime, DateTimeKind.Utc));
@@ -153,7 +196,7 @@ public sealed class ScheduleFireRecorder : IScheduleFireRecorder
             StartedAt = startedAt,
             CompletedAt = completedAt,
             DurationMs = (long)(completedAt - startedAt).TotalMilliseconds,
-            ErrorMessage = reason?.FailureReason().Message,
+            ErrorMessage = ReasonText(reason),
             ExecutingHost = fire.ExecutingHost,
             ExecutingSlot = fire.ExecutingSlot,
         };
@@ -165,13 +208,18 @@ public sealed class ScheduleFireRecorder : IScheduleFireRecorder
 
         // The scheduler's store may be the one the platform keeps its own rows in, which only a host service reaches (FDW-10819).
         var inserted = await _dataGateways.ByName(DataGatewayNames.HostServices).Execute<int>(command, cancellationToken).ConfigureAwait(false);
-        if (inserted.IsFailure)
+        if (inserted.IsCancelled)
         {
-            return GenericResult.Caused(inserted, ScheduleFireLog.HistoryNotWritten(_logger, fire.ScheduleName, inserted.CurrentMessage ?? string.Empty));
+            return inserted.WithoutValue();
         }
 
-        ScheduleFireLog.FireRecorded(_logger, fire.ScheduleName, DueAt(fire), outcome.Name);
-        return GenericResult.Success();
+        if (inserted.IsFailure)
+        {
+            return inserted.WithoutValue().Caused(ScheduleFireLog<ScheduleFireRecorder>.HistoryNotWritten(_logger, fire.ScheduleName, inserted.CurrentMessage ?? string.Empty));
+        }
+
+        ScheduleFireLog<ScheduleFireRecorder>.FireRecorded(_logger, fire.ScheduleName, DueAt(fire), outcome.Name);
+        return Result.Succeeded();
     }
 
     private static DateTimeOffset DueAt(ScheduleFire fire) => new(DateTime.SpecifyKind(fire.ScheduledFireTime, DateTimeKind.Utc));

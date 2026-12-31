@@ -29,11 +29,11 @@ internal sealed class PipelineDisablingSteps
     private readonly Mock<IPipelineDisableRecord> _record = new();
     private readonly Configurations _configurations = new();
     private bool _recordRefuses;
-    private IGenericResult? _result;
+    private Result? _result;
 
     public PipelineDisablingSteps() =>
         _record.Setup(r => r.Write(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<PipelineRunOutcome>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => _recordRefuses ? GenericResult.Failure(new GenericMessage("the event was refused")) : GenericResult.Success());
+            .ReturnsAsync(() => _recordRefuses ? Failure.From(new GenericMessage("the event was refused")) : Fdw.Results.Result.Succeeded());
 
     private sealed class Configurations : IPipelineFailureConfigurations
     {
@@ -43,14 +43,14 @@ internal sealed class PipelineDisablingSteps
 
         public GraphPipelineConfiguration? Saved { get; private set; }
 
-        public Task<IGenericResult<GraphPipelineConfiguration?>> Read(Guid pipelineId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IGenericResult<GraphPipelineConfiguration?>>(GenericResult<GraphPipelineConfiguration?>.Success(Stored?.Id == pipelineId ? Stored : null));
+        public Task<Result<GraphPipelineConfiguration?>> Read(Guid pipelineId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Result<GraphPipelineConfiguration?>>(Stored is { } stored && stored.Id == pipelineId ? Result<GraphPipelineConfiguration?>.Succeeded(stored) : Result<GraphPipelineConfiguration?>.NoValue());
 
-        public Task<IGenericResult> Disable(GraphPipelineConfiguration pipeline, CancellationToken cancellationToken = default)
+        public Task<Result> Disable(GraphPipelineConfiguration pipeline, CancellationToken cancellationToken = default)
         {
             pipeline.IsEnabled = false;
             Saved = pipeline;
-            return Task.FromResult(Refuses ? GenericResult.Failure(new GenericMessage("the save was refused")) : GenericResult.Success());
+            return Task.FromResult(Refuses ? Failure.From(new GenericMessage("the save was refused")) : Fdw.Results.Result.Succeeded());
         }
     }
 
@@ -73,7 +73,7 @@ internal sealed class PipelineDisablingSteps
                 PipelineId, pipeline, Guid.NewGuid(), run, DateTimeOffset.UnixEpoch, "Failed", null, null, null, null, null, null, null, null, string.Empty), "Runs", 1, values, Reason),
             TestContext.Current.CancellationToken);
 
-    private IGenericResult Result() => Assert.IsAssignableFrom<IGenericResult>(_result);
+    private Result Result() => Assert.IsAssignableFrom<Result>(_result);
 
     [Given("the enabled pipeline {string}")]
     public void TheEnabledPipeline(string name) => _configurations.Stored = new GraphPipelineConfiguration { Id = PipelineId, Name = name, IsEnabled = true };

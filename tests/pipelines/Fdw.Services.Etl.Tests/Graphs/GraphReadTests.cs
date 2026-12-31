@@ -23,7 +23,7 @@ public sealed class GraphReadTests
         new(component, "output", (batch, _) =>
         {
             rows.AddRange(batch.Rows);
-            return Task.FromResult<IGenericResult>(GenericResult.Success());
+            return Task.FromResult<Result>(Result.Succeeded());
         });
 
     [Fact]
@@ -36,8 +36,8 @@ public sealed class GraphReadTests
         var rows = new List<IDictionary<string, object?>>();
 
         var built = GraphFlowBuilder.BuildRead(graph, Context(graph, gateway), Collect("map", rows));
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
-        var ran = await built.Value!.Run(StepContext(new FlowVariables(), new FlowRunTally(_executor)), TestContext.Current.CancellationToken);
+        built.HasSucceeded(out var builtValue).ShouldBeTrue(built.CurrentMessage);
+        var ran = await builtValue!.Run(StepContext(new FlowVariables(), new FlowRunTally(_executor)), TestContext.Current.CancellationToken);
 
         ran.IsSuccess.ShouldBeTrue(ran.CurrentMessage);
         rows.Count.ShouldBe(5);
@@ -51,11 +51,11 @@ public sealed class GraphReadTests
     {
         var gateway = new PagedSourceGateway(PagedSourceGateway.Rows(5), []);
         var graph = Graph([DataSetSource("src")], []);
-        var terminal = new GraphReadTerminal("src", "output", (_, _) => Task.FromResult<IGenericResult>(GenericResult.Failure(new GenericMessage("the read stopped"))));
+        var terminal = new GraphReadTerminal("src", "output", (_, _) => Task.FromResult<Result>(Failure.From(new GenericMessage("the read stopped"))));
 
         var built = GraphFlowBuilder.BuildRead(graph, Context(graph, gateway), terminal);
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
-        var ran = await built.Value!.Run(StepContext(new FlowVariables(), new FlowRunTally(_executor)), TestContext.Current.CancellationToken);
+        built.HasSucceeded(out var builtValue).ShouldBeTrue(built.CurrentMessage);
+        var ran = await builtValue!.Run(StepContext(new FlowVariables(), new FlowRunTally(_executor)), TestContext.Current.CancellationToken);
 
         ran.IsFailure.ShouldBeTrue();
     }

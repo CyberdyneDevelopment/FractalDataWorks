@@ -51,13 +51,13 @@ public sealed class StoredFilterOffsetsTests
 
     private static QueryCommand<object> Query(IFilterNode root) => new() { Filter = new FilterExpression { Root = root } };
 
-    private static (IGenericResult<string> Result, bool Translated) Translate(IGenericCommand command, IDataContainer container)
+    private static (Result<string> Result, bool Translated) Translate(IGenericCommand command, IDataContainer container)
     {
         var translated = false;
-        var result = TranslatorOperations.Translate(new object(), command, container, NullLogger.Instance, () =>
+        var result = TranslatorOperations.Translate(new object(), command, container, NullLogger<StoredFilterOffsetsTests>.Instance, () =>
         {
             translated = true;
-            return GenericResult<string>.Success("native");
+            return Result<string>.Succeeded("native");
         });
         return (result, translated);
     }

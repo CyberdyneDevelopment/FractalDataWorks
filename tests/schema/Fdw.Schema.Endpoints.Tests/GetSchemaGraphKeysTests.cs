@@ -26,13 +26,13 @@ public sealed class GetSchemaGraphKeysTests
 
     private sealed class Endpoint : GetSchemaGraphEndpointBase
     {
-        protected override Task<IGenericResult<IReadOnlyList<IStorageContainer>>> DiscoverContainers(string connectionName, CancellationToken ct)
+        protected override Task<Result<IReadOnlyList<IStorageContainer>>> DiscoverContainers(string connectionName, CancellationToken ct)
             => throw new NotSupportedException("The conversion is tested; discovery is not.");
 
         public SchemaGraphResponse Convert(string? schemaFilter, IReadOnlyList<IStorageContainer> containers)
             => ConvertToSchemaGraph(new GetSchemaGraphRequest { ConnectionName = "Db", SchemaFilter = schemaFilter }, containers);
 
-        public static SchemaGraphResponse WithWarnings(SchemaGraphResponse graph, IGenericResult discovery)
+        public static SchemaGraphResponse WithWarnings(SchemaGraphResponse graph, Result discovery)
         {
             AddWarnings(graph, discovery);
             return graph;
@@ -71,7 +71,7 @@ public sealed class GetSchemaGraphKeysTests
         => new(name, [.. pairs.Select(pair => new DiscoveredForeignKeySpecColumn(pair.Column, pair.Referenced))], schema, table);
 
     private static IReadOnlyList<IStorageContainer> Discover(params DiscoveredContainerSpec[] specs)
-        => DiscoveredContainers.Assemble(specs, Messages).Value!;
+        => DiscoveredContainers.Assemble(specs, Messages).ShouldHaveSucceeded()!;
 
     private static SchemaGraphFieldDto Field(SchemaGraphResponse graph, string entity, string field)
         => graph.Entities.Single(e => e.FullName == entity).Fields.Single(f => f.Name == field);
@@ -166,12 +166,9 @@ public sealed class GetSchemaGraphKeysTests
     [Trait("Category", "DataIntegrity")]
     public void TheWarningsOfTheDiscoveryAreCarriedOntoTheGraph()
     {
-        var discovery = GenericResult<int>.Success(
-            1,
-            ResultStatuses.ByName("SuccessWithWarnings"),
-            Message("Foreign key 'FK_Price_Zone' references 'asset.DeliveryZone', which was not read", "MSSQL-41009"));
+        var discovery = Result<int>.Succeeded(1, ResultStatuses.ByName("SuccessWithWarnings"), Message("Foreign key 'FK_Price_Zone' references 'asset.DeliveryZone', which was not read", "MSSQL-41009"));
 
-        var graph = Endpoint.WithWarnings(new SchemaGraphResponse(), discovery);
+        var graph = Endpoint.WithWarnings(new SchemaGraphResponse(), discovery.WithoutValue());
 
         var warning = graph.Warnings.Single();
         warning.Code.ShouldBe("MSSQL-41009");

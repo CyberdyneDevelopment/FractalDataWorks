@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Abstractions;
 using Fdw.Collections.Attributes;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions;
@@ -39,31 +39,32 @@ public sealed class IfThenElseOperation : CalculationOperationBase
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<object>> Calculate(
+    [ReturnsResultCodes(91006)]
+    public override Task<Result<object>> Calculate(
         IReadOnlyDictionary<string, object?> parameters,
         CancellationToken cancellationToken = default)
     {
-        CalculationOperationLog.OperationExecutionStarted(_logger, Name, Category);
+        CalculationOperationLog<IfThenElseOperation>.OperationExecutionStarted(_logger, Name, Category);
 
         try
         {
-            CalculationOperationLog.ConditionalEvaluating(_logger, Name);
+            CalculationOperationLog<IfThenElseOperation>.ConditionalEvaluating(_logger, Name);
 
             var conditionValue = parameters["Condition"];
             var isTruthy = IsTruthy(conditionValue);
 
             var branch = isTruthy ? "Then" : "Else";
-            CalculationOperationLog.ConditionalResolved(_logger, Name, branch);
+            CalculationOperationLog<IfThenElseOperation>.ConditionalResolved(_logger, Name, branch);
 
             var result = isTruthy ? parameters["ThenValue"] : parameters["ElseValue"];
 
-            CalculationOperationLog.OperationExecutionSucceeded(_logger, Name);
-            return Task.FromResult(GenericResult<object>.Success(result!));
+            CalculationOperationLog<IfThenElseOperation>.OperationExecutionSucceeded(_logger, Name);
+            // A branch whose value is null answers a None, never a success forced over nothing (FDW-8862).
+            return Task.FromResult(result is null ? Result<object>.NoValue() : Result<object>.Succeeded(result));
         }
         catch (Exception ex)
         {
-            return Task.FromResult(GenericResult<object>.Failure(
-                CalculationOperationLog.OperationExecutionFailed(_logger, ex, Name)));
+            return Task.FromResult<Result<object>>(Failure.From(CalculationOperationLog<IfThenElseOperation>.OperationExecutionFailed(_logger, ex, Name)));
         }
     }
 
@@ -88,7 +89,7 @@ public sealed class IfThenElseOperation : CalculationOperationBase
 
         try
         {
-            return Convert.ToDecimal(value, CultureInfo.InvariantCulture) != 0m;
+            return DecimalValues.From(value) != 0m;
         }
         catch (FormatException ex)
         {

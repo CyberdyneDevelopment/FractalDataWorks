@@ -65,7 +65,7 @@ public sealed class TokenManagerDescriptionsTests
             {
                 if (string.IsNullOrWhiteSpace(text)) stored.Remove(id); else stored[id] = text;
             })
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         var loaded = Record(null);
 
         var written = await Provider().Written(loaded, null!, TestContext.Current.CancellationToken);
@@ -84,7 +84,7 @@ public sealed class TokenManagerDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("TokenManager", "Text", ThingId, "Jwt", text, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var written = await Provider().Written(Record(text), null!, TestContext.Current.CancellationToken);
 
@@ -98,7 +98,7 @@ public sealed class TokenManagerDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("TokenManager", "Text", ThingId, "Jwt", "Text", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         var written = await Provider().Written(Record("Text"), null!, TestContext.Current.CancellationToken);
 
@@ -112,7 +112,7 @@ public sealed class TokenManagerDescriptionsTests
     {
         _writer
             .Setup(w => w.DeleteAbout("TokenManager", ThingId, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var removed = await Provider().RemoveReferences(ThingId, null!, TestContext.Current.CancellationToken);
 

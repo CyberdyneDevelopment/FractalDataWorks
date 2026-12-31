@@ -14,11 +14,11 @@ namespace Fdw.Services.Scheduling.Tests.Scenarios;
 /// </summary>
 internal sealed class UnreadScheduleLoop : SchedulerBackgroundServiceBase
 {
-    private readonly IGenericResult _answer;
+    private readonly Result _answer;
     private readonly int _passes;
     private int _evaluated;
 
-    public UnreadScheduleLoop(ISlotRole role, ILogger logger, IGenericResult answer, int passes)
+    public UnreadScheduleLoop(ISlotRole role, ILogger<UnreadScheduleLoop> logger, Result answer, int passes)
         : base(new AuthenticationContextAccessor(), role, logger)
     {
         _answer = answer;
@@ -30,13 +30,13 @@ internal sealed class UnreadScheduleLoop : SchedulerBackgroundServiceBase
 
     protected override TimeSpan EvaluationInterval => TimeSpan.FromMilliseconds(1);
 
-    protected override Task<IGenericResult> Evaluate(CancellationToken cancellationToken)
+    protected override Task<Result> Evaluate(CancellationToken cancellationToken)
     {
         _evaluated++;
         if (_evaluated <= _passes)
             return Task.FromResult(_answer);
 
         Done.TrySetResult();
-        return Task.FromResult(GenericResult.Success());
+        return Task.FromResult(Result.Succeeded());
     }
 }

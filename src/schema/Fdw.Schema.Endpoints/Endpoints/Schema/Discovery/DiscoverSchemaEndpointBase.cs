@@ -74,7 +74,7 @@ public abstract class DiscoverSchemaEndpointBase : Endpoint<DiscoverSchemaReques
     /// </summary>
     public override async Task HandleAsync(DiscoverSchemaRequest req, CancellationToken ct)
     {
-        SchemaEndpointLog.DiscoveringSchema(_logger, req.ConnectionName);
+        SchemaEndpointLog<DiscoverSchemaEndpointBase>.DiscoveringSchema(_logger, req.ConnectionName);
 
         try
         {
@@ -82,29 +82,29 @@ public abstract class DiscoverSchemaEndpointBase : Endpoint<DiscoverSchemaReques
 
             var result = await DiscoverSchema(req.ConnectionName, ct).ConfigureAwait(false);
 
-            if (result.IsFailure)
+            if (!result.HasSucceeded(out var resultValue))
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            if (result.Value == null)
+            if (resultValue == null)
             {
-                SchemaEndpointLog.SchemaConnectionNotFound(_logger, req.ConnectionName, "discover");
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SchemaEndpointLog.DiscoverSchemaConnectionNotFound(_logger, req.ConnectionName)), HttpContext)).ConfigureAwait(false);
+                SchemaEndpointLog<DiscoverSchemaEndpointBase>.SchemaConnectionNotFound(_logger, req.ConnectionName, "discover");
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SchemaEndpointLog<DiscoverSchemaEndpointBase>.DiscoverSchemaConnectionNotFound(_logger, req.ConnectionName)), HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            var response = result.Value;
-            SchemaEndpointLog.SchemaDiscovered(_logger, req.ConnectionName, response.Schemas.Count);
+            var response = resultValue;
+            SchemaEndpointLog<DiscoverSchemaEndpointBase>.SchemaDiscovered(_logger, req.ConnectionName, response.Schemas.Count);
 
             await OnDiscovered(response, ct).ConfigureAwait(false);
             await Send.OkAsync(response, ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            SchemaEndpointLog.SchemaOperationFailed(_logger, ex, "discover", req.ConnectionName);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SchemaEndpointLog.DiscoverSchemaFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            SchemaEndpointLog<DiscoverSchemaEndpointBase>.SchemaOperationFailed(_logger, ex, "discover", req.ConnectionName);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SchemaEndpointLog<DiscoverSchemaEndpointBase>.DiscoverSchemaFaulted(_logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 
@@ -116,7 +116,9 @@ public abstract class DiscoverSchemaEndpointBase : Endpoint<DiscoverSchemaReques
     /// <param name="connectionName">The name of the connection to discover.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the schema discovery response, or failure information.</returns>
-    protected abstract Task<IGenericResult<SchemaDiscoveryResponse>> DiscoverSchema(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<SchemaDiscoveryResponse>> DiscoverSchema(
         string connectionName,
         CancellationToken ct);
 

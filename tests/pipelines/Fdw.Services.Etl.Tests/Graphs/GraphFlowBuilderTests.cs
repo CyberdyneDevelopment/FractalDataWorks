@@ -30,9 +30,9 @@ public sealed class GraphFlowBuilderTests
             Dropped("map"));
 
         var built = GraphFlowBuilder.Build(graph, Context(graph, gateway));
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
+        built.HasSucceeded(out var builtValue).ShouldBeTrue(built.CurrentMessage);
         var tally = new FlowRunTally(_executor);
-        var ran = await built.Value!.Run(StepContext(new FlowVariables(), tally), TestContext.Current.CancellationToken);
+        var ran = await builtValue!.Run(StepContext(new FlowVariables(), tally), TestContext.Current.CancellationToken);
 
         ran.IsSuccess.ShouldBeTrue(ran.CurrentMessage);
         tally.Extracted.ShouldBe(5);
@@ -52,9 +52,9 @@ public sealed class GraphFlowBuilderTests
             Dropped("keep"));
 
         var built = GraphFlowBuilder.Build(graph, Context(graph, gateway));
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
+        built.HasSucceeded(out var builtValue).ShouldBeTrue(built.CurrentMessage);
         var tally = new FlowRunTally(_executor);
-        var ran = await built.Value!.Run(StepContext(new FlowVariables(), tally), TestContext.Current.CancellationToken);
+        var ran = await builtValue!.Run(StepContext(new FlowVariables(), tally), TestContext.Current.CancellationToken);
 
         ran.IsSuccess.ShouldBeTrue(ran.CurrentMessage);
         tally.Extracted.ShouldBe(5);

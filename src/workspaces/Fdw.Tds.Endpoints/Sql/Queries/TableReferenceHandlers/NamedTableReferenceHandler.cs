@@ -18,6 +18,7 @@ public sealed class NamedTableReferenceHandler : TableReferenceHandlerBase<Named
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<SqlRowSet> Handle(NamedTableReference reference, SqlScope outer)
+    [ReturnsResultCodes(20001)]
+    protected override Result<SqlRowSet> Handle(NamedTableReference reference, SqlScope outer)
         => InMemorySelect.Named(reference, outer);
 }

@@ -37,8 +37,8 @@ internal sealed class SignInLogSteps : IDisposable
 
     private readonly SignInLogStore _store = new();
     private ServiceProvider? _host;
-    private IGenericResult<IReadOnlyDictionary<Guid, DateTimeOffset>>? _last;
-    private IGenericResult<IReadOnlyList<SignInRecord>>? _listed;
+    private Result<IReadOnlyDictionary<Guid, DateTimeOffset>>? _last;
+    private Result<IReadOnlyList<SignInRecord>>? _listed;
     private SignInCaller? _read;
 
     [Given("the request in hand comes from {string} with the user agent {string}")]
@@ -46,19 +46,23 @@ internal sealed class SignInLogSteps : IDisposable
         => _store.Caller = new SignInCaller { IpAddress = address, UserAgent = agent == "Edge on Windows" ? EdgeOnWindows : agent };
 
     [Given("AuthDb refuses the row")]
-    public void AuthDbRefusesTheRow() => _store.Written = GenericResult<int>.Failure(new GenericMessage("the database refused the row"));
+    public void AuthDbRefusesTheRow() => _store.Written = Failure.From(new GenericMessage("the database refused the row"));
 
     [Given("the view holds the last sign-in of the person and none of the other")]
     public void TheViewHoldsThePerson()
-        => _store.LastRead = GenericResult<IEnumerable<UserLastSignInEntity>>.Success([new UserLastSignInEntity { UserId = Person, LastSignInAt = At }]);
+        => _store.LastRead = Result<IEnumerable<UserLastSignInEntity>>.Succeeded([new UserLastSignInEntity { UserId = Person, LastSignInAt = At }]);
 
     [Given("the view cannot be read")]
     public void TheViewCannotBeRead()
-        => _store.LastRead = GenericResult<IEnumerable<UserLastSignInEntity>>.Failure(new GenericMessage("the view could not be read"));
+        => _store.LastRead = Failure.From(new GenericMessage("the view could not be read"));
+
+    [Given("the read of the view is cancelled")]
+    public void TheReadOfTheViewIsCancelled()
+        => _store.LastRead = Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult<IEnumerable<UserLastSignInEntity>>();
 
     [Given("the table holds one sign-in of the person, into {string} by {string}, from Edge on Windows at {string}")]
     public void TheTableHoldsOneSignIn(string service, string flow, string address)
-        => _store.Listed = GenericResult<IEnumerable<UserSignInEntity>>.Success(
+        => _store.Listed = Result<IEnumerable<UserSignInEntity>>.Succeeded(
         [
             new UserSignInEntity
             {
@@ -69,7 +73,11 @@ internal sealed class SignInLogSteps : IDisposable
 
     [Given("the table cannot be read")]
     public void TheTableCannotBeRead()
-        => _store.Listed = GenericResult<IEnumerable<UserSignInEntity>>.Failure(new GenericMessage("the table could not be read"));
+        => _store.Listed = Failure.From(new GenericMessage("the table could not be read"));
+
+    [Given("the read of the table is cancelled")]
+    public void TheReadOfTheTableIsCancelled()
+        => _store.Listed = Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult<IEnumerable<UserSignInEntity>>();
 
     [Given("the log of sign-ins is registered as the host registers it")]
     public void TheLogIsRegistered()
@@ -79,7 +87,7 @@ internal sealed class SignInLogSteps : IDisposable
         services.AddSingleton<IAuthenticationContextAccessor>(_store.Accessor);
         services.AddSingleton(_store.Callers());
         services.AddSingleton<ILogger<DatabaseSignInLog>>(_store);
-        Assert.True(SignInLogRegistration.Register(services, NullLogger.Instance).IsSuccess);
+        Assert.True(SignInLogRegistration.Register(services, NullLogger<SignInLogSteps>.Instance).IsSuccess);
         _host = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
 
@@ -145,20 +153,20 @@ internal sealed class SignInLogSteps : IDisposable
     public void TheRowNamesNoService() => Assert.Null(_store.Row().ServiceName);
 
     [Then("the log logged the sign-in as not recorded, with its own line")]
-    public void LoggedNotRecorded() => Assert.Contains(91520, _store.Logged);
+    public void LoggedNotRecorded() => Assert.Contains(71007, _store.Logged);
 
     [Then("nothing was read")]
     public void NothingWasRead()
     {
-        Assert.True(Assert.IsAssignableFrom<IGenericResult>(_last).IsSuccess);
-        Assert.Empty(Assert.IsAssignableFrom<IReadOnlyDictionary<Guid, DateTimeOffset>>(_last!.Value));
+        Assert.True(Assert.IsAssignableFrom<Result<IReadOnlyDictionary<Guid, DateTimeOffset>>>(_last).IsSuccess);
+        Assert.Empty(Assert.IsAssignableFrom<IReadOnlyDictionary<Guid, DateTimeOffset>>(Assert.IsAssignableFrom<Result<IReadOnlyDictionary<Guid, DateTimeOffset>>>(_last).ShouldHaveSucceeded()));
         Assert.Empty(_store.Calls);
     }
 
     [Then("the person's last sign-in is its time, the other has none, and the view auth.UserLastSignIn was read once for both, as the system")]
     public void TheLastSignInIsRead()
     {
-        var last = Assert.IsAssignableFrom<IReadOnlyDictionary<Guid, DateTimeOffset>>(Assert.IsAssignableFrom<IGenericResult<IReadOnlyDictionary<Guid, DateTimeOffset>>>(_last).Value);
+        var last = Assert.IsAssignableFrom<IReadOnlyDictionary<Guid, DateTimeOffset>>(Assert.IsAssignableFrom<Result<IReadOnlyDictionary<Guid, DateTimeOffset>>>(_last).ShouldHaveSucceeded());
         Assert.Equal(At, last[Person]);
         Assert.False(last.ContainsKey(Other));
         var (command, target) = Assert.Single(_store.Calls);
@@ -175,8 +183,23 @@ internal sealed class SignInLogSteps : IDisposable
     [Then("the read did not use the result cache")]
     public void TheReadDidNotUseTheCache() => Assert.False(Assert.Single(_store.CacheUsed));
 
+    [Then("the read of the last sign-ins is cancelled")]
+    public void TheLastReadWasCancelled()
+        => ShouldBeCancelled(Assert.IsAssignableFrom<Result<IReadOnlyDictionary<Guid, DateTimeOffset>>>(_last).WithoutValue());
+
+    [Then("the read of the page is cancelled")]
+    public void ThePageReadWasCancelled()
+        => ShouldBeCancelled(Assert.IsAssignableFrom<Result<IReadOnlyList<SignInRecord>>>(_listed).WithoutValue());
+
+    private static void ShouldBeCancelled(Result result)
+    {
+        Assert.False(result.IsSuccess);
+        Assert.False(result.IsFailure);
+        Assert.Equal(CancelledResult.ResultCode, result.ResultCode());
+    }
+
     [Then("the read of the last sign-ins is a failure")]
-    public void TheLastReadFailed() => Assert.True(Assert.IsAssignableFrom<IGenericResult>(_last).IsFailure);
+    public void TheLastReadFailed() => Assert.True(Assert.IsAssignableFrom<Result<IReadOnlyDictionary<Guid, DateTimeOffset>>>(_last).IsFailure);
 
     [Then("the row keeps the address {string} and the user agent, and names the browser {string} and the system {string}")]
     public void TheRowKeepsTheCaller(string address, string browser, string system)
@@ -210,7 +233,7 @@ internal sealed class SignInLogSteps : IDisposable
     [Then("the page holds the one sign-in, into {string} by {string}, from Edge on Windows at {string}")]
     public void ThePageHoldsTheSignIn(string service, string flow, string address)
     {
-        var record = Assert.Single(Assert.IsAssignableFrom<IReadOnlyList<SignInRecord>>(Assert.IsAssignableFrom<IGenericResult<IReadOnlyList<SignInRecord>>>(_listed).Value));
+        var record = Assert.Single(Assert.IsAssignableFrom<IReadOnlyList<SignInRecord>>(Assert.IsAssignableFrom<Result<IReadOnlyList<SignInRecord>>>(_listed).ShouldHaveSucceeded()));
         Assert.Equal(At, record.SignedInAt);
         Assert.Equal(service, record.ServiceName);
         Assert.Equal(flow, record.FlowName);
@@ -242,13 +265,13 @@ internal sealed class SignInLogSteps : IDisposable
     [Then("the page is empty")]
     public void ThePageIsEmpty()
     {
-        var listed = Assert.IsAssignableFrom<IGenericResult<IReadOnlyList<SignInRecord>>>(_listed);
+        var listed = Assert.IsAssignableFrom<Result<IReadOnlyList<SignInRecord>>>(_listed);
         Assert.True(listed.IsSuccess);
-        Assert.Empty(Assert.IsAssignableFrom<IReadOnlyList<SignInRecord>>(listed.Value));
+        Assert.Empty(Assert.IsAssignableFrom<IReadOnlyList<SignInRecord>>(listed.ShouldHaveSucceeded()));
     }
 
     [Then("the read of the page is a failure")]
-    public void ThePageReadFailed() => Assert.True(Assert.IsAssignableFrom<IGenericResult<IReadOnlyList<SignInRecord>>>(_listed).IsFailure);
+    public void ThePageReadFailed() => Assert.True(Assert.IsAssignableFrom<Result<IReadOnlyList<SignInRecord>>>(_listed).IsFailure);
 
     [Then("the log answers the request's address {string} and user agent {string}")]
     public void TheLogAnswersTheCaller(string address, string agent)
@@ -262,7 +285,7 @@ internal sealed class SignInLogSteps : IDisposable
     public async Task AReaderSeesTheSignIn(string service, string flow, string address)
     {
         var read = await Host.GetRequiredService<ISignInLog>().SignIns(Person, 0, 10, TestContext.Current.CancellationToken);
-        var record = Assert.Single(Assert.IsAssignableFrom<IReadOnlyList<SignInRecord>>(read.Value));
+        var record = Assert.Single(Assert.IsAssignableFrom<IReadOnlyList<SignInRecord>>(read.ShouldHaveSucceeded()));
         Assert.Equal(service, record.ServiceName);
         Assert.Equal(flow, record.FlowName);
         Assert.Equal(address, record.IpAddress);

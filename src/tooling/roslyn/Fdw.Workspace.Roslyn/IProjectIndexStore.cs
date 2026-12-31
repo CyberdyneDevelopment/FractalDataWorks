@@ -33,7 +33,9 @@ public interface IProjectIndexStore
     /// <param name="index">The index to save.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result indicating success or failure.</returns>
-    Task<IGenericResult<bool>> SaveIndex(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<bool>> SaveIndex(
         string projectPath,
         ProjectSessionIndex index,
         CancellationToken cancellationToken = default);

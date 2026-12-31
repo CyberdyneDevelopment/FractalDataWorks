@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Operations.Abstractions.Execution;
+using Fdw.Services.Pipelines.Logging;
 using Microsoft.Extensions.Logging;
 using Fdw.SignalR;
 
@@ -51,7 +52,6 @@ public class PipelineStatusHub : RealTimeHubBase<IPipelineStatusHubClient>
     private readonly IExecutionTracker? _executionTracker;
 
     private const string ExecutionPrefix = "execution:";
-    private const string PipelinePrefix = "pipeline:";
 
     /// <inheritdoc/>
     /// <remarks>
@@ -62,23 +62,15 @@ public class PipelineStatusHub : RealTimeHubBase<IPipelineStatusHubClient>
     /// </para>
     /// <para>
     /// A <c>pipeline:{name}</c> group is refused for everyone: a pipeline's configuration exposes no tenant, so there is no owner to compare to.
-    /// Nothing is published into it on the API's hub today. When a pipeline's tenant can be read by name this check is added here.
+    /// Nothing is published into it on the API's hub today. When a pipeline's tenant can be read by name this check is added here. The hub names no
+    /// other scope, so every other key but the caller's own person and organization scopes is refused too.
     /// </para>
     /// </remarks>
     protected override async Task<bool> AuthorizeJoin(string scopeKey, CancellationToken cancellationToken)
     {
-        if (!CanJoin(scopeKey))
-        {
-            return false;
-        }
-
-        if (scopeKey.StartsWith(PipelinePrefix, StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        return !scopeKey.StartsWith(ExecutionPrefix, StringComparison.Ordinal)
-            || await ExecutionIsCallers(scopeKey[ExecutionPrefix.Length..], cancellationToken).ConfigureAwait(false);
+        return scopeKey.StartsWith(ExecutionPrefix, StringComparison.Ordinal)
+            ? await ExecutionIsCallers(scopeKey[ExecutionPrefix.Length..], cancellationToken).ConfigureAwait(false)
+            : CanJoin(scopeKey);
     }
 
     // The run exists and belongs to the caller's tenant. Every other state, including a host with no tracker, is a refusal.
@@ -90,8 +82,11 @@ public class PipelineStatusHub : RealTimeHubBase<IPipelineStatusHubClient>
         }
 
         var item = await _executionTracker.GetItem(executionId, cancellationToken).ConfigureAwait(false);
-        return item.IsSuccess
-            && item.Value is { } run
+
+        // The join is refused, and a hub's join answers yes or no.
+        item.LogAndEnd(reason => PipelineStatusHubLog<RealTimeHubBase<IPipelineStatusHubClient>>.ExecutionNotRead(Logger, executionId, reason.Message));
+        return item.HasSucceeded(out var itemValue)
+            && itemValue is { } run
             && string.Equals(run.TenantId.ToString("D"), callerTenant, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -101,21 +96,21 @@ public class PipelineStatusHub : RealTimeHubBase<IPipelineStatusHubClient>
     /// <c>orgId</c> claim. When the connection carries no org claim the join is skipped and logged —
     /// never a global firehose (there is none) and never a substituted placeholder org (NO FALLBACKS).
     /// </remarks>
-    protected override async Task OnJoin()
+    protected override async Task OnJoin(CancellationToken cancellationToken = default)
     {
         // Why the person's own group (FDW-6140): the pieces of a run are addressed to the person it is for and reach nobody else; the id is the connection's own sub claim, never a name the client sends.
         if (CallerUserId is { } person)
         {
-            await JoinScope(HubScopes.User(person)).ConfigureAwait(false);
+            await JoinScope(HubScopes.User(person), cancellationToken).ConfigureAwait(false);
         }
 
         if (CallerOrgId is not { } orgId)
         {
-            SignalRLog.HubOrgClaimMissing(Logger, Context.ConnectionId, HubName);
+            SignalRLog<RealTimeHubBase<IPipelineStatusHubClient>>.HubOrgClaimMissing(Logger, Context.ConnectionId, HubName);
             return;
         }
 
-        await JoinScope(HubScopes.Org(orgId, "pipeline-updates")).ConfigureAwait(false);
+        await JoinScope(HubScopes.Org(orgId, "pipeline-updates"), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

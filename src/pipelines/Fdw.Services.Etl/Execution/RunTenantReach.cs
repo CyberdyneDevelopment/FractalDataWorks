@@ -19,7 +19,7 @@ public sealed class RunTenantReach
 {
     private readonly IExecutionTenantScopes _scopes;
     private readonly IAuthenticationContextAccessor _authentication;
-    private readonly ILogger _logger;
+    private readonly ILogger<RunTenantReach> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="RunTenantReach"/> class.</summary>
     /// <param name="scopes">The tenants a caller reaches.</param>
@@ -40,7 +40,9 @@ public sealed class RunTenantReach
     /// <param name="operation">The operation, for the message.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
     /// <returns>Success, or the refusal.</returns>
-    public Task<IGenericResult> ToRead(Guid tenantId, string operation, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> ToRead(Guid tenantId, string operation, CancellationToken cancellationToken = default)
         => Check(tenantId, operation, _scopes.ToReadItems, cancellationToken);
 
     /// <summary>Checks a write.</summary>
@@ -48,18 +50,22 @@ public sealed class RunTenantReach
     /// <param name="operation">The operation, for the message.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
     /// <returns>Success, or the refusal.</returns>
-    public Task<IGenericResult> ToChange(Guid tenantId, string operation, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> ToChange(Guid tenantId, string operation, CancellationToken cancellationToken = default)
         => Check(tenantId, operation, _scopes.ToChangeItems, cancellationToken);
 
-    private async Task<IGenericResult> Check(
-        Guid tenantId, string operation, Func<IAuthenticationContext?, CancellationToken, Task<IGenericResult<ExecutionTenantScope>>> scopeOf, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Check(
+        Guid tenantId, string operation, Func<IAuthenticationContext?, CancellationToken, Task<Result<ExecutionTenantScope>>> scopeOf, CancellationToken cancellationToken)
     {
         var scope = await scopeOf(_authentication.Current, cancellationToken).ConfigureAwait(false);
-        if (scope.IsFailure || scope.Value is not { } reached)
-            return scope;
+        if (!scope.HasSucceeded(out var scopeValue) || scopeValue is not { } reached)
+            return scope.PassUp();
 
         return reached.Reaches(tenantId)
-            ? GenericResult.Success()
-            : GenericResult.Failure(RunTenantReachLog.TenantNotReached(_logger, tenantId, operation));
+            ? Result.Succeeded()
+            : Failure.From(RunTenantReachLog<RunTenantReach>.TenantNotReached(_logger, tenantId, operation));
     }
 }

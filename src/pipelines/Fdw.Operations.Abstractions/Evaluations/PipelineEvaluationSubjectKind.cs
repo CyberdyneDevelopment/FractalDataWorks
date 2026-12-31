@@ -17,4 +17,7 @@ public sealed class PipelineEvaluationSubjectKind : EvaluationSubjectKindBase
 
     /// <inheritdoc />
     public override Citation Cites => Citation.EnforcedByDatabase("FK_PipelineEvaluation_Pipeline");
+
+    /// <inheritdoc />
+    public override bool ChangeTakesARight => true;
 }

@@ -48,7 +48,8 @@ internal sealed class LineageKindSelection
     };
 
     /// <summary>Reads a comma-separated list of kinds, or the endpoint's documented default when none is given.</summary>
-    public static IGenericResult<LineageKindSelection> Parse(string? kinds, string defaultKinds, bool pipelinesAreNodes, ILogger logger)
+    [ReturnsResultCodes(20004)]
+    public static Result<LineageKindSelection> Parse(string? kinds, string defaultKinds, bool pipelinesAreNodes, ILogger logger)
     {
         var chosen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var tokens = (string.IsNullOrWhiteSpace(kinds) ? defaultKinds : kinds)
@@ -72,7 +73,7 @@ internal sealed class LineageKindSelection
             chosen.Contains(Connection) ? [Connection] : []);
 
         return selection.Walks(pipelinesAreNodes)
-            ? GenericResult<LineageKindSelection>.Success(selection)
+            ? Result<LineageKindSelection>.Succeeded(selection)
             : MapRequestRefusals.Invalid<LineageKindSelection>(
                 logger, $"kinds names no kind to walk: name DataSet, DataStore or Container{(pipelinesAreNodes ? " or Pipeline" : string.Empty)}");
     }

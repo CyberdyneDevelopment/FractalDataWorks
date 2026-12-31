@@ -16,7 +16,7 @@ public abstract class EditUiFeedbackEndpointBase : Endpoint<EditUiFeedbackEndpoi
     /// </summary>
     /// <param name="feedback">The UI comment service.</param>
     /// <param name="logger">The logger of the concrete endpoint.</param>
-    protected EditUiFeedbackEndpointBase(IUiFeedbackService feedback, ILogger logger)
+    protected EditUiFeedbackEndpointBase(IUiFeedbackService feedback, ILogger<EditUiFeedbackEndpointBase> logger)
     {
         Feedback = feedback;
         EndpointLogger = logger;
@@ -26,7 +26,7 @@ public abstract class EditUiFeedbackEndpointBase : Endpoint<EditUiFeedbackEndpoi
     protected IUiFeedbackService Feedback { get; }
 
     /// <summary>Gets the logger of the concrete endpoint.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<EditUiFeedbackEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -47,12 +47,12 @@ public abstract class EditUiFeedbackEndpointBase : Endpoint<EditUiFeedbackEndpoi
     /// <inheritdoc/>
     public override async Task HandleAsync(EditUiFeedbackEndpointRequest req, CancellationToken ct)
     {
-        MessagingEndpointLog.TraceUiFeedbackEndpoint(EndpointLogger, "edit");
+        MessagingEndpointLog<EditUiFeedbackEndpointBase>.TraceUiFeedbackEndpoint(EndpointLogger, "edit");
 
         var edited = await Feedback.Edit(req.Id, req.Body, ct).ConfigureAwait(false);
-        if (!edited.IsSuccess || edited.Value is not { } comment)
+        if (!edited.HasSucceeded(out var editedValue) || editedValue is not { } comment)
         {
-            await Send.ResultAsync(MessagingFailures.Of(edited, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(MessagingFailures.Of(edited.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 

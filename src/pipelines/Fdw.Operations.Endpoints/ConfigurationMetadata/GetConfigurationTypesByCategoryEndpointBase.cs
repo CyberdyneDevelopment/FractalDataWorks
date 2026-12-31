@@ -46,18 +46,23 @@ public abstract class GetConfigurationTypesByCategoryEndpointBase : CrudListEndp
         "Types are discovered automatically via the ctrl IDataStore tree.";
 
     /// <summary>Loads configuration types filtered by the requested category.</summary>
-    protected override Task<IGenericResult<List<ConfigurationTypeSummaryDto>>> LoadItems(GetTypesByCategoryRequest request, CancellationToken ct)
-    {
-        var items = MapTypes(request.Category);
-        return Task.FromResult(GenericResult<List<ConfigurationTypeSummaryDto>>.Success(items.ToList()));
-    }
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<List<ConfigurationTypeSummaryDto>>> LoadItems(GetTypesByCategoryRequest request, CancellationToken ct)
+        => Task.FromResult(MapTypes(request.Category));
 
     /// <summary>Maps containers in the specified category to summary DTOs.</summary>
-    protected virtual IReadOnlyList<ConfigurationTypeSummaryDto> MapTypes(string category)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected virtual Result<List<ConfigurationTypeSummaryDto>> MapTypes(string category)
     {
-        return _containerLookup.ByCategory(category)
+        var containers = _containerLookup.ByCategory(category);
+        if (!containers.HasSucceeded(out var containersValue) || containersValue is null)
+            return containers.PassUp<List<ConfigurationTypeSummaryDto>>();
+
+        return Result<List<ConfigurationTypeSummaryDto>>.Succeeded(containersValue
             .Select(ConfigurationTypeMapper.ToSummary)
             .OrderBy(t => t.DisplayName, StringComparer.Ordinal)
-            .ToList();
+            .ToList());
     }
 }

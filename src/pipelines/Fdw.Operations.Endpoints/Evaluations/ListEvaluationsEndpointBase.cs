@@ -50,7 +50,9 @@ public abstract class ListEvaluationsEndpointBase : CrudPageEndpointBase<IEvalua
         "another page follows. ?type= keeps the evaluations of the types it states, and may repeat. The list holds only the types the caller may read; stating another is refused.";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<ConfigurationPage<IEvaluationImplementationConfiguration>>> LoadPage(PaginatedListRequest paging, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<ConfigurationPage<IEvaluationImplementationConfiguration>>> LoadPage(PaginatedListRequest paging, CancellationToken ct)
     {
         var readable = await EvaluationAccess.TypesHeld(HttpContext, EvaluationTypes.All().Values, EvaluationPermissions.Read, Logger).ConfigureAwait(false);
         var stated = new List<object?>();
@@ -62,9 +64,9 @@ public abstract class ListEvaluationsEndpointBase : CrudPageEndpointBase<IEvalua
             }
 
             var allowed = await EvaluationAccess.Require(HttpContext, type, EvaluationPermissions.Read, Logger).ConfigureAwait(false);
-            if (allowed.IsFailure)
+            if (!allowed.IsSuccess)
             {
-                return allowed.ToNewResult<ConfigurationPage<IEvaluationImplementationConfiguration>>();
+                return allowed.PassUp<ConfigurationPage<IEvaluationImplementationConfiguration>>();
             }
 
             stated.Add(EvaluationTypes.ByName(type).Name);
@@ -85,6 +87,8 @@ public abstract class ListEvaluationsEndpointBase : CrudPageEndpointBase<IEvalua
     }
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<EvaluationSummaryResponse>> ToSummary(IEvaluationImplementationConfiguration item, CancellationToken ct) =>
-        Task.FromResult(GenericResult<EvaluationSummaryResponse>.Success(EvaluationMapper.ToSummary(item)));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<EvaluationSummaryResponse>> ToSummary(IEvaluationImplementationConfiguration item, CancellationToken ct) =>
+        Task.FromResult(Result<EvaluationSummaryResponse>.Succeeded(EvaluationMapper.ToSummary(item)));
 }

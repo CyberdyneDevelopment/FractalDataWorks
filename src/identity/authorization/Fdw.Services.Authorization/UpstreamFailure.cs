@@ -15,6 +15,8 @@ internal static class UpstreamFailure
     /// <param name="upstream">What the read or write answered.</param>
     /// <param name="context">The service's message, which says what it was doing.</param>
     /// <returns>A failed result.</returns>
-    internal static IGenericResult Of(IGenericResult upstream, IGenericMessage context)
-        => upstream.IsFailure ? GenericResult.Caused(upstream, context) : GenericResult.Failure(context);
+    [ReturnsResultCodes]
+    [ReturnsCodesOfArgument(nameof(upstream), nameof(context))]
+    internal static Result Of(Result upstream, IGenericMessage context)
+        => !upstream.IsSuccess ? upstream.Caused(context) : Failure.From(context);
 }

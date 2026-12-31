@@ -49,12 +49,12 @@ public sealed class RemovedMemberLosesOwnedContainerTests
             OrganizationId = Guid.CreateVersion7(), Status = "Active", Visibility = "Private", Members = [member],
         }.WithDataContents();
         var ownership = Ownership(workspace);
-        var path = new DataPathConfiguration { Id = Guid.CreateVersion7(), Name = "vendor", Containers = [new DataContainerConfiguration { Id = ContainerId, Name = "AcmeFeed" }] };
+        var path = new DataPathConfiguration { Id = Guid.CreateVersion7(), Name = "vendor", PathValue = "vendor", Containers = [new DataContainerConfiguration { Id = ContainerId, Name = "AcmeFeed" }] };
         var item = new DataStoreItemAddress("SharedFeeds", "vendor", "AcmeFeed");
         var ct = TestContext.Current.CancellationToken;
 
         var owners = await ownership.Owners(StoreId, ct);
-        var owner = owners.Value!.Of(path, path.Containers[0]);
+        var owner = owners.ShouldHaveSucceeded()!.Of(path, path.Containers[0]);
         var before = await ownership.MayWrite(StoreId, item, owner, ct);
         var removed = await Retirement().RemoveMember(workspace, member, ct);
         var after = await ownership.MayWrite(StoreId, item, owner, ct);
@@ -68,9 +68,9 @@ public sealed class RemovedMemberLosesOwnedContainerTests
     {
         var gateway = new Mock<IConfigurationGateway>(MockBehavior.Strict);
         gateway.Setup(g => g.Execute<ConfigurationWriteResult>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], null)));
+            .ReturnsAsync(Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult([], null)));
         var gateways = new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict);
-        gateways.Setup(p => p.Get("ConfigurationDb")).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(p => p.Get("ConfigurationDb")).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         return new WorkspaceChildRetirement(gateways.Object, "ConfigurationDb", "workspace", NullLogger<WorkspaceChildRetirement>.Instance);
     }
 
@@ -89,23 +89,23 @@ public sealed class RemovedMemberLosesOwnedContainerTests
 
         var roles = new Mock<IRoleConfigurationProvider>(MockBehavior.Strict);
         roles.Setup(r => r.Get(It.IsAny<int>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IRoleImplementationConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<IRoleImplementationConfiguration>>.Succeeded([]));
         var policy = new WorkspaceAccessPolicy(accessor.Object, roles.Object, new Mock<IDataSetConfigurationProvider>(MockBehavior.Strict).Object);
 
         var stores = new Mock<IDataStoreConfigurationProvider>(MockBehavior.Strict);
-        stores.Setup(s => s.TenantOf(StoreId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(TenantId));
+        stores.Setup(s => s.TenantOf(StoreId, It.IsAny<CancellationToken>())).ReturnsAsync(Result<Guid>.Succeeded(TenantId));
 
         var workspaces = new Mock<IWorkspaceConfigurationProvider>(MockBehavior.Strict);
         workspaces.Setup(w => w.Get(workspace.Id, ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(workspace));
+            .ReturnsAsync(Result<IWorkspaceImplementationConfiguration>.Succeeded(workspace));
 
         workspaces.HoldsWorkspaces(workspace);
 
         var owners = new Mock<IWorkspaceResourceOwners>(MockBehavior.Strict);
         owners.Setup(o => o.Owned(DataPathItemType.KindName, TenantId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<WorkspaceResourceOwner>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<WorkspaceResourceOwner>>.Succeeded([]));
         owners.Setup(o => o.Owned(DataContainerItemType.KindName, TenantId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<WorkspaceResourceOwner>>.Success([new WorkspaceResourceOwner(Guid.CreateVersion7(), ContainerId, workspace.Id)]));
+            .ReturnsAsync(Result<IReadOnlyList<WorkspaceResourceOwner>>.Succeeded([new WorkspaceResourceOwner(Guid.CreateVersion7(), ContainerId, workspace.Id)]));
 
         return new DataStoreItemOwnership(
             stores.Object, workspaces.Object, policy, owners.Object,

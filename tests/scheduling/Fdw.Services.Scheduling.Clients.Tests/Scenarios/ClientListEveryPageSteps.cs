@@ -43,8 +43,8 @@ internal sealed class ClientListEveryPageSteps(ClientListEveryPageState state)
     public void TheListHolds(string names)
     {
         var listed = state.Listed.ShouldNotBeNull();
-        listed.IsSuccess.ShouldBeTrue(listed.CurrentMessage);
-        string.Join(", ", listed.Value.ShouldNotBeNull().Select(schedule => schedule.Name)).ShouldBe(names);
+        listed.HasSucceeded(out var items).ShouldBeTrue(listed.CurrentMessage);
+        string.Join(", ", items.ShouldNotBeNull().Select(schedule => schedule.Name)).ShouldBe(names);
     }
 
     [Then("the schedule list is refused")]

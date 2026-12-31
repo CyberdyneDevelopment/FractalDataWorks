@@ -72,10 +72,10 @@ public class McpToolEventTests
             bus, "mssql", "echo", new { value = 42 }, silent, TimeSpan.FromSeconds(30),
             cancellationToken: TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Topic.ShouldBe("mcp/mssql/echo/result");
-        var doc = JsonDocument.Parse(Encoding.UTF8.GetString(result.Value!.Payload.Span));
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Topic.ShouldBe("mcp/mssql/echo/result");
+        var doc = JsonDocument.Parse(Encoding.UTF8.GetString(resultValue!.Payload.Span));
         doc.RootElement.GetProperty("echoed").GetBoolean().ShouldBeTrue();
     }
 

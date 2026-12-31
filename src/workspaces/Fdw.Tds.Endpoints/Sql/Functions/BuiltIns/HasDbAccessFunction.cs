@@ -20,12 +20,14 @@ public sealed class HasDbAccessFunction : SqlScalarFunctionBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<object?> Run(SqlFunctionCall call)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<object?> Run(SqlFunctionCall call)
     {
         var database = call.Text(0);
-        if (database.IsFailure)
-            return database.ToNewResult<object?>();
+        if (!database.HasSucceeded(out var databaseValue))
+            return database.PassUp<object?>();
 
-        return SqlFunctionCall.Ok(string.Equals(database.Value, call.Context.Server.DatabaseName, StringComparison.OrdinalIgnoreCase) ? 1 : 0);
+        return SqlFunctionCall.Ok(string.Equals(databaseValue, call.Context.Server.DatabaseName, StringComparison.OrdinalIgnoreCase) ? 1 : 0);
     }
 }

@@ -47,12 +47,10 @@ public sealed class GatedStoreWorld
     private readonly Mock<IWorkspaceResourceOwners> _owners = new(MockBehavior.Strict);
 
     /// <summary>Gets the refusal the tenant gate answers a caller whose tenant may not change the store.</summary>
-    public IGenericResult Refusal { get; } = GenericResult.Failure(
-        CrossTenantChangeLog.Refused(NullLogger.Instance, "CrossTenantDataStoreWrite", OwnerTenantId, CallerTenantId));
+    public Result Refusal { get; } = Failure.From(CrossTenantChangeLog<GatedStoreWorld>.Refused(NullLogger<GatedStoreWorld>.Instance, "CrossTenantDataStoreWrite", OwnerTenantId, CallerTenantId));
 
     /// <summary>Gets the failure the read of a store that cannot be read answers.</summary>
-    public IGenericResult<IDataStoreImplementationConfiguration> ReadFailure { get; } = GenericResult<IDataStoreImplementationConfiguration>.Failure(
-        DataServiceResultCodes.ByName("CallerRightsNotDecided"), NullLogger.Instance, ResultDetails.Create("items", StoreName, "read", "the data store"));
+    public Result<IDataStoreImplementationConfiguration> ReadFailure { get; } = Failure.From(DataServiceResultCodes.ByName("CallerRightsNotDecided"), NullLogger.Instance, ResultDetails.Create("items", StoreName, "read", "the data store"));
 
     /// <summary>Gets what the route a scenario asked for its answer answered; null until one was asked.</summary>
     public OwnedWorkspaceAnswer? Answered { get; private set; }
@@ -60,9 +58,9 @@ public sealed class GatedStoreWorld
     /// <summary>States that the store is read and the caller's tenant may or may not change it.</summary>
     public void Holds(bool callerMayChange)
     {
-        var read = GenericResult<IDataStoreImplementationConfiguration>.Success(Store());
+        var read = Result<IDataStoreImplementationConfiguration>.Succeeded(Store());
         Reads(read);
-        _stores.Setup(s => s.PermitWrite(StoreId, It.IsAny<CancellationToken>())).ReturnsAsync(callerMayChange ? GenericResult.Success() : Refusal);
+        _stores.Setup(s => s.PermitWrite(StoreId, It.IsAny<CancellationToken>())).ReturnsAsync(callerMayChange ? Result.Succeeded() : Refusal);
     }
 
     /// <summary>States that the store cannot be read.</summary>
@@ -113,7 +111,7 @@ public sealed class GatedStoreWorld
     }
 
     /// <summary>Gets what a host answers a failure with: the status and the code.</summary>
-    public static OwnedWorkspaceAnswer HostAnswer(IGenericResult failure)
+    public static OwnedWorkspaceAnswer HostAnswer(Result failure)
     {
         var (status, problem) = ResultHttpStatusMapper.Map(failure, new DefaultHttpContext());
         return new OwnedWorkspaceAnswer(status, problem.Extensions["code"]!.ToString()!);
@@ -130,7 +128,7 @@ public sealed class GatedStoreWorld
         _owners.Invocations.ShouldBeEmpty();
     }
 
-    private void Reads(IGenericResult<IDataStoreImplementationConfiguration> read)
+    private void Reads(Result<IDataStoreImplementationConfiguration> read)
     {
         _stores.Setup(s => s.Get(StoreName, It.IsAny<CancellationToken>())).ReturnsAsync(read);
         _stores.Setup(s => s.Get(StoreName, ConfigurationLevels.WholeAggregate, It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
@@ -144,7 +142,7 @@ public sealed class GatedStoreWorld
         Domain = "DataStore",
         Implementation = "MsSql",
         ConnectionId = Guid.CreateVersion7(),
-        Paths = [new DataPathConfiguration { Name = "dbo", Containers = [new DataContainerConfiguration { Id = ContainerId, Name = "orders" }] }],
+        Paths = [new DataPathConfiguration { Name = "dbo", PathValue = "dbo", Containers = [new DataContainerConfiguration { Id = ContainerId, Name = "orders" }] }],
     };
 
     private DataStoreItemOwnership Ownership() => new(
@@ -186,7 +184,7 @@ public sealed class GatedStoreWorld
         : ClearDataStoreContainerPagingEndpointBase(NullLogger<ClearDataStoreContainerPagingEndpointBase>.Instance, stores);
 
     public sealed class DiscoverRoute(IDataStoreConfigurationProvider stores, ISchemaInformationService schema)
-        : DiscoverDataStoreEndpointBase(stores, schema, NullLogger.Instance);
+        : DiscoverDataStoreEndpointBase(stores, schema, NullLogger<DiscoverDataStoreEndpointBase>.Instance);
 
     public sealed class ReleaseRoute(IDataStoreItemOwnership ownership)
         : ReleaseDataStoreItemOwnerEndpointBase<DataStoreItemOwnerRouteRequest>(ownership)

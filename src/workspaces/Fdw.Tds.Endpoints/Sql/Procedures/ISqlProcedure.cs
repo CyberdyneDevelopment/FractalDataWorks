@@ -17,5 +17,7 @@ public interface ISqlProcedure : ITypeOption<int, ISqlProcedure>
     /// <param name="call">The call.</param>
     /// <param name="cancellationToken">A token the client's attention signal cancels.</param>
     /// <returns>The OUTPUT values, or the refusal.</returns>
-    Task<IGenericResult<SqlProcedureResult>> Execute(SqlProcedureCall call, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<SqlProcedureResult>> Execute(SqlProcedureCall call, CancellationToken cancellationToken = default);
 }

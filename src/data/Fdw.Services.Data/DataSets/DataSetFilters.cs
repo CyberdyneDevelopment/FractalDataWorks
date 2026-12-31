@@ -31,29 +31,33 @@ public static class DataSetFilters
     /// <param name="dataSet">The data set, as it will be saved or as it was read.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The filter, or null when the data set states no condition; or the refusal naming the first condition that breaks a rule.</returns>
-    public static IGenericResult<IFilterExpression?> Expression(IDataSetImplementationConfiguration dataSet, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<IFilterExpression?> Expression(IDataSetImplementationConfiguration dataSet, ILogger logger)
     {
         var conditions = dataSet.Filters.Where(f => f.IsCurrent && !f.IsDeleted).OrderBy(f => f.Ordinal).ToList();
         if (conditions.Count == 0)
-            return GenericResult<IFilterExpression?>.Success(null);
+            return Result<IFilterExpression?>.NoValue();
 
         var stored = dataSet.Fields.Where(f => f.IsCurrent && !f.IsDeleted && !f.IsCalculated).Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
         var nodes = new List<IFilterNode>(conditions.Count);
         foreach (var filter in conditions)
         {
             var condition = Condition(dataSet.Name, filter, stored, logger);
-            if (condition.IsFailure || condition.Value is not { } node)
-                return condition.ToNewResult<IFilterExpression?>();
+            if (!condition.HasSucceeded(out var conditionValue) || conditionValue is not { } node)
+                return condition.PassUp<IFilterExpression?>();
 
             nodes.Add(node);
         }
 
         IFilterNode root = nodes.Count == 1 ? nodes[0] : new FilterGroup { Operator = LogicalOperator.And, Nodes = nodes };
-        return GenericResult<IFilterExpression?>.Success(new FilterExpression { Root = root });
+        return Result<IFilterExpression?>.Succeeded(new FilterExpression { Root = root });
     }
 
     // One condition, checked rule by rule in the order a person fixes them: the field, the operator, the data type, then the value.
-    private static IGenericResult<IFilterNode> Condition(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<IFilterNode> Condition(
         string dataSetName, DataSetFilterConditionConfiguration filter, HashSet<string> stored, ILogger logger)
     {
         if (!stored.Contains(filter.FieldName))
@@ -70,22 +74,27 @@ public static class DataSetFilters
 
         if (!op.RequiresValue)
             return filter.Value is null
-                ? GenericResult<IFilterNode>.Success(new FilterCondition { PropertyName = filter.FieldName, Operator = op })
+                ? Result<IFilterNode>.Succeeded(new FilterCondition { PropertyName = filter.FieldName, Operator = op })
                 : Refused("DataSetFilterValueNotAllowed", Described(dataSetName, filter).With("value", filter.Value), logger);
 
         if (filter.Value is null)
             return Refused("DataSetFilterValueRequired", Described(dataSetName, filter), logger);
 
         var value = dataType.Convert(filter.Value, logger);
-        return value.IsSuccess
-            ? GenericResult<IFilterNode>.Success(new FilterCondition { PropertyName = filter.FieldName, Operator = op, Value = value.Value })
-            : Refused("DataSetFilterValueInvalid", Described(dataSetName, filter).With("value", filter.Value).With("dataType", dataType.Name)
-                .With("reason", value.FailureReason().Message), logger);
+        // A cancel is not a failure: it passes up whole (FDW-6064).
+        return value.IsFailure
+            ? value.Chain(DataSetsResultCodes.ByName("DataSetFilterValueInvalid"), logger, Described(dataSetName, filter).With("value", filter.Value)
+                .With("dataType", dataType.Name).With("reason", value.FailureReason().Message)).PassUp<IFilterNode>()
+            : value.HasSucceeded(out var valueValue)
+                ? Result<IFilterNode>.Succeeded(new FilterCondition { PropertyName = filter.FieldName, Operator = op, Value = valueValue })
+                : value.PassUp<IFilterNode>();
     }
 
     private static ResultDetails Described(string dataSetName, DataSetFilterConditionConfiguration filter) =>
         ResultDetails.Create("name", dataSetName, "ordinal", filter.Ordinal, "field", filter.FieldName).With("operator", filter.Operator);
 
-    private static IGenericResult<IFilterNode> Refused(string code, ResultDetails details, ILogger logger) =>
-        GenericResult<IFilterNode>.Failure(DataSetsResultCodes.ByName(code), logger, details);
+    [ReturnsResultCodes]
+    [ReturnsCodesOfArgument(nameof(code), Collection = typeof(DataSetsResultCodes))]
+    private static Result<IFilterNode> Refused(string code, ResultDetails details, ILogger logger) =>
+        Failure.From(DataSetsResultCodes.ByName(code), logger, details);
 }

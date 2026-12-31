@@ -31,6 +31,8 @@ public sealed class FlowContainer : IFlowStep
     public string Name { get; }
 
     /// <inheritdoc />
-    public Task<IGenericResult> Run(FlowStepContext context, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Run(FlowStepContext context, CancellationToken cancellationToken = default) =>
         FlowSequence.Run(_body, context.CreateChild(), cancellationToken);
 }

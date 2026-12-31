@@ -1,5 +1,6 @@
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.MessageLogging;
 using Fdw.Abstractions;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Data.Abstractions;
@@ -21,7 +22,7 @@ namespace Fdw.Testing.DataTests;
 internal sealed class ReadOnlyDataGateway : IDataGateway
 {
     private readonly IDataGateway _gateway;
-    private readonly ILogger _logger;
+    private readonly ILogger<ReadOnlyDataGateway> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="ReadOnlyDataGateway"/> class.</summary>
     /// <param name="gateway">The gateway the queries go to.</param>
@@ -29,7 +30,7 @@ internal sealed class ReadOnlyDataGateway : IDataGateway
     public ReadOnlyDataGateway(IDataGateway gateway, ILogger logger)
     {
         _gateway = gateway;
-        _logger = logger;
+        _logger = logger.ForOwner<ReadOnlyDataGateway>();
     }
 
     /// <inheritdoc />
@@ -42,43 +43,59 @@ internal sealed class ReadOnlyDataGateway : IDataGateway
     public bool IsAvailable => _gateway.IsAvailable;
 
     /// <inheritdoc />
-    public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default) =>
         command is IQueryCommand ? _gateway.Execute<T>(command, target, cancellationToken) : Refuse<T>(Words(target));
 
     /// <inheritdoc />
-    public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<T>> Execute<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default) =>
         command is IQueryCommand ? _gateway.Execute<T>(command, target, useCache, cancellationToken) : Refuse<T>(Words(target));
 
     /// <inheritdoc />
-    public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default) =>
         command is IQueryCommand ? _gateway.Execute<T>(command, target, cancellationToken) : Refuse<T>(Words(target));
 
     /// <inheritdoc />
-    public Task<IGenericResult<T>> Execute<T>(IVectorizedDataCommand<T> command, DataStoreTarget target, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodes(22017)]
+    public Task<Result<T>> Execute<T>(IVectorizedDataCommand<T> command, DataStoreTarget target, CancellationToken cancellationToken = default) =>
         Refuse<T>(Words(target));
 
     /// <inheritdoc />
-    public Task<IGenericResult<T>> Execute<T>(IGenericCommand command, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<T>> Execute<T>(IGenericCommand command, CancellationToken cancellationToken = default) =>
         command is IQueryCommand ? _gateway.Execute<T>(command, cancellationToken) : Refuse<T>("the data gateway");
 
     /// <inheritdoc />
-    public Task<IGenericResult> Execute(IGenericCommand command, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Execute(IGenericCommand command, CancellationToken cancellationToken = default) =>
         command is IQueryCommand
             ? _gateway.Execute(command, cancellationToken)
-            : Task.FromResult(GenericResult.Failure(DataTestRunLog.WriteRefused(_logger, "the data gateway")));
+            : Task.FromResult<Result>(Failure.From(DataTestRunLog<ReadOnlyDataGateway>.WriteRefused(_logger, "the data gateway")));
 
     /// <inheritdoc />
-    public Task<IGenericResult<IRecordSource<DataRecord>>> OpenRecordSource(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IRecordSource<DataRecord>>> OpenRecordSource(
         IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default) =>
         command is IQueryCommand ? _gateway.OpenRecordSource(command, target, cancellationToken) : Refuse<IRecordSource<DataRecord>>(Words(target));
 
     /// <inheritdoc />
-    public Task<IGenericResult<IRecordSource<DataRecord>>> OpenRecordSource(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IRecordSource<DataRecord>>> OpenRecordSource(
         IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default) =>
         command is IQueryCommand ? _gateway.OpenRecordSource(command, target, cancellationToken) : Refuse<IRecordSource<DataRecord>>(Words(target));
 
     /// <inheritdoc />
-    public Task<IGenericResult<IDataGatewayTransaction>> BeginTransaction(string connectionName, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodes(22017)]
+    public Task<Result<IDataGatewayTransaction>> BeginTransaction(string connectionName, CancellationToken cancellationToken = default) =>
         Refuse<IDataGatewayTransaction>($"the connection '{connectionName}'");
 
     /// <inheritdoc />
@@ -88,6 +105,8 @@ internal sealed class ReadOnlyDataGateway : IDataGateway
 
     private static string Words(DataStoreTarget target) => $"the container '{target.DataStore}/{target.Path}/{target.Container}'";
 
-    private Task<IGenericResult<T>> Refuse<T>(string target) =>
-        Task.FromResult<IGenericResult<T>>(GenericResult<T>.Failure(DataTestRunLog.WriteRefused(_logger, target)));
+    [ReturnsResultCodes(22017)]
+    [RunsToCompletion("Answers a completed task; there is no work a cancel could stop")]
+    private Task<Result<T>> Refuse<T>(string target) =>
+        Task.FromResult<Result<T>>(Failure.From(DataTestRunLog<ReadOnlyDataGateway>.WriteRefused(_logger, target)));
 }

@@ -33,7 +33,7 @@ public sealed class ODataWriteFilterTests
         _ => new FilterCondition { PropertyName = "Status", Operator = new EqualOperator(), Value = "closed" },
     };
 
-    private static Task<IGenericResult<HttpRequestMessage>> Translate(ODataCommandTranslatorBase translator, IFilterNode filter)
+    private static Task<Result<HttpRequestMessage>> Translate(ODataCommandTranslatorBase translator, IFilterNode filter)
     {
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns("teams");

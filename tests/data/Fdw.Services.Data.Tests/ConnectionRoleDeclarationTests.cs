@@ -34,14 +34,14 @@ public sealed class ConnectionRoleDeclarationTests
         return schema;
     }
 
-    private static string Reason(IGenericResult result) => string.Join(" | ", result.Messages.Select(message => message.Message));
+    private static string Reason(Result result) => string.Join(" | ", result.Messages.Select(message => message.Message));
 
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Startup")]
     public void AHostThatDeclaresNoRolesAtAllIsRefusedNamingTheHost()
     {
-        var result = ConnectionRoleDeclaration.Declare(Schema(null), Host, NullLogger.Instance);
+        var result = ConnectionRoleDeclaration.Declare(Schema(null), Host, NullLogger<ConnectionRoleDeclarationTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
         Reason(result).ShouldContain(Host);
@@ -55,7 +55,7 @@ public sealed class ConnectionRoleDeclarationTests
     {
         var roles = new ConnectionRolesConfiguration { Platform = "PlatformConfiguration" };
 
-        var result = ConnectionRoleDeclaration.Declare(Schema(roles, "PlatformConfiguration"), Host, NullLogger.Instance);
+        var result = ConnectionRoleDeclaration.Declare(Schema(roles, "PlatformConfiguration"), Host, NullLogger<ConnectionRoleDeclarationTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
         Reason(result).ShouldContain(Host);
@@ -69,7 +69,7 @@ public sealed class ConnectionRoleDeclarationTests
     {
         var roles = new ConnectionRolesConfiguration { Server = "ServerConfiguration" };
 
-        var result = ConnectionRoleDeclaration.Declare(Schema(roles, "ServerConfiguration"), Host, NullLogger.Instance);
+        var result = ConnectionRoleDeclaration.Declare(Schema(roles, "ServerConfiguration"), Host, NullLogger<ConnectionRoleDeclarationTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
         Reason(result).ShouldContain("ConnectionRoles.Platform");
@@ -82,7 +82,7 @@ public sealed class ConnectionRoleDeclarationTests
     {
         var roles = new ConnectionRolesConfiguration { Platform = "PlatformConfiguration", Server = "ServerConfiguration" };
 
-        var result = ConnectionRoleDeclaration.Declare(Schema(roles, "PlatformConfiguration"), Host, NullLogger.Instance);
+        var result = ConnectionRoleDeclaration.Declare(Schema(roles, "PlatformConfiguration"), Host, NullLogger<ConnectionRoleDeclarationTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
         Reason(result).ShouldContain("ServerConfiguration");
@@ -96,7 +96,7 @@ public sealed class ConnectionRoleDeclarationTests
     {
         var roles = new ConnectionRolesConfiguration { Platform = "SomeOtherStore", Server = "ServerConfiguration" };
 
-        var result = ConnectionRoleDeclaration.Declare(Schema(roles, "SomeOtherStore", "ServerConfiguration"), Host, NullLogger.Instance);
+        var result = ConnectionRoleDeclaration.Declare(Schema(roles, "SomeOtherStore", "ServerConfiguration"), Host, NullLogger<ConnectionRoleDeclarationTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
         Reason(result).ShouldContain("SomeOtherStore");
@@ -109,7 +109,7 @@ public sealed class ConnectionRoleDeclarationTests
     {
         var roles = new ConnectionRolesConfiguration { Platform = "PlatformConfiguration", Server = "ServerConfiguration" };
 
-        var result = ConnectionRoleDeclaration.Declare(Schema(roles, "PlatformConfiguration", "ServerConfiguration"), Host, NullLogger.Instance);
+        var result = ConnectionRoleDeclaration.Declare(Schema(roles, "PlatformConfiguration", "ServerConfiguration"), Host, NullLogger<ConnectionRoleDeclarationTests>.Instance);
 
         result.IsSuccess.ShouldBeTrue();
         PlatformConnection.Name.ShouldBe("PlatformConfiguration");
@@ -125,7 +125,7 @@ public sealed class ConnectionRoleDeclarationTests
         File.WriteAllText(path, """{ "ConfigurationSchema": { "Connections": [], "DataStores": [] } }""");
         try
         {
-            var result = ConnectionRoleDeclaration.Declare(ConfigurationSchemaLoader.Load(path), Host, NullLogger.Instance);
+            var result = ConnectionRoleDeclaration.Declare(ConfigurationSchemaLoader.Load(path), Host, NullLogger<ConnectionRoleDeclarationTests>.Instance);
 
             result.IsFailure.ShouldBeTrue();
             Reason(result).ShouldContain(Host);

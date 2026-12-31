@@ -40,38 +40,39 @@ internal sealed record MsSqlSetBasedBatch(
     bool IdentityInsert)
 {
     /// <summary>Renders the inline form: the rows as one JSON parameter read by OPENJSON into the temporary table.</summary>
-    /// <param name="problem">Why the rows cannot be staged, or <see langword="null"/>.</param>
-    /// <returns>The command, or <see langword="null"/> when <paramref name="problem"/> is set.</returns>
-    internal SqlCommand? Inline(out string? problem)
+    /// <returns>The command, or the coded message that says why a row cannot be staged (FDW-6952).</returns>
+    [ReturnsResultCodeRange(21040, 21041)]
+    internal Result<SqlCommand> Inline()
     {
-        var json = MsSqlRowStaging.Serialize(Rows, Staged, out problem);
-        if (json is null)
-            return null;
+        var json = MsSqlRowStaging.Serialize(Rows, Staged, out var problem);
+        if (problem is not null)
+            return Failure.From(problem);
 
         Command.CommandText = MsSqlLoadBatch.Wrap(
             Declarations, MsSqlRowStaging.Sql(Temp, Target, Staged, Dialect, IdentityInsert) + "SET NOCOUNT OFF; " + Body, Temp, UseTransaction);
         Command.Parameters.Add(new SqlParameter(MsSqlRowStaging.RowsParameter, SqlDbType.NVarChar, -1) { Value = json });
-        return Command;
+        return Result<SqlCommand>.Succeeded(Command);
     }
 
     /// <summary>Renders the staged form: create the temporary table, bulk copy the rows into it, index it on the keys, apply the body.</summary>
     /// <param name="container">The target, whose field types the copied rows take.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The staged write, or the coded failure of a row a column cannot take.</returns>
-    internal IGenericResult<MsSqlStagedWrite> AsStaged(IStorageContainer container, ILogger logger)
+    [ReturnsResultCodes(21030, 91010)]
+    internal Result<MsSqlStagedWrite> AsStaged(IStorageContainer container, ILogger logger)
     {
         var fields = Staged.Select(column => MsSqlLoadColumns.Find(container, column)
             ?? throw new InvalidOperationException($"Container {container.Name} does not declare column '{column}'")).ToList();
         var table = MsSqlInsertTranslator.ConvertToDataTable(Rows, fields, container.Name, logger);
-        if (table.IsFailure)
-            return table.ToNewResult<MsSqlStagedWrite>();
+        if (!table.HasSucceeded(out var tableValue))
+            return table.PassUp<MsSqlStagedWrite>();
 
         var columns = string.Join(", ", Staged.Select(Dialect.QuoteIdentifier));
         var index = $"CREATE CLUSTERED INDEX fdw_keys ON {Temp} ({string.Join(", ", Keys.Select(Dialect.QuoteIdentifier))}); ";
         Command.CommandText = MsSqlLoadBatch.Wrap(Declarations, index + "SET NOCOUNT OFF; " + Body, Temp, UseTransaction);
-        return GenericResult<MsSqlStagedWrite>.Success(new MsSqlStagedWrite(
+        return Result<MsSqlStagedWrite>.Succeeded(new MsSqlStagedWrite(
             $"SET NOCOUNT ON; SELECT TOP 0 {columns} INTO {Temp} FROM {Target};",
-            new MsSqlBulkCopyPlan(table.Value!, Temp, Staged),
+            new MsSqlBulkCopyPlan(tableValue!, Temp, Staged),
             Command));
     }
 }

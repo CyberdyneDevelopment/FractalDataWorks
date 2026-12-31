@@ -18,6 +18,8 @@ namespace Fdw.Services.Authentication.Abstractions.Recheck;
 /// The setting <see cref="AccessRecheckOption.RecheckAccessAfterIssue"/> switches the comparison off. It is on unless stated otherwise.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IAccessRecheck
 {
     /// <summary>Confirms that nothing ended the user's sign-ins since the access of a credential was read.</summary>
@@ -31,5 +33,5 @@ public interface IAccessRecheck
     /// whose code chain holds <c>SignInOvertaken</c> when something did, or when the moment is not recorded. Any other failure is that of
     /// the read that could not answer, and the credential may not be given out then either.
     /// </returns>
-    Task<IGenericResult> Confirm(Guid userId, DateTimeOffset? accessReadAt, CancellationToken cancellationToken = default);
+    Task<Result> Confirm(Guid userId, DateTimeOffset? accessReadAt, CancellationToken cancellationToken = default);
 }

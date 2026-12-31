@@ -15,7 +15,7 @@ namespace Fdw.Services.Users.Services;
 /// </summary>
 public sealed class UnavailableOrganizationWriter : IOrganizationWriter
 {
-    private readonly ILogger _logger;
+    private readonly ILogger<UnavailableOrganizationWriter> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="UnavailableOrganizationWriter"/> class.</summary>
     /// <param name="logger">The logger.</param>
@@ -25,30 +25,39 @@ public sealed class UnavailableOrganizationWriter : IOrganizationWriter
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<Guid>> Create(NewOrganization organization, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(62742)]
+    public Task<Result<Guid>> Create(NewOrganization organization, CancellationToken cancellationToken = default)
     {
-        return Task.FromResult<IGenericResult<Guid>>(GenericResult<Guid>.Failure(UnavailableWritersLog.OrganizationWriterUnavailable(_logger, "made")));
+        return Task.FromResult<Result<Guid>>(Failure.From(UnavailableWritersLog<UnavailableOrganizationWriter>.OrganizationWriterUnavailable(_logger, "made")));
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult> CheckParts(NewOrganization organization, CancellationToken cancellationToken = default)
-        => Task.FromResult<IGenericResult>(GenericResult.Failure(UnavailableWritersLog.OrganizationWriterUnavailable(_logger, "made")));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> CheckParts(NewOrganization organization, CancellationToken cancellationToken = default)
+        => Task.FromResult<Result>(Failure.From(UnavailableWritersLog<UnavailableOrganizationWriter>.OrganizationWriterUnavailable(_logger, "made")));
 
     /// <inheritdoc />
-    public Task<IGenericResult> Remove(NewOrganization organization, CancellationToken cancellationToken = default)
-        => Task.FromResult<IGenericResult>(GenericResult.Failure(UnavailableWritersLog.OrganizationWriterUnavailable(_logger, "removed")));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Remove(NewOrganization organization, CancellationToken cancellationToken = default)
+        => Task.FromResult<Result>(Failure.From(UnavailableWritersLog<UnavailableOrganizationWriter>.OrganizationWriterUnavailable(_logger, "removed")));
 
     /// <inheritdoc />
-    public Task<IGenericResult> Update(Guid organizationId, OrganizationChange change, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(62742)]
+    public Task<Result> Update(Guid organizationId, OrganizationChange change, CancellationToken cancellationToken = default)
     {
-        return Task.FromResult<IGenericResult>(GenericResult.Failure(UnavailableWritersLog.OrganizationWriterUnavailable(_logger, "changed")));
+        return Task.FromResult<Result>(Failure.From(UnavailableWritersLog<UnavailableOrganizationWriter>.OrganizationWriterUnavailable(_logger, "changed")));
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult> Delete(Guid organizationId, CancellationToken cancellationToken = default)
-        => Task.FromResult<IGenericResult>(GenericResult.Failure(UnavailableWritersLog.OrganizationWriterUnavailable(_logger, "deleted")));
+    [ReturnsResultCodes(62742)]
+    public Task<Result> Delete(Guid organizationId, CancellationToken cancellationToken = default)
+        => Task.FromResult<Result>(Failure.From(UnavailableWritersLog<UnavailableOrganizationWriter>.OrganizationWriterUnavailable(_logger, "deleted")));
 
     /// <inheritdoc />
-    public Task<IGenericResult> DeleteAll(Guid tenantId, CancellationToken cancellationToken = default)
-        => Task.FromResult<IGenericResult>(GenericResult.Failure(UnavailableWritersLog.OrganizationWriterUnavailable(_logger, "deleted")));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> DeleteAll(Guid tenantId, CancellationToken cancellationToken = default)
+        => Task.FromResult<Result>(Failure.From(UnavailableWritersLog<UnavailableOrganizationWriter>.OrganizationWriterUnavailable(_logger, "deleted")));
 }

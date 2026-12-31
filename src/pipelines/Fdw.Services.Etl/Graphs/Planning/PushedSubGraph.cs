@@ -4,6 +4,7 @@ using System.Linq;
 using Fdw.Commands.Data;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions.Flow;
 using Fdw.Services.Etl.Flow;
@@ -71,10 +72,11 @@ public sealed record PushedSubGraph(
         join.SourceContainerName is { Length: > 0 } from ? $" (continuing from {from})" : string.Empty;
 
     /// <summary>Builds the component that runs the query in place of the sub-graph.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="gateway">The data gateway the read arrived on.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The component.</returns>
-    public IFlowComponent Build(IDataGateway gateway, ILogger logger) => new FlowPushedQuery(Top, gateway, Target, Query, Output, Absence, BatchSize, logger);
+    public IFlowComponent Build<TOwner>(IDataGateway gateway, ILogger<TOwner> logger) => new FlowPushedQuery(Top, gateway, Target, Query, Output, Absence, BatchSize, logger.ForOwner<FlowPushedQuery>());
 
     /// <summary>Gets whether a component is one the sub-graph stands in for, other than its top.</summary>
     /// <param name="component">The component's name.</param>

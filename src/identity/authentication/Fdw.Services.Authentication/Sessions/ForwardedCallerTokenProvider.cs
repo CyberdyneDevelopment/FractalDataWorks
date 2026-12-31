@@ -29,6 +29,7 @@ namespace Fdw.Services.Authentication.Sessions;
 /// means nothing to another host, so this host mints a short-lived token for the same principal
 /// asserting exactly what the session asserts.</item>
 /// <item>Anyone else: nothing, and the downstream refuses as it would a direct call.</item>
+/// <item>A session caller whose token could not be minted: the failure, and the call is not sent (FDW-10743).</item>
 /// </list>
 /// <para>
 /// A minted token carries what the session carries, so it is not forwarded when the user's sign-ins were ended since the session began: a
@@ -69,41 +70,49 @@ internal sealed class ForwardedCallerTokenProvider : IAccessTokenProvider
     }
 
     /// <inheritdoc />
-    public async Task<string?> GetAccessToken(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<string>> GetAccessToken(CancellationToken cancellationToken = default)
     {
         // Outside a request there is no caller, and so nothing of anyone's to forward.
         if (_httpContextAccessor.HttpContext is not { } context)
-            return null;
+            return Result<string>.NoValue();
 
         var header = context.Request.Headers.Authorization.ToString();
         if (header.StartsWith(BearerPrefix, StringComparison.OrdinalIgnoreCase))
         {
-            SessionLog.CallerTokenForwarded(_logger, context.Request.Path.ToString());
-            return header[BearerPrefix.Length..].Trim();
+            SessionLog<ForwardedCallerTokenProvider>.CallerTokenForwarded(_logger, context.Request.Path.ToString());
+            return Result<string>.Succeeded(header[BearerPrefix.Length..].Trim());
         }
 
         if (SessionPrincipal.Identity(context.User) is not { } session)
         {
-            SessionLog.NoCallerCredential(_logger, context.Request.Path.ToString());
-            return null;
+            SessionLog<ForwardedCallerTokenProvider>.NoCallerCredential(_logger, context.Request.Path.ToString());
+            return Result<string>.NoValue();
         }
 
         var minted = await Minted(context, session).WaitAsync(cancellationToken).ConfigureAwait(false);
-        return minted.IsSuccess ? minted.Value!.AccessToken : null;
+
+        // PassUp() first: a signed-in caller with no token is a failure, never a call that goes out as anonymous.
+        return minted.HasSucceeded(out var token) && token is not null
+            ? Result<string>.Succeeded(token.AccessToken)
+            : minted.PassUp().PassUp<string>();
     }
 
     // The request's one mint, started by whichever outbound call needs it first. A failed mint is kept
     // too: a request that could not be given a token is not retried call by call.
-    private Task<IGenericResult<IssuedToken>> Minted(HttpContext context, ClaimsIdentity session)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result<IssuedToken>> Minted(HttpContext context, ClaimsIdentity session)
     {
         // Why the lock: a request may fan its outbound calls out in parallel, and Items is a plain
         // dictionary. Without it two calls could each find nothing there and mint twice.
         lock (context.Items)
         {
             if (context.Items.TryGetValue(MintedKey, out var existing)
-                && existing is Task<IGenericResult<IssuedToken>> minting)
+                && existing is Task<Result<IssuedToken>> minting)
             {
-                SessionLog.DelegationTokenReused(_logger, context.Request.Path.ToString());
+                SessionLog<ForwardedCallerTokenProvider>.DelegationTokenReused(_logger, context.Request.Path.ToString());
                 return minting;
             }
 
@@ -115,38 +124,46 @@ internal sealed class ForwardedCallerTokenProvider : IAccessTokenProvider
         }
     }
 
-    private async Task<IGenericResult<IssuedToken>> Mint(ClaimsIdentity session, string path, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IssuedToken>> Mint(ClaimsIdentity session, string path, CancellationToken cancellationToken)
     {
         var assertion = SessionPrincipal.Assertion(session, DateTimeOffset.UtcNow.Add(AuthenticationServiceTypes.DelegationTokenLifetime), _logger);
-        if (assertion.IsFailure)
+        if (assertion.IsCancelled) return assertion.PassUp<IssuedToken>();
+
+        if (!assertion.HasSucceeded(out var assertionValue))
         {
-            SessionLog.DelegationTokenNotIssued(_logger, path, "the session's claims could not be read back");
-            return assertion.ToNewResult<IssuedToken>();
+            SessionLog<ForwardedCallerTokenProvider>.DelegationTokenNotIssued(_logger, path, "the session's claims could not be read back");
+            return assertion.PassUp<IssuedToken>();
         }
 
         var started = SessionPrincipal.Started(session, _logger);
-        if (started.IsFailure)
+        if (!started.HasSucceeded(out var startedValue))
         {
-            SessionLog.DelegationTokenNotIssued(_logger, path, "the moment the session began could not be read back");
-            return started.ToNewResult<IssuedToken>();
+            SessionLog<ForwardedCallerTokenProvider>.DelegationTokenNotIssued(_logger, path, "the moment the session began could not be read back");
+            return started.PassUp<IssuedToken>();
         }
 
-        var issued = await _issuer.Issue(assertion.Value!, cancellationToken).ConfigureAwait(false);
-        if (issued.IsFailure)
+        var issued = await _issuer.Issue(assertionValue!, cancellationToken).ConfigureAwait(false);
+        if (issued.IsCancelled) return issued;
+
+        if (!issued.HasSucceeded(out var issuedValue))
         {
-            SessionLog.DelegationTokenNotIssued(_logger, path, "this host's issuer refused to mint it");
+            SessionLog<ForwardedCallerTokenProvider>.DelegationTokenNotIssued(_logger, path, "this host's issuer refused to mint it");
             return issued;
         }
 
-        var current = await _recheck.Confirm(assertion.Value!.PrincipalId, started.Value, cancellationToken).ConfigureAwait(false);
-        if (current.IsFailure)
+        var current = await _recheck.Confirm(assertionValue!.PrincipalId, startedValue, cancellationToken).ConfigureAwait(false);
+        if (!current.IsSuccess)
         {
-            SessionLog.DelegationTokenNotIssued(_logger, path, current.FailureReason().Message);
-            return current.ToNewResult<IssuedToken>();
+            // A cancel passes up whole; only a failure is logged with its reason (FDW070).
+            if (current.IsFailure)
+                SessionLog<ForwardedCallerTokenProvider>.DelegationTokenNotIssued(_logger, path, current.FailureReason().Message);
+            return current.PassUp<IssuedToken>();
         }
 
-        SessionLog.DelegationTokenMinted(_logger, assertion.Value!.PrincipalId, assertion.Value.TenantId,
-            assertion.Value.Audience, issued.Value!.ExpiresAt);
+        SessionLog<ForwardedCallerTokenProvider>.DelegationTokenMinted(_logger, assertionValue!.PrincipalId, assertionValue.TenantId,
+            assertionValue.Audience, issuedValue!.ExpiresAt);
         return issued;
     }
 }

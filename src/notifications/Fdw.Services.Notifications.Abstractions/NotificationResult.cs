@@ -1,4 +1,5 @@
 using System;
+using Fdw.Results;
 
 namespace Fdw.Services.Notifications.Abstractions;
 
@@ -81,6 +82,14 @@ public sealed class NotificationResult : INotificationResult
             deliveryId: deliveryId,
             retryCount: 0);
     }
+
+    /// <summary>
+    /// Creates a failure result from a send that did not succeed.
+    /// </summary>
+    /// <param name="requestId">The request ID.</param>
+    /// <param name="refusal">The send's own result.</param>
+    /// <returns>A failure result with the send's reason.</returns>
+    public static NotificationResult Failed(string requestId, Result<INotificationResult> refusal) => Failed(requestId, refusal.NoValueReason().Message);
 
     /// <summary>
     /// Creates a failure result.

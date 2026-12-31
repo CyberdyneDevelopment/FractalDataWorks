@@ -32,7 +32,9 @@ public abstract class ConfigurationScopeBase
     /// <param name="domain">The domain's provider.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The condition, or why the domain or the caller cannot use the scope.</returns>
-    public abstract Task<IGenericResult<IFilterNode>> Members<TImplementationConfiguration>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<IFilterNode>> Members<TImplementationConfiguration>(
         IDomainConfigurationProvider<TImplementationConfiguration> domain, CancellationToken cancellationToken = default)
         where TImplementationConfiguration : IImplementationConfiguration;
 
@@ -41,10 +43,12 @@ public abstract class ConfigurationScopeBase
     /// <param name="domain">The domain's provider.</param>
     /// <param name="record">The member.</param>
     /// <returns>Success, or the refusal of a member that states another owner.</returns>
-    public virtual IGenericResult Own<TImplementationConfiguration>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Result Own<TImplementationConfiguration>(
         IDomainConfigurationProvider<TImplementationConfiguration> domain, TImplementationConfiguration record)
         where TImplementationConfiguration : IImplementationConfiguration
-        => GenericResult.Success();
+        => Result.Succeeded();
 
     /// <summary>States the place of a member that a write may make, until the statement is disposed.</summary>
     /// <typeparam name="TImplementationConfiguration">The domain's implementation contract.</typeparam>
@@ -63,9 +67,11 @@ public abstract class ConfigurationScopeBase
     /// <param name="unit">The unit of work.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success, or the failure that stops the member being made.</returns>
-    public virtual Task<IGenericResult> Put<TImplementationConfiguration>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result> Put<TImplementationConfiguration>(
         IDomainConfigurationProvider<TImplementationConfiguration> domain, TImplementationConfiguration record, ConfigurationWriteScope unit,
         CancellationToken cancellationToken = default)
         where TImplementationConfiguration : IImplementationConfiguration
-        => Task.FromResult(GenericResult.Success());
+        => Task.FromResult(Result.Succeeded());
 }

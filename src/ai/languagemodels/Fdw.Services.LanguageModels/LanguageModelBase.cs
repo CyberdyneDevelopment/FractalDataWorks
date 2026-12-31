@@ -21,15 +21,15 @@ namespace Fdw.Services.LanguageModels;
 /// </remarks>
 public abstract class LanguageModelBase : ILanguageModel, IPlatformService
 {
-    private readonly ILogger _logger;
+    private readonly ILogger<LanguageModelBase> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="LanguageModelBase"/> class.</summary>
     /// <param name="configuration">The configuration row of the model.</param>
     /// <param name="logger">The logger for the model.</param>
-    protected LanguageModelBase(ILanguageModelImplementationConfiguration configuration, ILogger? logger)
+    protected LanguageModelBase(ILanguageModelImplementationConfiguration configuration, ILogger<LanguageModelBase>? logger)
     {
         Configuration = configuration;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<LanguageModelBase>.Instance;
     }
 
     /// <summary>Gets the configuration row of the model.</summary>
@@ -57,19 +57,23 @@ public abstract class LanguageModelBase : ILanguageModel, IPlatformService
     bool IPlatformService.IsAvailable => true;
 
     /// <inheritdoc />
-    Task<IGenericResult<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
-        => Task.FromResult(GenericResult<T>.Failure(LanguageModelLog.GenericCommandRejected(_logger, Name)));
+    [ReturnsResultCodes(91000)]
+    Task<Result<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
+        => Task.FromResult<Result<T>>(Failure.From(LanguageModelLog<LanguageModelBase>.GenericCommandRejected(_logger, Name)));
 
     /// <inheritdoc />
-    Task<IGenericResult> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
-        => Task.FromResult<IGenericResult>(GenericResult.Failure(LanguageModelLog.GenericCommandRejected(_logger, Name)));
+    [ReturnsResultCodes(91000)]
+    Task<Result> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
+        => Task.FromResult<Result>(Failure.From(LanguageModelLog<LanguageModelBase>.GenericCommandRejected(_logger, Name)));
 
     /// <inheritdoc />
-    public async Task<IGenericResult<LanguageModelReply>> Reply(LanguageModelRequest request, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<LanguageModelReply>> Reply(LanguageModelRequest request, CancellationToken cancellationToken = default)
     {
         var rule = LanguageModelRequestRule.Check(request, Configuration, _logger);
         if (!rule.IsSuccess)
-            return rule.ToNewResult<LanguageModelReply>();
+            return rule.PassUp<LanguageModelReply>();
 
         return await ReplyCore(request, cancellationToken).ConfigureAwait(false);
     }
@@ -94,7 +98,9 @@ public abstract class LanguageModelBase : ILanguageModel, IPlatformService
     /// <param name="request">The request, already checked.</param>
     /// <param name="cancellationToken">Propagated cancellation token.</param>
     /// <returns>The reply, or a failure with a coded message.</returns>
-    protected abstract Task<IGenericResult<LanguageModelReply>> ReplyCore(LanguageModelRequest request, CancellationToken cancellationToken);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<LanguageModelReply>> ReplyCore(LanguageModelRequest request, CancellationToken cancellationToken);
 
     /// <summary>
     /// Makes the call for a request the model can carry and streams the events. Written by the provider. The stream ends with exactly one completed

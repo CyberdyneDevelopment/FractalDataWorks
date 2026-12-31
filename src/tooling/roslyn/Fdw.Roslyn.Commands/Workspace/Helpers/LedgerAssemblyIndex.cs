@@ -107,7 +107,7 @@ public sealed class LedgerAssemblyIndex
 
     private static string SimpleName(string fullName)
     {
-        var index = fullName.LastIndexOf('.');
+        var index = fullName.AsSpan().LastIndexOf('.');
         return index < 0 ? fullName : fullName.Substring(index + 1);
     }
 }

@@ -21,7 +21,7 @@ public sealed class PlaceVersionLimitsRegistrationTests
 {
     private const string Key = "Places:Default:" + nameof(PlaceVersionLimits.MaxVersions);
 
-    private static (HostApplicationBuilder Builder, IGenericResult<IHostApplicationBuilder> Registered) Register(string? stated)
+    private static (HostApplicationBuilder Builder, Result<IHostApplicationBuilder> Registered) Register(string? stated)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         if (stated is not null)
@@ -47,7 +47,7 @@ public sealed class PlaceVersionLimitsRegistrationTests
     {
         var (builder, registered) = Register(null);
 
-        registered.IsSuccess.ShouldBeTrue(registered.CurrentMessage);
+        registered.HasSucceeded(out _).ShouldBeTrue(registered.CurrentMessage);
         MaxVersionsOf(builder).ShouldBe(Declared);
     }
 
@@ -57,7 +57,7 @@ public sealed class PlaceVersionLimitsRegistrationTests
     {
         var (builder, registered) = Register("2500");
 
-        registered.IsSuccess.ShouldBeTrue(registered.CurrentMessage);
+        registered.HasSucceeded(out _).ShouldBeTrue(registered.CurrentMessage);
         MaxVersionsOf(builder).ShouldBe(2500);
     }
 
@@ -70,7 +70,7 @@ public sealed class PlaceVersionLimitsRegistrationTests
             ServiceTypeDefaults.Override(new DefaultPlaceServiceType(), nameof(PlaceVersionLimits.MaxVersions), 42);
             var (builder, registered) = Register(null);
 
-            registered.IsSuccess.ShouldBeTrue(registered.CurrentMessage);
+            registered.HasSucceeded(out _).ShouldBeTrue(registered.CurrentMessage);
             MaxVersionsOf(builder).ShouldBe(42);
         }
         finally
@@ -88,7 +88,7 @@ public sealed class PlaceVersionLimitsRegistrationTests
             ServiceTypeDefaults.Override(new DefaultPlaceServiceType(), nameof(PlaceVersionLimits.MaxVersions), 42);
             var (builder, registered) = Register("77");
 
-            registered.IsSuccess.ShouldBeTrue(registered.CurrentMessage);
+            registered.HasSucceeded(out _).ShouldBeTrue(registered.CurrentMessage);
             MaxVersionsOf(builder).ShouldBe(77);
         }
         finally
@@ -107,7 +107,7 @@ public sealed class PlaceVersionLimitsRegistrationTests
     {
         var (builder, registered) = Register(value);
 
-        registered.IsSuccess.ShouldBeFalse();
+        registered.HasSucceeded(out _).ShouldBeFalse();
         registered.Messages.ShouldContain(m => m.Code == code);
         registered.CurrentMessage!.ShouldContain(Key);
         builder.Services.ShouldNotContain(descriptor => descriptor.ServiceType == typeof(PlaceVersionLimits));

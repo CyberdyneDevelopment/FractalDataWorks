@@ -19,16 +19,17 @@ public static class ProcedureArguments
     /// <param name="position">Its position, from 0.</param>
     /// <param name="required">Whether a call without it is refused; otherwise it reads as empty text.</param>
     /// <returns>The text, or the refusal.</returns>
-    public static IGenericResult<string> Text(SqlProcedureCall call, string name, int position, bool required)
+    [ReturnsResultCodes(20001)]
+    public static Result<string> Text(SqlProcedureCall call, string name, int position, bool required)
     {
         if (!call.TryArgument(name, position, out var argument) || argument.Value is null)
         {
             return required
                 ? SqlRefusal.Refuse<string>(SqlServerErrors.BadParameters(call.Procedure, $"{name} was not supplied"), call.Context.Logger)
-                : GenericResult<string>.Success(string.Empty);
+                : Result<string>.Succeeded(string.Empty);
         }
 
-        return GenericResult<string>.Success(SqlValues.ToText(argument.Value));
+        return Result<string>.Succeeded(SqlValues.ToText(argument.Value));
     }
 
     /// <summary>Reads a handle argument, by name or by position.</summary>
@@ -36,12 +37,13 @@ public static class ProcedureArguments
     /// <param name="name">The parameter's name, with its @.</param>
     /// <param name="position">Its position, from 0.</param>
     /// <returns>The handle, or the refusal.</returns>
-    public static IGenericResult<int> Handle(SqlProcedureCall call, string name, int position)
+    [ReturnsResultCodes(20001)]
+    public static Result<int> Handle(SqlProcedureCall call, string name, int position)
     {
         if (call.TryArgument(name, position, out var argument) && argument.Value is { } value
             && SqlValues.TryNumber(value, out var number) && number is >= int.MinValue and <= int.MaxValue)
         {
-            return GenericResult<int>.Success((int)number);
+            return Result<int>.Succeeded((int)number);
         }
 
         return SqlRefusal.Refuse<int>(SqlServerErrors.BadParameters(call.Procedure, $"{name} is not a prepared-statement handle"), call.Context.Logger);

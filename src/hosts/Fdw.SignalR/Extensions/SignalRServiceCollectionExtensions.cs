@@ -1,4 +1,5 @@
 using System;
+using Fdw.MessageLogging;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -30,10 +31,10 @@ public static class SignalRServiceCollectionExtensions
     {
         services.AddScoped<TInterface, TImplementation>();
 
-        var logger = loggerFactory?.CreateLogger("SignalR");
+        var logger = loggerFactory?.CreateLogger("SignalR").ForOwner<TImplementation>();
         if (logger != null)
         {
-            SignalRLog.BroadcasterRegistered(logger, typeof(TImplementation).Name, typeof(THub).Name);
+            SignalRLog<TImplementation>.BroadcasterRegistered(logger, typeof(TImplementation).Name, typeof(THub).Name);
         }
 
         return services;
@@ -59,10 +60,10 @@ public static class SignalRServiceCollectionExtensions
     {
         services.AddSingleton<TInterface, TImplementation>();
 
-        var logger = loggerFactory?.CreateLogger("SignalR");
+        var logger = loggerFactory?.CreateLogger("SignalR").ForOwner<TImplementation>();
         if (logger != null)
         {
-            SignalRLog.BroadcasterRegistered(logger, typeof(TImplementation).Name, typeof(THub).Name);
+            SignalRLog<TImplementation>.BroadcasterRegistered(logger, typeof(TImplementation).Name, typeof(THub).Name);
         }
 
         return services;

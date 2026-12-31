@@ -44,7 +44,7 @@ public sealed class MsSqlInsertTranslatorRowsGapTests
         var dbPath = new DatabasePath("", "dbo", name);
         var containerSchema = new Mock<IContainerSchema>();
         containerSchema.Setup(s => s.Fields).Returns(fields ?? []);
-        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields ?? []);
+        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields ?? []);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns(name);
@@ -72,7 +72,7 @@ public sealed class MsSqlInsertTranslatorRowsGapTests
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert - empty collection causes failure via catch handler
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -98,7 +98,7 @@ public sealed class MsSqlInsertTranslatorRowsGapTests
         try
         {
             var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
-            result.IsSuccess.ShouldBeFalse();
+            result.HasSucceeded(out _).ShouldBeFalse();
         }
         catch (NullReferenceException)
         {
@@ -128,10 +128,10 @@ public sealed class MsSqlInsertTranslatorRowsGapTests
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("INSERT INTO [dbo].[Customers]");
-        result.Value.CommandText.ShouldContain("(@p0, @p1)");
-        result.Value.Parameters.Count.ShouldBe(2);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("INSERT INTO [dbo].[Customers]");
+        resultValue.CommandText.ShouldContain("(@p0, @p1)");
+        resultValue.Parameters.Count.ShouldBe(2);
     }
 
     [Fact]
@@ -156,8 +156,8 @@ public sealed class MsSqlInsertTranslatorRowsGapTests
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Parameters["@p1"].Value.ShouldBe(DBNull.Value);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Parameters["@p1"].Value.ShouldBe(DBNull.Value);
     }
 
     [Fact]
@@ -183,9 +183,9 @@ public sealed class MsSqlInsertTranslatorRowsGapTests
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("(@p0), (@p1), (@p2)");
-        result.Value.Parameters.Count.ShouldBe(3);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("(@p0), (@p1), (@p2)");
+        resultValue.Parameters.Count.ShouldBe(3);
     }
 
     [Fact]
@@ -198,7 +198,7 @@ public sealed class MsSqlInsertTranslatorRowsGapTests
         var containerSchema = new Mock<IContainerSchema>();
         var fields = new[] { CreateField("Name").Object };
         containerSchema.Setup(s => s.Fields).Returns(fields);
-        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns("Items");
@@ -214,8 +214,8 @@ public sealed class MsSqlInsertTranslatorRowsGapTests
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("[TestDb].[cfg].[Items]");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("[TestDb].[cfg].[Items]");
     }
 
     [Fact]
@@ -240,9 +240,9 @@ public sealed class MsSqlInsertTranslatorRowsGapTests
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert - a column no row supplies is left out, so the database default applies
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldNotContain("[NonExistent]");
-        result.Value.Parameters.Count.ShouldBe(1);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldNotContain("[NonExistent]");
+        resultValue.Parameters.Count.ShouldBe(1);
     }
 
     [Fact]
@@ -268,8 +268,8 @@ public sealed class MsSqlInsertTranslatorRowsGapTests
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Parameters["@p1"].SqlDbType.ShouldBe(System.Data.SqlDbType.VarBinary);
-        result.Value.Parameters["@p1"].Value.ShouldBe(DBNull.Value);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Parameters["@p1"].SqlDbType.ShouldBe(System.Data.SqlDbType.VarBinary);
+        resultValue.Parameters["@p1"].Value.ShouldBe(DBNull.Value);
     }
 }

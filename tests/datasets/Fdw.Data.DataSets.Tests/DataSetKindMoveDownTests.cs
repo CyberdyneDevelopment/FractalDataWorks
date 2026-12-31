@@ -30,8 +30,8 @@ public sealed class DataSetKindMoveDownTests
 
         var moved = DataSetKindMove.To(dataSet, "Simple", NullLogger.Instance);
 
-        moved.IsSuccess.ShouldBeTrue(moved.CurrentMessage);
-        var simple = moved.Value.ShouldBeOfType<SimpleDataSetConfiguration>();
+        moved.HasSucceeded(out var movedValue).ShouldBeTrue(moved.CurrentMessage);
+        var simple = movedValue.ShouldBeOfType<SimpleDataSetConfiguration>();
         simple.Id.ShouldBe(DataSetId);
         simple.Sources.ShouldHaveSingleItem().SourceName.ShouldBe("Orders");
     }
@@ -42,8 +42,8 @@ public sealed class DataSetKindMoveDownTests
     {
         var moved = DataSetKindMove.To(Joined(), "Federated", NullLogger.Instance);
 
-        moved.IsSuccess.ShouldBeTrue(moved.CurrentMessage);
-        var federated = moved.Value.ShouldBeOfType<FederatedDataSetConfiguration>();
+        moved.HasSucceeded(out var movedValue).ShouldBeTrue(moved.CurrentMessage);
+        var federated = movedValue.ShouldBeOfType<FederatedDataSetConfiguration>();
         federated.SourceCombination.ShouldBe("Join");
         federated.Joins.ShouldHaveSingleItem().RightSourceName.ShouldBe("Customers");
     }

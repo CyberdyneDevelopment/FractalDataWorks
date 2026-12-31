@@ -34,7 +34,7 @@ public sealed class DefaultDataMapper<TSource, TTarget>(
     /// <returns>The mapped value via CLR intermediary.</returns>
     public override object? Map(object? sourceValue)
     {
-        DefaultDataMapperLog.UsingDefaultMapper(
+        DefaultDataMapperLog<DefaultDataMapper<TSource, TTarget>>.UsingDefaultMapper(
             NullLogger<DefaultDataMapper<TSource, TTarget>>.Instance, SourceConverter.Name, TargetConverter.Name);
         return MapViaClr(sourceValue);
     }

@@ -21,6 +21,8 @@ namespace Fdw.Services.Configuration;
 /// retires the member.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IConfigurationWriteObserver<in TImplementationConfiguration>
     where TImplementationConfiguration : IImplementationConfiguration
 {
@@ -29,5 +31,5 @@ public interface IConfigurationWriteObserver<in TImplementationConfiguration>
     /// <param name="unit">The unit the write runs in; what is written here commits or rolls back with it. Every read made here must be a read on the unit.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success once the rows are written; otherwise the failure that stopped it, and the write does not go ahead: the unit rolls back, so nothing lands half.</returns>
-    Task<IGenericResult> Written(TImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default);
+    Task<Result> Written(TImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default);
 }

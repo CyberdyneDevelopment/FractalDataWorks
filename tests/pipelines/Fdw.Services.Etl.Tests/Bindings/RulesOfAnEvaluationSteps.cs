@@ -35,16 +35,16 @@ internal sealed class RulesOfAnEvaluationSteps
     private readonly List<int> _firedInTurn = [];
     private GraphPipelineConfiguration? _pipeline;
     private IEvaluations<PipelineRun>? _evaluations;
-    private IGenericResult<EvaluationReport>? _report;
-    private IGenericResult<IReadOnlyList<EvaluationMatch>>? _held;
+    private Result<EvaluationReport>? _report;
+    private Result<IReadOnlyList<EvaluationMatch>>? _held;
 
     private sealed class Configurations(GraphPipelineConfiguration pipeline) : IPipelineFailureConfigurations
     {
-        public Task<IGenericResult<GraphPipelineConfiguration?>> Read(Guid pipelineId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IGenericResult<GraphPipelineConfiguration?>>(GenericResult<GraphPipelineConfiguration?>.Success(pipeline));
+        public Task<Result<GraphPipelineConfiguration?>> Read(Guid pipelineId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Result<GraphPipelineConfiguration?>>(Result<GraphPipelineConfiguration?>.Succeeded(pipeline));
 
-        public Task<IGenericResult> Disable(GraphPipelineConfiguration pipeline, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult.Failure(new GenericMessage("a judgment never disables a pipeline itself")));
+        public Task<Result> Disable(GraphPipelineConfiguration pipeline, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Result>(Failure.From(new GenericMessage("a judgment never disables a pipeline itself")));
     }
 
     // The pipeline's runs since its last change, newest first; a scenario that judges in turn changes them between judgments.
@@ -52,8 +52,8 @@ internal sealed class RulesOfAnEvaluationSteps
     {
         public IReadOnlyList<PipelineRunOutcome> NewestFirst { get; set; } = [];
 
-        public Task<IGenericResult<IReadOnlyList<PipelineRunOutcome>>> Page(Guid tenantId, string pipelineName, int skip, int take, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IGenericResult<IReadOnlyList<PipelineRunOutcome>>>(GenericResult<IReadOnlyList<PipelineRunOutcome>>.Success([.. NewestFirst.Skip(skip).Take(take)]));
+        public Task<Result<IReadOnlyList<PipelineRunOutcome>>> Page(Guid tenantId, string pipelineName, int skip, int take, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Result<IReadOnlyList<PipelineRunOutcome>>>(Result<IReadOnlyList<PipelineRunOutcome>>.Succeeded([.. NewestFirst.Skip(skip).Take(take)]));
     }
 
     // The tenant's policies: each acts when it is fired, and is refused when a scenario says it cannot act. A rule that refers to a policy not here reads none.
@@ -65,34 +65,34 @@ internal sealed class RulesOfAnEvaluationSteps
 
         public List<(string Policy, int Rule, string Evaluation, string Kind, string Subject)> Acted { get; } = [];
 
-        public Task<IGenericResult> Act(Guid policyId, PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default)
+        public Task<Result> Act(Guid policyId, PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default)
         {
             Acted.Add((Named.Values.Single(policy => policy.Id == policyId).Name, firing.RuleNumber, firing.EvaluationName, firing.Subject.Kind.Name, firing.Subject.Name));
-            return Task.FromResult(CannotAct.Contains(policyId) ? GenericResult.Failure(new GenericMessage("the policy cannot act")) : GenericResult.Success());
+            return Task.FromResult(CannotAct.Contains(policyId) ? Failure.From(new GenericMessage("the policy cannot act")) : Result.Succeeded());
         }
 
-        public Task<IGenericResult<Policy>> Get(Guid policyId, CancellationToken cancellationToken = default) =>
+        public Task<Result<Policy>> Get(Guid policyId, CancellationToken cancellationToken = default) =>
             Task.FromResult(Named.Values.FirstOrDefault(policy => policy.Id == policyId) is { } found
-                ? GenericResult<Policy>.Success(found)
-                : GenericResult<Policy>.Failure(new GenericMessage($"no policy has the Id {policyId:D}")));
+                ? Result<Policy>.Succeeded(found)
+                : Failure.From(new GenericMessage($"no policy has the Id {policyId:D}")));
 
-        public Task<IGenericResult<IReadOnlyList<PolicyHold>>> HoldsAt(IEvaluationSubjectKind subjectKind, Guid subjectId, Guid tenantId, DateTimeOffset at, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult<IReadOnlyList<PolicyHold>>.Success([]));
+        public Task<Result<IReadOnlyList<PolicyHold>>> HoldsAt(IEvaluationSubjectKind subjectKind, Guid subjectId, Guid tenantId, DateTimeOffset at, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<PolicyHold>>.Succeeded([]));
 
-        public Task<IGenericResult> CheckRules(IEvaluationType type, string evaluationName, IReadOnlyList<Guid> rulePolicies, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult.Success());
+        public Task<Result> CheckRules(IEvaluationType type, string evaluationName, IReadOnlyList<Guid> rulePolicies, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result.Succeeded());
     }
 
     private GraphPipelineConfiguration Pipeline() => Assert.IsType<GraphPipelineConfiguration>(_pipeline);
 
     private IEvaluations<PipelineRun> Evaluations() => _evaluations ??= _runner.Evaluations(_policies, new Configurations(Pipeline()), _history);
 
-    private EvaluationReport Report() => Assert.IsType<EvaluationReport>(_report?.Value);
+    private EvaluationReport Report() => Assert.IsType<EvaluationReport>(_report is { } report && report.HasSucceeded(out var reportValue) ? reportValue : null);
 
     private IReadOnlyList<EvaluationMatch> Held()
     {
         Assert.True(_held?.IsSuccess, _held?.CurrentMessage);
-        return Assert.IsAssignableFrom<IReadOnlyList<EvaluationMatch>>(_held?.Value);
+        return Assert.IsAssignableFrom<IReadOnlyList<EvaluationMatch>>(_held is { } held && held.HasSucceeded(out var heldValue) ? heldValue : null);
     }
 
     // The run judged: the newest of the pipeline's runs, which failed.
@@ -169,7 +169,7 @@ internal sealed class RulesOfAnEvaluationSteps
         var supplied = await Evaluations().Attached(run, EvaluationSubjectKinds.ByName("Pipeline"), ElsewhereId, TestContext.Current.CancellationToken);
         Assert.True(supplied.IsSuccess, supplied.CurrentMessage);
         _report = await Evaluations().Judge(
-            run, [.. Assert.IsAssignableFrom<IReadOnlyList<Evaluation<PipelineRun>>>(supplied.Value).Where(evaluation => string.Equals(evaluation.Name, name, StringComparison.Ordinal))],
+            run, [.. Assert.IsAssignableFrom<IReadOnlyList<Evaluation<PipelineRun>>>(supplied.ShouldHaveSucceeded()).Where(evaluation => string.Equals(evaluation.Name, name, StringComparison.Ordinal))],
             TestContext.Current.CancellationToken);
     }
 

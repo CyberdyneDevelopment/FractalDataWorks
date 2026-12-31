@@ -27,6 +27,8 @@ namespace Fdw.Services.Identity.Abstractions;
 /// static one this domain exists to remove.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IIdentityTokenCache
 {
     /// <summary>
@@ -37,9 +39,9 @@ public interface IIdentityTokenCache
     /// <param name="acquire">Invoked to obtain a fresh token when no usable entry exists.</param>
     /// <param name="cancellationToken">Propagated cancellation token.</param>
     /// <returns>A usable token, or the failure that <paramref name="acquire"/> returned.</returns>
-    Task<IGenericResult<IssuedIdentityToken>> GetOrAcquire(
+    Task<Result<IssuedIdentityToken>> GetOrAcquire(
         IdentityTokenKey key,
-        Func<CancellationToken, Task<IGenericResult<IssuedIdentityToken>>> acquire,
+        Func<CancellationToken, Task<Result<IssuedIdentityToken>>> acquire,
         CancellationToken cancellationToken = default);
 
     /// <summary>

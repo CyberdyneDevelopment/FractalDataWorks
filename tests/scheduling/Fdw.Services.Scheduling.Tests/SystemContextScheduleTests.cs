@@ -55,8 +55,7 @@ public sealed class SystemContextScheduleTests
     {
         var read = await Schedules(HeldByBoth(tenant)).Get(Name, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldNotBeNull().Id.ShouldBe(own);
+        read.ShouldHaveSucceeded().ShouldNotBeNull().Id.ShouldBe(own);
     }
 
     [Theory]
@@ -79,10 +78,9 @@ public sealed class SystemContextScheduleTests
     public async Task AWriteByANameTwoTenantsHaveHoldsTheTenantsOwn(Guid tenant, Guid own)
     {
         var held = await Schedules(HeldByBoth(tenant)).WriteHolding(
-            Name, (_, _, _) => Task.FromResult(GenericResult.Success()), TestContext.Current.CancellationToken);
+            Name, (_, _, _) => Task.FromResult(Result.Succeeded()), TestContext.Current.CancellationToken);
 
-        held.IsSuccess.ShouldBeTrue(held.CurrentMessage);
-        held.Value.ShouldBe(own);
+        held.ShouldHaveSucceeded().ShouldBe(own);
     }
 
     [Theory]
@@ -104,8 +102,7 @@ public sealed class SystemContextScheduleTests
     {
         var read = await Schedules(HeldByBeta()).Get(Name, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldBeNull();
+        read.ShouldHaveSucceeded().ShouldBeNull();
     }
 
     [Fact]
@@ -178,25 +175,25 @@ public sealed class SystemContextScheduleTests
         var writer = new Mock<IDescriptionWriter>();
         writer.Setup(w => w.Describe(
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         writer.Setup(w => w.DeleteAbout(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         var queries = new Mock<IDescriptionQueries>();
         queries.Setup(q => q.OwnTexts(It.IsAny<string>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, string>>.Success(new Dictionary<Guid, string>()));
+            .ReturnsAsync(Result<IReadOnlyDictionary<Guid, string>>.Succeeded(new Dictionary<Guid, string>()));
 
         var implementation = new Mock<IConfigurationWriteParticipant<IScheduleImplementationConfiguration>>();
         implementation.SetupGet(p => p.ConfigurationType).Returns(typeof(ScheduleImplementationConfiguration));
         implementation.Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid id, int _, CancellationToken _) => GenericResult<IScheduleImplementationConfiguration>.Success(new ScheduleImplementationConfiguration { Id = id }));
+            .ReturnsAsync((Guid id, int _, CancellationToken _) => Result<IScheduleImplementationConfiguration>.Succeeded(new ScheduleImplementationConfiguration { Id = id }));
         implementation.Setup(p => p.Save(
                 It.IsAny<IScheduleImplementationConfiguration>(), It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(),
                 It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .Callback((IScheduleImplementationConfiguration record, IDataContainer _, IReadOnlyDictionary<string, object?> _, ConfigurationWriteScope _, CancellationToken _) => _saved.Add(record.Id))
-            .ReturnsAsync(GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], null)));
+            .ReturnsAsync(Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult([], null)));
         implementation.Setup(p => p.Delete(
                 It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var provider = new ScheduleConfigurationProvider(
             NullLogger<ScheduleConfigurationProvider>.Instance, rows.Gateways, TenantRows<DomainConfiguration>.Store, TenantRows<DomainConfiguration>.Schema, "Schedule", writer.Object, queries.Object);

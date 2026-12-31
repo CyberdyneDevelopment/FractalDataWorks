@@ -29,6 +29,8 @@ namespace Fdw.Services.Workspaces;
 /// otherwise find.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IWorkspaceAccessPolicy
 {
     /// <summary>Whether the calling user may find <paramref name="workspace"/> to ask to join it.</summary>
@@ -40,7 +42,7 @@ public interface IWorkspaceAccessPolicy
     /// Open). Only the membership request asks this. Listings ask <see cref="MayView"/>: a workspace
     /// is listed for exactly the callers who have it (FDW-937).
     /// </remarks>
-    Task<IGenericResult> MaySee(IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default);
+    Task<Result> MaySee(IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default);
 
     /// <summary>Whether the calling user may view <paramref name="workspace"/>: its page, map, readiness, members, notes and data views.</summary>
     /// <param name="workspace">The workspace, with its members loaded.</param>
@@ -52,7 +54,7 @@ public interface IWorkspaceAccessPolicy
     /// or a visibility that grants view
     /// (Open). Viewing never includes the rows of the data sets attached to it -- that is <see cref="MayReadItems"/>.
     /// </remarks>
-    Task<IGenericResult> MayView(IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default);
+    Task<Result> MayView(IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default);
 
     /// <summary>Whether the calling user may change <paramref name="workspace"/>.</summary>
     /// <param name="workspace">The workspace, with its members loaded.</param>
@@ -62,7 +64,7 @@ public interface IWorkspaceAccessPolicy
     /// A result rather than a bool, so a refusal reaches the caller as the refusal it is instead of
     /// as a value somebody has to remember to turn back into one.
     /// </returns>
-    Task<IGenericResult> MayWrite(IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default);
+    Task<Result> MayWrite(IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default);
 
     /// <summary>Whether the calling user may change the workspace's items of a type as one of its own: its owner, or a member whose role changes them.</summary>
     /// <param name="workspace">The workspace, with its members and roles loaded.</param>
@@ -77,7 +79,7 @@ public interface IWorkspaceAccessPolicy
     /// member differently from anyone else who may change the items, such as recording a platform administrator's override of an owner
     /// (FDW-7990). A caller who is not a member is not refused or logged as refused: the answer is false.
     /// </remarks>
-    Task<IGenericResult<bool>> ManagesAsMember(IWorkspaceImplementationConfiguration workspace, string itemType, CancellationToken cancellationToken = default);
+    Task<Result<bool>> ManagesAsMember(IWorkspaceImplementationConfiguration workspace, string itemType, CancellationToken cancellationToken = default);
 
     /// <summary>Whether the caller has a member's say over the workspace's items of a type: its owner, or a membership whose role changes them or manages members.</summary>
     /// <param name="workspace">The workspace, as stored.</param>
@@ -86,7 +88,7 @@ public interface IWorkspaceAccessPolicy
     /// <returns>
     /// Whether they have (FDW-8121); a platform or tenant permission does not count. A failure when the caller's standing cannot be worked out.
     /// </returns>
-    Task<IGenericResult<bool>> StandsAsMember(IWorkspaceImplementationConfiguration workspace, string itemType, CancellationToken cancellationToken = default);
+    Task<Result<bool>> StandsAsMember(IWorkspaceImplementationConfiguration workspace, string itemType, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Answers <see cref="ManagesAsMember"/> and <see cref="MayManageItems"/> for several workspaces at once, reading the caller's roles once (FDW-8015).
@@ -98,7 +100,7 @@ public interface IWorkspaceAccessPolicy
     /// Each workspace's answers by its Id; a <c>WorkspaceAccessUndetermined</c> failure when the caller's roles cannot be read. A workspace whose items the
     /// caller may not change is answered false and is not logged as a refusal: nothing was asked to be done.
     /// </returns>
-    Task<IGenericResult<IReadOnlyDictionary<Guid, WorkspaceItemStanding>>> ManageStandings(
+    Task<Result<IReadOnlyDictionary<Guid, WorkspaceItemStanding>>> ManageStandings(
         IReadOnlyList<IWorkspaceImplementationConfiguration> workspaces, string itemType, CancellationToken cancellationToken = default);
 
     /// <summary>Whether the calling user sees which items of a type <paramref name="workspace"/> holds.</summary>
@@ -107,7 +109,7 @@ public interface IWorkspaceAccessPolicy
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success when they do; a failure carrying the reason when they may not.</returns>
     /// <remarks>The owner and a member whose role lists them; for a type that is not for members only, also whoever may view the workspace by a permission or because it is open.</remarks>
-    Task<IGenericResult> MayViewItems(IWorkspaceImplementationConfiguration workspace, string itemType, CancellationToken cancellationToken = default);
+    Task<Result> MayViewItems(IWorkspaceImplementationConfiguration workspace, string itemType, CancellationToken cancellationToken = default);
 
     /// <summary>Whether the calling user may read what the items of a type in <paramref name="workspace"/> hold: the rows of its data sets, the files of its documents.</summary>
     /// <param name="workspace">The workspace, with its members and roles loaded.</param>
@@ -120,40 +122,40 @@ public interface IWorkspaceAccessPolicy
     /// on membership (FDW-876): a principal holding no platform permission reaches exactly the
     /// workspaces it is a member of, Open or not.
     /// </remarks>
-    Task<IGenericResult> MayReadItems(IWorkspaceImplementationConfiguration workspace, string itemType, CancellationToken cancellationToken = default);
+    Task<Result> MayReadItems(IWorkspaceImplementationConfiguration workspace, string itemType, CancellationToken cancellationToken = default);
 
     /// <summary>Whether the calling user may put an item of a type in <paramref name="workspace"/>.</summary>
     /// <param name="workspace">The workspace, with its members and roles loaded.</param>
     /// <param name="itemType">The item type's name.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success when the caller may; a failure carrying the reason when they may not. Whether the workspace holds items of the type is asked separately.</returns>
-    Task<IGenericResult> MayAddItems(IWorkspaceImplementationConfiguration workspace, string itemType, CancellationToken cancellationToken = default);
+    Task<Result> MayAddItems(IWorkspaceImplementationConfiguration workspace, string itemType, CancellationToken cancellationToken = default);
 
     /// <summary>Whether the calling user may change an item of a type in <paramref name="workspace"/>, or take one out of it.</summary>
     /// <param name="workspace">The workspace, with its members and roles loaded.</param>
     /// <param name="itemType">The item type's name.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success when the caller may; a failure carrying the reason when they may not.</returns>
-    Task<IGenericResult> MayManageItems(IWorkspaceImplementationConfiguration workspace, string itemType, CancellationToken cancellationToken = default);
+    Task<Result> MayManageItems(IWorkspaceImplementationConfiguration workspace, string itemType, CancellationToken cancellationToken = default);
 
     /// <summary>Works out what the calling user may do with the items of <paramref name="workspace"/>, for an answer that lists items of several types.</summary>
     /// <param name="workspace">The workspace, with its members and roles loaded.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The access; the refusal of <see cref="MayView"/> when the caller may not view the workspace at all.</returns>
-    Task<IGenericResult<WorkspaceItemAccess>> ItemAccess(IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default);
+    Task<Result<WorkspaceItemAccess>> ItemAccess(IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default);
 
     /// <summary>Works out what the calling user may do with the items of one type in <paramref name="workspace"/>, for an answer that lists them.</summary>
     /// <param name="workspace">The workspace, with its members and roles loaded.</param>
     /// <param name="itemType">The item type's name.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The rights; the refusal of <see cref="MayViewItems"/> when the caller may not see the items.</returns>
-    Task<IGenericResult<WorkspaceItemRights>> ItemRights(IWorkspaceImplementationConfiguration workspace, string itemType, CancellationToken cancellationToken = default);
+    Task<Result<WorkspaceItemRights>> ItemRights(IWorkspaceImplementationConfiguration workspace, string itemType, CancellationToken cancellationToken = default);
 
     /// <summary>Whether the calling user decides which roles <paramref name="workspace"/> has, what each may do and what types of item it holds.</summary>
     /// <param name="workspace">The workspace, with its members and roles loaded.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success for the owner, a Steward and a holder of <c>workspaces:members</c>; a failure carrying the reason otherwise.</returns>
-    Task<IGenericResult> MayManageRoles(IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default);
+    Task<Result> MayManageRoles(IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default);
 
     /// <summary>Whether the calling user may decide who is in <paramref name="workspace"/>: list, approve and deny requests to join.</summary>
     /// <param name="workspace">The workspace, with its members loaded.</param>
@@ -164,7 +166,7 @@ public interface IWorkspaceAccessPolicy
     /// <c>workspaces:members</c> (FDW-1071). <c>workspaces:write</c> does not answer it: changing a
     /// workspace is not deciding who belongs to it.
     /// </remarks>
-    Task<IGenericResult> MayManageMembers(IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default);
+    Task<Result> MayManageMembers(IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default);
 
     /// <summary>Whether the calling user may grant, change or remove a membership holding <paramref name="role"/>.</summary>
     /// <param name="workspace">The workspace, with its members loaded.</param>
@@ -176,7 +178,7 @@ public interface IWorkspaceAccessPolicy
     /// own, so a Steward cannot make an Owner or remove one (FDW-1071). The owner and holders of
     /// <c>workspaces:members</c> handle every role. An unknown role (the NotFound option) has rank 0.
     /// </remarks>
-    Task<IGenericResult> MayManageRole(
+    Task<Result> MayManageRole(
         IWorkspaceImplementationConfiguration workspace, IWorkspaceRole role, CancellationToken cancellationToken = default);
 
     /// <summary>Whether the calling user may attach the data set <paramref name="dataSetId"/> to <paramref name="workspace"/>.</summary>
@@ -192,6 +194,6 @@ public interface IWorkspaceAccessPolicy
     /// the caller holds a grant for it -- <c>datasets:grant</c> for their tenant,
     /// <c>datasets/{id}:grant</c> for the one set, <c>datasets:*</c> or <c>*:*</c>.
     /// </remarks>
-    Task<IGenericResult> MayAttachDataSet(
+    Task<Result> MayAttachDataSet(
         IWorkspaceImplementationConfiguration workspace, Guid dataSetId, CancellationToken cancellationToken = default);
 }

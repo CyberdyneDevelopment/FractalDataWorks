@@ -20,12 +20,14 @@ internal static class OrganizationHomePageAccess
 
     internal const string Write = "home-page:write";
 
-    internal static async Task<IGenericResult<HomePageScope>> Check(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<HomePageScope>> Check(
         IOrganizationScope organizations, Guid organizationId, string right, CancellationToken cancellationToken)
     {
         var tenant = await organizations.TenantOf(right, organizationId, cancellationToken).ConfigureAwait(false);
-        return tenant.IsFailure
-            ? tenant.ToNewResult<HomePageScope>()
-            : GenericResult<HomePageScope>.Success(new HomePageScope(HomePageKinds.Organization, organizationId, tenant.Value));
+        return !tenant.HasSucceeded(out var tenantValue)
+            ? tenant.PassUp<HomePageScope>()
+            : Result<HomePageScope>.Succeeded(new HomePageScope(HomePageKinds.Organization, organizationId, tenantValue));
     }
 }

@@ -1,4 +1,4 @@
-using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Logging;
@@ -32,21 +32,18 @@ public class CalculationHub : RealTimeHubBase<ICalculationHubClient>
 
     /// <inheritdoc/>
     /// <remarks>Joins the connection to its per-user group; skips (logged) when unauthenticated.</remarks>
-    protected override Task OnJoin() => JoinAuthenticatedUserScope();
-
-    /// <inheritdoc/>
-    /// <remarks>
-    /// A <c>calc:{id}</c> group is refused for everyone: no owner of a calculation is stored, so there is nothing to compare the caller's tenant to
-    /// (FDW-2804). Nothing publishes into it on this hub today. When a calculation's owner can be read, the check is added here.
-    /// </remarks>
-    protected override bool CanJoin(string scopeKey)
-        => base.CanJoin(scopeKey) && !scopeKey.StartsWith("calc:", StringComparison.Ordinal);
+    protected override Task OnJoin(CancellationToken cancellationToken = default) => JoinAuthenticatedUserScope(cancellationToken);
 
     /// <summary>
     /// Subscribes the connection to updates for a specific calculation.
     /// </summary>
     /// <param name="calculationId">The calculation ID to subscribe to.</param>
     /// <returns>A task representing the subscription operation.</returns>
+    /// <remarks>
+    /// The <c>calc:{id}</c> group is refused for everyone: no owner of a calculation is stored, so there is nothing to compare the caller's tenant to
+    /// (FDW-2804), and the hub names no scope of its own. Nothing publishes into it on this hub today. When a calculation's owner can be read, the hub
+    /// names the scope in <see cref="RealTimeHubBase{TClient}.CanJoin"/>.
+    /// </remarks>
     public Task SubscribeToCalculation(string calculationId) => Subscribe($"calc:{calculationId}");
 
     /// <summary>
@@ -61,5 +58,5 @@ public class CalculationHub : RealTimeHubBase<ICalculationHubClient>
     /// </summary>
     /// <returns>A task representing the subscription operation.</returns>
     [Authorize(Policy = "system:admin")]
-    public Task SubscribeToAllCalculations() => JoinScope("all-calculations");
+    public Task SubscribeToAllCalculations() => JoinScope("all-calculations", Context.ConnectionAborted);
 }

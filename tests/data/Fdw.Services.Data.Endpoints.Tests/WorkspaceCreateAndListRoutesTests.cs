@@ -23,7 +23,7 @@ public sealed class WorkspaceCreateAndListRoutesTests
         Name = "Quakes", Template = template, Status = "Active", Visibility = "Private", JoinPolicy = "Closed",
     };
 
-    private Task<IGenericResult<WorkspaceDetailResponse>> Make(CreateWorkspaceRequest request)
+    private Task<Result<WorkspaceDetailResponse>> Make(CreateWorkspaceRequest request)
         => _world.RoutesAs(OwnedWorkspaceCaller.StoreReader).Creating().Make(request, TestContext.Current.CancellationToken);
 
     [Theory]
@@ -33,11 +33,11 @@ public sealed class WorkspaceCreateAndListRoutesTests
     {
         var made = await Make(Quakes(template));
 
-        made.IsSuccess.ShouldBeTrue(made.CurrentMessage);
+        var detail = made.ShouldHaveSucceeded();
         _world.Created.ShouldNotBeNull().ItemTypes.ShouldHaveSingleItem().Name.ShouldBe(holds);
         _world.Created.Roles.Select(role => role.Name).ShouldBe(["Contributor", "Consumer", "Observer"]);
         _world.Created.OrganizationId.ToString().ShouldEndWith("c1", customMessage: "the organization the tenant has; making a workspace makes none");
-        made.Value!.Roles.Select(role => role.Name).ShouldBe(["Owner", "Steward", "Contributor", "Consumer", "Observer"]);
+        detail.Roles.Select(role => role.Name).ShouldBe(["Owner", "Steward", "Contributor", "Consumer", "Observer"]);
     }
 
     [Fact]
@@ -90,7 +90,7 @@ public sealed class WorkspaceCreateAndListRoutesTests
             .Names(TestContext.Current.CancellationToken);
 
         listed.IsSuccess.ShouldBe(count >= 0, listed.CurrentMessage);
-        if (count >= 0) listed.Value!.Count.ShouldBe(count);
+        if (count >= 0) listed.ShouldHaveSucceeded().Count.ShouldBe(count);
         else listed.Code!.Name.ShouldBe("WorkspaceItemTypeUnknown");
     }
 }

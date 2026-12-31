@@ -27,10 +27,7 @@ public sealed class DataQueryAnswerNameTests
     private sealed class Paging : IEffectiveSettingsProvider
     {
 
-        public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
-            => Task.FromResult(Read<T>(settingName, tenantId, roleName));
-
-        public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
+        public Task<Result<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null, CancellationToken cancellationToken = default)
         {
             object? found = settingName switch
             {
@@ -39,9 +36,9 @@ public sealed class DataQueryAnswerNameTests
                 SettingDefinitions.MaxCalculatedFilterRows => 1000,
                 _ => null,
             };
-            return found is T typed
-                ? GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Of(typed))
-                : GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Nothing);
+            return Task.FromResult(found is T typed
+                ? Result<StatedSetting<T>>.Succeeded(StatedSetting<T>.Of(typed))
+                : Result<StatedSetting<T>>.Succeeded(StatedSetting<T>.Nothing));
         }
     }
 
@@ -76,7 +73,7 @@ public sealed class DataQueryAnswerNameTests
         var resolver = new Mock<IDataSetResolver>();
         resolver
             .Setup(r => r.Resolve(asked, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ResolvedDataSet?>.Success(resolved));
+            .ReturnsAsync(Result<ResolvedDataSet?>.Succeeded(resolved));
         var gateway = DataSetQueryTests.Gateway([DataSetQueryTests.Row(("Name", "Ada"))]);
         var endpoint = Factory.Create<Query>(WithPaging, resolver.Object, DataSetQueryTests.Provider(gateway));
 
@@ -131,12 +128,12 @@ public sealed class DataQueryAnswerNameTests
     [Trait("Category", "DataSets.FDW5446")]
     public async Task AStreamedAnswerIsWrittenUnderTheNameItWasToldAndOtherwiseTheDataSetsOwn()
     {
-        var query = new DataSetQuery(DataSetQueryTests.Provider(DataSetQueryTests.Gateway([DataSetQueryTests.Row(("Name", "Ada"))])), NullLogger.Instance);
+        var query = new DataSetQuery(DataSetQueryTests.Provider(DataSetQueryTests.Gateway([DataSetQueryTests.Row(("Name", "Ada"))])), NullLogger<DataSetQuery>.Instance);
 
         var opened = await DataQueryStream.Open(
             query, DataSetQueryTests.People(), new DataQueryRequest { DataSetName = "People" }, 2, 100, DataSetQuery.Unscoped,
-            NullLogger.Instance, TestContext.Current.CancellationToken);
-        var stream = opened.Value.ShouldNotBeNull();
+            NullLogger<DataQueryAnswerNameTests>.Instance, TestContext.Current.CancellationToken);
+        var stream = opened.ShouldHaveSucceeded().ShouldNotBeNull();
 
         stream.DataSetName.ShouldBe("People");
         stream.AnswerAs("west-people");

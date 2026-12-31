@@ -8,7 +8,7 @@ using Reqnroll;
 
 namespace Fdw.Services.Data.Scenarios.Tests.Steps;
 
-/// <summary>The steps of DataSetOwnerChange.feature (FDW-11065).</summary>
+/// <summary>The steps of DataSetOwnerChange.feature (FDW-11065, FDW-11068).</summary>
 [Binding]
 internal sealed class DataSetOwnerChangeSteps
 {
@@ -39,6 +39,7 @@ internal sealed class DataSetOwnerChangeSteps
                 version = "1.0",
                 owner = new { kind = "Workspace", id = ownerId },
                 fields = new[] { DataSetKindBodies.OrdersFieldBody() },
+                keyFields = new[] { DataSetKindBodies.OrdersKeyBody() },
                 sources = new[] { DataSetKindBodies.Orders() },
             }),
             CancellationToken.None).ConfigureAwait(false);
@@ -59,6 +60,52 @@ internal sealed class DataSetOwnerChangeSteps
         }
     }
 
+    [Given("a data set over the orders container, owned by the joined workspace")]
+    public async Task DataSetOfTheJoinedWorkspace()
+    {
+        var name = $"ScenarioOwner{Guid.NewGuid():N}"[..28];
+        var made = await _state.SendAsAsync(
+            Permission.Configure, HttpMethod.Post, $"{Routes}/datasets",
+            JsonSerializer.Serialize(new
+            {
+                name,
+                version = "1.0",
+                owner = new { kind = "Workspace", id = _joinedId },
+                fields = new[] { DataSetKindBodies.OrdersFieldBody() },
+                keyFields = new[] { DataSetKindBodies.OrdersKeyBody() },
+                sources = new[] { DataSetKindBodies.Orders() },
+            }),
+            CancellationToken.None).ConfigureAwait(false);
+        made.Status.ShouldBe(201, made.Body);
+        _dataSet = name;
+    }
+
+    [Given("the person with no platform permission reads the data set through the joined workspace")]
+    public async Task ReadsRows()
+    {
+        var answer = await ReadThroughTheJoinedWorkspace().ConfigureAwait(false);
+        answer.Status.ShouldBe(200, answer.Body);
+    }
+
+    [When("the person who made the joined workspace gives the data set to the scenario organization")]
+    public async Task GiveToTheOrganization()
+    {
+        var organization = await DomainListCalls.OrganizationId(_state, CancellationToken.None).ConfigureAwait(false);
+        var given = await _state.SendAsAsync(
+            Permission.Configure, HttpMethod.Patch, $"{Routes}/datasets/{DataSet}",
+            JsonSerializer.Serialize(new { owner = new { kind = "Organization", id = organization } }), CancellationToken.None).ConfigureAwait(false);
+        given.Status.ShouldBeOneOf([200, 204], given.Body);
+    }
+
+    [When("the person who made the joined workspace gives the data set to an organization that is not there")]
+    public async Task GiveToNoOrganization() =>
+        _state.Last = await _state.SendAsAsync(
+            Permission.Configure, HttpMethod.Patch, $"{Routes}/datasets/{DataSet}",
+            JsonSerializer.Serialize(new { owner = new { kind = "Organization", id = Guid.NewGuid() } }), CancellationToken.None).ConfigureAwait(false);
+
+    [Then("the person with no platform permission still reads the data set through the joined workspace")]
+    public Task StillReadsRows() => ReadsRows();
+
     [When("the writer makes the joined workspace the owner of the data set")]
     public async Task GiveAway() =>
         _state.Last = await _state.SendAsAsync(
@@ -68,11 +115,12 @@ internal sealed class DataSetOwnerChangeSteps
     [Then("the person with no platform permission reads no rows of the data set through the joined workspace")]
     public async Task ReadsNothing()
     {
-        var answer = await _state.SendAsAsync(
-            Permission.None, HttpMethod.Post, $"{Routes}/{Joined}/{DataSet}", JsonSerializer.Serialize(new { skip = 0, take = 50 }), CancellationToken.None)
-            .ConfigureAwait(false);
+        var answer = await ReadThroughTheJoinedWorkspace().ConfigureAwait(false);
         answer.Status.ShouldBe(404, answer.Body);
     }
+
+    private Task<Answer> ReadThroughTheJoinedWorkspace() => _state.SendAsAsync(
+        Permission.None, HttpMethod.Post, $"{Routes}/{Joined}/{DataSet}", JsonSerializer.Serialize(new { skip = 0, take = 50 }), CancellationToken.None);
 
     // The data set goes first: the workspaces go once nothing of the scenario is in them.
     [AfterScenario("FDW-11065")]

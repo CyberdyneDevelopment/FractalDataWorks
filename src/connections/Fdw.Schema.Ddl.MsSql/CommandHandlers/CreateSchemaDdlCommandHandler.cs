@@ -19,8 +19,9 @@ public sealed class CreateSchemaDdlCommandHandler : MsSqlDdlCommandHandlerBase<C
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<string> Write(CreateSchemaCommand command, ILogger logger) =>
-        GenericResult<string>.Success(MsSqlDdlGenerator.GenerateCreateSchema(command));
+    [ReturnsResultCodes]
+    protected override Result<string> Write(CreateSchemaCommand command, ILogger logger) =>
+        Result<string>.Succeeded(MsSqlDdlGenerator.GenerateCreateSchema(command));
 
     /// <inheritdoc/>
     protected override IEnumerable<string?> NamesOf(CreateSchemaCommand command) =>

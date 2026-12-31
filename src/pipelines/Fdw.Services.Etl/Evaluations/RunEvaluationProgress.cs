@@ -1,3 +1,4 @@
+using Fdw.Abstractions;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -32,7 +33,7 @@ public sealed class RunEvaluationProgress : IFlowRunOutcomeProgress, IDisposable
     private readonly Guid? _runId;
     private readonly IReadOnlyDictionary<string, Guid> _componentIds;
     private readonly IFlowRunProgress? _inner;
-    private readonly ILogger _logger;
+    private readonly ILogger<Graphs.GraphPipeline> _logger;
     private readonly Channel<(long Number, ComponentRun Subject)> _reports =
         Channel.CreateUnbounded<(long, ComponentRun)>(new UnboundedChannelOptions { SingleReader = true });
 
@@ -61,7 +62,7 @@ public sealed class RunEvaluationProgress : IFlowRunOutcomeProgress, IDisposable
     /// <param name="logger">The logger.</param>
     /// <param name="findings">Collects what the judging came to, for an <c>Evaluate</c>; none for a run that only executes.</param>
     public RunEvaluationProgress(
-        string pipelineName, Guid tenantId, Guid? runId, IReadOnlyDictionary<string, Guid> componentIds, IEvaluations<ComponentRun> evaluations, IFlowRunProgress? inner, TimeSpan drainLimit, TimeProvider clock, ILogger? logger = null,
+        string pipelineName, Guid tenantId, Guid? runId, IReadOnlyDictionary<string, Guid> componentIds, IEvaluations<ComponentRun> evaluations, IFlowRunProgress? inner, TimeSpan drainLimit, TimeProvider clock, ILogger<Graphs.GraphPipeline>? logger = null,
         RunEvaluationFindings? findings = null)
     {
         _findings = findings;
@@ -74,22 +75,23 @@ public sealed class RunEvaluationProgress : IFlowRunOutcomeProgress, IDisposable
         _runId = runId;
         _inner = inner;
         _clock = clock;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<Graphs.GraphPipeline>.Instance;
         _ = Consume(evaluations, _limit.Token);
     }
 
     /// <inheritdoc/>
-    public void ComponentFinished(IFlowComponent component, IReadOnlyList<FlowLinkCount> links) => Finished(component, links, null, null);
+    public void ComponentFinished(IFlowComponent component, IReadOnlyList<FlowLinkCount> links) => Finished(component, links, null, Result.Succeeded());
 
     /// <inheritdoc/>
-    public void ComponentFinished(IFlowComponent component, IReadOnlyList<FlowLinkCount> links, TimeSpan runTime) => Finished(component, links, runTime, null);
+    public void ComponentFinished(IFlowComponent component, IReadOnlyList<FlowLinkCount> links, TimeSpan runTime) => Finished(component, links, runTime, Result.Succeeded());
 
     /// <inheritdoc/>
-    public void ComponentFinished(IFlowComponent component, IReadOnlyList<FlowLinkCount> links, TimeSpan runTime, IGenericResult? failure) =>
+    public void ComponentFinished(IFlowComponent component, IReadOnlyList<FlowLinkCount> links, TimeSpan runTime, Result failure) =>
         Finished(component, links, runTime, failure);
 
     /// <summary>Waits for every queued report to be made, for at most the drain limit; the executor calls it when the run has ended.</summary>
     /// <returns>A task that completes when the queue is empty, or when the limit has passed and the figures not yet judged are dropped.</returns>
+    [RunsToCompletion("Judges what the run reported before it ends; the drain limit bounds the wait")]
     public async Task Drain()
     {
         _reports.Writer.TryComplete();
@@ -127,7 +129,7 @@ public sealed class RunEvaluationProgress : IFlowRunOutcomeProgress, IDisposable
             return;
         }
 
-        var said = RunEvaluationLog.FiguresDropped(_logger, _pipelineName, dropped.Count, _drainLimit.TotalSeconds);
+        var said = RunEvaluationLog<Graphs.GraphPipeline>.FiguresDropped(_logger, _pipelineName, dropped.Count, _drainLimit.TotalSeconds);
         foreach (var name in dropped)
         {
             _findings?.NotJudged(name, said.Message);
@@ -142,7 +144,7 @@ public sealed class RunEvaluationProgress : IFlowRunOutcomeProgress, IDisposable
     /// <param name="subject">Which component of which run it is: its Id, its "pipeline/component" name, the run's tenant and the run, and when it was measured.</param>
     /// <returns>The component's run; its run time is absent when it is not known, and its result code when it did not fail or its failure carries no code.</returns>
     public static ComponentRun RunOf(
-        IFlowComponent component, IReadOnlyList<FlowLinkCount> links, TimeSpan? runTime, IGenericResult? failure, ComponentRunSubject subject)
+        IFlowComponent component, IReadOnlyList<FlowLinkCount> links, TimeSpan? runTime, Result? failure, ComponentRunSubject subject)
     {
         var errors = component is IFlowErrorOutputs outputs ? outputs.ErrorOutputs : [];
         var from = links.Where(link => Same(link.Link.FromComponent, component.Name)).ToList();
@@ -158,9 +160,9 @@ public sealed class RunEvaluationProgress : IFlowRunOutcomeProgress, IDisposable
 
     // The code of what the component called: the first coded failure message of its result, which is the one an HTTP answer reports. None for a result that did
     // not fail or carries no coded failure.
-    internal static string? ResultCodeOf(IGenericResult? failure) => failure?.FirstFailureMessage()?.Code;
+    internal static string? ResultCodeOf(Result? failure) => failure?.FirstFailureMessage()?.Code;
 
-    private void Finished(IFlowComponent component, IReadOnlyList<FlowLinkCount> links, TimeSpan? runTime, IGenericResult? failure)
+    private void Finished(IFlowComponent component, IReadOnlyList<FlowLinkCount> links, TimeSpan? runTime, Result failure)
     {
         if (_inner is IFlowRunOutcomeProgress told && runTime is { } ran)
         {
@@ -179,7 +181,7 @@ public sealed class RunEvaluationProgress : IFlowRunOutcomeProgress, IDisposable
         // no evaluation. It is logged as an error and not guessed from the name (FDW-3865).
         if (!_componentIds.TryGetValue(component.Name, out var componentId) || componentId == Guid.Empty)
         {
-            var unattached = RunEvaluationLog.ComponentHasNoId(_logger, _pipelineName, component.Name);
+            var unattached = RunEvaluationLog<Graphs.GraphPipeline>.ComponentHasNoId(_logger, _pipelineName, component.Name);
             _findings?.NotJudged(string.Concat(_pipelineName, "/", component.Name), unattached.Message);
             return;
         }
@@ -228,17 +230,26 @@ public sealed class RunEvaluationProgress : IFlowRunOutcomeProgress, IDisposable
         try
         {
             var read = await evaluations.AttachedAmong(first.Kind, all, limit).ConfigureAwait(false);
-            return read is { IsSuccess: true, Value: { } attached } ? attached : all;
+            if (read.HasSucceeded(out var attached) && attached is not null)
+            {
+                return attached;
+            }
+
+            // Every component is asked about by itself, and each says why it was not judged.
+            read.LogAndEnd(reason => RunEvaluationLog<Graphs.GraphPipeline>.ReportFailed(_logger, _pipelineName, reason.Message));
+            return all;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !limit.IsCancellationRequested)
         {
-            RunEvaluationLog.ReportFailed(_logger, _pipelineName, ex.Message);
+            RunEvaluationLog<Graphs.GraphPipeline>.ReportFailed(_logger, _pipelineName, ex.Message);
             return all;
         }
     }
 
     // Judges one figure. A cancel by the limit is not caught here: it ends the consumer, and the figure stays waiting for Drain to say it was dropped.
-    private async Task<IGenericResult<EvaluationReport>> Judge(IEvaluations<ComponentRun> evaluations, ComponentRun subject, bool isAttached, CancellationToken limit)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<EvaluationReport>> Judge(IEvaluations<ComponentRun> evaluations, ComponentRun subject, bool isAttached, CancellationToken limit)
     {
         try
         {
@@ -247,14 +258,14 @@ public sealed class RunEvaluationProgress : IFlowRunOutcomeProgress, IDisposable
                 : await evaluations.Judge(subject, [], limit).ConfigureAwait(false);
             if (reported.IsFailure)
             {
-                RunEvaluationLog.ReportFailed(_logger, subject.Name, reported.FailureReason().Message);
+                RunEvaluationLog<Graphs.GraphPipeline>.ReportFailed(_logger, subject.Name, reported.FailureReason().Message);
             }
 
             return reported;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !limit.IsCancellationRequested)
         {
-            return GenericResult<EvaluationReport>.Failure(RunEvaluationLog.ReportFailed(_logger, subject.Name, ex.Message));
+            return Failure.From(RunEvaluationLog<Graphs.GraphPipeline>.ReportFailed(_logger, subject.Name, ex.Message));
         }
     }
 

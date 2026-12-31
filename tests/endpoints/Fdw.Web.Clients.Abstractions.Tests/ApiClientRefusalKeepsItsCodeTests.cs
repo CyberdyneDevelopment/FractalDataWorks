@@ -12,7 +12,7 @@ namespace Fdw.Web.Clients.Abstractions.Tests;
 /// </summary>
 public sealed class ApiClientRefusalKeepsItsCodeTests
 {
-    private static readonly IGenericResult Refusal = GenericResult.Failure(
+    private static readonly Result Refusal = Failure.From(
         ServicesResultCodes.ByName("OutboundAddressNotAllowed"), ResultDetails.Create("address", "http://peer.example:80/"));
 
     private static TestApiClient Client(Exception failure) =>

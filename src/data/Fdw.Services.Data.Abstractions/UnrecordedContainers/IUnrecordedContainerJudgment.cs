@@ -13,6 +13,8 @@ namespace Fdw.Services.Data.Abstractions;
 /// place: a current container of that name, compared without regard to case, under a path with the same path value, in this store or in another store on
 /// the same connection. That read is made with system elevation to answer yes or no, and nothing of it reaches the caller. It never opens the connection.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IUnrecordedContainerJudgment
 {
     /// <summary>Judges a container the caller's recorded read did not find.</summary>
@@ -21,6 +23,6 @@ public interface IUnrecordedContainerJudgment
     /// <param name="containerName">The container.</param>
     /// <param name="cancellationToken">Cancels the reads; a cancel is passed up as a cancel.</param>
     /// <returns>The standing; a failure when a read broke or the setting could not be read, which is never answered as a refusal or as "not recorded".</returns>
-    Task<IGenericResult<UnrecordedContainerStanding>> Judge(
+    Task<Result<UnrecordedContainerStanding>> Judge(
         string dataStoreName, string pathName, string containerName, CancellationToken cancellationToken = default);
 }

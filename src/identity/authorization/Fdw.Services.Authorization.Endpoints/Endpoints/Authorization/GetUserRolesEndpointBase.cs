@@ -28,10 +28,10 @@ public abstract class GetUserRolesEndpointBase : Endpoint<GetUserRolesRequest, U
     /// <summary>
     /// Gets the logger instance.
     /// </summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<GetUserRolesEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="GetUserRolesEndpointBase"/> class.</summary>
-    protected GetUserRolesEndpointBase(ILogger logger, IRoleConfigurationProvider roleProvider,
+    protected GetUserRolesEndpointBase(ILogger<GetUserRolesEndpointBase> logger, IRoleConfigurationProvider roleProvider,
         IUserRoleConfigurationProvider userRoleProvider,
         IUserConfigurationProvider userProvider)
     {
@@ -75,36 +75,36 @@ public abstract class GetUserRolesEndpointBase : Endpoint<GetUserRolesRequest, U
             var userResult = Guid.TryParse(req.IdOrName, out var parsedUserId)
                 ? await _userProvider.Get(parsedUserId, ct).ConfigureAwait(false)
                 : await _userProvider.Get(req.IdOrName, ct).ConfigureAwait(false);
-            if (userResult.IsFailure)
+            if (!userResult.HasSucceeded(out var user))
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(userResult, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            if (userResult.Value is null)
+            if (user is null)
             {
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthorizationEndpointLog.GetUserRolesUserNotFound(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthorizationEndpointLog<GetUserRolesEndpointBase>.GetUserRolesUserNotFound(EndpointLogger)), HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            var userId = userResult.Value.Id;
+            var userId = user.Id;
             var allRolesResult = await _roleProvider.Get(ct).ConfigureAwait(false);
-            if (allRolesResult.IsFailure)
+            if (!allRolesResult.HasSucceeded(out var allRolesResultValue))
             {
-                AuthorizationEndpointLog.AuthorizationReadFailed(EndpointLogger, req.IdOrName,
+                AuthorizationEndpointLog<GetUserRolesEndpointBase>.AuthorizationReadFailed(EndpointLogger, req.IdOrName,
                     allRolesResult.CurrentMessage);
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(allRolesResult, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            if (allRolesResult.Value is null)
+            if (allRolesResultValue is null)
             {
-                AuthorizationEndpointLog.AuthorizationReadFailed(EndpointLogger, req.IdOrName,
+                AuthorizationEndpointLog<GetUserRolesEndpointBase>.AuthorizationReadFailed(EndpointLogger, req.IdOrName,
                     allRolesResult.CurrentMessage);
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthorizationEndpointLog.GetUserRolesAllRolesReturnedNothing(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthorizationEndpointLog<GetUserRolesEndpointBase>.GetUserRolesAllRolesReturnedNothing(EndpointLogger)), HttpContext)).ConfigureAwait(false);
                 return;
             }
-            var allRoles = allRolesResult.Value;
+            var allRoles = allRolesResultValue;
 
             var userRolesResult = await _userRoleProvider
                 .Find<UserRoleImplementationConfiguration>(
@@ -113,19 +113,19 @@ public abstract class GetUserRolesEndpointBase : Endpoint<GetUserRolesRequest, U
                     // sides are parsed and compared as the Guids they are (FDW-532).
                     ur => Guid.TryParse(ur.UserId, out var assigned) && assigned == userId, ct)
                 .ConfigureAwait(false);
-            if (userRolesResult.IsFailure)
+            if (!userRolesResult.HasSucceeded(out var userRoles))
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(userRolesResult, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            if (userRolesResult.Value is null)
+            if (userRoles is null)
             {
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthorizationEndpointLog.GetUserRolesUserRolesReturnedNothing(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthorizationEndpointLog<GetUserRolesEndpointBase>.GetUserRolesUserRolesReturnedNothing(EndpointLogger)), HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            var roles = userRolesResult.Value
+            var roles = userRoles
                 .Select(ur => allRoles.FirstOrDefault(r => r.Id == ur.RoleId)?.Name)
                 .Where(name => name is not null)
                 .ToList()!;
@@ -138,8 +138,8 @@ public abstract class GetUserRolesEndpointBase : Endpoint<GetUserRolesRequest, U
         }
         catch (Exception ex)
         {
-            AuthorizationEndpointLog.OperationFailed(EndpointLogger, ex, "get user roles", req.IdOrName);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthorizationEndpointLog.GetUserRolesFaulted(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            AuthorizationEndpointLog<GetUserRolesEndpointBase>.OperationFailed(EndpointLogger, ex, "get user roles", req.IdOrName);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthorizationEndpointLog<GetUserRolesEndpointBase>.GetUserRolesFaulted(EndpointLogger)), HttpContext)).ConfigureAwait(false);
         }
     }
 }

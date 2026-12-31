@@ -64,21 +64,21 @@ public sealed class DefaultMessagingServiceType : MessagingServiceTypeBase
     {
         // Which tenants' UI comments a caller reaches is said by the operations service type (FDW-8429): a host without it is refused at start
         // with a coded message, never at the first comment.
-        Requires<IExecutionTenantScopes>(MessagingReachRegistrationLog.ExecutionTenantScopesNotRegistered);
+        Requires<IExecutionTenantScopes>(MessagingReachRegistrationLog<Services.Abstractions.ServiceRequirement>.ExecutionTenantScopesNotRegistered);
 
         Registration((builder, loggerFactory) =>
         {
             var logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<DefaultMessagingServiceType>();
             var limits = UiFeedbackLimitsOf(builder, logger);
-            if (!limits.IsSuccess || limits.Value is null)
-                return limits.ToNewResult<IHostApplicationBuilder>();
+            if (!limits.HasSucceeded(out var limitsValue) || limitsValue is null)
+                return limits.PassUp<IHostApplicationBuilder>();
 
             var alertMax = DeclaredSetting.ConfiguredCount(builder, AlertsSection, this, nameof(AlertLimits.MaxAlerts), logger);
-            if (!alertMax.IsSuccess)
-                return alertMax.ToNewResult<IHostApplicationBuilder>();
+            if (!alertMax.HasSucceeded(out var alertMaxValue))
+                return alertMax.PassUp<IHostApplicationBuilder>();
 
-            builder.Services.TryAddSingleton(limits.Value);
-            builder.Services.TryAddSingleton(new AlertLimits(alertMax.Value));
+            builder.Services.TryAddSingleton(limitsValue);
+            builder.Services.TryAddSingleton(new AlertLimits(alertMaxValue));
             builder.Services.AddScoped<MessageService>();
             builder.Services.AddScoped<IMessageService>(services => services.GetRequiredService<MessageService>());
             builder.Services.AddScoped<IAlertSource>(services => services.GetRequiredService<MessageService>());
@@ -90,13 +90,16 @@ public sealed class DefaultMessagingServiceType : MessagingServiceTypeBase
             builder.Services.AddScoped<IAlertSource, ScheduleFailureAlertSource>();
             builder.Services.AddScoped<IAlertActionService, AlertActionService>();
             builder.Services.AddScoped<IAlertKindSettingsService, AlertKindSettingsService>();
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
     }
 
     // The limits that apply: each the value the host's configuration states, else the host's override, else this option's declared default.
-    private IGenericResult<UiFeedbackLimits> UiFeedbackLimitsOf(IHostApplicationBuilder builder, ILogger logger)
+    [ReturnsResultCodes(91010)]
+    [ReturnsResultCodeRange(61033, 61034)]
+    [ReturnsResultCodeRange(61036, 61037)]
+    private Result<UiFeedbackLimits> UiFeedbackLimitsOf(IHostApplicationBuilder builder, ILogger<DefaultMessagingServiceType> logger)
     {
         var body = DeclaredSetting.ConfiguredCount(builder, UiFeedbackSection, this, nameof(UiFeedbackLimits.MaxBodyLength), logger);
         var picture = DeclaredSetting.ConfiguredCount(builder, UiFeedbackSection, this, nameof(UiFeedbackLimits.MaxPictureBytes), logger);
@@ -104,22 +107,22 @@ public sealed class DefaultMessagingServiceType : MessagingServiceTypeBase
         var anchorLength = DeclaredSetting.ConfiguredCount(builder, UiFeedbackSection, this, nameof(UiFeedbackLimits.MaxAnchorLength), logger);
         var page = DeclaredSetting.ConfiguredCount(builder, UiFeedbackSection, this, nameof(UiFeedbackLimits.MaxPageSize), logger);
 
-        // Why one check per result: each failure is passed up as it is, and FDW016 reads the check on the result it guards.
-        if (!body.IsSuccess)
-            return body.ToNewResult<UiFeedbackLimits>();
+        // Why one check per result: each failure is passed up as it is.
+        if (!body.HasSucceeded(out var bodyValue))
+            return body.PassUp<UiFeedbackLimits>();
 
-        if (!picture.IsSuccess)
-            return picture.ToNewResult<UiFeedbackLimits>();
+        if (!picture.HasSucceeded(out var pictureValue))
+            return picture.PassUp<UiFeedbackLimits>();
 
-        if (!anchors.IsSuccess)
-            return anchors.ToNewResult<UiFeedbackLimits>();
+        if (!anchors.HasSucceeded(out var anchorsValue))
+            return anchors.PassUp<UiFeedbackLimits>();
 
-        if (!anchorLength.IsSuccess)
-            return anchorLength.ToNewResult<UiFeedbackLimits>();
+        if (!anchorLength.HasSucceeded(out var anchorLengthValue))
+            return anchorLength.PassUp<UiFeedbackLimits>();
 
-        if (!page.IsSuccess)
-            return page.ToNewResult<UiFeedbackLimits>();
+        if (!page.HasSucceeded(out var pageValue))
+            return page.PassUp<UiFeedbackLimits>();
 
-        return GenericResult<UiFeedbackLimits>.Success(new UiFeedbackLimits(body.Value, picture.Value, anchors.Value, anchorLength.Value, page.Value));
+        return Result<UiFeedbackLimits>.Succeeded(new UiFeedbackLimits(bodyValue, pictureValue, anchorsValue, anchorLengthValue, pageValue));
     }
 }

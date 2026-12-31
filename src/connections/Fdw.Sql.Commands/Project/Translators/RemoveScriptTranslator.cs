@@ -17,25 +17,25 @@ public sealed class RemoveScriptTranslator : SqlCommandTranslatorBase<RemoveScri
 {
     public RemoveScriptTranslator() : base("RemoveScript", "Replaces a script with an empty body (in-memory).") { }
 
-    public override Task<IGenericResult<MutationResult>> Translate(
+    [ReturnsResultCodes(21001, 30000)]
+    public override Task<Result<MutationResult>> Translate(
         RemoveScriptCommand command,
         ISqlWorkspace workspace,
         CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<RemoveScriptTranslator>.Instance;
-        RemoveScriptTranslatorLog.Translating(logger, command.FilePath ?? string.Empty);
+        RemoveScriptTranslatorLog<RemoveScriptTranslator>.Translating(logger, command.FilePath ?? string.Empty);
 
         if (string.IsNullOrWhiteSpace(command.FilePath))
-            return Task.FromResult<IGenericResult<MutationResult>>(
-                GenericResult<MutationResult>.Failure(RemoveScriptTranslatorLog.FilePathRequired(logger)));
+            return Task.FromResult<Result<MutationResult>>(
+                Failure.From(RemoveScriptTranslatorLog<RemoveScriptTranslator>.FilePathRequired(logger)));
         if (workspace.GetScriptText(command.FilePath) is null)
-            return Task.FromResult<IGenericResult<MutationResult>>(
-                GenericResult<MutationResult>.Failure(RemoveScriptTranslatorLog.ScriptNotFound(logger, command.FilePath)));
+            return Task.FromResult<Result<MutationResult>>(
+                Failure.From(RemoveScriptTranslatorLog<RemoveScriptTranslator>.ScriptNotFound(logger, command.FilePath)));
 
         workspace.UpdateScript(command.FilePath, string.Empty);
-        RemoveScriptTranslatorLog.ScriptRemoved(logger, command.FilePath);
-        return Task.FromResult<IGenericResult<MutationResult>>(
-            GenericResult<MutationResult>.Success(
-                new MutationResult($"Removed script '{command.FilePath}'", new List<string> { command.FilePath })));
+        RemoveScriptTranslatorLog<RemoveScriptTranslator>.ScriptRemoved(logger, command.FilePath);
+        return Task.FromResult<Result<MutationResult>>(
+            Result<MutationResult>.Succeeded(new MutationResult($"Removed script '{command.FilePath}'", new List<string> { command.FilePath })));
     }
 }

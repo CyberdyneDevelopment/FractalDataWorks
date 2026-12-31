@@ -45,11 +45,11 @@ internal sealed class WorkspacePromotionScenario
     private readonly Dictionary<string, IWorkspaceImplementationConfiguration> _workspaces = new(StringComparer.Ordinal);
     private readonly Dictionary<Guid, PromotionItemSpec> _specs = [];
     private readonly Dictionary<string, Guid> _ids = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, IGenericResult> _writeRefusals = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, IGenericResult> _readFailures = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Result> _writeRefusals = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Result> _readFailures = new(StringComparer.Ordinal);
     private readonly List<(Guid Workspace, string ResourceType, Guid ResourceId)> _held = [];
     private readonly List<(string ResourceType, Guid ResourceId)> _lost = [];
-    private IGenericResult? _gateRefusal;
+    private Result? _gateRefusal;
     private Guid _gateRefusedItem;
     private WorkspacePromotion? _service;
 
@@ -63,7 +63,7 @@ internal sealed class WorkspacePromotionScenario
     public PromotionUnitStore? Unit { get; private set; }
 
     /// <summary>Gets the answer of the last promotion.</summary>
-    public IGenericResult<IReadOnlyList<WorkspacePromotionRecord>>? Answer { get; private set; }
+    public Result<IReadOnlyList<WorkspacePromotionRecord>>? Answer { get; private set; }
 
     /// <summary>Gets the name of the workspace the last promotion moved items out of.</summary>
     public string LastSource { get; private set; } = string.Empty;
@@ -169,17 +169,17 @@ internal sealed class WorkspacePromotionScenario
     /// <summary>States that the caller may not write a workspace, with the refusal the access policy gives.</summary>
     /// <param name="workspace">The workspace's name.</param>
     /// <param name="refusal">The policy's refusal.</param>
-    public void RefuseWrite(string workspace, IGenericResult refusal) => _writeRefusals[workspace] = refusal;
+    public void RefuseWrite(string workspace, Result refusal) => _writeRefusals[workspace] = refusal;
 
     /// <summary>States that the read of a workspace fails.</summary>
     /// <param name="workspace">The workspace's name.</param>
     /// <param name="failure">The failure the read answers.</param>
-    public void FailRead(string workspace, IGenericResult failure) => _readFailures[workspace] = failure;
+    public void FailRead(string workspace, Result failure) => _readFailures[workspace] = failure;
 
     /// <summary>States that the owner gate refuses the release of an item.</summary>
     /// <param name="item">The item.</param>
     /// <param name="refusal">The gate's refusal.</param>
-    public void RefuseRelease(PromotionItemSpec item, IGenericResult refusal)
+    public void RefuseRelease(PromotionItemSpec item, Result refusal)
     {
         _gateRefusedItem = item.Id;
         _gateRefusal = refusal;
@@ -206,7 +206,7 @@ internal sealed class WorkspacePromotionScenario
     public async Task<PromotionListing> List(string workspace, CancellationToken cancellationToken)
     {
         var listed = await (_service ?? throw new InvalidOperationException("A listing follows a promotion.")).List(workspace, cancellationToken).ConfigureAwait(false);
-        return listed.IsSuccess && listed.Value is { } listing ? listing : throw new InvalidOperationException($"The listing of '{workspace}' failed: {listed.CurrentMessage}");
+        return listed.HasSucceeded(out var listing) && listing is { } found ? found : throw new InvalidOperationException($"The listing of '{workspace}' failed: {listed.CurrentMessage}");
     }
 
     // The service over everything the scenario stated, built once, when the caller first acts: the store needs the workspace the unit updates.
@@ -236,19 +236,21 @@ internal sealed class WorkspacePromotionScenario
             .Returns((string name, CancellationToken _) => Task.FromResult(Read(name)));
         provider.Setup(p => p.UpdateAlongside(
                 It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
-                It.IsAny<Func<ConfigurationWriteScope, CancellationToken, Task<IGenericResult>>>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Func<ConfigurationWriteScope, CancellationToken, Task<Result>>>(), It.IsAny<CancellationToken>()))
             .Returns((IWorkspaceImplementationConfiguration record, string domain, string implementation, string name,
-                Func<ConfigurationWriteScope, CancellationToken, Task<IGenericResult>> alongside, CancellationToken token) =>
+                Func<ConfigurationWriteScope, CancellationToken, Task<Result>> alongside, CancellationToken token) =>
                 real.UpdateAlongside(record, domain, implementation, name, alongside, token));
         return provider.Object;
     }
 
-    private IGenericResult<IWorkspaceImplementationConfiguration> Read(string name)
+    private Result<IWorkspaceImplementationConfiguration> Read(string name)
     {
         if (_readFailures.TryGetValue(name, out var failure))
-            return failure.ToNewResult<IWorkspaceImplementationConfiguration>();
+            return failure.PassUp<IWorkspaceImplementationConfiguration>();
 
-        return GenericResult<IWorkspaceImplementationConfiguration>.Success(_workspaces.TryGetValue(name, out var found) ? found : null!);
+        return _workspaces.TryGetValue(name, out var found)
+            ? Result<IWorkspaceImplementationConfiguration>.Succeeded(found)
+            : Result<IWorkspaceImplementationConfiguration>.NoValue();
     }
 
     // The real workspace provider over the unit store, with the implementation provider stood in by one write into the unit: it keeps what the save was given.
@@ -257,15 +259,15 @@ internal sealed class WorkspacePromotionScenario
         var gateway = new Mock<IConfigurationGateway>();
         gateway.SetupGet(g => g.DataStores).Returns([WorkspaceStore()]);
         gateway.Setup(g => g.BeginTransaction(Store, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataGatewayTransaction>.Success(unit));
+            .ReturnsAsync(Result<IDataGatewayTransaction>.Succeeded(unit));
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(p => p.Get(Store)).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(p => p.Get(Store)).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
 
         var writer = new Mock<IDescriptionWriter>();
         writer.Setup(w => w.Describe(
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<ConfigurationWriteScope>(),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var implementation = new Mock<IConfigurationWriteParticipant<IWorkspaceImplementationConfiguration>>();
         implementation.SetupGet(p => p.ConfigurationType).Returns(typeof(WorkspaceConfiguration));
@@ -294,10 +296,10 @@ internal sealed class WorkspacePromotionScenario
         var domain = new Mock<IDataContainer>();
         domain.SetupGet(c => c.Name).Returns("Workspace");
         var path = new Mock<IDataNodePath>();
-        path.Setup(p => p.Container("Workspace")).Returns(GenericResult<IDataContainer>.Success(domain.Object));
+        path.Setup(p => p.Container("Workspace")).Returns(Result<IDataContainer>.Succeeded(domain.Object));
         var store = new Mock<IDataStore>();
         store.SetupGet(s => s.Name).Returns(Store);
-        store.Setup(s => s.Path(Path)).Returns(GenericResult<IDataNodePath>.Success(path.Object));
+        store.Setup(s => s.Path(Path)).Returns(Result<IDataNodePath>.Succeeded(path.Object));
         return store.Object;
     }
 
@@ -307,13 +309,13 @@ internal sealed class WorkspacePromotionScenario
         var policy = new Mock<IWorkspaceAccessPolicy>();
         policy.Setup(p => p.MayWrite(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>()))
             .Returns((IWorkspaceImplementationConfiguration workspace, CancellationToken _) =>
-                Task.FromResult(_writeRefusals.TryGetValue(workspace.Name, out var refusal) ? refusal : GenericResult.Success()));
+                Task.FromResult(_writeRefusals.TryGetValue(workspace.Name, out var refusal) ? refusal : Result.Succeeded()));
         policy.Setup(p => p.MayAddItems(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns(Task.FromResult(GenericResult.Success()));
+            .Returns(Task.FromResult(Result.Succeeded()));
         policy.Setup(p => p.MayManageItems(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns(Task.FromResult(GenericResult.Success()));
+            .Returns(Task.FromResult(Result.Succeeded()));
         policy.Setup(p => p.MayView(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>()))
-            .Returns(Task.FromResult(GenericResult.Success()));
+            .Returns(Task.FromResult(Result.Succeeded()));
         return policy.Object;
     }
 
@@ -323,9 +325,9 @@ internal sealed class WorkspacePromotionScenario
         var gate = new Mock<IWorkspaceOwnedItemGate>();
         gate.Setup(g => g.Release(
                 It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<IReadOnlyList<WorkspaceResourceConfiguration>>(),
-                It.IsAny<Func<CancellationToken, Task<IGenericResult>>>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Func<CancellationToken, Task<Result>>>(), It.IsAny<CancellationToken>()))
             .Returns((IWorkspaceImplementationConfiguration _, IReadOnlyList<WorkspaceResourceConfiguration> released,
-                Func<CancellationToken, Task<IGenericResult>> change, CancellationToken token) =>
+                Func<CancellationToken, Task<Result>> change, CancellationToken token) =>
                 _gateRefusal is { } refusal && released.Any(row => row.ResourceId == _gateRefusedItem) ? Task.FromResult(refusal) : change(token));
         return gate.Object;
     }
@@ -350,12 +352,12 @@ internal sealed class WorkspacePromotionScenario
         return records.Object;
     }
 
-    private IGenericResult<IReadOnlyList<WorkspacePromotionRecord>> Committed(Func<WorkspacePromotionRecord, bool> wanted)
+    private Result<IReadOnlyList<WorkspacePromotionRecord>> Committed(Func<WorkspacePromotionRecord, bool> wanted)
     {
         if (Unit is not { Committed: true } || SavedWorkspace is not { } target)
-            return GenericResult<IReadOnlyList<WorkspacePromotionRecord>>.Success([]);
+            return Result<IReadOnlyList<WorkspacePromotionRecord>>.Succeeded([]);
 
-        return GenericResult<IReadOnlyList<WorkspacePromotionRecord>>.Success(
+        return Result<IReadOnlyList<WorkspacePromotionRecord>>.Succeeded(
             [.. SavedPromotions
                 .Select(saved => new WorkspacePromotionRecord(
                     saved.Id, saved.Name, saved.FromWorkspaceId, target, saved.ResourceType, saved.ResourceId, saved.PromotedByUserId, saved.PromotedAt))

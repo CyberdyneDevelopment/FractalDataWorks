@@ -21,6 +21,8 @@ namespace Fdw.Services.Connections.Abstractions;
 /// no other kind's text is run in its place.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IDdlExecution
 {
     /// <summary>
@@ -30,7 +32,7 @@ public interface IDdlExecution
     /// <param name="commands">The commands, written by this kind's own generator.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A success once every command ran, or the failure of the first that did not.</returns>
-    Task<IGenericResult> ExecuteDdl(
+    Task<Result> ExecuteDdl(
         IGenericConnection connection,
         IReadOnlyList<IDdlCommand> commands,
         CancellationToken cancellationToken = default);
@@ -40,6 +42,8 @@ public interface IDdlExecution
 /// Typed variant of <see cref="IDdlExecution"/>, implemented by the connection type of one kind of connection.
 /// </summary>
 /// <typeparam name="TConnection">The kind's connection implementation.</typeparam>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IDdlExecution<in TConnection> : IDdlExecution
     where TConnection : IGenericConnection
 {
@@ -50,7 +54,7 @@ public interface IDdlExecution<in TConnection> : IDdlExecution
     /// <param name="commands">The commands, written by this kind's own generator.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A success once every command ran, or the failure of the first that did not.</returns>
-    Task<IGenericResult> ExecuteDdl(
+    Task<Result> ExecuteDdl(
         TConnection connection,
         IReadOnlyList<IDdlCommand> commands,
         CancellationToken cancellationToken = default);

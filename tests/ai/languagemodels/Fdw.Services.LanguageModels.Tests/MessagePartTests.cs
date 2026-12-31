@@ -26,7 +26,7 @@ public sealed class MessagePartTests
 
         var result = await model.Reply(request, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         model.LastRequest.ShouldNotBeNull().Messages[0].Parts.Select(p => p.Kind.Name)
             .ShouldBe(["Text", "File", "Image", "ToolCall", "ToolResult"]);
     }
@@ -39,7 +39,7 @@ public sealed class MessagePartTests
 
         var result = await model.Reply(TestRequests.Text("Medium"), TestContext.Current.CancellationToken);
 
-        var reply = result.Value.ShouldNotBeNull();
+        var reply = result.ShouldHaveSucceeded().ShouldNotBeNull();
         reply.Parts.Select(p => p.Kind.Name).ShouldBe(["Text", "ToolCall"]);
         reply.FinishReason.ContinuesWithToolResults.ShouldBeTrue();
     }

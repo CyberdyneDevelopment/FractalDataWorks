@@ -22,7 +22,9 @@ public static class PermittedDataStore
     /// <param name="name">The data store's name.</param>
     /// <param name="cancellationToken">Cancels the reads.</param>
     /// <returns>The store the caller may change; a successful null when there is no such store; the read's own failure; or the refusal.</returns>
-    public static async Task<IGenericResult<IDataStoreImplementationConfiguration?>> Find(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<IDataStoreImplementationConfiguration?>> Find(
         IDataStoreConfigurationProvider stores, string name, CancellationToken cancellationToken = default) =>
         await Permit(stores, await stores.Get(name, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
 
@@ -33,19 +35,24 @@ public static class PermittedDataStore
     /// <param name="options">Which members the read fills.</param>
     /// <param name="cancellationToken">Cancels the reads.</param>
     /// <returns>The store the caller may change; a successful null when there is no such store; the read's own failure; or the refusal.</returns>
-    public static async Task<IGenericResult<IDataStoreImplementationConfiguration?>> Find(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<IDataStoreImplementationConfiguration?>> Find(
         IDataStoreConfigurationProvider stores, string name, int levels, ConfigurationReadOptions options, CancellationToken cancellationToken = default) =>
         await Permit(stores, await stores.Get(name, levels, options, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
 
-    private static async Task<IGenericResult<IDataStoreImplementationConfiguration?>> Permit(
-        IDataStoreConfigurationProvider stores, IGenericResult<IDataStoreImplementationConfiguration> read, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    [ReturnsCodesOfArgument(nameof(read))]
+    private static async Task<Result<IDataStoreImplementationConfiguration?>> Permit(
+        IDataStoreConfigurationProvider stores, Result<IDataStoreImplementationConfiguration> read, CancellationToken cancellationToken)
     {
-        if (read.IsFailure) return read.ToNewResult<IDataStoreImplementationConfiguration?>();
-        if (read.Value is not { } store) return GenericResult<IDataStoreImplementationConfiguration?>.Success(null);
+        if (!read.HasSucceeded(out var readValue)) return read.PassUp<IDataStoreImplementationConfiguration?>();
+        if (readValue is not { } store) return Result<IDataStoreImplementationConfiguration?>.NoValue();
 
         var permitted = await stores.PermitWrite(store.Id, cancellationToken).ConfigureAwait(false);
-        return permitted.IsFailure
-            ? permitted.ToNewResult<IDataStoreImplementationConfiguration?>()
-            : GenericResult<IDataStoreImplementationConfiguration?>.Success(store);
+        return !permitted.IsSuccess
+            ? permitted.PassUp<IDataStoreImplementationConfiguration?>()
+            : Result<IDataStoreImplementationConfiguration?>.Succeeded(store);
     }
 }

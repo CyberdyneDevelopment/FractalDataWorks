@@ -1,9 +1,11 @@
+using System.Runtime.CompilerServices;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.DataSets.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Web.RestEndpoints.Logging;
 using Fdw.Web.RestEndpoints.Models;
@@ -13,8 +15,8 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Data.Endpoints;
 
 /// <summary>
-/// Every row a data query keeps, read batch after batch through <see cref="DataSetQuery"/> as the response is written
-/// (FDW-1209).
+/// Every row a data query keeps, read through <see cref="DataSetQuery"/> as the response is written (FDW-1209): from one open
+/// query when the data set streams, else batch after batch.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -24,9 +26,12 @@ namespace Fdw.Services.Data.Endpoints;
 /// have carried.
 /// </para>
 /// <para>
-/// Batches are cut by offset, so the order has to identify each row: the caller's own sort, then the data set's key fields.
-/// A data set that declares none has no such order, so it is read in a single query instead, which cannot repeat or drop a
-/// row; that result is held in memory whole before it is written, which batching otherwise avoids. The first batch is read
+/// One open query reads each row once, whatever the data set's size. Batches are the way for a kind or a connection that opens
+/// none. They are cut by offset, so the store passes over every row before a batch to read it, and the order has to identify
+/// each row: the caller's own sort, then the data set's key fields; a stream follows the same order. A data set that declares
+/// none has no such order, so without a stream it is read in a single query, which cannot repeat or drop a row; that result is
+/// held in memory whole before it is written, which batching otherwise avoids. So is the set of a kind that does not page in
+/// the store: it builds the whole set for any batch, so it is asked once. The first batch is read
 /// before the response starts, so a refusal (a gate, an invalid filter, an unreachable connection) still answers with a status.
 /// A batch that fails after that cannot change the status, and must not let the response pass for a whole one: the rows throw a
 /// <see cref="DataQueryStreamException"/>, which leaves the JSON unfinished, and the endpoint aborts the connection. A response
@@ -36,8 +41,12 @@ namespace Fdw.Services.Data.Endpoints;
 /// A read that filters or sorts on a calculated field is already held in memory, up to the calculated row cap, so it is read
 /// whole in one go instead of once per batch.
 /// </para>
+/// <para>
+/// Writing <see cref="Rows"/> to the end, or giving them up, closes the open query; disposing the stream closes it when the rows
+/// were never read.
+/// </para>
 /// </remarks>
-public sealed class DataQueryStream
+public sealed class DataQueryStream : IAsyncDisposable
 {
     private readonly DataSetQuery _query;
     private readonly IDataSetImplementationConfiguration _dataSet;
@@ -46,16 +55,17 @@ public sealed class DataQueryStream
     private readonly int _skip;
     private readonly int _batchSize;
     private readonly int _rowCap;
-    private readonly IGenericResult<QueryFilterNode?> _scoped;
-    private readonly ILogger _logger;
+    private readonly Result<QueryFilterNode?> _scoped;
+    private readonly ILogger<DataQueryStream> _logger;
     private readonly CancellationToken _cancellationToken;
 
     private DataQueryPage? _first;
+    private DataSetRowStream? _stream;
     private string _answerName;
 
     private DataQueryStream(
         DataSetQuery query, IDataSetImplementationConfiguration dataSet, DataQueryRequest request, List<QuerySort> order,
-        int batchSize, int rowCap, IGenericResult<QueryFilterNode?> scoped, ILogger logger, CancellationToken cancellationToken)
+        int batchSize, int rowCap, Result<QueryFilterNode?> scoped, ILogger<DataQueryStream> logger, CancellationToken cancellationToken)
     {
         _query = query;
         _dataSet = dataSet;
@@ -80,8 +90,8 @@ public sealed class DataQueryStream
     /// <summary>Gets the columns every row carries.</summary>
     public IReadOnlyList<DataQueryColumnDto> Columns { get; private set; } = [];
 
-    /// <summary>Gets the failed batch's result when the rows ended in a <see cref="DataQueryStreamException"/>, or null while they have not.</summary>
-    public IGenericResult? Failure { get; private set; }
+    /// <summary>Gets the failed batch's result when the rows ended in a <see cref="DataQueryStreamException"/>, or a success while they have not.</summary>
+    public Result Failure { get; private set; } = Result.Succeeded();
 
     /// <summary>Gets how many rows have been handed to the response so far; once the rows are written, how many it carries.</summary>
     public int RowCount { get; private set; }
@@ -93,7 +103,7 @@ public sealed class DataQueryStream
     public bool Complete { get; private set; }
 
     /// <summary>Gets the rows, each holding only the columns in <see cref="Columns"/>, read a batch at a time as they are enumerated.</summary>
-    public IAsyncEnumerable<IReadOnlyDictionary<string, object?>> Rows => Read();
+    public IAsyncEnumerable<IReadOnlyDictionary<string, object?>> Rows => _stream is { } stream ? ReadStream(stream, _cancellationToken) : Read(_cancellationToken);
 
     /// <summary>Finds the stream's own failure in what was thrown while its rows were written.</summary>
     /// <param name="exception">What the writer of the response caught.</param>
@@ -105,6 +115,7 @@ public sealed class DataQueryStream
     }
 
     /// <summary>Opens the stream by reading its first batch, or refuses a query that cannot be read whole.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="query">The read every batch goes through.</param>
     /// <param name="dataSet">The data set, already resolved as the caller.</param>
     /// <param name="request">The caller's filter, sort and offset; its filter and paging are not changed.</param>
@@ -114,34 +125,57 @@ public sealed class DataQueryStream
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">A token to cancel the operation; it also ends the rows when the client goes away.</param>
     /// <returns>The stream, or the refusal the caller is answered with.</returns>
-    public static async Task<IGenericResult<DataQueryStream>> Open(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    [ReturnsCodesOfArgument(nameof(scope))]
+    public static async Task<Result<DataQueryStream>> Open<TOwner>(
         DataSetQuery query,
         IDataSetImplementationConfiguration dataSet,
         DataQueryRequest request,
         int batchSize,
         int rowCap,
-        Func<CancellationToken, Task<IGenericResult<QueryFilterNode?>>> scope,
-        ILogger logger,
+        Func<CancellationToken, Task<Result<QueryFilterNode?>>> scope,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken = default)
     {
         var scoped = await scope(cancellationToken).ConfigureAwait(false);
-        if (scoped.IsFailure) return scoped.ToNewResult<DataQueryStream>();
+        if (!scoped.HasSucceeded(out _)) return scoped.PassUp<DataQueryStream>();
 
         // Why the batch is every row when the data set declares no key: batches are cut by offset, which only reads each row
         // once when an order identifies it. Without one the single query is the only read that cannot repeat or drop a row,
         // at the cost of holding the result in memory before it is written.
         var keys = KeyFields(dataSet);
-        var batch = keys.Count == 0 ? PaginatedListRequest.NoLimitTake : batchSize;
+        var batch = keys.Count == 0 ? PaginatedListRequest.NoLimitTake : BatchOf(dataSet, batchSize);
 
-        var stream = new DataQueryStream(query, dataSet, request, Order(request, keys), batch, rowCap, scoped, logger, cancellationToken);
-        var first = await stream.ReadFirst().ConfigureAwait(false);
-        if (first.IsFailure) return first.ToNewResult<DataQueryStream>();
+        var stream = new DataQueryStream(query, dataSet, request, Order(request, keys), batch, rowCap, scoped, logger.ForOwner<DataQueryStream>(), cancellationToken);
+        var opened = await query.Stream(dataSet, stream.Request(request.Skip, batch), rowCap, _ => Task.FromResult(scoped), cancellationToken).ConfigureAwait(false);
+        if (!opened.HasSucceeded(out var rows)) return opened.PassUp<DataQueryStream>();
 
-        stream._first = first.Value!;
-        stream.Columns = first.Value!.Columns;
-        EndpointLogger.DataQueryStreamOpened(logger, dataSet.Name, batch);
-        return GenericResult<DataQueryStream>.Success(stream);
+        if (rows is not null)
+        {
+            stream._stream = rows;
+            stream.Columns = rows.Columns;
+            return Result<DataQueryStream>.Succeeded(stream);
+        }
+
+        var first = await stream.ReadFirst(cancellationToken).ConfigureAwait(false);
+        if (!first.HasSucceeded(out var firstValue)) return first.PassUp<DataQueryStream>();
+
+        stream._first = firstValue!;
+        stream.Columns = firstValue!.Columns;
+        EndpointLogger<TOwner>.DataQueryStreamOpened(logger, dataSet.Name, batch);
+        return Result<DataQueryStream>.Succeeded(stream);
     }
+
+    /// <inheritdoc />
+    public ValueTask DisposeAsync() => _stream is { } stream ? stream.DisposeAsync() : ValueTask.CompletedTask;
+
+    /// <summary>The rows a batch asks for: every row of a kind that does not page in the store, which builds its whole set for any batch.</summary>
+    /// <param name="dataSet">The data set read.</param>
+    /// <param name="batchSize">The rows a batch of any other kind asks for.</param>
+    /// <returns>The size of a batch.</returns>
+    internal static int BatchOf(IDataSetImplementationConfiguration dataSet, int batchSize)
+        => DataSetTypes.ByName(dataSet.Implementation).PagesInStore ? batchSize : PaginatedListRequest.NoLimitTake;
 
     /// <summary>The data set's key fields, in ordinal order: what identifies a row, and so what batches can be cut by.</summary>
     private static List<string> KeyFields(IDataSetImplementationConfiguration dataSet)
@@ -163,26 +197,72 @@ public sealed class DataQueryStream
         return order;
     }
 
-    private async Task<IGenericResult<DataQueryPage>> ReadFirst()
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<DataQueryPage>> ReadFirst(CancellationToken cancellationToken)
     {
-        var first = await Batch(_skip, _batchSize).ConfigureAwait(false);
-        if (first.IsFailure || first.Value is not { InMemory: true, HasMoreRows: true })
+        var first = await Batch(_skip, _batchSize, cancellationToken).ConfigureAwait(false);
+        if (!first.HasSucceeded(out var firstValue) || firstValue is not { InMemory: true, HasMoreRows: true })
             return first;
 
         // Already held in memory, up to the row cap: what is left is one read of the cap, not a read of the cap per batch.
-        return await Batch(_skip, _rowCap).ConfigureAwait(false);
+        return await Batch(_skip, _rowCap, cancellationToken).ConfigureAwait(false);
     }
 
-    private Task<IGenericResult<DataQueryPage>> Batch(int skip, int take)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result<DataQueryPage>> Batch(int skip, int take, CancellationToken cancellationToken)
         => _query.Run(
             _dataSet,
-            new DataQueryRequest { DataSetName = _dataSet.Name, Filter = _filter, Sort = _order, Skip = skip, Take = take },
+            Request(skip, take),
             take,
             _rowCap,
             _ => Task.FromResult(_scoped),
-            _cancellationToken);
+            cancellationToken);
 
-    private async IAsyncEnumerable<IReadOnlyDictionary<string, object?>> Read()
+    private DataQueryRequest Request(int skip, int take)
+        => new() { DataSetName = _dataSet.Name, Filter = _filter, Sort = _order, Skip = skip, Take = take };
+
+    private async IAsyncEnumerable<IReadOnlyDictionary<string, object?>> ReadStream(
+        DataSetRowStream stream, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await using (stream.ConfigureAwait(false))
+        {
+            var rows = stream.First;
+            while (rows is not null)
+            {
+                foreach (var row in rows)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    RowCount++;
+                    yield return row;
+                }
+
+                var next = await stream.Next(cancellationToken).ConfigureAwait(false);
+                if (!next.HasSucceeded(out rows))
+                    throw Failed(next.PassUp());
+            }
+        }
+
+        Finished();
+    }
+
+    // Why thrown and not an early end of the rows: ending them closes the array, and the response would read as a whole one with a
+    // 200 on it. The exception tears through the serializer, leaving the JSON unfinished.
+    private DataQueryStreamException Failed(Result failure)
+    {
+        Failure = failure;
+        EndpointLogger<DataQueryStream>.DataQueryStreamFailed(_logger, _dataSet.Name, RowCount);
+        return new DataQueryStreamException(_dataSet.Name, RowCount, failure);
+    }
+
+    private void Finished()
+    {
+        Complete = true;
+        EndpointLogger<DataQueryStream>.DataQueryStreamCompleted(_logger, _dataSet.Name, RowCount);
+    }
+
+    private async IAsyncEnumerable<IReadOnlyDictionary<string, object?>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         var page = _first;
         var skip = _skip;
@@ -199,20 +279,13 @@ public sealed class DataQueryStream
                 break;
 
             skip += page.Rows.Count;
-            var next = await Batch(skip, _batchSize).ConfigureAwait(false);
-            if (next.IsFailure)
-            {
-                // Why thrown and not an early end of the rows: ending them closes the array, and the response would read as a
-                // whole one with a 200 on it. The exception tears through the serializer, leaving the JSON unfinished.
-                Failure = next;
-                EndpointLogger.DataQueryStreamFailed(_logger, _dataSet.Name, RowCount);
-                throw new DataQueryStreamException(_dataSet.Name, RowCount, next);
-            }
+            var next = await Batch(skip, _batchSize, cancellationToken).ConfigureAwait(false);
+            if (!next.HasSucceeded(out var nextValue))
+                throw Failed(next.PassUp());
 
-            page = next.Value;
+            page = nextValue;
         }
 
-        Complete = true;
-        EndpointLogger.DataQueryStreamCompleted(_logger, _dataSet.Name, RowCount);
+        Finished();
     }
 }

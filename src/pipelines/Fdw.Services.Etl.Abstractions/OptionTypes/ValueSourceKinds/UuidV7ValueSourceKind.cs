@@ -7,7 +7,7 @@ namespace Fdw.Services.Etl.Abstractions.OptionTypes;
 public sealed class UuidV7ValueSourceKind : ValueSourceKindBase
 {
     /// <summary>Initializes a new instance of the <see cref="UuidV7ValueSourceKind"/> class.</summary>
-    public UuidV7ValueSourceKind() : base("UuidV7", mapsSourceColumn: false, requiresSourceField: false, requiresSequenceName: false, requiresSequenceOrder: false, requiresConstant: false, requiresGuidColumn: true)
+    public UuidV7ValueSourceKind() : base("UuidV7", requiresSequenceName: false, requiresSequenceOrder: false, requiresConstant: false, requiresGuidColumn: true)
     {
     }
 }

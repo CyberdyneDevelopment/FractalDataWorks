@@ -15,8 +15,8 @@ public sealed class DescribeContext
     /// <param name="dataSetFields">Reads the fields of a data set by name, in order.</param>
     /// <param name="containerFields">Reads the fields of a container a ContainerSource reads, in order; none when the caller has no way to read a container's stored fields, and then a container source's output is not known.</param>
     public DescribeContext(
-        Func<string, CancellationToken, Task<IGenericResult<IReadOnlyList<GraphField>>>> dataSetFields,
-        Func<ContainerFieldsRequest, CancellationToken, Task<IGenericResult<IReadOnlyList<GraphField>>>>? containerFields = null)
+        Func<string, CancellationToken, Task<Result<IReadOnlyList<GraphField>>>> dataSetFields,
+        Func<ContainerFieldsRequest, CancellationToken, Task<Result<IReadOnlyList<GraphField>>>>? containerFields = null)
     {
         DataSetFields = dataSetFields;
         ContainerFields = containerFields;
@@ -28,8 +28,8 @@ public sealed class DescribeContext
     public List<GraphProblem> Problems { get; } = [];
 
     /// <summary>Gets the reader of a data set's fields.</summary>
-    public Func<string, CancellationToken, Task<IGenericResult<IReadOnlyList<GraphField>>>> DataSetFields { get; }
+    public Func<string, CancellationToken, Task<Result<IReadOnlyList<GraphField>>>> DataSetFields { get; }
 
     /// <summary>Gets the reader of a container's fields (FDW-5523), or none when the caller has none to give.</summary>
-    public Func<ContainerFieldsRequest, CancellationToken, Task<IGenericResult<IReadOnlyList<GraphField>>>>? ContainerFields { get; }
+    public Func<ContainerFieldsRequest, CancellationToken, Task<Result<IReadOnlyList<GraphField>>>>? ContainerFields { get; }
 }

@@ -54,7 +54,7 @@ public partial class EvaluationTypes
 
         // The evaluation provider writes each description with the descriptions writer, in the unit of the write (FDW-7205): a host without the Descriptions service type
         // is refused here with a coded message, never given a provider that fails on its first save.
-        Requires<IDescriptionWriter>(OperationsDescriptionsRegistrationLog.DescriptionWriterNotRegistered);
+        Requires<IDescriptionWriter>(OperationsDescriptionsRegistrationLog<ServiceRequirement>.DescriptionWriterNotRegistered);
 
         Registration((builder, loggerFactory) =>
         {
@@ -63,7 +63,8 @@ public partial class EvaluationTypes
             builder.Services.TryAddSingleton<EvaluationConfigurationProvider>(sp => new EvaluationConfigurationProvider(
                 sp.GetRequiredService<ILogger<EvaluationConfigurationProvider>>(),
                 sp.GetRequiredService<IConfigurationGatewayProvider>(), ConfigurationConnection, "workflow", "Evaluation",
-                sp.GetRequiredService<IDescriptionWriter>(), sp.GetRequiredService<IDescriptionReader>(), sp.GetRequiredService<IDescriptionQueries>()));
+                sp.GetRequiredService<IDescriptionWriter>(), sp.GetRequiredService<IDescriptionReader>(), sp.GetRequiredService<IDescriptionQueries>(),
+                sp.GetRequiredService<IServiceScopeFactory>()));
             builder.Services.TryAddSingleton<IEvaluationConfigurationProvider>(sp => sp.GetRequiredService<EvaluationConfigurationProvider>());
             builder.Services.TryAddSingleton<IDomainConfigurationProvider<IEvaluationImplementationConfiguration>>(sp => sp.GetRequiredService<EvaluationConfigurationProvider>());
 
@@ -72,13 +73,18 @@ public partial class EvaluationTypes
             {
                 var provider = new EvaluationServiceProvider(sp.GetService<ILoggerFactory>()?.CreateLogger<EvaluationServiceProvider>() ?? NullLogger<EvaluationServiceProvider>.Instance);
                 var stLogger = sp.GetService<ILoggerFactory>()?.CreateLogger<EvaluationTypes>() ?? NullLogger<EvaluationTypes>.Instance;
-                ServiceTypeLog.DomainProviderConstructing(stLogger, nameof(EvaluationTypes), provider.GetType().Name);
+                ServiceTypeLog<EvaluationTypes>.DomainProviderConstructing(stLogger, nameof(EvaluationTypes), provider.GetType().Name);
                 var configurations = sp.GetRequiredService<IEvaluationConfigurationProvider>();
                 var attached = provider.Register(configurations);
-                if (attached.IsSuccess)
-                    ServiceTypeLog.DomainConfigurationSourceAttached(stLogger, nameof(EvaluationTypes), provider.GetType().Name, configurations.GetType().Name);
-                else
-                    ServiceTypeLog.DomainConfigurationSourceRejected(stLogger, nameof(EvaluationTypes), provider.GetType().Name, configurations.GetType().Name, attached.CurrentMessage);
+                if (!attached.IsSuccess)
+                {
+                    ServiceTypeLog<EvaluationTypes>.DomainConfigurationSourceRejected(stLogger, nameof(EvaluationTypes), provider.GetType().Name, configurations.GetType().Name, attached.CurrentMessage);
+
+                    // A factory of a container answers only a provider or an exception.
+                    throw new UnsuccessfulResultException(attached);
+                }
+
+                ServiceTypeLog<EvaluationTypes>.DomainConfigurationSourceAttached(stLogger, nameof(EvaluationTypes), provider.GetType().Name, configurations.GetType().Name);
                 return provider;
             });
 
@@ -99,7 +105,7 @@ public partial class EvaluationTypes
             foreach (var option in Options)
             {
                 var optionRegistered = option.Register(builder, loggerFactory);
-                if (optionRegistered.IsFailure)
+                if (!optionRegistered.HasSucceeded(out _))
                     return optionRegistered;
             }
 
@@ -108,7 +114,7 @@ public partial class EvaluationTypes
             foreach (var type in Options.OfType<IEvaluationTypeWiring>())
             {
                 var wired = type.RegisterTypeServices(builder, loggerFactory);
-                if (wired.IsFailure)
+                if (!wired.HasSucceeded(out _))
                     return wired;
             }
 
@@ -119,19 +125,19 @@ public partial class EvaluationTypes
                 foreach (var setting in settings)
                 {
                     var stated = EvaluationPermissions.Of(type, setting, log);
-                    if (stated.IsFailure)
-                        return stated.ToNewResult<IHostApplicationBuilder>();
+                    if (!stated.HasSucceeded(out var statedValue))
+                        return stated.PassUp<IHostApplicationBuilder>();
                 }
             }
 
             var declaredOptions = Options;
             var optionNames = string.Join(", ", declaredOptions.Select(option => option.Name));
             if (declaredOptions.Length == 0)
-                ServiceTypeLog.DomainRegisteredWithNoOptions(log, nameof(EvaluationTypes), typeof(IEvaluationServiceProvider).ToString());
+                ServiceTypeLog<EvaluationTypes>.DomainRegisteredWithNoOptions(log, nameof(EvaluationTypes), typeof(IEvaluationServiceProvider).ToString());
             else
-                ServiceTypeLog.DomainRegistered(log, nameof(EvaluationTypes), declaredOptions.Length, optionNames, typeof(IEvaluationServiceProvider).ToString());
+                ServiceTypeLog<EvaluationTypes>.DomainRegistered(log, nameof(EvaluationTypes), declaredOptions.Length, optionNames, typeof(IEvaluationServiceProvider).ToString());
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
         var initializeOptions = InitializationFunc;
@@ -140,17 +146,17 @@ public partial class EvaluationTypes
         Initialization((host, loggerFactory) =>
         {
             var initialized = initializeOptions(host, loggerFactory);
-            if (initialized.IsFailure)
+            if (!initialized.HasSucceeded(out _))
                 return initialized;
 
             foreach (var type in Options.OfType<IEvaluationTypeWiring>())
             {
                 var attached = type.AttachConfigurationProvider(host);
-                if (attached.IsFailure)
+                if (!attached.HasSucceeded(out _))
                     return attached;
             }
 
-            return GenericResult<IHost>.Success(host);
+            return Result<IHost>.Succeeded(host);
         });
     }
 }

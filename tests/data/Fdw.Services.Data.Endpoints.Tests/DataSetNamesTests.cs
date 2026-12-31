@@ -25,7 +25,7 @@ public sealed class DataSetNamesTests
     {
         var checkedNames = DataSetNames.Check(new string('a', 201), null, "Orders", NullLogger.Instance);
 
-        checkedNames.IsSuccess.ShouldBeFalse();
+        checkedNames.HasSucceeded(out _).ShouldBeFalse();
         checkedNames.Code!.Code.ShouldBe("DATASETS-20031");
         checkedNames.Details!.GetValue<string>("name").ShouldBe("Orders");
     }
@@ -35,7 +35,7 @@ public sealed class DataSetNamesTests
     {
         var checkedNames = DataSetNames.Check(null, new string('b', 21), "Orders", NullLogger.Instance);
 
-        checkedNames.IsSuccess.ShouldBeFalse();
+        checkedNames.HasSucceeded(out _).ShouldBeFalse();
         checkedNames.Code!.Code.ShouldBe("DATASETS-20032");
         checkedNames.Details!.GetValue<string>("name").ShouldBe("Orders");
     }
@@ -106,9 +106,9 @@ public sealed class DataSetNamesTests
     {
         var request = new CreateDataSetRequest { Name = "Orders", DisplayName = new string('a', 201) };
 
-        var built = DataSetConfigurationFactory.Create(request, "Simple", null, DataSetOwner.OfUser(Guid.NewGuid()), new DataSetRequestValues("Orders", NullLogger.Instance), NullLogger.Instance);
+        var built = DataSetConfigurationFactory.Create(request, "Simple", null, DataSetOwner.OfUser(Guid.NewGuid()), new DataSetRequestValues("Orders", NullLogger.Instance), NullLogger<DataSetNamesTests>.Instance);
 
-        built.IsSuccess.ShouldBeFalse();
+        built.HasSucceeded(out _).ShouldBeFalse();
         built.Code!.Code.ShouldBe("DATASETS-20031");
     }
 
@@ -117,9 +117,9 @@ public sealed class DataSetNamesTests
     {
         var request = new CreateDataSetRequest { Name = "Orders", Abbreviation = new string('b', 21) };
 
-        var built = DataSetConfigurationFactory.Create(request, "Simple", null, DataSetOwner.OfUser(Guid.NewGuid()), new DataSetRequestValues("Orders", NullLogger.Instance), NullLogger.Instance);
+        var built = DataSetConfigurationFactory.Create(request, "Simple", null, DataSetOwner.OfUser(Guid.NewGuid()), new DataSetRequestValues("Orders", NullLogger.Instance), NullLogger<DataSetNamesTests>.Instance);
 
-        built.IsSuccess.ShouldBeFalse();
+        built.HasSucceeded(out _).ShouldBeFalse();
         built.Code!.Code.ShouldBe("DATASETS-20032");
     }
 }

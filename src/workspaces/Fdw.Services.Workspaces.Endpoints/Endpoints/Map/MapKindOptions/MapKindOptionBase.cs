@@ -25,7 +25,8 @@ public abstract class MapKindOptionBase : TypeOptionBase<MapKindOptionBase>, IMa
 
     /// <inheritdoc />
     /// <remarks>A kind with no domain table of its own answers <c>MapSearchUnavailable</c>; the kinds the summary counts override this.</remarks>
-    public virtual Task<IGenericResult<int?>> Count(MapCountProviders providers, ILogger logger, CancellationToken cancellationToken = default)
-        => Task.FromResult<IGenericResult<int?>>(GenericResult<int?>.Failure(
-            WorkspacesResultCodes.ByName("MapSearchUnavailable"), logger, ResultDetails.Create("kind", Name)));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<int?>> Count(MapCountProviders providers, ILogger logger, CancellationToken cancellationToken = default)
+        => Task.FromResult<Result<int?>>(Failure.From(WorkspacesResultCodes.ByName("MapSearchUnavailable"), logger, ResultDetails.Create("kind", Name)));
 }

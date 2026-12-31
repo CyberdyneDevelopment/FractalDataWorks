@@ -94,6 +94,8 @@ public sealed class WorkspaceChildRetirementTests
         var removed = await Retirement(new RecordingGateway(succeeds: false)).RemoveMember(workspace, member, TestContext.Current.CancellationToken);
 
         removed.IsFailure.ShouldBeTrue();
+        // FDW-10710: the store's own failure comes first, and what it stopped follows it.
+        removed.Messages.Count.ShouldBe(2);
         workspace.Members.ShouldHaveSingleItem().ShouldBe(member);
     }
 
@@ -138,7 +140,7 @@ public sealed class WorkspaceChildRetirementTests
     private static WorkspaceChildRetirement Retirement(RecordingGateway gateway)
     {
         var gateways = new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict);
-        gateways.Setup(p => p.Get("ConfigurationDb")).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Gateway));
+        gateways.Setup(p => p.Get("ConfigurationDb")).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Gateway));
         return new WorkspaceChildRetirement(gateways.Object, "ConfigurationDb", "workspace", NullLogger<WorkspaceChildRetirement>.Instance);
     }
 
@@ -175,7 +177,7 @@ public sealed class WorkspaceChildRetirementTests
 
         var roles = new Mock<IRoleConfigurationProvider>(MockBehavior.Strict);
         roles.Setup(r => r.Get(It.IsAny<int>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IRoleImplementationConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<IRoleImplementationConfiguration>>.Succeeded([]));
 
         return new WorkspaceAccessPolicy(accessor.Object, roles.Object, new Mock<IDataSetConfigurationProvider>(MockBehavior.Strict).Object);
     }
@@ -192,9 +194,8 @@ public sealed class WorkspaceChildRetirementTests
                 {
                     Writes.Add((command, target));
                     return succeeds
-                        ? GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], null))
-                        : GenericResult<ConfigurationWriteResult>.Failure(
-                            Fdw.Services.Workspaces.Logging.WorkspaceChildRetirementLog.PathNotDeclared(NullLogger.Instance, target.DataStore, target.Container));
+                        ? Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult([], null))
+                        : Failure.From(Fdw.Services.Workspaces.Logging.WorkspaceChildRetirementLog<RecordingGateway>.PathNotDeclared(NullLogger<RecordingGateway>.Instance, target.DataStore, target.Container));
                 });
             Gateway = gateway.Object;
         }

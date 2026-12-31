@@ -56,7 +56,7 @@ public class WaitEvaluationLevelEndpointTests
     public async Task TheServerRouteReadsTheServerLevelWithNoOwnerName()
     {
         var store = new Mock<IWaitEvaluationStore>();
-        store.Setup(s => s.Read("Server", null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<WaitEvaluationLevelPayload>.Success(Own));
+        store.Setup(s => s.Read("Server", null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<WaitEvaluationLevelPayload>.Succeeded(Own));
         var endpoint = Factory.Create<GetServer>(store.Object);
 
         await endpoint.HandleAsync(EmptyRequest.Instance, CancellationToken.None);
@@ -71,7 +71,7 @@ public class WaitEvaluationLevelEndpointTests
     {
         var store = new Mock<IWaitEvaluationStore>();
         store.Setup(s => s.Read("Pipeline", "AfcPlayersLoad", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<WaitEvaluationLevelPayload>.Success(new WaitEvaluationLevelPayload { Mode = "Inherit" }));
+            .ReturnsAsync(Result<WaitEvaluationLevelPayload>.Succeeded(new WaitEvaluationLevelPayload { Mode = "Inherit" }));
         var endpoint = Factory.Create<GetPipeline>(Named("AfcPlayersLoad"), store.Object);
 
         await endpoint.HandleAsync(EmptyRequest.Instance, CancellationToken.None);
@@ -86,7 +86,7 @@ public class WaitEvaluationLevelEndpointTests
     {
         var store = new Mock<IWaitEvaluationStore>();
         store.Setup(s => s.Read("Pipeline", "Ghost", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<WaitEvaluationLevelPayload>.Failure(WaitEvaluationLog.NoSuchOwner(NullLogger.Instance, "Pipeline", "Ghost")));
+            .ReturnsAsync(Failure.From(WaitEvaluationLog<WaitEvaluationLevelEndpointTests>.NoSuchOwner(NullLogger<WaitEvaluationLevelEndpointTests>.Instance, "Pipeline", "Ghost")));
         var endpoint = Factory.Create<GetPipeline>(Named("Ghost"), store.Object);
 
         await endpoint.HandleAsync(EmptyRequest.Instance, CancellationToken.None);
@@ -99,7 +99,7 @@ public class WaitEvaluationLevelEndpointTests
     public async Task ThePutRouteWritesTheBodyForTheScheduleTheRouteNamesAndAnswersTheStoredLevel()
     {
         var store = new Mock<IWaitEvaluationStore>();
-        store.Setup(s => s.Write("Schedule", "Nightly", Own, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<WaitEvaluationLevelPayload>.Success(Own));
+        store.Setup(s => s.Write("Schedule", "Nightly", Own, It.IsAny<CancellationToken>())).ReturnsAsync(Result<WaitEvaluationLevelPayload>.Succeeded(Own));
         var endpoint = Factory.Create<PutSchedule>(Named("Nightly"), store.Object);
 
         await endpoint.HandleAsync(Own, CancellationToken.None);
@@ -115,7 +115,7 @@ public class WaitEvaluationLevelEndpointTests
     {
         var store = new Mock<IWaitEvaluationStore>();
         store.Setup(s => s.Write("Schedule", "Nightly", Own, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<WaitEvaluationLevelPayload>.Failure(WaitEvaluationLog.Refused(NullLogger.Instance, "mode", "it is not an option")));
+            .ReturnsAsync(Failure.From(WaitEvaluationLog<WaitEvaluationLevelEndpointTests>.Refused(NullLogger<WaitEvaluationLevelEndpointTests>.Instance, "mode", "it is not an option")));
         var endpoint = Factory.Create<PutSchedule>(Named("Nightly"), store.Object);
 
         await endpoint.HandleAsync(Own, CancellationToken.None);

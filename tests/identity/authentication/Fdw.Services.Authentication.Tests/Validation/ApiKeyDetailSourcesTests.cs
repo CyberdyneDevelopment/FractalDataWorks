@@ -91,7 +91,7 @@ public class ApiKeyDetailSourcesTests
         scenario.StoredTenants.Add("granted");
         var failing = new Mock<IAuthorizationDetailSource>();
         failing.Setup(s => s.Granted(scenario.UserId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<AuthorizationDetail>>.Failure(new GenericMessage("the source did not answer")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the source did not answer")));
         scenario.Sources.Add(Source(scenario.UserId, Tenant(scenario, "granted")));
         scenario.Sources.Add(failing.Object);
 
@@ -125,7 +125,7 @@ public class ApiKeyDetailSourcesTests
     {
         var source = new Mock<IAuthorizationDetailSource>();
         source.Setup(s => s.Granted(userId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<AuthorizationDetail>>.Success(granted.ToList()));
+            .ReturnsAsync(Result<IReadOnlyList<AuthorizationDetail>>.Succeeded(granted.ToList()));
         return source.Object;
     }
 }

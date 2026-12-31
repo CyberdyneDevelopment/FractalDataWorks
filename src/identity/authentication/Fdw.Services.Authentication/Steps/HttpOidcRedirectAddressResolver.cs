@@ -20,7 +20,7 @@ namespace Fdw.Services.Authentication.Steps;
 public sealed class HttpOidcRedirectAddressResolver : IOidcRedirectAddressResolver
 {
     private readonly IHttpContextAccessor _context;
-    private readonly ILogger _logger;
+    private readonly ILogger<HttpOidcRedirectAddressResolver> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="HttpOidcRedirectAddressResolver"/> class.</summary>
     /// <param name="context">Supplies the current request.</param>
@@ -32,24 +32,27 @@ public sealed class HttpOidcRedirectAddressResolver : IOidcRedirectAddressResolv
     }
 
     /// <inheritdoc />
-    public IGenericResult<Uri> Resolve(IOidcAuthorityConfiguration configuration)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 109999)]
+    public Result<Uri> Resolve(IOidcAuthorityConfiguration configuration)
     {
         if (string.IsNullOrWhiteSpace(configuration.RedirectAddressSource))
         {
-            return GenericResult<Uri>.Failure(RedirectAddressLog.SourceNotStated(_logger, configuration.Name, OidcRedirectAddressSources.KnownNames()));
+            return Failure.From(RedirectAddressLog<HttpOidcRedirectAddressResolver>.SourceNotStated(_logger, configuration.Name, OidcRedirectAddressSources.KnownNames()));
         }
 
         var source = OidcRedirectAddressSources.ByName(configuration.RedirectAddressSource);
         if (source.IsEmpty)
         {
-            return GenericResult<Uri>.Failure(RedirectAddressLog.SourceUnknown(
+            return Failure.From(RedirectAddressLog<HttpOidcRedirectAddressResolver>.SourceUnknown(
                 _logger, configuration.Name, configuration.RedirectAddressSource, OidcRedirectAddressSources.KnownNames()));
         }
 
         var address = source.Resolve(configuration, _context.HttpContext, _logger);
-        if (address.IsSuccess)
+        if (address.HasSucceeded(out var addressValue))
         {
-            RedirectAddressLog.Resolved(_logger, configuration.Name, source.Name, address.Value!.AbsoluteUri);
+            RedirectAddressLog<HttpOidcRedirectAddressResolver>.Resolved(_logger, configuration.Name, source.Name, addressValue!.AbsoluteUri);
         }
 
         return address;

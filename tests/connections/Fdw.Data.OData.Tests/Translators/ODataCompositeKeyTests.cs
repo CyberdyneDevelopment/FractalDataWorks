@@ -54,7 +54,7 @@ public sealed class ODataCompositeKeyTests
 
         var result = await new ODataUpdateTranslator().Translate(command.Object, Container("OrderId", "LineNo").Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe("CompositePrimaryKeyNotSupported");
         result.Details!.GetValue<string>("Container").ShouldBe("OrderLines");
     }
@@ -68,7 +68,7 @@ public sealed class ODataCompositeKeyTests
 
         var result = await new ODataDeleteTranslator().Translate(command.Object, Container("OrderId", "LineNo").Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe("CompositePrimaryKeyNotSupported");
     }
 
@@ -81,7 +81,7 @@ public sealed class ODataCompositeKeyTests
 
         var result = await new ODataDeleteTranslator().Translate(command.Object, Container("OrderId").Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.RequestUri!.ToString().ShouldBe("/OrderLines/7");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.RequestUri!.ToString().ShouldBe("/OrderLines/7");
     }
 }

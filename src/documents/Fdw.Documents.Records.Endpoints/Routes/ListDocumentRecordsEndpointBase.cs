@@ -44,15 +44,15 @@ public abstract class ListDocumentRecordsEndpointBase : Endpoint<ListDocumentRec
     public override async Task HandleAsync(ListDocumentRecordsRequest req, CancellationToken ct)
     {
         var found = await _stores.For(req.OrganizationId, ct).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is null)
+        if (!found.HasSucceeded(out var foundValue) || foundValue is null)
         {
-            await Send.ResultAsync(DocumentRecordsProblem.Of(found, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(DocumentRecordsProblem.Of(found.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         if (string.IsNullOrWhiteSpace(req.DocumentType))
         {
-            var missing = GenericResult.Failure(
+            var missing = Failure.From(
                 Abstractions.Results.DocumentRecordResultCodes.ByName("DocumentTypeMissing"),
                 EndpointLogger,
                 ResultDetails.Create("Parameter", "documentType"));
@@ -60,14 +60,14 @@ public abstract class ListDocumentRecordsEndpointBase : Endpoint<ListDocumentRec
             return;
         }
 
-        var store = found.Value;
+        var store = foundValue;
         var listed = await store.Records.List(req.OrganizationId, req.DocumentType, ct).ConfigureAwait(false);
-        if (listed.IsFailure || listed.Value is null)
+        if (!listed.HasSucceeded(out var listedValue) || listedValue is null)
         {
-            await Send.ResultAsync(DocumentRecordsProblem.Of(listed, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(DocumentRecordsProblem.Of(listed.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(listed.Value.Select(DocumentRecordResponse.From).ToList(), ct).ConfigureAwait(false);
+        await Send.OkAsync(listedValue.Select(DocumentRecordResponse.From).ToList(), ct).ConfigureAwait(false);
     }
 }

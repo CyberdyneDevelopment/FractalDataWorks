@@ -40,8 +40,8 @@ public sealed class GraphDataSetCallerGateTests
         var dataSets = new Mock<IDataSetConfigurationProvider>();
         dataSets
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(found!));
-        return dataSets;
+            .ReturnsAsync((found is null ? Result<IDataSetImplementationConfiguration>.NoValue() : Result<IDataSetImplementationConfiguration>.Succeeded(found)));
+        return dataSets.OwnedBy(PlatformTenants.GlobalTenant);
     }
 
     private static Mock<IGraphDataSetRunner> RunnerAnswering(int rows)
@@ -51,7 +51,7 @@ public sealed class GraphDataSetCallerGateTests
         var runner = new Mock<IGraphDataSetRunner>();
         runner
             .Setup(r => r.Read(It.IsAny<IDataGateway>(), It.IsAny<IGraphDataSetConfiguration>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IDictionary<string, object?>>>.Success(answer));
+            .ReturnsAsync(Result<IReadOnlyList<IDictionary<string, object?>>>.Succeeded(answer));
         return runner;
     }
 
@@ -70,7 +70,7 @@ public sealed class GraphDataSetCallerGateTests
                 gateways.Object,
                 new TransformationConfigurationProvider(
                     NullLogger<TransformationConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "transform", "Transformation",
-                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries())),
+                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries(), Mock.Of<Fdw.Services.Configuration.IRunContentSaveGate>(gate => gate.Admits(It.IsAny<Fdw.Services.Configuration.RunContentChange>(), It.IsAny<System.Threading.CancellationToken>()) == System.Threading.Tasks.Task.FromResult(Fdw.Results.Result.Succeeded())))),
             dataStoreProvider: new Mock<IDataStoreProvider>().Object,
             graphRunner: runner);
     }
@@ -101,8 +101,8 @@ public sealed class GraphDataSetCallerGateTests
         var result = await gateway.Execute<IEnumerable<Dictionary<string, object?>>>(
             new QueryCommand<Dictionary<string, object?>>(), new DataSetTarget("GasPrices"), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldNotBeNull().Count().ShouldBe(3);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldNotBeNull().Count().ShouldBe(3);
         runner.Verify(r => r.Read(It.Is<IDataGateway>(g => ReferenceEquals(g, gateway)), It.IsAny<IGraphDataSetConfiguration>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 }

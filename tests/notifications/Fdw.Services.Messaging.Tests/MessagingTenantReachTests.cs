@@ -41,8 +41,8 @@ public sealed class MessagingTenantReachTests
 
         var result = await store.Messaging.GetMessage(toAna.Id, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Id.ShouldBe(toAna.Id);
+        result.HasSucceeded(out var message).ShouldBeTrue();
+        message.ShouldNotBeNull().Id.ShouldBe(toAna.Id);
     }
 
     [Fact]
@@ -156,9 +156,9 @@ public sealed class MessagingTenantReachTests
         var anotherPerson = await store.Messaging.Find(toBen.Id, TestContext.Current.CancellationToken);
         var anotherTenant = await store.Messaging.Find(toCarla.Id, TestContext.Current.CancellationToken);
 
-        own.Value.ShouldNotBeNull();
-        anotherPerson.Value.ShouldBeNull();
-        anotherTenant.Value.ShouldBeNull();
+        own.ShouldHaveSucceeded().ShouldNotBeNull();
+        anotherPerson.IsNone.ShouldBeTrue(anotherPerson.CurrentMessage);
+        anotherTenant.IsNone.ShouldBeTrue(anotherTenant.CurrentMessage);
     }
 
     // ── the pending access requests ─────────────────────────────────────────
@@ -178,10 +178,10 @@ public sealed class MessagingTenantReachTests
         store.SignIn(Carla, TenantB, ManageRequests);
         var forB = await store.AccessRequests.GetPending(TenantB, TestContext.Current.CancellationToken);
 
-        forA.IsSuccess.ShouldBeTrue();
-        forA.Value!.Select(r => r.Id).Order().ToList().ShouldBe(new[] { inA.Id, alsoInA.Id }.Order().ToList());
-        forB.IsSuccess.ShouldBeTrue();
-        forB.Value!.Select(r => r.Id).ToList().ShouldBe([inB.Id]);
+        forA.HasSucceeded(out var pendingInA).ShouldBeTrue();
+        pendingInA.ShouldNotBeNull().Select(r => r.Id).Order().ToList().ShouldBe(new[] { inA.Id, alsoInA.Id }.Order().ToList());
+        forB.HasSucceeded(out var pendingInB).ShouldBeTrue();
+        pendingInB.ShouldNotBeNull().Select(r => r.Id).ToList().ShouldBe([inB.Id]);
     }
 
     [Fact]
@@ -195,8 +195,8 @@ public sealed class MessagingTenantReachTests
 
         var result = await store.AccessRequests.GetPending(TenantA, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.ShouldBeEmpty();
+        result.HasSucceeded(out var pending).ShouldBeTrue();
+        pending.ShouldNotBeNull().ShouldBeEmpty();
     }
 
     [Fact]

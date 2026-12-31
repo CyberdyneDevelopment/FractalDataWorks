@@ -19,5 +19,8 @@ public interface IGenericConnection : IDisposable, IServiceOption
     /// </summary>
     /// <param name="cancellationToken">Cancellation token for the operation.</param>
     /// <returns>A result indicating whether the connection test succeeded.</returns>
-    Task<IGenericResult> TestConnection(CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(30000, 39999)]
+    [ReturnsResultCodeRange(50000, 119999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result> TestConnection(CancellationToken cancellationToken = default);
 }

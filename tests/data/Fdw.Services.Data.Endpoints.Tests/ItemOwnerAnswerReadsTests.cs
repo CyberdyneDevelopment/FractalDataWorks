@@ -49,7 +49,7 @@ public sealed class ItemOwnerAnswerReadsTests
 
         var read = await endpoint.Read(new GetContainerRequest { Name = StoreName, PathName = PathName, ContainerName = FeedName }, TestContext.Current.CancellationToken);
 
-        Shows(read.Value!);
+        Shows(read.ShouldHaveSucceeded()!);
     }
 
     [Fact]
@@ -60,7 +60,7 @@ public sealed class ItemOwnerAnswerReadsTests
 
         var read = await endpoint.Read(new ContainerIdRequest { Id = FeedId }, TestContext.Current.CancellationToken);
 
-        Shows(read.Value!);
+        Shows(read.ShouldHaveSucceeded()!);
     }
 
     [Fact]
@@ -71,7 +71,7 @@ public sealed class ItemOwnerAnswerReadsTests
 
         var read = await endpoint.Read(new DataStoreNameRequest { Name = StoreName }, TestContext.Current.CancellationToken);
 
-        var path = read.Value!.ShouldHaveSingleItem();
+        var path = read.ShouldHaveSucceeded()!.ShouldHaveSingleItem();
         Shows(path);
         Shows(path.Containers.ShouldHaveSingleItem());
     }
@@ -91,7 +91,7 @@ public sealed class ItemOwnerAnswerReadsTests
             NullLogger<GetDataStorePathsEndpointBase>.Instance, Stores().Object);
 
         var read = await endpoint.Read(new DataStoreNameRequest { Name = StoreName }, TestContext.Current.CancellationToken);
-        await endpoint.Answer(read.Value!, TestContext.Current.CancellationToken);
+        await endpoint.Answer(read.ShouldHaveSucceeded()!, TestContext.Current.CancellationToken);
 
         using var sent = JsonDocument.Parse(body.ToArray());
         var path = sent.RootElement[0];
@@ -118,7 +118,7 @@ public sealed class ItemOwnerAnswerReadsTests
 
         var page = await endpoint.Read(new PaginatedListRequest { Skip = 0, Take = 10 }, TestContext.Current.CancellationToken);
 
-        var item = (await page.Value!.Items.ToListAsync(TestContext.Current.CancellationToken)).ShouldHaveSingleItem();
+        var item = (await page.ShouldHaveSucceeded()!.Items.ToListAsync(TestContext.Current.CancellationToken)).ShouldHaveSingleItem();
         Shows(item);
         item.Description.ShouldBe("The vendor's ledger feed");
         ownership.Verify(o => o.Standings(It.IsAny<IReadOnlyList<DataStoreItemReference>>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -143,7 +143,7 @@ public sealed class ItemOwnerAnswerReadsTests
 
         var page = await endpoint.Read(new PaginatedListRequest { Skip = 0, Take = 10 }, TestContext.Current.CancellationToken);
 
-        (await page.Value!.Items.ToListAsync(TestContext.Current.CancellationToken)).Count.ShouldBe(found);
+        (await page.ShouldHaveSucceeded()!.Items.ToListAsync(TestContext.Current.CancellationToken)).Count.ShouldBe(found);
         pages.Verify(p => p.Described(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Contains(FeedId)), It.Is<DomainSearch>(search => search.Text == "ledger"), It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -155,12 +155,12 @@ public sealed class ItemOwnerAnswerReadsTests
     {
         var pages = new Mock<IDataStoreContainerPages>(MockBehavior.Strict);
         pages.Setup(p => p.Page(null, null, mayRead, 0, 10, false, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreContainerPage>.Success(new DataStoreContainerPage([], false, null)));
+            .ReturnsAsync(Result<DataStoreContainerPage>.Succeeded(new DataStoreContainerPage([], false, null)));
         var endpoint = Factory.Create<AllContainers>(Services(Ownership().Object), NullLogger<ListDataStoreContainersEndpointBase>.Instance, pages.Object, Authorization(mayRead));
 
         var page = await endpoint.Read(new PaginatedListRequest { Skip = 0, Take = 10 }, TestContext.Current.CancellationToken);
 
-        page.IsSuccess.ShouldBeTrue(page.CurrentMessage);
+        page.HasSucceeded(out _).ShouldBeTrue(page.CurrentMessage);
         (endpoint.Left is null).ShouldBe(mayRead);
         if (!mayRead)
             endpoint.Left.ShouldBe(["description"]);
@@ -176,7 +176,7 @@ public sealed class ItemOwnerAnswerReadsTests
 
         var page = await endpoint.Read(new PaginatedListRequest { Skip = 0, Take = 10 }, TestContext.Current.CancellationToken);
 
-        var items = await page.Value!.Items.ToListAsync(TestContext.Current.CancellationToken);
+        var items = await page.ShouldHaveSucceeded()!.Items.ToListAsync(TestContext.Current.CancellationToken);
         items.Count.ShouldBe(2);
         foreach (var item in items)
             Shows(item);
@@ -189,7 +189,7 @@ public sealed class ItemOwnerAnswerReadsTests
     {
         var ownership = new Mock<IDataStoreItemOwnership>(MockBehavior.Strict);
         ownership.Setup(o => o.Standings(It.IsAny<IReadOnlyList<DataStoreItemReference>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<DataStoreItemStanding>>.Failure(DataStoreItemOwnershipLog.StoreNotFound(NullLogger.Instance, StoreName)));
+            .ReturnsAsync(Failure.From(DataStoreItemOwnershipLog<ItemOwnerAnswerReadsTests>.StoreNotFound(NullLogger<ItemOwnerAnswerReadsTests>.Instance, StoreName)));
         var endpoint = Factory.Create<ById>(Services(ownership.Object), NullLogger<GetContainerByIdEndpointBase>.Instance, Stores().Object, Connections());
 
         var read = await endpoint.Read(new ContainerIdRequest { Id = FeedId }, TestContext.Current.CancellationToken);
@@ -212,7 +212,7 @@ public sealed class ItemOwnerAnswerReadsTests
     {
         var sources = new Mock<IPromotionSources>(MockBehavior.Strict);
         sources.Setup(s => s.PromotedFrom(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<WorkspacePromotedFrom?>.Success(null));
+            .ReturnsAsync(Result<WorkspacePromotedFrom?>.NoValue());
         return sources.Object;
     }
 
@@ -220,15 +220,14 @@ public sealed class ItemOwnerAnswerReadsTests
     {
         var ownership = new Mock<IDataStoreItemOwnership>(MockBehavior.Strict);
         ownership.Setup(o => o.Standings(It.IsAny<IReadOnlyList<DataStoreItemReference>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyList<DataStoreItemReference> items, CancellationToken _) => GenericResult<IReadOnlyList<DataStoreItemStanding>>.Success(
-                [.. items.Select(_ => new DataStoreItemStanding(VendorTeam, false, true, true, true))]));
+            .ReturnsAsync((IReadOnlyList<DataStoreItemReference> items, CancellationToken _) => Result<IReadOnlyList<DataStoreItemStanding>>.Succeeded([.. items.Select(_ => new DataStoreItemStanding(VendorTeam, false, true, true, true))]));
         return ownership;
     }
 
     private static Mock<IDataStoreConfigurationProvider> Stores()
     {
         var container = new DataContainerConfiguration { Id = FeedId, Name = FeedName };
-        var path = new DataPathConfiguration { Id = PathId, Name = PathName, Containers = [container] };
+        var path = new DataPathConfiguration { Id = PathId, Name = PathName, PathValue = PathName, Containers = [container] };
         IDataStoreImplementationConfiguration store = new DataStoreImplementationConfiguration
         {
             Id = StoreId, Name = StoreName, Domain = "DataStore", Implementation = "NoSuchStoreType", Paths = [path],
@@ -236,19 +235,19 @@ public sealed class ItemOwnerAnswerReadsTests
 
         var stores = new Mock<IDataStoreConfigurationProvider>();
         stores.Setup(s => s.Get<DataPathConfiguration>(StoreName, It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<DataPathConfiguration>>.Success([path]));
+            .ReturnsAsync(Result<IReadOnlyList<DataPathConfiguration>>.Succeeded([path]));
         stores.Setup(s => s.Get<DataPathConfiguration, DataContainerConfiguration>(StoreName, PathId, It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<DataContainerConfiguration>>.Success([container]));
+            .ReturnsAsync(Result<IReadOnlyList<DataContainerConfiguration>>.Succeeded([container]));
         stores.Setup(s => s.Get<DataContainerConfiguration, DataContainerFieldConfiguration>(StoreName, FeedId, It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<DataContainerFieldConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<DataContainerFieldConfiguration>>.Succeeded([]));
         stores.Setup(s => s.Get<DataContainerConfiguration, DataContainerKeyConfiguration>(StoreName, FeedId, It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<DataContainerKeyConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<DataContainerKeyConfiguration>>.Succeeded([]));
         stores.Setup(s => s.Get(StoreName, It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(store));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(store));
         stores.Setup(s => s.Get(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success([store]));
+            .ReturnsAsync(Result<IReadOnlyList<IDataStoreImplementationConfiguration>>.Succeeded([store]));
         stores.Setup(s => s.Get(StoreName, It.IsAny<int>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(store));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(store));
         return stores;
     }
 
@@ -259,11 +258,11 @@ public sealed class ItemOwnerAnswerReadsTests
         if (found is not null)
         {
             pages.Setup(p => p.Described(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<DomainSearch>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IReadOnlyCollection<Guid>>.Success(found));
+                .ReturnsAsync(Result<IReadOnlyCollection<Guid>>.Succeeded(found));
         }
 
         pages.Setup(p => p.Descriptions(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, string>>.Success(new Dictionary<Guid, string> { [FeedId] = "The vendor's ledger feed" }));
+            .ReturnsAsync(Result<IReadOnlyDictionary<Guid, string>>.Succeeded(new Dictionary<Guid, string> { [FeedId] = "The vendor's ledger feed" }));
         return pages;
     }
 
@@ -283,7 +282,7 @@ public sealed class ItemOwnerAnswerReadsTests
             [.. Enumerable.Range(0, count).Select(_ => new DataStoreContainerEntry(Guid.CreateVersion7(), StoreId, StoreName, PathId, PathName, FeedName, "Table", 0))];
         var pages = new Mock<IDataStoreContainerPages>();
         pages.Setup(p => p.Page(null, null, true, 0, 10, false, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreContainerPage>.Success(new DataStoreContainerPage(entries, false, null)));
+            .ReturnsAsync(Result<DataStoreContainerPage>.Succeeded(new DataStoreContainerPage(entries, false, null)));
         return pages.Object;
     }
 
@@ -291,20 +290,20 @@ public sealed class ItemOwnerAnswerReadsTests
         Microsoft.Extensions.Logging.ILogger<GetContainerEndpointBase> logger, IDataStoreConfigurationProvider stores, IConnectionConfigurationProvider connections)
         : GetContainerEndpointBase(logger, stores, connections)
     {
-        public Task<IGenericResult<DataStoreContainerDetailDto?>> Read(GetContainerRequest request, CancellationToken ct) => FindByIdentifier(request, ct);
+        public Task<Result<DataStoreContainerDetailDto?>> Read(GetContainerRequest request, CancellationToken ct) => FindByIdentifier(request, ct);
     }
 
     private sealed class ById(
         Microsoft.Extensions.Logging.ILogger<GetContainerByIdEndpointBase> logger, IDataStoreConfigurationProvider stores, IConnectionConfigurationProvider connections)
         : GetContainerByIdEndpointBase(logger, stores, connections)
     {
-        public Task<IGenericResult<DataStoreContainerDetailDto?>> Read(ContainerIdRequest request, CancellationToken ct) => FindByIdentifier(request, ct);
+        public Task<Result<DataStoreContainerDetailDto?>> Read(ContainerIdRequest request, CancellationToken ct) => FindByIdentifier(request, ct);
     }
 
     private sealed class Paths(Microsoft.Extensions.Logging.ILogger<GetDataStorePathsEndpointBase> logger, IDataStoreConfigurationProvider stores)
         : GetDataStorePathsEndpointBase(logger, stores)
     {
-        public Task<IGenericResult<List<DataStorePathResponse>?>> Read(DataStoreNameRequest request, CancellationToken ct) => FindByIdentifier(request, ct);
+        public Task<Result<List<DataStorePathResponse>?>> Read(DataStoreNameRequest request, CancellationToken ct) => FindByIdentifier(request, ct);
 
         public Task Answer(List<DataStorePathResponse> found, CancellationToken ct) => SendFound(found, ct);
     }
@@ -313,9 +312,9 @@ public sealed class ItemOwnerAnswerReadsTests
         Microsoft.Extensions.Logging.ILogger<SearchDataStoreContainersEndpointBase> logger, IDataStoreConfigurationProvider stores, IDataStoreContainerPages pages)
         : SearchDataStoreContainersEndpointBase(logger, stores, pages)
     {
-        public void ReadSearch() => Search = Fdw.Web.RestEndpoints.Pagination.ListSearch.Parse(HttpContext, NullLogger.Instance).Value!;
+        public void ReadSearch() => Search = Fdw.Web.RestEndpoints.Pagination.ListSearch.Parse(HttpContext, NullLogger<StoreContainers>.Instance).ShouldHaveSucceeded()!;
 
-        public Task<IGenericResult<ConfigurationPage<DataStoreContainerListItem>>> Read(PaginatedListRequest paging, CancellationToken ct) => LoadPage(paging, ct);
+        public Task<Result<ConfigurationPage<DataStoreContainerListItem>>> Read(PaginatedListRequest paging, CancellationToken ct) => LoadPage(paging, ct);
     }
 
     private sealed class AllContainers(
@@ -324,6 +323,6 @@ public sealed class ItemOwnerAnswerReadsTests
     {
         public IReadOnlyList<string>? Left => LeftOut;
 
-        public Task<IGenericResult<ConfigurationPage<DataStoreContainerWithPathDto>>> Read(PaginatedListRequest paging, CancellationToken ct) => LoadPage(paging, ct);
+        public Task<Result<ConfigurationPage<DataStoreContainerWithPathDto>>> Read(PaginatedListRequest paging, CancellationToken ct) => LoadPage(paging, ct);
     }
 }

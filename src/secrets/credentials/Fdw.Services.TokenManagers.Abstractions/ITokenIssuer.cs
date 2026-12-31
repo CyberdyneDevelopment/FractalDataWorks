@@ -18,11 +18,13 @@ namespace Fdw.Services.TokenManagers.Abstractions;
 /// other, so neither this nor the pipeline depends on the other.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ITokenIssuer
 {
     /// <summary>Issues a token asserting what <paramref name="request"/> names.</summary>
     /// <param name="request">What the token is to assert.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    Task<IGenericResult<IssuedToken>> Issue(
+    Task<Result<IssuedToken>> Issue(
         IssuanceRequest request, CancellationToken cancellationToken = default);
 }

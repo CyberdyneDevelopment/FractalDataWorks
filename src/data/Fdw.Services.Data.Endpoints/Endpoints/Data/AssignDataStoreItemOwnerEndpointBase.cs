@@ -59,12 +59,12 @@ public abstract class AssignDataStoreItemOwnerEndpointBase<TRequest> : Endpoint<
     public override async Task HandleAsync(TRequest req, CancellationToken ct)
     {
         var assigned = await _ownership.Assign(Address(req), req.Workspace, ct).ConfigureAwait(false);
-        if (assigned.IsFailure)
+        if (!assigned.HasSucceeded(out var assignedValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(assigned, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(DataStoreItemOwnerResponse.Of(assigned.Value!), ct).ConfigureAwait(false);
+        await Send.OkAsync(DataStoreItemOwnerResponse.Of(assignedValue!), ct).ConfigureAwait(false);
     }
 }

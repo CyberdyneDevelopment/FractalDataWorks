@@ -149,7 +149,6 @@ public static class GraphPayloadWriter
         Source = new PipelineLoadValueSource
         {
             Kind = source.SourceKind,
-            SourceField = source.SourceField,
             SequenceName = source.SequenceName,
             Schema = source.SequenceSchema,
             Database = source.SequenceDatabase,

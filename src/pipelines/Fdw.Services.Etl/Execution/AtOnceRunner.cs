@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Operations.Abstractions.Execution;
@@ -46,7 +47,7 @@ internal sealed class AtOnceRunner : IPipelineRunner
     private readonly IEffectiveSettingsProvider _settings;
     private readonly PipelineRunsInHand _inHand;
     private readonly IExecutionCompletionSignaler? _signaler;
-    private readonly ILogger _logger;
+    private readonly ILogger<AtOnceRunner> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="AtOnceRunner"/> class.</summary>
     /// <param name="tracker">Creates and closes the execution item of the run.</param>
@@ -77,8 +78,8 @@ internal sealed class AtOnceRunner : IPipelineRunner
         IExecutionCompletionSignaler? signaler = null,
         ILogger<AtOnceRunner>? logger = null)
     {
-        _logger = (ILogger?)logger ?? NullLogger.Instance;
-        _opening = new PipelineRunOpening(tracker, dataGateways, origins, settings, pipelineRuns, acceptance, signaler, RunMode.Name, _logger);
+        _logger = logger ?? NullLogger<AtOnceRunner>.Instance;
+        _opening = new PipelineRunOpening(tracker, dataGateways, origins, settings, pipelineRuns, acceptance, signaler, RunMode.Name, _logger.ForOwner<PipelineRunOpening>());
         _broadcaster = broadcaster;
         _processor = processor;
         _control = control;
@@ -92,20 +93,22 @@ internal sealed class AtOnceRunner : IPipelineRunner
     public IPipelineRunMode RunMode { get; } = PipelineRunModes.ByName("AtOnce");
 
     /// <inheritdoc />
-    public async Task<IGenericResult<Guid>> Start(PipelineStart start, IPipelineImplementationConfiguration pipeline, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<Guid>> Start(PipelineStart start, IPipelineImplementationConfiguration pipeline, CancellationToken cancellationToken = default)
     {
         var limits = await JudgeLimits(start, pipeline, cancellationToken).ConfigureAwait(false);
-        if (limits.IsFailure || limits.Value is not { } stated)
-            return limits.ToNewResult<Guid>();
+        if (!limits.HasSucceeded(out var limitsValue) || limitsValue is not { } stated)
+            return limits.PassUp<Guid>();
 
         var opened = await Open(start, pipeline, stated, cancellationToken).ConfigureAwait(false);
-        if (opened.IsFailure || opened.Value is not { } run)
-            return opened.ToNewResult<Guid>();
+        if (!opened.HasSucceeded(out var openedValue) || openedValue is not { } run)
+            return opened.PassUp<Guid>();
 
         using (run)
         {
             if (run.Request is not { } request)
-                return GenericResult<Guid>.Success(run.ExecutionId);
+                return Result<Guid>.Succeeded(run.ExecutionId);
 
             Keep(start, run.ExecutionId);
             await _broadcaster.BroadcastRunStatus(pipeline, run.ExecutionId, "Triggered", cancellationToken: CancellationToken.None).ConfigureAwait(false);
@@ -113,31 +116,34 @@ internal sealed class AtOnceRunner : IPipelineRunner
         }
     }
 
-    private IGenericResult<Guid> Run(PipelineStart start, IPipelineImplementationConfiguration pipeline, StatedLimits stated, PipelineExecutionRequest request)
+    [ReturnsResultCodes]
+    private Result<Guid> Run(PipelineStart start, IPipelineImplementationConfiguration pipeline, StatedLimits stated, PipelineExecutionRequest request)
     {
         if (request.IsStored && !_inHand.Begin(request.ExecutionId))
         {
-            PipelineRunRecoveryLog.RunInHandAlready(_logger, request.ExecutionId, pipeline.Name);
-            return GenericResult<Guid>.Success(request.ExecutionId);
+            PipelineRunRecoveryLog<AtOnceRunner>.RunInHandAlready(_logger, request.ExecutionId, pipeline.Name);
+            return Result<Guid>.Succeeded(request.ExecutionId);
         }
 
         var handle = _control.Register(request.ExecutionId, _runs.Stopping);
         var held = _runs.HoldLimits(request.ExecutionId, stated.Limits);
-        _runs.Run(() => RunAndRelease(request, handle, held));
-        PipelineRunStartLog.AtOnceRunStarted(_logger, pipeline.Name, request.ExecutionId, start.TriggerSource);
-        return GenericResult<Guid>.Success(request.ExecutionId);
+        _runs.Run(() => RunAndRelease(request, handle, held, _runs.Stopping));
+        PipelineRunStartLog<AtOnceRunner>.AtOnceRunStarted(_logger, pipeline.Name, request.ExecutionId, start.TriggerSource);
+        return Result<Guid>.Succeeded(request.ExecutionId);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<bool>> Await(Guid executionId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Await(Guid executionId, CancellationToken cancellationToken = default)
     {
         if (_signaler is not { } signaler)
-            return GenericResult<bool>.Failure(PipelineRunStartLog.RunCompletionNotKept(_logger, executionId));
+            return Failure.From(PipelineRunStartLog<AtOnceRunner>.RunCompletionNotKept(_logger, executionId));
 
         try
         {
             // The run holds no place of the scheduler, so there is none to hand back while it waits.
-            return GenericResult<bool>.Success(await signaler.Await(executionId, cancellationToken).ConfigureAwait(false));
+            return await signaler.Await(executionId, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -147,32 +153,35 @@ internal sealed class AtOnceRunner : IPipelineRunner
 
     // The limits the pipeline states, judged against the ceilings in force now, before anything is written. A caller that states a shorter time limit shortens it.
     // A pipeline an at-once run starts (FDW-6701) is not judged against the ceilings: it takes its parent's limits, which were, and what its own pipeline states can only shorten them.
-    private async Task<IGenericResult<StatedLimits>> JudgeLimits(PipelineStart start, IPipelineImplementationConfiguration pipeline, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<StatedLimits>> JudgeLimits(PipelineStart start, IPipelineImplementationConfiguration pipeline, CancellationToken cancellationToken)
     {
         if (start.ParentLimits is { } parent)
             return LimitsUnder(parent, start, pipeline);
 
         if (pipeline is not IRunTimeLimitPipelineConfiguration { MaxRunSeconds: { } seconds })
-            return GenericResult<StatedLimits>.Failure(PipelineRunLog.AtOnceLimitNotStated(_logger, pipeline.Name, "time limit (MaxRunSeconds)"));
+            return Failure.From(PipelineRunLog<AtOnceRunner>.AtOnceLimitNotStated(_logger, pipeline.Name, "time limit (MaxRunSeconds)"));
 
         if (pipeline is not IGraphPipelineConfiguration { MaxSteps: { } steps })
-            return GenericResult<StatedLimits>.Failure(PipelineRunLog.AtOnceLimitNotStated(_logger, pipeline.Name, "step limit (MaxSteps)"));
+            return Failure.From(PipelineRunLog<AtOnceRunner>.AtOnceLimitNotStated(_logger, pipeline.Name, "step limit (MaxSteps)"));
 
         var ceilings = await PipelineRunLimitCeilings.Read(_settings, start.TenantId, _logger, cancellationToken).ConfigureAwait(false);
-        if (ceilings.IsFailure || ceilings.Value is not { } inForce)
-            return ceilings.ToNewResult<StatedLimits>();
+        if (!ceilings.HasSucceeded(out var ceilingsValue) || ceilingsValue is not { } inForce)
+            return ceilings.PassUp<StatedLimits>();
 
         var judged = PipelineRunLimitCeilings.Judge(pipeline.Name, seconds, steps, inForce, _logger);
-        if (judged.IsFailure)
-            return judged.ToNewResult<StatedLimits>();
+        if (!judged.IsSuccess)
+            return judged.PassUp<StatedLimits>();
 
         var timeout = start.TimeoutSeconds is { } asked && asked < seconds ? asked : seconds;
-        return GenericResult<StatedLimits>.Success(new StatedLimits(timeout, steps, PipelineRunTimeAndStepLimits.Start(DateTimeOffset.UtcNow, timeout, steps)));
+        return Result<StatedLimits>.Succeeded(new StatedLimits(timeout, steps, PipelineRunTimeAndStepLimits.Start(DateTimeOffset.UtcNow, timeout, steps)));
     }
 
     // The limits of a pipeline started under an at-once run: its parent's, narrowed by what its own pipeline states and by a shorter time its caller asked for. A parent with no
     // time or no step left starts nothing.
-    private IGenericResult<StatedLimits> LimitsUnder(PipelineRunTimeAndStepLimits parent, PipelineStart start, IPipelineImplementationConfiguration pipeline)
+    [ReturnsResultCodes(60853)]
+    private Result<StatedLimits> LimitsUnder(PipelineRunTimeAndStepLimits parent, PipelineStart start, IPipelineImplementationConfiguration pipeline)
     {
         var now = DateTimeOffset.UtcNow;
         int? own = pipeline is IRunTimeLimitPipelineConfiguration { MaxRunSeconds: { } stated } ? stated : null;
@@ -181,29 +190,31 @@ internal sealed class AtOnceRunner : IPipelineRunner
 
         var child = parent.ForChild(now, seconds, steps);
         if (child.Deadline <= now)
-            return GenericResult<StatedLimits>.Failure(PipelineRunLog.AtOnceParentLimitsUsedUp(_logger, pipeline.Name, "time"));
+            return Failure.From(PipelineRunLog<AtOnceRunner>.AtOnceParentLimitsUsedUp(_logger, pipeline.Name, "time"));
 
         if (child.StepsLeft <= 0)
-            return GenericResult<StatedLimits>.Failure(PipelineRunLog.AtOnceParentLimitsUsedUp(_logger, pipeline.Name, "steps"));
+            return Failure.From(PipelineRunLog<AtOnceRunner>.AtOnceParentLimitsUsedUp(_logger, pipeline.Name, "steps"));
 
-        return GenericResult<StatedLimits>.Success(new StatedLimits((int)Math.Ceiling((child.Deadline - now).TotalSeconds), child.StepsLeft, child));
+        return Result<StatedLimits>.Succeeded(new StatedLimits((int)Math.Ceiling((child.Deadline - now).TotalSeconds), child.StepsLeft, child));
     }
 
     // The run's record, as every run's is opened; a caller that opened it already (the trigger does) is run as it prepared it, with no second record.
-    private async Task<IGenericResult<PipelineRunAccepted>> Open(PipelineStart start, IPipelineImplementationConfiguration pipeline, StatedLimits stated, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<PipelineRunAccepted>> Open(PipelineStart start, IPipelineImplementationConfiguration pipeline, StatedLimits stated, CancellationToken ct)
     {
         if (start.AwaitCompletion && _signaler is null)
-            return GenericResult<PipelineRunAccepted>.Failure(PipelineRunStartLog.CompletionNotAwaitable(_logger, pipeline.Name));
+            return Failure.From(PipelineRunStartLog<AtOnceRunner>.CompletionNotAwaitable(_logger, pipeline.Name));
 
         if (start.Opened is { } given)
         {
-            return GenericResult<PipelineRunAccepted>.Success(
+            return Result<PipelineRunAccepted>.Succeeded(
                 new PipelineRunAccepted(given.ExecutionId, RequestOf(start, pipeline, stated, given.ExecutionId, given.ResolvedParameters, null), null));
         }
 
         var planned = await _opening.Plan(start, pipeline, ct).ConfigureAwait(false);
-        return planned.IsFailure || planned.Value is not { } plan
-            ? planned.ToNewResult<PipelineRunAccepted>()
+        return !planned.HasSucceeded(out var plannedValue) || plannedValue is not { } plan
+            ? planned.PassUp<PipelineRunAccepted>()
             : await _opening.Open(
                 start, plan, id => RequestOf(start, pipeline, stated, id, plan.Values, PipelineRunOpening.GivenParameters(start, plan)), ct).ConfigureAwait(false);
     }
@@ -221,12 +232,12 @@ internal sealed class AtOnceRunner : IPipelineRunner
             _signaler?.Register(executionId);
     }
 
-    private async Task RunAndRelease(PipelineExecutionRequest request, PipelineRunHandle handle, IDisposable heldLimits)
+    private async Task RunAndRelease(PipelineExecutionRequest request, PipelineRunHandle handle, IDisposable heldLimits, CancellationToken cancellationToken)
     {
         using (heldLimits)
         using (handle)
         {
-            await _processor.ProcessRequest(request, null, handle, _runs.Stopping).ConfigureAwait(false);
+            await _processor.ProcessRequest(request, null, handle, cancellationToken).ConfigureAwait(false);
         }
     }
 

@@ -531,12 +531,11 @@ var result = await _dataGateway.Execute<IEnumerable<MyRecord>>(command, cancella
 
 ### Via ConnectionProvider (low-level)
 
-`IConnectionProvider.Get(name)` returns `Task<IGenericResult<IGenericConnection>>` — await it and check the result:
+`IConnectionProvider.Get(name)` returns `Task<Result<IGenericConnection>>` — await it and check the result:
 
 ```csharp
 var connectionResult = await _connectionProvider.Get("MyServiceDb", cancellationToken);
-if (!connectionResult.IsSuccess) { /* fail loud */ }
-var connection = connectionResult.Value;
+if (!connectionResult.HasSucceeded(out var connection)) { /* pass it up: connectionResult.PassUp<T>() */ }
 ```
 
 The provider also exposes `Get(Guid id)` and `Get()` (all connections). There is no `Create`, `GetAll`, or `List`.

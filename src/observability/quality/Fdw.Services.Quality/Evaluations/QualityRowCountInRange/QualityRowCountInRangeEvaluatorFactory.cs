@@ -1,5 +1,7 @@
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Microsoft.Extensions.Logging;
+using Fdw.Results;
 
 namespace Fdw.Services.Quality.Evaluations.QualityRowCountInRange;
 
@@ -14,8 +16,9 @@ public sealed class QualityRowCountInRangeEvaluatorFactory : QualityEvaluatorFac
     }
 
     /// <inheritdoc/>
+    [ReturnsResultCodes(22003, 22005, 22013)]
     protected override IGenericMessage? Refusal(QualityRowCountInRangeEvaluationConfiguration configuration) => CountLimitsRefusal(configuration, nameof(configuration.MinRows), configuration.MinRows, nameof(configuration.MaxRows), configuration.MaxRows);
 
     /// <inheritdoc/>
-    protected override QualityRowCountInRangeEvaluator Build(QualityRowCountInRangeEvaluationConfiguration configuration) => new(configuration, Logger);
+    protected override QualityRowCountInRangeEvaluator Build(QualityRowCountInRangeEvaluationConfiguration configuration) => new(configuration, Logger.ForOwner<QualityRowCountInRangeEvaluator>());
 }

@@ -201,8 +201,8 @@ public sealed class PlatformAdministratorGuardTests
         var tenants = new Mock<ITenantProvider>();
         tenants.Setup(t => t.Get(It.IsAny<CancellationToken>()))
             .ReturnsAsync(tenantsReadable
-                ? GenericResult<IEnumerable<ITenant>>.Success(Tenants(globalTenants))
-                : GenericResult<IEnumerable<ITenant>>.Failure(new GenericMessage("the tenants are unreadable")));
+                ? Result<IEnumerable<ITenant>>.Succeeded(Tenants(globalTenants))
+                : Failure.From(new GenericMessage("the tenants are unreadable")));
 
         return new PlatformAdministratorGuard(
             systemRoles.Object,

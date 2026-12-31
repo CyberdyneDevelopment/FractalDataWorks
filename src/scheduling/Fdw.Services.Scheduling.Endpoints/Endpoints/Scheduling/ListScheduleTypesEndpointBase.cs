@@ -23,10 +23,10 @@ namespace Fdw.Services.Scheduling.Endpoints;
 /// </remarks>
 public abstract class ListScheduleTypesEndpointBase : EndpointWithoutRequest<List<ScheduleTypeSummary>>
 {
-    private readonly ILogger _logger;
+    private readonly ILogger<ListScheduleTypesEndpointBase> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="ListScheduleTypesEndpointBase"/> class.</summary>
-    protected ListScheduleTypesEndpointBase(ILogger logger)
+    protected ListScheduleTypesEndpointBase(ILogger<ListScheduleTypesEndpointBase> logger)
     {
         _logger = logger;
     }
@@ -50,7 +50,7 @@ public abstract class ListScheduleTypesEndpointBase : EndpointWithoutRequest<Lis
     /// <inheritdoc/>
     public override Task HandleAsync(CancellationToken ct)
     {
-        ScheduleEndpointLog.ListingScheduleTypes(_logger);
+        ScheduleEndpointLog<ListScheduleTypesEndpointBase>.ListingScheduleTypes(_logger);
 
         var all = TriggerTypes.All();
         var dtos = new List<ScheduleTypeSummary>(all.Count);
@@ -66,7 +66,7 @@ public abstract class ListScheduleTypesEndpointBase : EndpointWithoutRequest<Lis
             });
         }
 
-        ScheduleEndpointLog.ListedScheduleTypes(_logger, dtos.Count);
+        ScheduleEndpointLog<ListScheduleTypesEndpointBase>.ListedScheduleTypes(_logger, dtos.Count);
 
         return Send.OkAsync(dtos, ct);
     }

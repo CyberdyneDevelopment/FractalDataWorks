@@ -4,6 +4,7 @@ using System.Data.Common;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Abstractions;
 using Fdw.Services.Buffering.Logging;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -34,7 +35,7 @@ public abstract class BufferedWriter<TService> : IBufferedWriter, IDisposable
 {
     private readonly IBufferedTarget<TService> _target;
     private readonly BufferedWriterOptions _options;
-    private readonly ILogger _logger;
+    private readonly ILogger<BufferedWriter<TService>> _logger;
     private readonly Queue<PendingCall> _queue = new();
     private readonly List<KeyValuePair<long, TaskCompletionSource<bool>>> _flushes = [];
     private readonly object _gate = new();
@@ -65,12 +66,12 @@ public abstract class BufferedWriter<TService> : IBufferedWriter, IDisposable
     /// <param name="target">Where the calls are written.</param>
     /// <param name="options">The rule for a full queue, the queue's capacity and the drain limit.</param>
     /// <param name="logger">The logger.</param>
-    protected BufferedWriter(string writer, IBufferedTarget<TService> target, BufferedWriterOptions options, ILogger? logger)
+    protected BufferedWriter(string writer, IBufferedTarget<TService> target, BufferedWriterOptions options, ILogger<BufferedWriter<TService>>? logger)
     {
         Writer = writer;
         _target = target;
         _options = options;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<BufferedWriter<TService>>.Instance;
         _room = new SemaphoreSlim(options.Capacity);
         _loop = Task.Run(WriteAll, CancellationToken.None);
     }
@@ -129,7 +130,7 @@ public abstract class BufferedWriter<TService> : IBufferedWriter, IDisposable
         if (first != ended.Task)
         {
             var unwritten = Unwritten;
-            BufferedWriterLog.DrainGaveUp(_logger, unwritten, Writer, _options.DrainLimit.TotalSeconds);
+            BufferedWriterLog<BufferedWriter<TService>>.DrainGaveUp(_logger, unwritten, Writer, _options.DrainLimit.TotalSeconds);
             return unwritten;
         }
 
@@ -139,7 +140,7 @@ public abstract class BufferedWriter<TService> : IBufferedWriter, IDisposable
             ExceptionDispatchInfo.Capture(fault).Throw();
         }
 
-        BufferedWriterLog.Drained(_logger, Writer);
+        BufferedWriterLog<BufferedWriter<TService>>.Drained(_logger, Writer);
         return 0;
     }
 
@@ -236,13 +237,13 @@ public abstract class BufferedWriter<TService> : IBufferedWriter, IDisposable
 
     private bool Refused(string call)
     {
-        BufferedWriterLog.CallRefused(_logger, Writer, call, _options.Capacity);
+        BufferedWriterLog<BufferedWriter<TService>>.CallRefused(_logger, Writer, call, _options.Capacity);
         return false;
     }
 
     private bool AfterEnd(string call)
     {
-        BufferedWriterLog.CallAfterEnd(_logger, Writer, call);
+        BufferedWriterLog<BufferedWriter<TService>>.CallAfterEnd(_logger, Writer, call);
         return false;
     }
 
@@ -267,7 +268,7 @@ public abstract class BufferedWriter<TService> : IBufferedWriter, IDisposable
             return;
         }
 
-        BufferedWriterLog.CallQueued(_logger, Writer, call);
+        BufferedWriterLog<BufferedWriter<TService>>.CallQueued(_logger, Writer, call);
         _calls.Release();
     }
 
@@ -287,6 +288,7 @@ public abstract class BufferedWriter<TService> : IBufferedWriter, IDisposable
         _calls.Release();
     }
 
+    [RunsToCompletion("Calls already accepted are still to be written; a stop would lose their records.")]
     private async Task WriteAll()
     {
         try
@@ -303,6 +305,7 @@ public abstract class BufferedWriter<TService> : IBufferedWriter, IDisposable
     }
 
     // The next call in the order it was made, or none once the queue is closed and empty. Its room is given back as it leaves the queue.
+    [RunsToCompletion("Calls already accepted are still to be written; a stop would lose their records.")]
     private async Task<PendingCall?> Next()
     {
         while (true)
@@ -326,6 +329,7 @@ public abstract class BufferedWriter<TService> : IBufferedWriter, IDisposable
     }
 
     // Writes the call, and with it, in one pass of a holding inner writer, every call queued behind it. Answers how many calls were written.
+    [RunsToCompletion("Calls already accepted are still to be written; a stop would lose their records.")]
     private async Task<int> Write(PendingCall pending)
     {
         List<PendingCall> behind = [];
@@ -370,6 +374,7 @@ public abstract class BufferedWriter<TService> : IBufferedWriter, IDisposable
 
     // Why only these: the store failed or timed out, or the scope that holds the inner writer ended before the call was written. Each is the call's own line, and
     // the writer goes on. Anything else is a fault of the writer and ends it.
+    [RunsToCompletion("The call is a record already accepted; a stop would lose it.")]
     private async Task Attempt(string call, Func<Task> write)
     {
         try
@@ -378,15 +383,15 @@ public abstract class BufferedWriter<TService> : IBufferedWriter, IDisposable
         }
         catch (DbException ex)
         {
-            BufferedWriterLog.WriteFailedInStore(_logger, ex, Writer, call);
+            BufferedWriterLog<BufferedWriter<TService>>.WriteFailedInStore(_logger, ex, Writer, call);
         }
         catch (TimeoutException ex)
         {
-            BufferedWriterLog.WriteTimedOut(_logger, ex, Writer, call);
+            BufferedWriterLog<BufferedWriter<TService>>.WriteTimedOut(_logger, ex, Writer, call);
         }
         catch (ObjectDisposedException ex)
         {
-            BufferedWriterLog.WriteScopeEnded(_logger, ex, Writer, call);
+            BufferedWriterLog<BufferedWriter<TService>>.WriteScopeEnded(_logger, ex, Writer, call);
         }
     }
 

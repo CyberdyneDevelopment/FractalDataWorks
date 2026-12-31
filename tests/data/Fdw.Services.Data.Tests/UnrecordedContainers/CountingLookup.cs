@@ -13,10 +13,10 @@ internal sealed class CountingLookup : IUnrecordedContainerLookup
 
     public Guid? LastRun { get; private set; }
 
-    public Func<CancellationToken, Task<IGenericResult<IDataContainer>>>? Answer { get; set; }
+    public Func<CancellationToken, Task<Result<IDataContainer>>>? Answer { get; set; }
 
-    public Task<IGenericResult<IDataContainer>> Resolve(
-        Guid executionId, string dataStoreName, string pathName, string containerName, IGenericResult<IDataContainer> recorded, CancellationToken cancellationToken)
+    public Task<Result<IDataContainer>> Resolve(
+        Guid executionId, string dataStoreName, string pathName, string containerName, Result<IDataContainer> recorded, CancellationToken cancellationToken)
     {
         Calls++;
         LastRun = executionId;

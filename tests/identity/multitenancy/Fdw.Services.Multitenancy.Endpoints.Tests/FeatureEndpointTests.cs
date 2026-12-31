@@ -28,13 +28,13 @@ public sealed class FeatureEndpointTests
     private static readonly Guid Finance = new("44444444-0000-0000-0000-000000000001");
 
     private sealed class SetTenant(IFeatureEnablement features, IAdministrativeAudit audit)
-        : SetTenantFeatureEndpointBase(NullLogger.Instance, features, audit)
+        : SetTenantFeatureEndpointBase(NullLogger<SetTenantFeatureEndpointBase>.Instance, features, audit)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
 
     private sealed class SetOrganization(IFeatureEnablement features, IAdministrativeAudit audit)
-        : SetOrganizationFeatureEndpointBase(NullLogger.Instance, features, audit)
+        : SetOrganizationFeatureEndpointBase(NullLogger<SetOrganizationFeatureEndpointBase>.Instance, features, audit)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
@@ -58,7 +58,7 @@ public sealed class FeatureEndpointTests
         var audit = new Mock<IAdministrativeAudit>();
         audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.IsAny<CancellationToken>()))
             .Callback((AdministrativeChangeEntry entry, CancellationToken _) => recorded?.Add(entry))
-            .ReturnsAsync(succeeds ? GenericResult.Success() : GenericResult.Failure(new GenericMessage("the audit store is down")));
+            .ReturnsAsync(succeeds ? Result.Succeeded() : Failure.From(new GenericMessage("the audit store is down")));
         return audit;
     }
 
@@ -67,12 +67,12 @@ public sealed class FeatureEndpointTests
         var features = new Mock<IFeatureEnablement>();
         var on = new FeatureState("Documents", "Documents", "Upload documents.", true, null);
         var result = fails
-            ? GenericResult<FeatureState>.Failure(new GenericMessage("the platform has not switched the feature on for the tenant"))
-            : GenericResult<FeatureState>.Success(on);
+            ? Failure.From(new GenericMessage("the platform has not switched the feature on for the tenant"))
+            : Result<FeatureState>.Succeeded(on);
         features.Setup(f => f.SetForTenant(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>())).ReturnsAsync(result);
         features.Setup(f => f.SetForOrganization(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>())).ReturnsAsync(result);
         features.Setup(f => f.ForTenant(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<FeatureState>>.Success([on]));
+            .ReturnsAsync(Result<IReadOnlyList<FeatureState>>.Succeeded([on]));
         return features;
     }
 

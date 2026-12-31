@@ -7,6 +7,8 @@ using Fdw.Services.Authentication.Abstractions.Security;
 namespace Fdw.Operations.Execution;
 
 /// <summary>A kind of caller, and what that kind reaches (FDW-8429). The first kind in <see cref="Precedence"/> order that a caller is decides.</summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IExecutionCallerKind : ITypeOption<int, ExecutionCallerKindBase>
 {
     /// <summary>Gets the kind's place in the order the kinds are tried in: the lowest first.</summary>
@@ -22,19 +24,19 @@ public interface IExecutionCallerKind : ITypeOption<int, ExecutionCallerKindBase
     /// <param name="facts">Reads the settings and memberships.</param>
     /// <param name="cancellationToken">Cancels the reads.</param>
     /// <returns>The scope, or the failure of a read it depends on.</returns>
-    Task<IGenericResult<ExecutionTenantScope>> ItemsToRead(IAuthenticationContext? caller, IExecutionReachFacts facts, CancellationToken cancellationToken = default);
+    Task<Result<ExecutionTenantScope>> ItemsToRead(IAuthenticationContext? caller, IExecutionReachFacts facts, CancellationToken cancellationToken = default);
 
     /// <summary>The tenants whose execution items a caller of this kind changes.</summary>
     /// <param name="caller">The caller.</param>
     /// <param name="facts">Reads the settings and memberships.</param>
     /// <param name="cancellationToken">Cancels the reads.</param>
     /// <returns>The scope, or the failure of a read it depends on.</returns>
-    Task<IGenericResult<ExecutionTenantScope>> ItemsToChange(IAuthenticationContext? caller, IExecutionReachFacts facts, CancellationToken cancellationToken = default);
+    Task<Result<ExecutionTenantScope>> ItemsToChange(IAuthenticationContext? caller, IExecutionReachFacts facts, CancellationToken cancellationToken = default);
 
     /// <summary>The tenants whose other operational rows a caller of this kind reaches.</summary>
     /// <param name="caller">The caller.</param>
     /// <param name="facts">Reads the settings and memberships.</param>
     /// <param name="cancellationToken">Cancels the reads.</param>
     /// <returns>The scope, or the failure of a read it depends on.</returns>
-    Task<IGenericResult<ExecutionTenantScope>> Rows(IAuthenticationContext? caller, IExecutionReachFacts facts, CancellationToken cancellationToken = default);
+    Task<Result<ExecutionTenantScope>> Rows(IAuthenticationContext? caller, IExecutionReachFacts facts, CancellationToken cancellationToken = default);
 }

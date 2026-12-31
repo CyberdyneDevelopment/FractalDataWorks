@@ -38,8 +38,8 @@ public sealed class DefaultAuthorizationServiceTests
 
         var result = await _sut.Authorize(context, "users", "read", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeTrue();
     }
 
     [Fact]
@@ -51,8 +51,8 @@ public sealed class DefaultAuthorizationServiceTests
 
         var result = await _sut.Authorize(context, "users", "write", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeFalse();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeFalse();
     }
 
     [Fact]
@@ -64,8 +64,8 @@ public sealed class DefaultAuthorizationServiceTests
 
         var result = await _sut.Authorize(context, "users", "read", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeFalse();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeFalse();
     }
 
     [Fact]
@@ -77,8 +77,8 @@ public sealed class DefaultAuthorizationServiceTests
 
         var result = await _sut.Authorize(context, "users", "delete", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeTrue();
     }
 
     [Fact]
@@ -91,8 +91,8 @@ public sealed class DefaultAuthorizationServiceTests
 
         var result = await _sut.Authorize(context, "anything", "read", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeTrue();
     }
 
     [Fact]
@@ -105,8 +105,8 @@ public sealed class DefaultAuthorizationServiceTests
 
         var result = await _sut.HasPermission(context, "users:read", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeTrue();
     }
 
     [Fact]
@@ -121,8 +121,8 @@ public sealed class DefaultAuthorizationServiceTests
 
         var result = await _sut.Authorize(mock.Object, "users", "read", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeFalse();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeFalse();
     }
 
     [Fact]
@@ -134,8 +134,8 @@ public sealed class DefaultAuthorizationServiceTests
 
         var result = await _sut.HasPermission(context, "users:read", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeTrue();
     }
 
     [Fact]
@@ -147,8 +147,8 @@ public sealed class DefaultAuthorizationServiceTests
 
         var result = await _sut.HasPermission(context, "users:write", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeFalse();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeFalse();
     }
 
     [Fact]
@@ -161,8 +161,8 @@ public sealed class DefaultAuthorizationServiceTests
 
         var result = await _sut.HasPermission(mock.Object, "users:read", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeFalse();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeFalse();
     }
 
     // ──────────────────────────────────────────────────────────────────────────────
@@ -283,8 +283,8 @@ public sealed class DefaultAuthorizationServiceTests
 
         var result = await _sut.HasRole(mock.Object, "Admin", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeFalse();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeFalse();
     }
 
     [Fact]
@@ -296,8 +296,8 @@ public sealed class DefaultAuthorizationServiceTests
 
         var result = await _sut.HasRole(context, "admin", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeTrue();
     }
 
     [Fact]
@@ -309,8 +309,8 @@ public sealed class DefaultAuthorizationServiceTests
 
         var result = await _sut.HasRole(context, "Admin", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeFalse();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeFalse();
     }
 
     // ──────────────────────────────────────────────────────────────────────────────
@@ -338,8 +338,8 @@ public sealed class DefaultAuthorizationServiceTests
 
         var result = await _sut.GetRoles(mock.Object, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeEmpty();
     }
 
     [Fact]
@@ -351,10 +351,10 @@ public sealed class DefaultAuthorizationServiceTests
 
         var result = await _sut.GetRoles(context, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.ShouldContain("Admin");
-        result.Value!.ShouldContain("Viewer");
-        result.Value!.Count().ShouldBe(2);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.ShouldContain("Admin");
+        resultValue!.ShouldContain("Viewer");
+        resultValue!.Count().ShouldBe(2);
     }
 
     [Fact]
@@ -366,8 +366,8 @@ public sealed class DefaultAuthorizationServiceTests
 
         var result = await _sut.GetRoles(context, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeEmpty();
     }
 
     private static IAuthenticationContext CreateAuthenticatedContext(string userId, IEnumerable<string> permissions)
@@ -401,10 +401,10 @@ public sealed class DefaultAuthorizationServiceTests
 
         public int KeyChunkSize => 1000;
 
-        public IGenericResult<IConfigurationGateway> Get(string connectionName)
-            => GenericResult<IConfigurationGateway>.Success(_gateway);
+        public Result<IConfigurationGateway> Get(string connectionName)
+            => Result<IConfigurationGateway>.Succeeded(_gateway);
 
-        public IGenericResult Register(IConfigurationGateway gateway) => GenericResult.Success();
+        public Result Register(IConfigurationGateway gateway) => Result.Succeeded();
     }
 
 }

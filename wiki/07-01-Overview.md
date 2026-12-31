@@ -10,7 +10,7 @@ FractalDataWorks uses structured logging with the `[MessageLogging]` attribute. 
 - **Zero string literals** - All messages defined via attributes
 - **Source-generated** - No reflection at runtime
 - **Type-safe parameters** - Compile-time validation
-- **Result integration** - Messages can be returned in `IGenericResult`
+- **Result integration** - Messages can be returned in `Result`
 - **Structured message codes** - Generated `Code` in `"{TypeCode}-{EventId}"` format (e.g., `"FDW-8033"`)
 
 ## Quick Example
@@ -23,7 +23,7 @@ From [`OrderLog.cs:127-134`](../samples/ReferenceSolution/concepts/03-message-lo
     Level = LogLevel.Error,
     Message = "Order '{orderId}' not found")]
 public static partial IGenericMessage OrderNotFound(
-    ILogger logger,
+    ILogger<T> logger,
     string orderId);
 ```
 
@@ -32,17 +32,17 @@ public static partial IGenericMessage OrderNotFound(
 From [`OrderService.cs`](../samples/ReferenceSolution/concepts/03-message-logging/src/Reference.MessageLogging/Services/OrderService.cs):
 
 ```csharp
-public IGenericResult<Order> GetOrder(string orderId)
+public Result<Order> GetOrder(string orderId)
 {
     // Simulate lookup
     if (orderId == "NOT_FOUND")
     {
-        return GenericResult<Order>.Failure(
-            OrderLog.OrderNotFound(_logger, orderId));
+        return Failure.From(
+            OrderLog<OrderService>.OrderNotFound(_logger, orderId));
     }
 
     var order = new Order(orderId, "customer-1", "product-1", 1);
-    return GenericResult<Order>.Success(order);
+    return Result<Order>.Succeeded(order);
 }
 ```
 
@@ -51,5 +51,5 @@ public IGenericResult<Order> GetOrder(string orderId)
 - [MessageLogging Attribute](07-02-MessageLogging-Attribute.md) - Attribute parameters
 - [Logger Classes](07-03-Logger-Classes.md) - Organizing loggers
 - [IGenericMessage](07-04-IGenericMessage.md) - Message interface
-- [Result Integration](07-05-Result-Integration.md) - Using with GenericResult
+- [Result Integration](07-05-Result-Integration.md) - Using with Result
 - [External Exception Handling](07-07-External-Exception-Handling.md) - TypeCollection-based error dispatch

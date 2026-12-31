@@ -66,71 +66,75 @@ public abstract class ConvertDataSetEndpointBase : CrudUpdateEndpointBase<Conver
     protected override string GetResourceIdentifier(ConvertDataSetRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<DataSetDetailResponse?>> FindForUpdate(ConvertDataSetRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<DataSetDetailResponse?>> FindForUpdate(ConvertDataSetRequest request, CancellationToken ct)
     {
         var found = await _dataSetProvider.Get(request.Name, ct).ConfigureAwait(false);
-        if (found.IsFailure) return found.ToNewResult<DataSetDetailResponse?>();
-        if (found.Value is null)
+        if (!found.HasSucceeded(out var foundValue)) return found.PassUp<DataSetDetailResponse?>();
+        if (foundValue is null)
         {
-            DataSetEndpointLog.DataSetNotFound(Logger, request.Name);
-            return GenericResult<DataSetDetailResponse?>.Success((DataSetDetailResponse?)null);
+            DataSetEndpointLog<CrudUpdateEndpointBase<ConvertDataSetRequest, DataSetDetailResponse>>.DataSetNotFound(Logger, request.Name);
+            return Result<DataSetDetailResponse?>.NoValue();
         }
 
-        return GenericResult<DataSetDetailResponse?>.Success(DataSetQueryHelper.MapToDetail(found.Value));
+        return Result<DataSetDetailResponse?>.Succeeded(DataSetQueryHelper.MapToDetail(foundValue));
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<DataSetDetailResponse>> Update(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<DataSetDetailResponse>> Update(
         ConvertDataSetRequest request, DataSetDetailResponse existing, CancellationToken ct)
     {
         if (request.BatchSize is not { } batchSize)
-            return GenericResult<DataSetDetailResponse>.Failure(
-                DataSetsResultCodes.ValueRequired, Logger,
-                ResultDetails.Create("name", request.Name, "part", "conversion", "partName", request.Name).With("field", "batchSize"));
+            return Failure.From(DataSetsResultCodes.ValueRequired, Logger, ResultDetails.Create("name", request.Name, "part", "conversion", "partName", request.Name).With("field", "batchSize"));
 
         var loaded = await _dataSetProvider.Get(request.Name, ConfigurationLevels.WholeAggregate, ct).ConfigureAwait(false);
-        if (loaded.IsFailure) return loaded.ToNewResult<DataSetDetailResponse>();
-        if (loaded.Value is null) return GenericResult<DataSetDetailResponse>.Failure(DataSetEndpointLog.DataSetNotFound(Logger, request.Name));
+        if (!loaded.HasSucceeded(out var loadedValue)) return loaded.PassUp<DataSetDetailResponse>();
+        if (loadedValue is null) return Failure.From(DataSetEndpointLog<CrudUpdateEndpointBase<ConvertDataSetRequest, DataSetDetailResponse>>.DataSetNotFound(Logger, request.Name));
 
-        var chains = await Chains(loaded.Value, ct).ConfigureAwait(false);
-        if (chains.IsFailure) return chains.ToNewResult<DataSetDetailResponse>();
+        var chains = await Chains(loadedValue, ct).ConfigureAwait(false);
+        if (!chains.HasSucceeded(out var chainsValue)) return chains.PassUp<DataSetDetailResponse>();
 
         // A Compound or Federated data set converts its joins and union too (FDW-6973); a Simple one has one source and no input to carry a chain.
-        var converted = loaded.Value is IJoinedDataSetConfiguration joined
-            ? JoinedToGraph.Convert(joined, batchSize, chains.Value!, Logger)
-            : SimpleToGraph.Convert(loaded.Value, batchSize, [.. chains.Value!.Values.SelectMany(bySource => bySource.Keys).Distinct(StringComparer.Ordinal)], Logger);
-        if (converted.IsFailure) return converted.ToNewResult<DataSetDetailResponse>();
+        var converted = loadedValue is IJoinedDataSetConfiguration joined
+            ? JoinedToGraph.Convert(joined, batchSize, chainsValue!, Logger)
+            : SimpleToGraph.Convert(loadedValue, batchSize, [.. chainsValue!.Values.SelectMany(bySource => bySource.Keys).Distinct(StringComparer.Ordinal)], Logger);
+        if (!converted.HasSucceeded(out var convertedValue)) return converted.PassUp<DataSetDetailResponse>();
 
-        var graph = converted.Value!;
+        var graph = convertedValue!;
         var sound = await GraphDataSetSoundness.Judge(graph, _sources, Logger, ct).ConfigureAwait(false);
-        if (sound.IsFailure) return sound.ToNewResult<DataSetDetailResponse>();
+        if (!sound.IsSuccess) return sound.PassUp<DataSetDetailResponse>();
 
         var saved = await _dataSetProvider.Update(graph, "DataSet", graph.Implementation, graph.Name, ct).ConfigureAwait(false);
-        if (saved.IsFailure)
+        if (!saved.IsSuccess)
         {
-            DataSetEndpointLog.DataSetUpdateFailed(Logger, request.Name, "Conversion failed");
-            return saved.ToNewResult<DataSetDetailResponse>();
+            DataSetEndpointLog<CrudUpdateEndpointBase<ConvertDataSetRequest, DataSetDetailResponse>>.DataSetUpdateFailed(Logger, request.Name, "Conversion failed");
+            return saved.PassUp<DataSetDetailResponse>();
         }
 
-        DataSetEndpointLog.DataSetUpdated(Logger, request.Name);
+        DataSetEndpointLog<CrudUpdateEndpointBase<ConvertDataSetRequest, DataSetDetailResponse>>.DataSetUpdated(Logger, request.Name);
         var tree = await DataSetCategoryLinks.Tree(_categories, Logger, ct).ConfigureAwait(false);
-        return tree.IsFailure || tree.Value is null
-            ? tree.ToNewResult<DataSetDetailResponse>()
-            : DataSetCategoryLinks.Describe(DataSetQueryHelper.MapToDetail(graph), tree.Value, graph.CategoryId, Logger);
+        return !tree.HasSucceeded(out var treeValue) || treeValue is null
+            ? tree.PassUp<DataSetDetailResponse>()
+            : DataSetCategoryLinks.Describe(DataSetQueryHelper.MapToDetail(graph), treeValue, graph.CategoryId, Logger);
     }
 
     // Each source's stored chain links, by source name and then by logical field.
-    private async Task<IGenericResult<IReadOnlyDictionary<string, IReadOnlyDictionary<string, IReadOnlyList<AttachedFieldTransformation>>>>> Chains(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyDictionary<string, IReadOnlyDictionary<string, IReadOnlyList<AttachedFieldTransformation>>>>> Chains(
         IDataSetImplementationConfiguration dataSet, CancellationToken ct)
     {
         var bySource = new Dictionary<string, IReadOnlyDictionary<string, IReadOnlyList<AttachedFieldTransformation>>>(StringComparer.OrdinalIgnoreCase);
         foreach (var source in dataSet.Sources)
         {
             var attached = await _chains.Attached(source, ct).ConfigureAwait(false);
-            if (attached.IsFailure) return attached.ToNewResult<IReadOnlyDictionary<string, IReadOnlyDictionary<string, IReadOnlyList<AttachedFieldTransformation>>>>();
-            bySource[source.SourceName] = attached.Value!;
+            if (!attached.HasSucceeded(out var attachedValue)) return attached.PassUp<IReadOnlyDictionary<string, IReadOnlyDictionary<string, IReadOnlyList<AttachedFieldTransformation>>>>();
+            bySource[source.SourceName] = attachedValue!;
         }
 
-        return GenericResult<IReadOnlyDictionary<string, IReadOnlyDictionary<string, IReadOnlyList<AttachedFieldTransformation>>>>.Success(bySource);
+        return Result<IReadOnlyDictionary<string, IReadOnlyDictionary<string, IReadOnlyList<AttachedFieldTransformation>>>>.Succeeded(bySource);
     }
 }

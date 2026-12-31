@@ -27,23 +27,23 @@ internal sealed class ChildCommandsAtStartSteps
     private const string OrphanName = "Orphan";
 
     private readonly IConfigurationGatewayProvider _gateways = new Mock<IConfigurationGatewayProvider>().Object;
-    private readonly List<IGenericResult> _attached = [];
-    private IGenericResult<IReadOnlyList<string>>? _walk;
+    private readonly List<Result> _attached = [];
+    private Result<IReadOnlyList<string>>? _walk;
     private StartCheckDomainProvider<IDataSetImplementationConfiguration>? _dataSets;
-    private Func<IGenericResult>? _attach;
-    private Func<IGenericResult<IImplementationConfigurationProvider<IImplementationConfiguration>>>? _use;
+    private Func<Result>? _attach;
+    private Func<Result<IImplementationConfigurationProvider<IImplementationConfiguration>>>? _use;
     private IHost? _host;
     private Type? _declared;
-    private IGenericResult<IHost>? _start;
+    private Result<IHost>? _start;
 
     [When("the child lists of the Federated data set configuration are checked")]
-    public void CheckFederated() => _walk = ConfigurationChildCommands.Check(typeof(FederatedDataSetConfiguration), "DataSet", FederatedDataSetConfiguration.ImplementationName, NullLogger.Instance);
+    public void CheckFederated() => _walk = ConfigurationChildCommands.Check(typeof(FederatedDataSetConfiguration), "DataSet", FederatedDataSetConfiguration.ImplementationName, NullLogger<ChildCommandsAtStartSteps>.Instance);
 
     [Then("the check succeeds")]
     public void CheckSucceeds() => Walk.IsSuccess.ShouldBeTrue(Walk.CurrentMessage);
 
     [Then("the lists walked include {string}")]
-    public void WalkedInclude(string list) => Walk.Value.ShouldNotBeNull().ShouldContain(list);
+    public void WalkedInclude(string list) => Walk.ShouldHaveSucceeded().ShouldNotBeNull().ShouldContain(list);
 
     [Given("a data set domain")]
     public void DataSetDomain() => _dataSets = new StartCheckDomainProvider<IDataSetImplementationConfiguration>(_gateways);
@@ -179,9 +179,9 @@ internal sealed class ChildCommandsAtStartSteps
     private FederatedDataSetConfigurationProvider Federated() => new(
         NullLogger<FederatedDataSetConfigurationProvider>.Instance, _gateways, "PlatformConfiguration", "data", nameof(FederatedDataSetConfiguration));
 
-    private IGenericResult<IReadOnlyList<string>> Walk => _walk ?? throw new InvalidOperationException("The scenario reads the walk before it checked one.");
+    private Result<IReadOnlyList<string>> Walk => _walk ?? throw new InvalidOperationException("The scenario reads the walk before it checked one.");
 
-    private IGenericResult<IHost> Start => _start ?? throw new InvalidOperationException("The scenario reads the start before it checked one.");
+    private Result<IHost> Start => _start ?? throw new InvalidOperationException("The scenario reads the start before it checked one.");
 
-    private IGenericResult Last => _attached.Count > 0 ? _attached[^1] : throw new InvalidOperationException("The scenario reads an attachment before it made one.");
+    private Result Last => _attached.Count > 0 ? _attached[^1] : throw new InvalidOperationException("The scenario reads an attachment before it made one.");
 }

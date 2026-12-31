@@ -30,6 +30,7 @@ public sealed class GraphScriptProblemsTests
             .Select(p => new DataPathConfiguration
             {
                 Name = p.Path,
+                PathValue = p.Path,
                 Containers = p.Containers.Select(name => new DataContainerConfiguration { Name = name }).ToList(),
             })
             .ToList());
@@ -48,11 +49,11 @@ public sealed class GraphScriptProblemsTests
         GraphScriptProblems.Judge(
             graph,
             (_, _) => Found(store),
-            NullLogger.Instance,
+            NullLogger<GraphScriptProblemsTests>.Instance,
             TestContext.Current.CancellationToken);
 
-    private static Task<IGenericResult<IDataStoreImplementationConfiguration>> Found(IDataStoreImplementationConfiguration store)
-        => Task.FromResult<IGenericResult<IDataStoreImplementationConfiguration>>(GenericResult<IDataStoreImplementationConfiguration>.Success(store));
+    private static Task<Result<IDataStoreImplementationConfiguration>> Found(IDataStoreImplementationConfiguration store)
+        => Task.FromResult<Result<IDataStoreImplementationConfiguration>>(Result<IDataStoreImplementationConfiguration>.Succeeded(store));
 
     [Fact]
     [Trait("Priority", "P1")]
@@ -187,9 +188,9 @@ public sealed class GraphScriptProblemsTests
     {
         var findings = await GraphScriptProblems.Judge(
             Graph("Gone", "SELECT Id FROM Team"),
-            (_, _) => Task.FromResult<IGenericResult<IDataStoreImplementationConfiguration>>(
-                GenericResult<IDataStoreImplementationConfiguration>.Failure(ServicesResultCodes.ByName("ConfigurationNotFound"))),
-            NullLogger.Instance,
+            (_, _) => Task.FromResult<Result<IDataStoreImplementationConfiguration>>(
+                Failure.From(ServicesResultCodes.ByName("ConfigurationNotFound"))),
+            NullLogger<GraphScriptProblemsTests>.Instance,
             TestContext.Current.CancellationToken);
 
         findings.Problems.Count.ShouldBe(1);
@@ -209,7 +210,7 @@ public sealed class GraphScriptProblemsTests
                 reads++;
                 return Found(NflDb());
             },
-            NullLogger.Instance,
+            NullLogger<GraphScriptProblemsTests>.Instance,
             TestContext.Current.CancellationToken);
 
         findings.Problems.ShouldBeEmpty();

@@ -28,8 +28,8 @@ public sealed class DataSetFieldIdentityTests
 
         var mapped = DataSetQueryHelper.MapFields([Field("Total")], [stored], Values());
 
-        mapped.IsSuccess.ShouldBeTrue();
-        mapped.Value!.Single().Id.ShouldBe(stored.Id);
+        mapped.HasSucceeded(out var mappedValue).ShouldBeTrue();
+        mappedValue!.Single().Id.ShouldBe(stored.Id);
     }
 
     [Fact]
@@ -39,7 +39,7 @@ public sealed class DataSetFieldIdentityTests
 
         var mapped = DataSetQueryHelper.MapFields([Field("Total"), Field("Region")], [stored], Values());
 
-        mapped.Value!.Single(f => f.Name == "Region").Id.ShouldBe(Guid.Empty);
+        mapped.ShouldHaveSucceeded()!.Single(f => f.Name == "Region").Id.ShouldBe(Guid.Empty);
     }
 
     [Fact]
@@ -47,7 +47,7 @@ public sealed class DataSetFieldIdentityTests
     {
         var mapped = DataSetQueryHelper.MapFields([Field("Total"), Field("Region")], [], Values());
 
-        mapped.Value!.ShouldAllBe(f => f.Id == Guid.Empty);
+        mapped.ShouldHaveSucceeded()!.ShouldAllBe(f => f.Id == Guid.Empty);
     }
 
     [Fact]
@@ -58,7 +58,7 @@ public sealed class DataSetFieldIdentityTests
 
         var mapped = DataSetQueryHelper.MapFields([Field("Total")], [kept, dropped], Values());
 
-        mapped.Value!.Select(f => f.Id).ShouldBe([kept.Id]);
+        mapped.ShouldHaveSucceeded()!.Select(f => f.Id).ShouldBe([kept.Id]);
     }
 
     [Fact]
@@ -69,8 +69,8 @@ public sealed class DataSetFieldIdentityTests
 
         var mapped = DataSetQueryHelper.MapFields([Field("Region"), Field("Total")], [total, region], Values());
 
-        mapped.Value!.Single(f => f.Name == "Total").Id.ShouldBe(total.Id);
-        mapped.Value!.Single(f => f.Name == "Region").Id.ShouldBe(region.Id);
+        mapped.ShouldHaveSucceeded()!.Single(f => f.Name == "Total").Id.ShouldBe(total.Id);
+        mapped.ShouldHaveSucceeded()!.Single(f => f.Name == "Region").Id.ShouldBe(region.Id);
     }
 
     [Fact]
@@ -88,7 +88,7 @@ public sealed class DataSetFieldIdentityTests
             IsSystemProvided = true,
         };
 
-        var field = DataSetQueryHelper.MapFields([Field("Total")], [stored], Values()).Value!.Single();
+        var field = DataSetQueryHelper.MapFields([Field("Total")], [stored], Values()).ShouldHaveSucceeded()!.Single();
 
         field.BoundContainerFieldId.ShouldBe(container);
         field.BindingKind.ShouldBe("Discovered");
@@ -99,7 +99,7 @@ public sealed class DataSetFieldIdentityTests
     [Fact]
     public void ANewFieldHasNoBindingAndIsNotSystemProvided()
     {
-        var field = DataSetQueryHelper.MapFields([Field("Total")], [], Values()).Value!.Single();
+        var field = DataSetQueryHelper.MapFields([Field("Total")], [], Values()).ShouldHaveSucceeded()!.Single();
 
         field.BoundContainerFieldId.ShouldBeNull();
         field.BindingKind.ShouldBeNull();

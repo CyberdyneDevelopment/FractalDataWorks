@@ -28,7 +28,7 @@ public class TestGenericEndpoint : GenericEndpointBase<TestRequest, TestResponse
     }
 
     public new ILogger Logger => base.Logger;
-    public new string[] CreateErrorMessages(IGenericResult result) => base.CreateErrorMessages(result);
+    public new string[] CreateErrorMessages(Result result) => base.CreateErrorMessages(result);
 }
 
 public class TestRequest
@@ -62,7 +62,7 @@ public class GenericEndpointTests
     {
         // Arrange
         var endpoint = new TestGenericEndpoint((req, ct) => Task.FromResult<object>(new TestResponse()));
-        var result = GenericResult.Failure(new GenericMessage("Test error message"));
+        var result = Failure.From(new GenericMessage("Test error message"));
 
         // Act
         var messages = endpoint.CreateErrorMessages(result);
@@ -80,7 +80,7 @@ public class GenericEndpointTests
     {
         // Arrange
         var endpoint = new TestGenericEndpoint((req, ct) => Task.FromResult<object>(new TestResponse()));
-        var result = GenericResult.Failure(new GenericMessage("  "));
+        var result = Failure.From(new GenericMessage("  "));
 
         // Act
         var messages = endpoint.CreateErrorMessages(result);
@@ -98,7 +98,7 @@ public class GenericEndpointTests
     {
         // Arrange
         var endpoint = new TestGenericEndpoint((req, ct) => Task.FromResult<object>(new TestResponse()));
-        var result = GenericResult.Failure(new GenericMessage("Error line 1\nError line 2"));
+        var result = Failure.From(new GenericMessage("Error line 1\nError line 2"));
 
         // Act
         var messages = endpoint.CreateErrorMessages(result);

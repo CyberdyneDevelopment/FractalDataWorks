@@ -39,7 +39,8 @@ public sealed class RoundNode : CalculationNodeBase
     public override IReadOnlyList<string> Modes => ModeNames();
 
     /// <inheritdoc />
-    public override IGenericResult Check(CalculationNode node, ICalculationScope scope)
+    [ReturnsResultCodes(22012)]
+    public override Result Check(CalculationNode node, ICalculationScope scope)
     {
         if (node.Places is not { } places || places < 0 || places > MaxPlaces)
         {
@@ -47,7 +48,7 @@ public sealed class RoundNode : CalculationNodeBase
         }
 
         return node.Mode is { } mode && !ReferenceEquals(RoundingModes.ByName(mode), RoundingModes.NotFound)
-            ? GenericResult.Success()
+            ? Result.Succeeded()
             : Invalid(node, scope, $"a Round needs a mode, one of {string.Join(", ", ModeNames())}");
     }
 

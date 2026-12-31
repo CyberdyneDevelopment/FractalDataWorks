@@ -10,6 +10,8 @@ namespace Fdw.Services.Data;
 /// Runs DDL on a connection by its name (FDW-3617): the connection's type says whether it can and does the running, as it does the
 /// discovery for <see cref="ISchemaInformationService"/>. An endpoint calls this and holds no SQL, no engine name and no connection.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ISchemaDdlService
 {
     /// <summary>
@@ -22,7 +24,7 @@ public interface ISchemaDdlService
     /// A success once every command ran; otherwise the refusal: no such connection, a type that is not registered, a type that offers no
     /// DDL execution (<c>DdlExecutionNotOffered</c>), a connection that could not be opened, or the failure of the execution itself.
     /// </returns>
-    Task<IGenericResult> Execute(
+    Task<Result> Execute(
         string connectionName,
         IReadOnlyList<IDdlCommand> commands,
         CancellationToken cancellationToken = default);

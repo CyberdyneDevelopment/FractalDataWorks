@@ -34,18 +34,20 @@ public abstract class GetConnectionsByTypeEndpointBase : CrudGetEndpointBase<Get
     protected override string GetResourceIdentifier(GetConnectionsByTypeRequest request) => request.TypeName;
 
     /// <summary>Finds all connections of the specified type.</summary>
-    protected override async Task<IGenericResult<List<ConnectionByTypeDto>?>> FindByIdentifier(GetConnectionsByTypeRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<List<ConnectionByTypeDto>?>> FindByIdentifier(GetConnectionsByTypeRequest request, CancellationToken ct)
     {
         var allResult = await _provider.Get(ct).ConfigureAwait(false);
-        if (!allResult.IsSuccess)
-            return allResult.ToNewResult<List<ConnectionByTypeDto>?>();
-        var allConnections = allResult.Value!;
+        if (!allResult.HasSucceeded(out var all))
+            return allResult.PassUp<List<ConnectionByTypeDto>?>();
+        var allConnections = all!;
         var connections = allConnections
             .Where(c => string.Equals(c.Implementation, request.TypeName, StringComparison.OrdinalIgnoreCase))
             .Select(MapToDto)
             .ToList();
 
-        return GenericResult<List<ConnectionByTypeDto>?>.Success(connections);
+        return Result<List<ConnectionByTypeDto>?>.Succeeded(connections);
     }
 
     /// <summary>Maps a connection configuration to a connection by type DTO.</summary>

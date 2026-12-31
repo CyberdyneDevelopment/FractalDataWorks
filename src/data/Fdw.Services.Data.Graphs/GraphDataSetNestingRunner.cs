@@ -44,19 +44,19 @@ public sealed class GraphDataSetNestingRunner : IGraphDataSetRunner
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<IDictionary<string, object?>>>> Read(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<IDictionary<string, object?>>>> Read(
         IDataGateway gateway, IGraphDataSetConfiguration dataSet, CancellationToken cancellationToken = default)
     {
         if (_options.MaxDepth < 1)
         {
-            return GenericResult<IReadOnlyList<IDictionary<string, object?>>>.Failure(
-                DataServiceResultCodes.ByName("GraphDataSetLimitNotStated"), _logger,
-                ResultDetails.Create("dataSet", dataSet.Name, "limit", nameof(GraphDataSetNestingOptions.MaxDepth), "value", _options.MaxDepth));
+            return Failure.From(DataServiceResultCodes.ByName("GraphDataSetLimitNotStated"), _logger, ResultDetails.Create("dataSet", dataSet.Name, "limit", nameof(GraphDataSetNestingOptions.MaxDepth), "value", _options.MaxDepth));
         }
 
         var nesting = await GraphDataSetNesting.Check(dataSet, _sources, _options.MaxDepth, _logger, cancellationToken).ConfigureAwait(false);
-        return nesting.IsFailure
-            ? nesting.ToNewResult<IReadOnlyList<IDictionary<string, object?>>>()
+        return !nesting.IsSuccess
+            ? nesting.PassUp<IReadOnlyList<IDictionary<string, object?>>>()
             : await _inner.Read(gateway, dataSet, cancellationToken).ConfigureAwait(false);
     }
 }

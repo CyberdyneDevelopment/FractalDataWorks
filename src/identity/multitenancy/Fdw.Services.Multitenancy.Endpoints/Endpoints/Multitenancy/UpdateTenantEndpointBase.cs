@@ -8,10 +8,10 @@ using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Multitenancy.Clients.Models;
 using Fdw.Services.Multitenancy.Endpoints.Logging;
-using Microsoft.Extensions.Logging;
-using Fdw.Web.RestEndpoints.ErrorMapping;
 using Fdw.Services.TokenManagers.Abstractions;
 using Fdw.Services.Users;
+using Microsoft.Extensions.Logging;
+using Fdw.Web.RestEndpoints.ErrorMapping;
 using Fdw.Results;
 
 namespace Fdw.Services.Multitenancy.Endpoints;
@@ -31,11 +31,11 @@ public abstract class UpdateTenantEndpointBase : Endpoint<UpdateTenantRequest, T
     private readonly ISystemRoleConfiguration _systemRoles;
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<UpdateTenantEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="UpdateTenantEndpointBase"/> class.</summary>
     protected UpdateTenantEndpointBase(
-        ILogger logger,
+        ILogger<UpdateTenantEndpointBase> logger,
         ITenantWriter writer,
         ITenantProvider tenants,
         IAdministrativeAudit audit,
@@ -63,21 +63,21 @@ public abstract class UpdateTenantEndpointBase : Endpoint<UpdateTenantRequest, T
     {
         if (!_systemRoles.IsPlatformAdmin(User))
         {
-            TenantEndpointLog.PlatformAdministratorRequired(EndpointLogger);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(TenantEndpointLog.UpdateTenantForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            TenantEndpointLog<UpdateTenantEndpointBase>.PlatformAdministratorRequired(EndpointLogger);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(TenantEndpointLog<UpdateTenantEndpointBase>.UpdateTenantForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var before = await _tenants.Get(req.Id, ct).ConfigureAwait(false);
-        if (before.IsFailure)
+        if (!before.HasSucceeded(out var beforeValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(before, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (before.Value is null)
+        if (beforeValue is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(TenantEndpointLog.UpdateTenantTenantNotFound(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(TenantEndpointLog<UpdateTenantEndpointBase>.UpdateTenantTenantNotFound(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -86,16 +86,22 @@ public abstract class UpdateTenantEndpointBase : Endpoint<UpdateTenantRequest, T
         if (req.IsActive == false)
         {
             var affected = await Affected(req.Id, ct).ConfigureAwait(false);
-            if (affected.IsFailure || affected.Value is null)
+            if (!affected.HasSucceeded(out var affectedValue) || affectedValue is null)
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(affected, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            people = affected.Value;
+            people = affectedValue;
         }
 
         var written = await _writer.Update(req.Id, new TenantChange(req.Name, req.IsActive, req.ConnectionName), ct).ConfigureAwait(false);
+        if (written.IsCancelled)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(written, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
         if (written.IsFailure)
         {
             await Send.ResultAsync(TenantProblem.Of(written, HttpContext)).ConfigureAwait(false);
@@ -104,8 +110,8 @@ public abstract class UpdateTenantEndpointBase : Endpoint<UpdateTenantRequest, T
 
         var ended = req.IsActive == false
             ? await EndSignIns(req.Id, people, ct).ConfigureAwait(false)
-            : GenericResult.Success();
-        await Answer(before.Value, req, ended, ct).ConfigureAwait(false);
+            : Result.Succeeded();
+        await Answer(beforeValue, req, ended, ct).ConfigureAwait(false);
     }
 
     // The parts of the request that change the tenant, as (kind, old, new); a part equal to what the tenant has is not a change.
@@ -122,63 +128,68 @@ public abstract class UpdateTenantEndpointBase : Endpoint<UpdateTenantRequest, T
     }
 
     // Records each change, then answers with the tenant as the rest of the system reads it now.
-    private async Task Answer(ITenant before, UpdateTenantRequest req, IGenericResult ended, CancellationToken ct)
+    private async Task Answer(ITenant before, UpdateTenantRequest req, Result ended, CancellationToken ct)
     {
         var changes = Changes(before, req);
         foreach (var (kind, oldValue, newValue) in changes)
         {
-            var audited = await TenantChangeAudit.Record(_audit, kind, req.Id, oldValue, newValue, ct).ConfigureAwait(false);
-            if (audited.IsFailure)
+            var audited = await TenantChangeAudit.Record(_audit, kind, req.Id, oldValue, newValue).ConfigureAwait(false);
+            if (!audited.IsSuccess)
             {
-                TenantEndpointLog.ChangeNotAudited(EndpointLogger, req.Id, audited.CurrentMessage);
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(audited, HttpContext)).ConfigureAwait(false);
+                TenantEndpointLog<UpdateTenantEndpointBase>.ChangeNotAudited(EndpointLogger, req.Id, audited.CurrentMessage);
+                Result answer = ended.IsSuccess ? audited : Failure.Combine([ended, audited]);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(answer, HttpContext)).ConfigureAwait(false);
                 return;
             }
         }
 
         // Recorded even when not every sign-in ended: the change is stored.
-        if (ended.IsFailure)
+        if (!ended.IsSuccess)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(ended, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        TenantEndpointLog.TenantChanged(EndpointLogger, req.Id, string.Join(", ", changes.ConvertAll(change => change.Kind)));
+        TenantEndpointLog<UpdateTenantEndpointBase>.TenantChanged(EndpointLogger, req.Id, string.Join(", ", changes.ConvertAll(change => change.Kind)));
         var after = await _tenants.Get(req.Id, ct).ConfigureAwait(false);
-        if (!after.IsSuccess || after.Value is null)
+        if (!after.HasSucceeded(out var afterValue) || afterValue is null)
         {
-            await Send.ResultAsync(TenantProblem.Of(after, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(TenantProblem.Of(after.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         await Send.OkAsync(new TenantDetailPayload
         {
-            Id = after.Value.Id,
-            Name = after.Value.DisplayName,
-            Slug = after.Value.Slug,
-            IsActive = after.Value.IsActive,
-            ConnectionName = after.Value.ConnectionName,
-            AvailableRoles = [.. after.Value.AvailableRoles],
+            Id = afterValue.Id,
+            Name = afterValue.DisplayName,
+            Slug = afterValue.Slug,
+            IsActive = afterValue.IsActive,
+            ConnectionName = afterValue.ConnectionName,
+            AvailableRoles = [.. afterValue.AvailableRoles],
         }, ct).ConfigureAwait(false);
     }
 
     // What must be there, and who is affected, before the change is written (FDW-8406).
-    private async Task<IGenericResult<IReadOnlyList<Guid>>> Affected(Guid tenantId, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<Guid>>> Affected(Guid tenantId, CancellationToken ct)
     {
         if (TryResolve<ITokenRevocationStore>() is null)
-            return GenericResult<IReadOnlyList<Guid>>.Failure(TenantEndpointLog.SignInStoreMissing(EndpointLogger, tenantId));
+            return Failure.From(TenantEndpointLog<UpdateTenantEndpointBase>.SignInStoreMissing(EndpointLogger, tenantId));
 
         if (TryResolve<ITenantMembers>() is not { } members)
-            return GenericResult<IReadOnlyList<Guid>>.Failure(TenantEndpointLog.TenantMembersMissing(EndpointLogger, tenantId));
+            return Failure.From(TenantEndpointLog<UpdateTenantEndpointBase>.TenantMembersMissing(EndpointLogger, tenantId));
 
         return await TenantSignIns.OfTenant(members, TryResolve<IUserConfigurationProvider>(), tenantId, ct).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult> EndSignIns(Guid tenantId, IReadOnlyList<Guid> people, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> EndSignIns(Guid tenantId, IReadOnlyList<Guid> people, CancellationToken ct)
     {
         var ended = await TenantSignIns.End(Resolve<ITokenRevocationStore>(), people, ct).ConfigureAwait(false);
-        return ended.IsFailure
-            ? GenericResult.Caused(ended, TenantEndpointLog.SignInsNotEnded(EndpointLogger, tenantId, ended.CurrentMessage))
-            : GenericResult.Success();
+        return ended.IsSuccess
+            ? ended
+            : ended.Caused(TenantEndpointLog<UpdateTenantEndpointBase>.SignInsNotEnded(EndpointLogger, tenantId, ended.CurrentMessage));
     }
 }

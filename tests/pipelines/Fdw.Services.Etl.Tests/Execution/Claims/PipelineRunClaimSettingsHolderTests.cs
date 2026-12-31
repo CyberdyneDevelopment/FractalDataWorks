@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
@@ -24,10 +25,10 @@ public sealed class PipelineRunClaimSettingsHolderTests
     private static ServiceProvider Host(int lease, int renewal, int poll, int lockMilliseconds, Mock<IAuthenticationContextAccessor>? accessor = null)
     {
         var settings = new Mock<IEffectiveSettingsProvider>(MockBehavior.Strict);
-        settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineRunClaimLeaseSeconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(lease)));
-        settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineRunClaimRenewalSeconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(renewal)));
-        settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineRunClaimWaitingPollSeconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(poll)));
-        settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineRunClaimLockTimeoutMilliseconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(lockMilliseconds)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineRunClaimLeaseSeconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(lease)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineRunClaimRenewalSeconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(renewal)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineRunClaimWaitingPollSeconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(poll)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineRunClaimLockTimeoutMilliseconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(lockMilliseconds)));
         var context = accessor ?? new Mock<IAuthenticationContextAccessor>();
         context.SetupProperty(a => a.Current);
         return new ServiceCollection().AddLogging().AddSingleton(settings.Object).AddSingleton(context.Object).BuildServiceProvider();
@@ -64,6 +65,23 @@ public sealed class PipelineRunClaimSettingsHolderTests
 
         refused.Messages.Select(message => message.Code).ShouldContain("PIPELINERUNCLAIM-60860");
         refused.Message.ShouldContain(named);
+        Should.Throw<InvalidOperationException>(() => holder.Settings);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Configuration")]
+    public async Task AHostWhoseSettingsReadIsCancelledDoesNotStart()
+    {
+        await using var host = Host(60, 20, 5, 30000);
+        Mock.Get(host.GetRequiredService<IEffectiveSettingsProvider>())
+            .Setup(s => s.Read<int>(SettingDefinitions.PipelineRunClaimRenewalSeconds, null, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Result<StatedSetting<int>>)Cancelled.From(new GenericMessage("the read was cancelled")));
+        var holder = new PipelineRunClaimSettingsHolder(host.GetRequiredService<IServiceScopeFactory>());
+
+        var refused = await Should.ThrowAsync<PipelineStartRefusedException>(async () => await holder.StartAsync(TestContext.Current.CancellationToken));
+
+        refused.Messages.Select(message => message.Message).ShouldContain("the read was cancelled");
         Should.Throw<InvalidOperationException>(() => holder.Settings);
     }
 

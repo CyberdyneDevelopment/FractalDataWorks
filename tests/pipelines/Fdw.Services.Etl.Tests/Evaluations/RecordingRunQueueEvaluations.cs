@@ -9,9 +9,9 @@ namespace Fdw.Services.Etl.Tests.Evaluations;
 /// </summary>
 internal sealed class RecordingRunQueueEvaluations : IEvaluations<RunQueue>
 {
-    public Task<IGenericResult<IReadOnlyCollection<Guid>>> AttachedAmong(
+    public Task<Result<IReadOnlyCollection<Guid>>> AttachedAmong(
         IEvaluationSubjectKind attachedAt, IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default) =>
-        Task.FromResult<IGenericResult<IReadOnlyCollection<Guid>>>(GenericResult<IReadOnlyCollection<Guid>>.Success(subjectIds));
+        Task.FromResult<Result<IReadOnlyCollection<Guid>>>(Result<IReadOnlyCollection<Guid>>.Succeeded(subjectIds));
 
     /// <summary>Gets the subjects judged, in the order they were told of.</summary>
     public List<RunQueue> Judged { get; } = [];
@@ -26,31 +26,31 @@ internal sealed class RecordingRunQueueEvaluations : IEvaluations<RunQueue>
     public string? ThrowsFor { get; set; }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<EvaluationReport>> Judge(RunQueue subject, CancellationToken cancellationToken = default)
+    public Task<Result<EvaluationReport>> Judge(RunQueue subject, CancellationToken cancellationToken = default)
     {
         Judged.Add(subject);
         return string.Equals(subject.Name, ThrowsFor, StringComparison.Ordinal)
             ? throw new InvalidOperationException("source unreachable")
-            : Task.FromResult(GenericResult<EvaluationReport>.Success(new EvaluationReport(0, [], [])));
+            : Task.FromResult(Result<EvaluationReport>.Succeeded(new EvaluationReport(0, [], [])));
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<EvaluationReport>> Judge(RunQueue subject, IReadOnlyList<Evaluation<RunQueue>> evaluations, CancellationToken cancellationToken = default) =>
+    public Task<Result<EvaluationReport>> Judge(RunQueue subject, IReadOnlyList<Evaluation<RunQueue>> evaluations, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("The waiting runs are judged against the evaluations attached where they wait.");
 
     /// <inheritdoc/>
-    public Task<IGenericResult<IReadOnlyList<Evaluation<RunQueue>>>> Attached(
+    public Task<Result<IReadOnlyList<Evaluation<RunQueue>>>> Attached(
         RunQueue subject, IEvaluationSubjectKind attachedAt, Guid attachedTo, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("The waiting runs read no evaluations attached elsewhere.");
 
     /// <inheritdoc/>
-    public Task<IGenericResult<IReadOnlyList<EvaluationMatch>>> Holds(RunQueue subject, CancellationToken cancellationToken = default)
+    public Task<Result<IReadOnlyList<EvaluationMatch>>> Holds(RunQueue subject, CancellationToken cancellationToken = default)
     {
         Asked.Add(subject);
-        return Task.FromResult(GenericResult<IReadOnlyList<EvaluationMatch>>.Success([.. Held]));
+        return Task.FromResult(Result<IReadOnlyList<EvaluationMatch>>.Succeeded([.. Held]));
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<IReadOnlyList<EvaluationMatch>>> Holds(RunQueue subject, IReadOnlyList<Evaluation<RunQueue>> evaluations, CancellationToken cancellationToken = default) =>
+    public Task<Result<IReadOnlyList<EvaluationMatch>>> Holds(RunQueue subject, IReadOnlyList<Evaluation<RunQueue>> evaluations, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("The gate holds no evaluations of its own.");
 }

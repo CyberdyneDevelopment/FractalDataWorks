@@ -54,25 +54,26 @@ public sealed class ConfigurationGatewayServiceType : ConfigurationGatewayTypeBa
                 // provider for a gateway that is itself mid-construction re-enters its own value
                 // factory and throws. The provider hands back registered gateways, so asking it
                 // again is cheap.
-                IReadOnlyList<IDataStore> DataStores()
+                // A declared connection whose gateway cannot be had is a failure and never a smaller list, as a declared store that does not build is.
+                Result<IReadOnlyList<IDataStore>> DataStores()
                 {
                     var stores = new List<IDataStore>();
                     foreach (var connection in sp.GetRequiredService<ConfigurationSchema>().Connections)
                     {
                         var gateway = sp.GetRequiredService<IConfigurationGatewayProvider>().Get(connection.Name);
-                        if (!gateway.IsSuccess || gateway.Value is null)
-                            continue;
+                        if (!gateway.HasSucceeded(out var gatewayValue) || gatewayValue is null)
+                            return gateway.PassUp<IReadOnlyList<IDataStore>>();
 
-                        stores.AddRange(gateway.Value.DataStores);
+                        stores.AddRange(gatewayValue.DataStores);
                     }
 
-                    return stores;
+                    return Result<IReadOnlyList<IDataStore>>.Succeeded(stores);
                 }
                 return new ConfigurationContainerLookup(
                     DataStores,
                     sp.GetService<ILogger<ConfigurationContainerLookup>>());
             });
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
     }

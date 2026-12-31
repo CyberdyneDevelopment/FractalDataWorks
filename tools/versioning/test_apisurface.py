@@ -91,6 +91,11 @@ class LevelTests(unittest.TestCase):
         self.assertEqual(level(both, surface(*BASE, tfm="net10.0")), "major")
         self.assertEqual(level(surface(*BASE, tfm="net10.0"), both), "minor")
 
+    def test_net11_added_beside_net10_is_a_minor_and_dropped_again_a_major(self):
+        both = surface(*BASE, tfm="net10.0") + surface(*BASE, tfm="net11.0")
+        self.assertEqual(level(surface(*BASE, tfm="net10.0"), both), "minor")
+        self.assertEqual(level(both, surface(*BASE, tfm="net10.0")), "major")
+
 
 class MustSupplyTests(unittest.TestCase):
     ABSTRACT = ("MEMBER", "Ns.IPlugin::Stop()", "method public abstract -> System.Void")

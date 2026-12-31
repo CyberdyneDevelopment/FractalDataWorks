@@ -20,10 +20,10 @@ public sealed class PipelineRunParameterListTests
     [Trait("Category", "Etl")]
     public void AListOfTextIsReadItemByItemInOrder()
     {
-        var result = PipelineRunParameterValues.Resolve([List("Columns", "String")], Supplied("Columns", "[\"Name\",\"City\"]"), NullLogger.Instance);
+        var result = PipelineRunParameterValues.Resolve([List("Columns", "String")], Supplied("Columns", "[\"Name\",\"City\"]"), NullLogger<PipelineRunParameterListTests>.Instance);
 
-        result.IsSuccess.ShouldBeTrue();
-        var items = result.Value!["Columns"].ShouldBeAssignableTo<IReadOnlyList<object>>()!;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var items = resultValue!["Columns"].ShouldBeAssignableTo<IReadOnlyList<object>>()!;
         items.ShouldBe(["Name", "City"]);
     }
 
@@ -32,10 +32,10 @@ public sealed class PipelineRunParameterListTests
     [Trait("Category", "Etl")]
     public void AListOfNumbersIsReadAsTheItemType()
     {
-        var result = PipelineRunParameterValues.Resolve([List("Sizes", "Int32")], Supplied("Sizes", "[10, 20]"), NullLogger.Instance);
+        var result = PipelineRunParameterValues.Resolve([List("Sizes", "Int32")], Supplied("Sizes", "[10, 20]"), NullLogger<PipelineRunParameterListTests>.Instance);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!["Sizes"].ShouldBeAssignableTo<IReadOnlyList<object>>()!.ShouldBe([10, 20]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!["Sizes"].ShouldBeAssignableTo<IReadOnlyList<object>>()!.ShouldBe([10, 20]);
     }
 
     [Theory]
@@ -47,7 +47,7 @@ public sealed class PipelineRunParameterListTests
     [InlineData("")]
     public void ATextThatIsNotAnArrayWithItemsIsRefusedNamingTheParameter(string text)
     {
-        var result = PipelineRunParameterValues.Resolve([List("Columns", "String")], Supplied("Columns", text), NullLogger.Instance);
+        var result = PipelineRunParameterValues.Resolve([List("Columns", "String")], Supplied("Columns", text), NullLogger<PipelineRunParameterListTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
     }
@@ -57,7 +57,7 @@ public sealed class PipelineRunParameterListTests
     [Trait("Category", "Etl")]
     public void AnItemThatIsNotOfTheItemTypeRefusesTheWholeList()
     {
-        var result = PipelineRunParameterValues.Resolve([List("Sizes", "Int32")], Supplied("Sizes", "[10, \"many\"]"), NullLogger.Instance);
+        var result = PipelineRunParameterValues.Resolve([List("Sizes", "Int32")], Supplied("Sizes", "[10, \"many\"]"), NullLogger<PipelineRunParameterListTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
     }
@@ -69,13 +69,13 @@ public sealed class PipelineRunParameterListTests
     {
         PipelineParameterConfiguration[] declared = [List("Columns", "String")];
 
-        PipelineRunParameterValues.Verify(declared, new Dictionary<string, object?> { ["Columns"] = new List<object> { "Name", "City" } }, NullLogger.Instance)
+        PipelineRunParameterValues.Verify(declared, new Dictionary<string, object?> { ["Columns"] = new List<object> { "Name", "City" } }, NullLogger<PipelineRunParameterListTests>.Instance)
             .IsSuccess.ShouldBeTrue();
-        PipelineRunParameterValues.Verify(declared, new Dictionary<string, object?> { ["Columns"] = "Name" }, NullLogger.Instance)
+        PipelineRunParameterValues.Verify(declared, new Dictionary<string, object?> { ["Columns"] = "Name" }, NullLogger<PipelineRunParameterListTests>.Instance)
             .IsFailure.ShouldBeTrue();
-        PipelineRunParameterValues.Verify(declared, new Dictionary<string, object?> { ["Columns"] = new List<object> { 1 } }, NullLogger.Instance)
+        PipelineRunParameterValues.Verify(declared, new Dictionary<string, object?> { ["Columns"] = new List<object> { 1 } }, NullLogger<PipelineRunParameterListTests>.Instance)
             .IsFailure.ShouldBeTrue();
-        PipelineRunParameterValues.Verify(declared, new Dictionary<string, object?> { ["Columns"] = new List<object>() }, NullLogger.Instance)
+        PipelineRunParameterValues.Verify(declared, new Dictionary<string, object?> { ["Columns"] = new List<object>() }, NullLogger<PipelineRunParameterListTests>.Instance)
             .IsFailure.ShouldBeTrue();
     }
 
@@ -86,8 +86,8 @@ public sealed class PipelineRunParameterListTests
     {
         PipelineParameterConfiguration[] declared = [new() { Name = "Region", ParameterType = "String" }];
 
-        PipelineRunParameterValues.Resolve(declared, Supplied("Region", "EU"), NullLogger.Instance).IsSuccess.ShouldBeTrue();
-        PipelineRunParameterValues.Verify(declared, new Dictionary<string, object?> { ["Region"] = new List<object> { "EU" } }, NullLogger.Instance)
+        PipelineRunParameterValues.Resolve(declared, Supplied("Region", "EU"), NullLogger<PipelineRunParameterListTests>.Instance).IsSuccess.ShouldBeTrue();
+        PipelineRunParameterValues.Verify(declared, new Dictionary<string, object?> { ["Region"] = new List<object> { "EU" } }, NullLogger<PipelineRunParameterListTests>.Instance)
             .IsFailure.ShouldBeTrue();
     }
 }

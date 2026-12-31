@@ -12,9 +12,9 @@ public class WebMcpToolPlanCompositeTests
 {
     private static WebMcpToolPlan Plan(WebMcpToolDescriptor tool, int maxDepth = WebMcpCompositeCatalog.MaxDepth)
     {
-        var created = WebMcpToolPlan.Create(tool, maxDepth, NullLogger.Instance);
-        created.IsSuccess.ShouldBeTrue(created.CurrentMessage);
-        return created.Value.ShouldNotBeNull();
+        var created = WebMcpToolPlan.Create(tool, maxDepth, NullLogger<WebMcpToolPlanCompositeTests>.Instance);
+        created.HasSucceeded(out var createdValue).ShouldBeTrue(created.CurrentMessage);
+        return createdValue.ShouldNotBeNull();
     }
 
     private static WebMcpToolInput Input(WebMcpToolPlan plan, string name)
@@ -107,7 +107,7 @@ public class WebMcpToolPlanCompositeTests
     [Trait("Category", "Api")]
     public void ANestingBeyondTheStatedDepthIsRefusedNamingTheToolAndTheSetting()
     {
-        var created = WebMcpToolPlan.Create(WebMcpCompositeCatalog.Meeting, maxDepth: 1, NullLogger.Instance);
+        var created = WebMcpToolPlan.Create(WebMcpCompositeCatalog.Meeting, maxDepth: 1, NullLogger<WebMcpToolPlanCompositeTests>.Instance);
 
         created.IsFailure.ShouldBeTrue();
         created.Messages[^1].Code.ShouldNotBeNull().ShouldEndWith("-61015");
@@ -120,7 +120,7 @@ public class WebMcpToolPlanCompositeTests
     [Trait("Category", "Api")]
     public void AChainDeeperThanTheStatedDepthIsRefusedAtTheMemberThatCrossesIt()
     {
-        var created = WebMcpToolPlan.Create(WebMcpCompositeCatalog.Deep, WebMcpCompositeCatalog.MaxDepth, NullLogger.Instance);
+        var created = WebMcpToolPlan.Create(WebMcpCompositeCatalog.Deep, WebMcpCompositeCatalog.MaxDepth, NullLogger<WebMcpToolPlanCompositeTests>.Instance);
 
         created.IsFailure.ShouldBeTrue();
         created.Messages[^1].Code.ShouldNotBeNull().ShouldEndWith("-61015");
@@ -132,7 +132,7 @@ public class WebMcpToolPlanCompositeTests
     [Trait("Category", "Api")]
     public void ATypeThatReachesItselfIsRefusedNamingThePath()
     {
-        var created = WebMcpToolPlan.Create(WebMcpCompositeCatalog.Cyclic, WebMcpCompositeCatalog.MaxDepth, NullLogger.Instance);
+        var created = WebMcpToolPlan.Create(WebMcpCompositeCatalog.Cyclic, WebMcpCompositeCatalog.MaxDepth, NullLogger<WebMcpToolPlanCompositeTests>.Instance);
 
         created.IsFailure.ShouldBeTrue();
         created.Messages[^1].Code.ShouldNotBeNull().ShouldEndWith("-61016");
@@ -144,7 +144,7 @@ public class WebMcpToolPlanCompositeTests
     [Trait("Category", "Api")]
     public void ATypeThatReachesItselfThroughAListIsRefusedToo()
     {
-        var created = WebMcpToolPlan.Create(WebMcpCompositeCatalog.CyclicThroughAList, WebMcpCompositeCatalog.MaxDepth, NullLogger.Instance);
+        var created = WebMcpToolPlan.Create(WebMcpCompositeCatalog.CyclicThroughAList, WebMcpCompositeCatalog.MaxDepth, NullLogger<WebMcpToolPlanCompositeTests>.Instance);
 
         created.IsFailure.ShouldBeTrue();
         created.Messages[^1].Code.ShouldNotBeNull().ShouldEndWith("-61016");
@@ -167,6 +167,6 @@ public class WebMcpToolPlanCompositeTests
     public void ADepthOfNothingIsRefusedRatherThanReadAsNoLimit()
     {
         Should.Throw<System.ArgumentOutOfRangeException>(
-            () => WebMcpToolPlan.Create(WebMcpCompositeCatalog.Meeting, maxDepth: 0, NullLogger.Instance));
+            () => WebMcpToolPlan.Create(WebMcpCompositeCatalog.Meeting, maxDepth: 0, NullLogger<WebMcpToolPlanCompositeTests>.Instance));
     }
 }

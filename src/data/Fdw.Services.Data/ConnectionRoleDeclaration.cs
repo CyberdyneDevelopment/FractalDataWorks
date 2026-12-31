@@ -20,51 +20,54 @@ namespace Fdw.Services.Data;
 public static class ConnectionRoleDeclaration
 {
     /// <summary>Records the roles <paramref name="schema"/> declares.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="schema">The host's bound <c>configurationSchema.json</c>.</param>
     /// <param name="hostName">The host that is starting, named in every failure.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>A success result once the platform and server roles (and the auth role, when declared) are recorded; otherwise the first failure.</returns>
-    public static IGenericResult Declare(ConfigurationSchema schema, string hostName, ILogger logger)
+    [ReturnsResultCodeRange(61041, 61044)]
+    public static Result Declare<TOwner>(ConfigurationSchema schema, string hostName, ILogger<TOwner> logger)
     {
         var roles = schema.ConnectionRoles;
         if (roles is null)
-            return GenericResult.Failure(ConnectionRoleDeclarationLog.RolesNotDeclared(logger, hostName));
+            return Failure.From(ConnectionRoleDeclarationLog<TOwner>.RolesNotDeclared(logger, hostName));
 
         var platform = DeclareRole(schema, hostName, "Platform", roles.Platform, PlatformConnection.Declare, true, logger);
-        if (platform.IsFailure)
+        if (!platform.IsSuccess)
             return platform;
 
         var server = DeclareRole(schema, hostName, "Server", roles.Server, ServerConnection.Declare, true, logger);
-        if (server.IsFailure)
+        if (!server.IsSuccess)
             return server;
 
         var auth = DeclareRole(schema, hostName, "Auth", roles.Auth, AuthConnection.Declare, false, logger);
-        if (auth.IsFailure)
+        if (!auth.IsSuccess)
             return auth;
 
-        ConnectionRoleDeclarationLog.RolesDeclared(logger, hostName, PlatformConnection.Name, ServerConnection.Name);
-        return GenericResult.Success();
+        ConnectionRoleDeclarationLog<TOwner>.RolesDeclared(logger, hostName, PlatformConnection.Name, ServerConnection.Name);
+        return Result.Succeeded();
     }
 
-    private static IGenericResult DeclareRole(
+    [ReturnsResultCodeRange(61042, 61044)]
+    private static Result DeclareRole<TOwner>(
         ConfigurationSchema schema,
         string hostName,
         string role,
         string? connectionName,
         Func<string, bool> record,
         bool required,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         if (connectionName is null || string.IsNullOrWhiteSpace(connectionName))
             return required
-                ? GenericResult.Failure(ConnectionRoleDeclarationLog.RoleNotDeclared(logger, hostName, role))
-                : GenericResult.Success();
+                ? Failure.From(ConnectionRoleDeclarationLog<TOwner>.RoleNotDeclared(logger, hostName, role))
+                : Result.Succeeded();
 
         if (!schema.Connections.Any(connection => string.Equals(connection.Name, connectionName, StringComparison.OrdinalIgnoreCase)))
-            return GenericResult.Failure(ConnectionRoleDeclarationLog.RoleNamesUndeclaredConnection(logger, hostName, role, connectionName));
+            return Failure.From(ConnectionRoleDeclarationLog<TOwner>.RoleNamesUndeclaredConnection(logger, hostName, role, connectionName));
 
         return record(connectionName)
-            ? GenericResult.Success()
-            : GenericResult.Failure(ConnectionRoleDeclarationLog.RoleAlreadyDeclaredDifferently(logger, hostName, role, connectionName));
+            ? Result.Succeeded()
+            : Failure.From(ConnectionRoleDeclarationLog<TOwner>.RoleAlreadyDeclaredDifferently(logger, hostName, role, connectionName));
     }
 }

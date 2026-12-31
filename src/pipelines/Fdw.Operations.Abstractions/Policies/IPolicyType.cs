@@ -10,6 +10,8 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Operations.Abstractions.Policies;
 
 /// <summary>A type of policy (FDW-9493): an option of the PolicyTypes collection.</summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IPolicyType : IServiceType
 {
     /// <summary>Gets the name the console shows for the type, as its option declares it.</summary>
@@ -45,5 +47,5 @@ public interface IPolicyType : IServiceType
     /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success, or the refusal.</returns>
-    Task<IGenericResult> Check(IPolicyImplementationConfiguration configuration, IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default);
+    Task<Result> Check(IPolicyImplementationConfiguration configuration, IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default);
 }

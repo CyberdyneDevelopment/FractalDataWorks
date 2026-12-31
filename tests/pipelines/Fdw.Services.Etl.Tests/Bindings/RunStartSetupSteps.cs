@@ -51,11 +51,11 @@ internal sealed class RunStartSetupSteps(RunStarterScenario scenario)
         => scenario.PipelineIs(new GraphPipelineConfiguration { Id = RunStarterScenario.PipelineIdentity, Name = pipeline, RequireApprovalToRun = true });
 
     [Given("no pipeline {string} is found")]
-    public void NoPipelineIsFound(string pipeline) => scenario.ReadOfAnswers(pipeline, GenericResult<IPipelineImplementationConfiguration>.Success(null!));
+    public void NoPipelineIsFound(string pipeline) => scenario.ReadOfAnswers(pipeline, Result<IPipelineImplementationConfiguration>.NoValue());
 
     [Given("the read of the pipeline {string} fails with the code {string} and the text {string}")]
     public void TheReadFails(string pipeline, string code, string text)
-        => scenario.ReadOfAnswers(pipeline, GenericResult<IPipelineImplementationConfiguration>.Failure(new GenericMessage(MessageSeverity.Error, text, code)));
+        => scenario.ReadOfAnswers(pipeline, Failure.From(new GenericMessage(MessageSeverity.Error, text, code)));
 
     [Given("the run that starts it is itself a run of {string}")]
     public void TheRunThatStartsItIsARunOf(string pipeline) => scenario.Above(RunStarterScenario.Parent, null, pipeline);
@@ -84,7 +84,7 @@ internal sealed class RunStartSetupSteps(RunStarterScenario scenario)
     public void TheQueueStopsRuns(string reason) => scenario.QueueAnswers(PipelineEnqueueResult.Stopped(reason));
 
     [Given("every write of the run starter fails with {string}")]
-    public void EveryWriteFails(string reason) => scenario.WritesAnswer(GenericResult<int>.Failure(new GenericMessage(reason)));
+    public void EveryWriteFails(string reason) => scenario.WritesAnswer(Failure.From(new GenericMessage(reason)));
 
     [Given("the run starter's host reads offers that must never be asked")]
     public void TheHostReadsOffersNeverAsked() => scenario.Offers = new Mock<IPipelineOffers>(MockBehavior.Strict);
@@ -93,11 +93,11 @@ internal sealed class RunStartSetupSteps(RunStarterScenario scenario)
     public void TheHostReadsOffersThatDoNotOffer()
     {
         scenario.Offers = new Mock<IPipelineOffers>();
-        OffersAnswer(GenericResult<bool>.Success(false));
+        OffersAnswer(Result<bool>.Succeeded(false));
     }
 
     [When("the offers come to offer the pipeline")]
-    public void TheOffersComeToOffer() => OffersAnswer(GenericResult<bool>.Success(true));
+    public void TheOffersComeToOffer() => OffersAnswer(Result<bool>.Succeeded(true));
 
     [Given("the run starter's host reads offers that cannot be read: {string}")]
     public void TheHostReadsOffersThatCannotBeRead(string reason)
@@ -105,10 +105,10 @@ internal sealed class RunStartSetupSteps(RunStarterScenario scenario)
         scenario.Offers = new Mock<IPipelineOffers>();
         scenario.Offers
             .Setup(o => o.IsOffered(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<bool>.Failure(new GenericMessage(reason)));
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, reason, "STORE-71000")));
     }
 
-    private void OffersAnswer(IGenericResult<bool> answer)
+    private void OffersAnswer(Result<bool> answer)
         => scenario.Offers!
             .Setup(o => o.IsOffered(RunStarterScenario.PipelineIdentity, It.IsAny<Guid?>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(answer);

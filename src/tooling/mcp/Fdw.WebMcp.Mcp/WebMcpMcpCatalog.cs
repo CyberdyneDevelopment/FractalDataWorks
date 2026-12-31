@@ -53,7 +53,7 @@ public sealed class WebMcpMcpCatalog
     /// <returns>The tool list.</returns>
     public IList<Tool> Tools()
     {
-        McpBridgeLog.ServingCatalogue(_logger, _registry.Tools.Count);
+        McpBridgeLog<WebMcpMcpCatalog>.ServingCatalogue(_logger, _registry.Tools.Count);
 
         return _registry.Plans.Select(Describe).ToList();
     }
@@ -74,7 +74,7 @@ public sealed class WebMcpMcpCatalog
     {
         if (context is null)
         {
-            McpBridgeLog.NoCallerToJudge(_logger);
+            McpBridgeLog<WebMcpMcpCatalog>.NoCallerToJudge(_logger);
             return [];
         }
 
@@ -89,7 +89,7 @@ public sealed class WebMcpMcpCatalog
             var descriptor = plan.Tool;
             if (descriptor.Endpoint is null)
             {
-                McpBridgeLog.ToolWithoutEndpoint(_logger, descriptor.Name);
+                McpBridgeLog<WebMcpMcpCatalog>.ToolWithoutEndpoint(_logger, descriptor.Name);
                 continue;
             }
 
@@ -99,7 +99,7 @@ public sealed class WebMcpMcpCatalog
             }
             else
             {
-                McpBridgeLog.ToolWithheld(_logger, descriptor.Name, CallerName(caller));
+                McpBridgeLog<WebMcpMcpCatalog>.ToolWithheld(_logger, descriptor.Name, CallerName(caller));
             }
 
             // Why: the evaluator replaces the user for a policy that names its own schemes, and the next
@@ -107,7 +107,7 @@ public sealed class WebMcpMcpCatalog
             context.User = caller;
         }
 
-        McpBridgeLog.OfferingTools(_logger, offered.Count, _registry.Tools.Count, CallerName(caller));
+        McpBridgeLog<WebMcpMcpCatalog>.OfferingTools(_logger, offered.Count, _registry.Tools.Count, CallerName(caller));
         return offered;
     }
 

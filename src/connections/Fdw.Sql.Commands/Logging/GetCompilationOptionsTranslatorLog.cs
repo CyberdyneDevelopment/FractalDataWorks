@@ -5,8 +5,9 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Sql.Commands.Logging;
 
 /// <summary>Message logging for <see cref="Fdw.Sql.Commands.Build.Translators.GetCompilationOptionsTranslator"/>.</summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("SQL")]
-public static partial class GetCompilationOptionsTranslatorLog
+public static partial class GetCompilationOptionsTranslatorLog<T>
 {
     /// <summary>Logs translator entry.</summary>
     [MessageLogging(
@@ -14,7 +15,7 @@ public static partial class GetCompilationOptionsTranslatorLog
         Level = LogLevel.Trace,
         Message = "GetCompilationOptionsTranslator translating {commandType}")]
     public static partial IGenericMessage Translating(
-        ILogger logger,
+        ILogger<T> logger,
         string commandType);
 
     /// <summary>Logs that the translator is registered but its implementation is not yet written.</summary>
@@ -23,6 +24,6 @@ public static partial class GetCompilationOptionsTranslatorLog
         Level = LogLevel.Error,
         Message = "GetCompilationOptionsTranslator for {commandType} is registered but not yet implemented")]
     public static partial IGenericMessage NotYetImplemented(
-        ILogger logger,
+        ILogger<T> logger,
         string commandType);
 }

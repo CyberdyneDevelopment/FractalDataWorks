@@ -39,12 +39,14 @@ public abstract class ListSecretManagerTypesEndpointBase : CrudListEndpointBase<
         "Returns all secret manager types registered via source-generated ServiceTypeCollections.";
 
     /// <summary>Loads all registered secret manager types as summary DTOs.</summary>
-    protected override Task<IGenericResult<List<SecretManagerTypeDto>>> LoadItems(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<List<SecretManagerTypeDto>>> LoadItems(CancellationToken ct)
     {
         var items = SecretManagerTypes.All()
             .Select(kvp => MapToDto(kvp.Value))
             .ToList();
-        return Task.FromResult(GenericResult<List<SecretManagerTypeDto>>.Success(items));
+        return Task.FromResult(Result<List<SecretManagerTypeDto>>.Succeeded(items));
     }
 
     /// <summary>Maps a single secret manager type to a DTO.</summary>

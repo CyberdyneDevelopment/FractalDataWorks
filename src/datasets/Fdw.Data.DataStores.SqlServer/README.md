@@ -6,28 +6,11 @@ A TypeCollection and its options — an extensible enum. Members are discovered 
 
 A module initializer collects every `[TypeOption]` in every referenced assembly and dedupes them into the collection at load. Adding a member is a package reference plus a declaration — the collection itself is never edited.
 
-## Collections
+## Options (1 declared)
 
 | Type | Kind | Purpose |
 |---|---|---|
-| `SqlServerDataStoreResultCodes` | class | TypeCollection for SqlServer DataStore result codes. Codes use the categorized-number catalog scheme (Id… |
-
-## Options (15 declared)
-
-| Type | Kind | Purpose |
-|---|---|---|
-| `ConnectionStringEmptyCode` | class | Connection string cannot be null or empty. |
-| `DataStoreSaveFailedCode` | class | Failed to save DataStore. |
-| `DiscoverTablesFailedCode` | class | Failed to discover tables. |
-| `DiscoveryQueryFailedCode` | class | Discovery query failed. |
-| `ExtendedPropertiesUnavailableCode` | class | Extended properties query failed (non-fatal). |
-| `GetColumnsFailedCode` | class | Failed to get columns. |
-| `GetParametersFailedCode` | class | Failed to get parameters. |
-| `InvalidConnectionStringCode` | class | Invalid connection string. |
 | `SqlServerSchemaImporter` | class | Imports schema from SQL Server databases by querying INFORMATION_SCHEMA views. Returns a discovered with… |
-| `StoredProceduresSkippedCode` | class | Stored procedures skipped per options. |
-| `WriterCreationFailedCode` | class | Failed to create configuration writer. |
-| `WritersCreationFailedCode` | class | Failed to create configuration writers. |
 
 ## Installation
 

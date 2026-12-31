@@ -16,28 +16,30 @@ namespace Fdw.Services.Authentication.Authorization;
 public static class AuthorizationDetailsGrant
 {
     /// <summary>Narrows <paramref name="granted"/> to <paramref name="asked"/>.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="granted">The details the holder is granted.</param>
     /// <param name="asked">The details asked for; none asks for everything granted.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The details to carry, or the refusal of the first asked-for detail no grant covers.</returns>
-    public static IGenericResult<IReadOnlyList<AuthorizationDetail>> Narrow(
-        IReadOnlyList<AuthorizationDetail> granted, IReadOnlyList<AuthorizationDetail> asked, ILogger logger)
+    [ReturnsResultCodes(21305)]
+    public static Result<IReadOnlyList<AuthorizationDetail>> Narrow<TOwner>(
+        IReadOnlyList<AuthorizationDetail> granted, IReadOnlyList<AuthorizationDetail> asked, ILogger<TOwner> logger)
     {
         if (asked.Count == 0)
         {
-            AuthorizationDetailsLog.Carrying(logger, granted.Count, 0, granted.Count);
-            return GenericResult<IReadOnlyList<AuthorizationDetail>>.Success(granted);
+            AuthorizationDetailsLog<TOwner>.Carrying(logger, granted.Count, 0, granted.Count);
+            return Result<IReadOnlyList<AuthorizationDetail>>.Succeeded(granted);
         }
 
         for (var index = 0; index < asked.Count; index++)
         {
             var detail = asked[index];
             if (!granted.Any(grant => Covers(grant, detail)))
-                return GenericResult<IReadOnlyList<AuthorizationDetail>>.Failure(AuthorizationDetailsLog.BeyondGrant(logger, index, detail.Type));
+                return Failure.From(AuthorizationDetailsLog<TOwner>.BeyondGrant(logger, index, detail.Type));
         }
 
-        AuthorizationDetailsLog.Carrying(logger, asked.Count, asked.Count, granted.Count);
-        return GenericResult<IReadOnlyList<AuthorizationDetail>>.Success(asked);
+        AuthorizationDetailsLog<TOwner>.Carrying(logger, asked.Count, asked.Count, granted.Count);
+        return Result<IReadOnlyList<AuthorizationDetail>>.Succeeded(asked);
     }
 
     // Why a member must be carried exactly when the grant carries it: a grant that restricts a member (the tenant it names, the actions it

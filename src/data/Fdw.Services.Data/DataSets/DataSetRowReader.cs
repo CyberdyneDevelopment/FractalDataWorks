@@ -52,24 +52,25 @@ public sealed class DataSetRowReader : IDataSetRowReader
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyList<Dictionary<string, object?>>>> Read(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<Dictionary<string, object?>>>> Read(
         IDataGateway gateway,
         string dataSetName,
         int rowCap,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(dataSetName))
-            return GenericResult<IReadOnlyList<Dictionary<string, object?>>>.Failure(DataSetRowReaderLog.DataSetNameRequired(_logger));
+            return Failure.From(DataSetRowReaderLog<DataSetRowReader>.DataSetNameRequired(_logger));
 
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(rowCap);
 
         var resolved = await _resolver.Resolve(dataSetName, cancellationToken).ConfigureAwait(false);
-        if (resolved.IsFailure)
-            return resolved.ToNewResult<IReadOnlyList<Dictionary<string, object?>>>();
+        if (!resolved.HasSucceeded(out var resolvedValue))
+            return resolved.PassUp<IReadOnlyList<Dictionary<string, object?>>>();
 
-        if (resolved.Value is not { } named)
-            return GenericResult<IReadOnlyList<Dictionary<string, object?>>>.Failure(
-                DataServiceResultCodes.ByName("DataSetNotFound"), _logger, ResultDetails.Create("DataSetName", dataSetName));
+        if (resolvedValue is not { } named)
+            return Failure.From(DataServiceResultCodes.ByName("DataSetNotFound"), _logger, ResultDetails.Create("DataSetName", dataSetName));
 
         // Why Take is the cap: the query reads one row past the page, so a data set of exactly the cap is told from one that holds
         // more, and a cut-short read of the second would hand back a calculation's input with rows missing. The view's stored filters
@@ -82,20 +83,18 @@ public sealed class DataSetRowReader : IDataSetRowReader
             rowCap,
             _ => Task.FromResult(StoredViewFilters.Of(named.ViewFilters, named.Name, _logger)),
             cancellationToken).ConfigureAwait(false);
-        if (page.IsFailure)
-            return page.ToNewResult<IReadOnlyList<Dictionary<string, object?>>>();
+        if (!page.HasSucceeded(out var pageValue))
+            return page.PassUp<IReadOnlyList<Dictionary<string, object?>>>();
 
-        if (page.Value is not { } read)
-            return GenericResult<IReadOnlyList<Dictionary<string, object?>>>.Failure(
-                DataServiceResultCodes.ByName("DataQueryReturnedNoValue"), _logger, ResultDetails.Create("dataSet", named.Name));
+        if (pageValue is not { } read)
+            return Failure.From(DataServiceResultCodes.ByName("DataQueryReturnedNoValue"), _logger, ResultDetails.Create("dataSet", named.Name));
 
         if (read.HasMoreRows)
-            return GenericResult<IReadOnlyList<Dictionary<string, object?>>>.Failure(
-                DataSetRowReaderLog.OverRowCap(_logger, named.Name, rowCap));
+            return Failure.From(DataSetRowReaderLog<DataSetRowReader>.OverRowCap(_logger, named.Name, rowCap));
 
         // Why copies: a calculation writes its result column into the rows it is handed, and the page's rows are read-only views.
         var rows = read.Rows.Select(row => new Dictionary<string, object?>(row, StringComparer.Ordinal)).ToList();
-        DataSetRowReaderLog.Read(_logger, named.Name, rows.Count);
-        return GenericResult<IReadOnlyList<Dictionary<string, object?>>>.Success(rows);
+        DataSetRowReaderLog<DataSetRowReader>.Read(_logger, named.Name, rows.Count);
+        return Result<IReadOnlyList<Dictionary<string, object?>>>.Succeeded(rows);
     }
 }

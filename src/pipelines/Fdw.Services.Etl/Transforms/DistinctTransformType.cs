@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
 using Fdw.Configuration;
 using Fdw.Data;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions;
 using Fdw.Services.Etl.Abstractions.OptionTypes;
@@ -56,19 +57,21 @@ public sealed class DistinctTransformType : TransformTypeBase
     public override IReadOnlyList<StageMember> Members => OwnedMembers;
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IDictionary<string, object?>>> Transform(
+    [ReturnsResultCodes(91015)]
+    public override Task<Result<IDictionary<string, object?>>> Transform(
         IDictionary<string, object?> input,
         IGenericConfiguration configuration,
         ITransformContext context,
         CancellationToken cancellationToken = default)
     {
         var name = configuration is PipelineTransformConfiguration { Name: { } named } ? named : Kind;
-        return Task.FromResult(GenericResult<IDictionary<string, object?>>.Failure(
-            EtlLog.TransformRequiresBatchExecution(context.Logger, name)));
+        return Task.FromResult<Result<IDictionary<string, object?>>>(Failure.From(EtlLog<DistinctTransformType>.TransformRequiresBatchExecution(context.Logger.ForOwner<DistinctTransformType>(), name)));
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IEnumerable<IDictionary<string, object?>>>> TransformBatch(
+    [ReturnsResultCodes(61003)]
+    [ReturnsResultCodeRange(20101, 20102)]
+    public override Task<Result<IEnumerable<IDictionary<string, object?>>>> TransformBatch(
         IEnumerable<IDictionary<string, object?>> inputs,
         IGenericConfiguration configuration,
         ITransformContext context,
@@ -76,16 +79,14 @@ public sealed class DistinctTransformType : TransformTypeBase
     {
         if (configuration is not PipelineTransformConfiguration config)
         {
-            return Task.FromResult(GenericResult<IEnumerable<IDictionary<string, object?>>>.Failure(
-                EtlLog.WrongConfigurationType(context.Logger, Kind, configuration.GetType().Name)));
+            return Task.FromResult<Result<IEnumerable<IDictionary<string, object?>>>>(Failure.From(EtlLog<DistinctTransformType>.WrongConfigurationType(context.Logger.ForOwner<DistinctTransformType>(), Kind, configuration.GetType().Name)));
         }
 
         var keyFields = config.GroupByFields.OrderBy(f => f.Ordinal).Select(f => f.FieldName).ToList();
         var problem = FirstProblem(keyFields);
         if (problem is not null)
         {
-            return Task.FromResult(GenericResult<IEnumerable<IDictionary<string, object?>>>.Failure(
-                TransformLog.TransformParamsInvalid(context.Logger, config.Name, Kind, problem)));
+            return Task.FromResult<Result<IEnumerable<IDictionary<string, object?>>>>(Failure.From(TransformLog<DistinctTransformType>.TransformParamsInvalid(context.Logger.ForOwner<DistinctTransformType>(), config.Name, Kind, problem)));
         }
 
         var seen = new HashSet<object?[]>(new KeyValuesComparer(ignoreCase: true));
@@ -98,8 +99,7 @@ public sealed class DistinctTransformType : TransformTypeBase
             inCount++;
             if (!RecordKeyReader.TryRead(record, keyFields, out var key, out var missing))
             {
-                return Task.FromResult(GenericResult<IEnumerable<IDictionary<string, object?>>>.Failure(
-                    TransformLog.RecordFieldMissing(context.Logger, config.Name, Kind, missing!)));
+                return Task.FromResult<Result<IEnumerable<IDictionary<string, object?>>>>(Failure.From(TransformLog<DistinctTransformType>.RecordFieldMissing(context.Logger.ForOwner<DistinctTransformType>(), config.Name, Kind, missing!)));
             }
 
             if (seen.Add(KeyValuesComparer.Normalise(key)))
@@ -108,22 +108,23 @@ public sealed class DistinctTransformType : TransformTypeBase
             }
         }
 
-        TransformLog.DistinctApplied(context.Logger, config.Name, inCount, kept.Count, string.Join(",", keyFields));
-        return Task.FromResult(GenericResult<IEnumerable<IDictionary<string, object?>>>.Success(kept));
+        TransformLog<DistinctTransformType>.DistinctApplied(context.Logger.ForOwner<DistinctTransformType>(), config.Name, inCount, kept.Count, string.Join(",", keyFields));
+        return Task.FromResult(Result<IEnumerable<IDictionary<string, object?>>>.Succeeded(kept));
     }
 
     /// <inheritdoc />
-    public override IGenericResult MapSpecToConfiguration(ITransformOperationSpec spec, IGenericConfiguration target, ILogger logger)
+    [ReturnsResultCodes(20101, 61003)]
+    public override Result MapSpecToConfiguration(ITransformOperationSpec spec, IGenericConfiguration target, ILogger logger)
     {
         if (target is not PipelineTransformConfiguration config)
         {
-            return GenericResult.Failure(EtlLog.WrongConfigurationType(logger, spec.Name, target.GetType().Name));
+            return Failure.From(EtlLog<DistinctTransformType>.WrongConfigurationType(logger.ForOwner<DistinctTransformType>(), spec.Name, target.GetType().Name));
         }
 
         var problem = FirstProblem(spec.GroupByFields);
         if (problem is not null)
         {
-            return GenericResult.Failure(TransformLog.TransformParamsInvalid(logger, spec.Name, Kind, problem));
+            return Failure.From(TransformLog<DistinctTransformType>.TransformParamsInvalid(logger.ForOwner<DistinctTransformType>(), spec.Name, Kind, problem));
         }
 
         config.GroupByFields = spec.GroupByFields
@@ -135,8 +136,8 @@ public sealed class DistinctTransformType : TransformTypeBase
             })
             .ToList();
 
-        EtlLog.TransformSpecMapped(logger, spec.Name, spec.OperationType);
-        return GenericResult.Success();
+        EtlLog<DistinctTransformType>.TransformSpecMapped(logger.ForOwner<DistinctTransformType>(), spec.Name, spec.OperationType);
+        return Result.Succeeded();
     }
 
     private static string? FirstProblem(IReadOnlyList<string> keyFields)

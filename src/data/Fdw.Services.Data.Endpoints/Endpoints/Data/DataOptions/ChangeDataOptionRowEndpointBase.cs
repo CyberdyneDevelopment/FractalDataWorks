@@ -44,26 +44,32 @@ public abstract class ChangeDataOptionRowEndpointBase : CrudUpdateEndpointBase<C
     protected override string GetResourceIdentifier(ChangeDataOptionRowRequest request) => $"{request.Name}/{request.PathName}/{request.ContainerName}/options/{request.Id}";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<DataOptionRowPayload?>> FindForUpdate(ChangeDataOptionRowRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<DataOptionRowPayload?>> FindForUpdate(ChangeDataOptionRowRequest request, CancellationToken ct)
     {
         var found = await _rows.Get(Key(request), ct).ConfigureAwait(false);
-        if (found.IsFailure)
-            return found.ToNewResult<DataOptionRowPayload?>();
+        if (found.IsCancelled)
+            return found.PassUp<DataOptionRowPayload?>();
+        if (!found.HasSucceeded(out var foundValue))
+            return found.PassUp<DataOptionRowPayload?>();
 
         // A row the container does not hold is the service's own refusal (DATA-31671), never the route's plain "not found": a row of another container is not this
         // container's row, and the caller is told which (FDW-9464).
-        return found.Value is { } row
-            ? GenericResult<DataOptionRowPayload?>.Success(DataOptionRowMapping.ToPayload(row))
-            : GenericResult<DataOptionRowPayload?>.Failure(DataOptionRowsLog.RowNotFound(Logger, request.Id, request.ContainerName));
+        return foundValue is { } row
+            ? Result<DataOptionRowPayload?>.Succeeded(DataOptionRowMapping.ToPayload(row))
+            : Failure.From(DataOptionRowsLog<CrudUpdateEndpointBase<ChangeDataOptionRowRequest, DataOptionRowPayload>>.RowNotFound(Logger, request.Id, request.ContainerName));
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<DataOptionRowPayload>> Update(ChangeDataOptionRowRequest request, DataOptionRowPayload existing, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<DataOptionRowPayload>> Update(ChangeDataOptionRowRequest request, DataOptionRowPayload existing, CancellationToken ct)
     {
         var changed = await _rows.Change(new DataOptionRowChange { Key = Key(request), Option = request.Option, Active = request.Active, Value = request.Value }, ct).ConfigureAwait(false);
-        return changed.IsFailure || changed.Value is null
-            ? changed.ToNewResult<DataOptionRowPayload>()
-            : GenericResult<DataOptionRowPayload>.Success(DataOptionRowMapping.ToPayload(changed.Value));
+        return changed.HasSucceeded(out var changedValue) && changedValue is not null
+            ? Result<DataOptionRowPayload>.Succeeded(DataOptionRowMapping.ToPayload(changedValue))
+            : changed.PassUp<DataOptionRowPayload>();
     }
 
     private static DataOptionRowKey Key(ChangeDataOptionRowRequest request)

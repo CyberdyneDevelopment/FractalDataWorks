@@ -38,7 +38,7 @@ public class CursorRecordSource : IRecordSource<DataRecord>
 {
     private readonly IRowSourceReader _reader;
     private readonly IAsyncRowSourceReader? _asyncReader;
-    private readonly ILogger _logger;
+    private readonly ILogger<RecordSourceTypeBase> _logger;
     private bool _disposed;
 
     /// <summary>
@@ -47,13 +47,13 @@ public class CursorRecordSource : IRecordSource<DataRecord>
     /// <param name="reader">The low-level cursor/reader to project records from.</param>
     /// <param name="fields">The container's field children — the flyweight schema for produced records.</param>
     /// <param name="logger">Logger for record-source diagnostics; falls back to <see cref="NullLogger.Instance"/> when null.</param>
-    public CursorRecordSource(IRowSourceReader reader, IReadOnlyList<IDataField> fields, ILogger? logger = null)
+    public CursorRecordSource(IRowSourceReader reader, IReadOnlyList<IDataField> fields, ILogger<RecordSourceTypeBase>? logger = null)
     {
         _reader = reader;
         Schema = new RecordSchema(fields);
         _asyncReader = reader as IAsyncRowSourceReader;
-        _logger = logger ?? NullLogger.Instance;
-        RowSourceLog.RecordSourceCreated(_logger, GetType().Name, Schema.Fields.Count);
+        _logger = logger ?? NullLogger<RecordSourceTypeBase>.Instance;
+        RowSourceLog<RecordSourceTypeBase>.RecordSourceCreated(_logger, GetType().Name, Schema.Fields.Count);
     }
 
     /// <inheritdoc />
@@ -66,21 +66,21 @@ public class CursorRecordSource : IRecordSource<DataRecord>
     protected IRowSourceReader Reader => _reader;
 
     /// <inheritdoc />
-    public IEnumerable<IGenericResult<DataRecord>> Read()
+    public IEnumerable<Result<DataRecord>> Read()
     {
         while (_reader.Read())
         {
             yield return Project();
         }
 
-        if (Failure() is { } failure)
+        if (ReadFailure() is { } failure)
         {
             yield return failure;
         }
     }
 
     /// <inheritdoc />
-    public async IAsyncEnumerable<IGenericResult<DataRecord>> Read(
+    public async IAsyncEnumerable<Result<DataRecord>> Read(
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         if (_asyncReader is not null)
@@ -104,17 +104,20 @@ public class CursorRecordSource : IRecordSource<DataRecord>
             }
         }
 
-        if (Failure() is { } failure)
+        if (ReadFailure() is { } failure)
         {
             yield return failure;
         }
     }
 
     // A reader that ended because its input is malformed says why (FDW-4971); its failure is the last element.
-    private IGenericResult<DataRecord>? Failure() =>
-        _reader is IReportsReadFailure { ReadFailure: { } failure } ? GenericResult<DataRecord>.Failure(failure) : null;
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Failure? ReadFailure() =>
+        _reader is IReportsReadFailure { ReadFailure: { } failure } ? Failure.From(failure) : null;
 
-    private IGenericResult<DataRecord> Project()
+    [ReturnsResultCodes]
+    private Result<DataRecord> Project()
     {
         var fields = Schema.Fields;
         var values = new object?[fields.Count];
@@ -124,7 +127,7 @@ public class CursorRecordSource : IRecordSource<DataRecord>
             values[i] = ordinal < 0 ? null : _reader.GetValue(ordinal);
         }
 
-        return GenericResult<DataRecord>.Success(new DataRecord(Schema, values));
+        return Result<DataRecord>.Succeeded(new DataRecord(Schema, values));
     }
 
     /// <inheritdoc />

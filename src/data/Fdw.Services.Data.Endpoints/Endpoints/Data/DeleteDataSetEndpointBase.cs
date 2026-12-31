@@ -17,6 +17,8 @@ namespace Fdw.Services.Data.Endpoints;
 /// Generic base endpoint for deleting a data set configuration.
 /// Delegates all reads and deletes to IDataSetConfigurationProvider.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public abstract class DeleteDataSetEndpointBase : CrudDeleteEndpointBase<DataSetNameRequest>
 {
     private readonly IDataSetConfigurationProvider _dataSetProvider;
@@ -39,13 +41,13 @@ public abstract class DeleteDataSetEndpointBase : CrudDeleteEndpointBase<DataSet
     protected override string GetResourceIdentifier(DataSetNameRequest request) => request.Name;
 
     /// <summary>Checks if the data set exists.</summary>
-    protected override Task<IGenericResult<bool>> CheckExistsForDelete(DataSetNameRequest request, CancellationToken ct)
+    protected override Task<Result<bool>> CheckExistsForDelete(DataSetNameRequest request, CancellationToken ct)
     {
         return CheckDataSetExists(request.Name, ct);
     }
 
     /// <summary>Deletes the data set configuration.</summary>
-    protected override Task<IGenericResult> Delete(DataSetNameRequest request, CancellationToken ct)
+    protected override Task<Result> Delete(DataSetNameRequest request, CancellationToken ct)
     {
         return DeleteDataSet(request.Name, ct);
     }
@@ -54,43 +56,43 @@ public abstract class DeleteDataSetEndpointBase : CrudDeleteEndpointBase<DataSet
     /// Checks if a data set exists by querying the provider.
     /// Override for custom behavior.
     /// </summary>
-    protected virtual async Task<IGenericResult<bool>> CheckDataSetExists(string name, CancellationToken ct)
+    protected virtual async Task<Result<bool>> CheckDataSetExists(string name, CancellationToken ct)
     {
         var result = await _dataSetProvider.Get(name, ct).ConfigureAwait(false);
-        if (result.IsFailure) return result.ToNewResult<bool>();
+        if (!result.HasSucceeded(out var resultValue)) return result.PassUp<bool>();
 
-        return GenericResult<bool>.Success(result.Value is not null);
+        return Result<bool>.Succeeded(resultValue is not null);
     }
 
     /// <summary>
     /// Deletes the data set via the provider.
     /// Override for custom behavior.
     /// </summary>
-    protected virtual async Task<IGenericResult> DeleteDataSet(string name, CancellationToken ct)
+    protected virtual async Task<Result> DeleteDataSet(string name, CancellationToken ct)
     {
-        DataSetEndpointLog.DeletingDataSet(Logger, name);
+        DataSetEndpointLog<CrudDeleteEndpointBase<DataSetNameRequest>>.DeletingDataSet(Logger, name);
 
         var loadResult = await _dataSetProvider.Get(name, ct).ConfigureAwait(false);
-        if (loadResult.IsFailure) return loadResult;
+        if (!loadResult.HasSucceeded(out var load)) return loadResult.PassUp();
 
-        if (loadResult.Value is null)
+        if (load is null)
         {
-            DataSetEndpointLog.DataSetNotFound(Logger, name);
-            return GenericResult.Success();
+            DataSetEndpointLog<CrudDeleteEndpointBase<DataSetNameRequest>>.DataSetNotFound(Logger, name);
+            return Result.Succeeded();
         }
 
-        var unvaried = await RefuseWhileVaried(loadResult.Value, ct).ConfigureAwait(false);
-        if (unvaried.IsFailure) return unvaried;
+        var unvaried = await RefuseWhileVaried(load, ct).ConfigureAwait(false);
+        if (!unvaried.IsSuccess) return unvaried;
 
-        var deleteResult = await _dataSetProvider.Delete(loadResult.Value.Id, ct).ConfigureAwait(false);
-        if (deleteResult.IsFailure)
+        var deleteResult = await _dataSetProvider.Delete(load.Id, ct).ConfigureAwait(false);
+        if (!deleteResult.IsSuccess)
         {
-            DataSetEndpointLog.DataSetDeleteFailed(Logger, name, "Delete failed");
+            DataSetEndpointLog<CrudDeleteEndpointBase<DataSetNameRequest>>.DataSetDeleteFailed(Logger, name, "Delete failed");
             return deleteResult;
         }
 
-        DataSetEndpointLog.DataSetDeleted(Logger, name);
-        return GenericResult.Success();
+        DataSetEndpointLog<CrudDeleteEndpointBase<DataSetNameRequest>>.DataSetDeleted(Logger, name);
+        return Result.Succeeded();
     }
 
     /// <summary>Refuses the delete while a workspace owns a variation of the data set: each one reads through to it.</summary>
@@ -100,7 +102,7 @@ public abstract class DeleteDataSetEndpointBase : CrudDeleteEndpointBase<DataSet
     /// key refuses it, and this is the only guard. The count is read as the caller; a variation row-level security
     /// hides from them does not block the delete.
     /// </remarks>
-    private async Task<IGenericResult> RefuseWhileVaried(IDataSetImplementationConfiguration dataSet, CancellationToken ct)
+    private async Task<Result> RefuseWhileVaried(IDataSetImplementationConfiguration dataSet, CancellationToken ct)
     {
         var variations = await _variations.Get(
             new DomainQuery(
@@ -115,12 +117,10 @@ public abstract class DeleteDataSetEndpointBase : CrudDeleteEndpointBase<DataSet
                 },
                 null, 0, 1, true, null),
             ct).ConfigureAwait(false);
-        if (variations.IsFailure) return variations;
+        if (!variations.HasSucceeded(out var variationsValue)) return variations.PassUp();
 
-        return variations.Value!.Total is > 0 and var count
-            ? GenericResult.Failure(
-                DataSetsResultCodes.ByName("DataSetHasVariations"), Logger,
-                ResultDetails.Create("dataSet", dataSet.Name, "count", count.ToString(CultureInfo.InvariantCulture)))
-            : GenericResult.Success();
+        return variationsValue!.Total is > 0 and var count
+            ? Failure.From(DataSetsResultCodes.ByName("DataSetHasVariations"), Logger, ResultDetails.Create("dataSet", dataSet.Name, "count", count.ToString(CultureInfo.InvariantCulture)))
+            : Result.Succeeded();
     }
 }

@@ -18,7 +18,9 @@ public interface IComponentFieldDeriver : ITypeOption<int, IComponentFieldDerive
     /// <param name="context">What describing needs from outside the graph.</param>
     /// <param name="cancellationToken">Cancels the derivation.</param>
     /// <returns>The fields at each output node, by node name; <see langword="null"/> where they cannot be known; or the failure to read a data set.</returns>
-    Task<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>> Derive(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>> Derive(
         PipelineComponentConfiguration component,
         IReadOnlyDictionary<string, IReadOnlyList<GraphField>?> inputs,
         DescribeContext context,

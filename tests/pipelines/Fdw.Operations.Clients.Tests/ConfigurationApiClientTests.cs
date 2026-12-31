@@ -33,9 +33,9 @@ public sealed class ConfigurationApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/configuration/types?category=Connection");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Get);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Count.ShouldBe(1);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Count.ShouldBe(1);
     }
 
     [Fact]
@@ -77,9 +77,9 @@ public sealed class ConfigurationApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/configuration/types/detail?category=Connection&type=MsSql");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Get);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.TypeName.ShouldBe("MsSql");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.TypeName.ShouldBe("MsSql");
     }
 
     [Fact]
@@ -102,9 +102,9 @@ public sealed class ConfigurationApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/configuration/types/roots");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Get);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Count.ShouldBe(1);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Count.ShouldBe(1);
     }
 
     [Fact]
@@ -150,9 +150,9 @@ public sealed class ConfigurationApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/configuration/instances");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Get);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Count.ShouldBe(1);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Count.ShouldBe(1);
     }
 
     [Fact]
@@ -230,9 +230,9 @@ public sealed class ConfigurationApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/configuration/instances/Connection/MyConn");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Get);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Name.ShouldBe("MyConn");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Name.ShouldBe("MyConn");
     }
 
     [Fact]
@@ -263,9 +263,9 @@ public sealed class ConfigurationApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/configuration/instances/Connection");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Post);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Name.ShouldBe("NewConn");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Name.ShouldBe("NewConn");
     }
 
     [Fact]

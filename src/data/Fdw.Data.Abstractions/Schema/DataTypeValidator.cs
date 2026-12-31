@@ -21,23 +21,29 @@ public static class DataTypeValidator
     /// <param name="dataType">The name the request states.</param>
     /// <param name="logger">The logger the refusal is reported through.</param>
     /// <returns>Success, or DataTypeUnknown naming the value and the options.</returns>
-    public static IGenericResult Validate(string? dataType, ILogger logger) =>
+    [ReturnsResultCodes(21004)]
+    public static Result Validate(string? dataType, ILogger logger) =>
         dataType is { Length: > 0 } name
         && DataTypes.All().Any(option => string.Equals(option.Name, name, StringComparison.Ordinal))
-            ? GenericResult.Success()
-            : GenericResult.Failure(
-                DataStoresResultCodes.ByName("DataTypeUnknown"), logger,
-                ResultDetails.Create("DataType", dataType ?? string.Empty, "Options", OptionNames()));
+            ? Result.Succeeded()
+            : Failure.From(DataStoresResultCodes.ByName("DataTypeUnknown"), logger, ResultDetails.Create("DataType", dataType ?? string.Empty, "Options", OptionNames()));
 
     /// <summary>Validates every portable data type name; the first missing or unknown one is refused.</summary>
     /// <param name="dataTypes">The names the request states.</param>
     /// <param name="logger">The logger the refusal is reported through.</param>
     /// <returns>Success, or DataTypeUnknown naming the first refused value.</returns>
-    public static IGenericResult Validate(IEnumerable<string?> dataTypes, ILogger logger) =>
-        dataTypes.Select(dataType => Validate(dataType, logger)).FirstOrDefault(result => result.IsFailure)
-            is { } refused
-            ? refused
-            : GenericResult.Success();
+    [ReturnsResultCodes(21004)]
+    public static Result Validate(IEnumerable<string?> dataTypes, ILogger logger)
+    {
+        // Why a loop (FDW-8212): FirstOrDefault over results answers a default union, which holds no case, when nothing is refused.
+        foreach (var dataType in dataTypes)
+        {
+            var validated = Validate(dataType, logger);
+            if (!validated.IsSuccess) return validated;
+        }
+
+        return Result.Succeeded();
+    }
 
     private static string OptionNames() =>
         string.Join(", ", DataTypes.All().Select(option => option.Name).OrderBy(name => name, StringComparer.Ordinal));

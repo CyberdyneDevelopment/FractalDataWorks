@@ -46,12 +46,12 @@ public sealed class CategoryDescriptionsTests
                         if (texts.TryGetValue(idOf(thing), out var text)) fill(thing, text);
                     }
                 })
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
     private void TheReaderFails<T>()
         => _reader
             .Setup(r => r.Fill("CatalogCategory", "Text", It.IsAny<IReadOnlyList<T>>(), It.IsAny<Func<T, Guid>>(), It.IsAny<Action<T, string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -81,7 +81,7 @@ public sealed class CategoryDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("CatalogCategory", "Text", Sports, "sports", text, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var written = await Categories().Written(
             new DataSetCategoryConfiguration { Id = Sports, Name = "sports", DisplayName = "Sports", Description = text }, null!, TestContext.Current.CancellationToken);
@@ -96,7 +96,7 @@ public sealed class CategoryDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("CatalogCategory", "Text", Sports, "sports", "Sport", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         var written = await Categories().Written(
             new CustomCategoryConfiguration { Id = Sports, Name = "sports", DisplayName = "Sports", Description = "Sport" }, null!, TestContext.Current.CancellationToken);
@@ -166,14 +166,14 @@ public sealed class CategoryDescriptionsTests
             .Setup(r => r.Fill(
                 "CatalogCategory", "Text", It.IsAny<IReadOnlyList<ICategoryImplementationConfiguration>>(), It.IsAny<Func<ICategoryImplementationConfiguration, Guid>>(),
                 It.IsAny<Action<ICategoryImplementationConfiguration, string>>(), cancelled.Token))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         _reader
             .Setup(r => r.Fill(
                 "CatalogCategory", "Text", It.IsAny<IReadOnlyList<CategoryDomainConfiguration>>(), It.IsAny<Func<CategoryDomainConfiguration, Guid>>(),
                 It.IsAny<Action<CategoryDomainConfiguration, string>>(), cancelled.Token))
-            .ReturnsAsync(GenericResult.Success());
-        _writer.Setup(w => w.Describe("CatalogCategory", "Text", Sports, "sports", "Sport", It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(GenericResult.Success());
-        _writer.Setup(w => w.DeleteAbout("CatalogCategory", Sports, It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
+        _writer.Setup(w => w.Describe("CatalogCategory", "Text", Sports, "sports", "Sport", It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(Result.Succeeded());
+        _writer.Setup(w => w.DeleteAbout("CatalogCategory", Sports, It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(Result.Succeeded());
 
         await Categories().Read([new DataSetCategoryConfiguration { Id = Sports, Name = "sports" }], null, cancelled.Token);
         await Categories().Read([new CategoryDomainConfiguration { Id = Sports, Name = "sports" }], cancelled.Token);
@@ -188,7 +188,7 @@ public sealed class CategoryDescriptionsTests
     [Trait("Priority", "P0")]
     public async Task DeletingACategoryRemovesItsDescriptionsInEveryLanguage()
     {
-        _writer.Setup(w => w.DeleteAbout("CatalogCategory", Sports, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _writer.Setup(w => w.DeleteAbout("CatalogCategory", Sports, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
         (await Categories().RemoveReferences(Sports, null!, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
 

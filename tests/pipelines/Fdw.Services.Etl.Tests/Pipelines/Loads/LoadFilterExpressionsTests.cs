@@ -13,16 +13,16 @@ public sealed class LoadFilterExpressionsTests
 {
     private static FilterCondition Condition(string text)
     {
-        var result = LoadFilterExpressions.Parse("test", text, NullLogger.Instance);
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        return result.Value!.Root.ShouldBeOfType<FilterCondition>();
+        var result = LoadFilterExpressions.Parse("test", text, NullLogger<LoadFilterExpressionsTests>.Instance);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        return resultValue!.Root.ShouldBeOfType<FilterCondition>();
     }
 
     private static FilterGroup Group(string text)
     {
-        var result = LoadFilterExpressions.Parse("test", text, NullLogger.Instance);
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        return result.Value!.Root.ShouldBeOfType<FilterGroup>();
+        var result = LoadFilterExpressions.Parse("test", text, NullLogger<LoadFilterExpressionsTests>.Instance);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        return resultValue!.Root.ShouldBeOfType<FilterGroup>();
     }
 
     // A load reaches a container, where a dot parts the container from its column (FDW-10305).
@@ -33,15 +33,15 @@ public sealed class LoadFilterExpressionsTests
     [Trait("Category", "Etl")]
     public void ParseRefusesADottedNameUnlessTheCallerKnowsTheField(string text)
     {
-        var refused = LoadFilterExpressions.Parse("test", text, NullLogger.Instance);
+        var refused = LoadFilterExpressions.Parse("test", text, NullLogger<LoadFilterExpressionsTests>.Instance);
         refused.IsFailure.ShouldBeTrue();
         refused.CurrentMessage.ShouldNotBeNull().ShouldContain("'team.abbreviation' is not a field name");
 
-        LoadFilterExpressions.Parse("test", text, new HashSet<string>(StringComparer.Ordinal) { "team.name" }, NullLogger.Instance).IsFailure.ShouldBeTrue();
+        LoadFilterExpressions.Parse("test", text, new HashSet<string>(StringComparer.Ordinal) { "team.name" }, NullLogger<LoadFilterExpressionsTests>.Instance).IsFailure.ShouldBeTrue();
 
-        var read = LoadFilterExpressions.Parse("test", text, new HashSet<string>(StringComparer.Ordinal) { "team.abbreviation" }, NullLogger.Instance);
+        var read = LoadFilterExpressions.Parse("test", text, new HashSet<string>(StringComparer.Ordinal) { "team.abbreviation" }, NullLogger<LoadFilterExpressionsTests>.Instance);
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldNotBeNull().Root.ShouldBeOfType<FilterCondition>().PropertyName.ShouldBe("team.abbreviation");
+        read.ShouldHaveSucceeded().ShouldNotBeNull().Root.ShouldBeOfType<FilterCondition>().PropertyName.ShouldBe("team.abbreviation");
     }
 
     [Theory]
@@ -201,7 +201,7 @@ public sealed class LoadFilterExpressionsTests
     public void ParseRefusesWhatTheLanguageDoesNotState(string text)
     {
         // Act
-        var result = LoadFilterExpressions.Parse("load step 'copy'", text, NullLogger.Instance);
+        var result = LoadFilterExpressions.Parse("load step 'copy'", text, NullLogger<LoadFilterExpressionsTests>.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();

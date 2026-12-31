@@ -6,6 +6,8 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Operations.Policies;
 
 /// <summary>How long a HoldNewRuns policy holds new runs (FDW-9493).</summary>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IHoldKind : ITypeOption<int, IHoldKind>
 {
     /// <summary>Gets whether the policy keeps a hold in ops.PolicyHold when its rule fires.</summary>
@@ -19,5 +21,5 @@ public interface IHoldKind : ITypeOption<int, IHoldKind>
     /// <param name="minutes">The minutes the policy states, for a kind that takes them.</param>
     /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>The end, or null when a person ends it; a failure (<c>PolicyConfigurationInvalid</c>) when the kind takes minutes and none is stated.</returns>
-    IGenericResult<DateTimeOffset?> Until(DateTimeOffset from, int? minutes, ILogger logger);
+    Result<DateTimeOffset?> Until(DateTimeOffset from, int? minutes, ILogger logger);
 }

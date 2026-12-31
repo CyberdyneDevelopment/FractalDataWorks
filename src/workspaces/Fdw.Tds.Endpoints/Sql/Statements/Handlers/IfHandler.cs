@@ -23,19 +23,21 @@ public sealed class IfHandler : SqlStatementHandlerBase<IfStatement>
     }
 
     /// <inheritdoc/>
-    protected override async Task<IGenericResult<SqlStatementOutcome>> Run(IfStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<SqlStatementOutcome>> Run(IfStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
     {
         var holds = SqlPredicates.Evaluate(statement.Predicate, SqlScope.Of(context));
-        if (holds.IsFailure)
-            return holds.ToNewResult<SqlStatementOutcome>();
+        if (!holds.HasSucceeded(out var holdsValue))
+            return holds.PassUp<SqlStatementOutcome>();
 
-        var branch = holds.Value == true ? statement.ThenStatement : statement.ElseStatement;
+        var branch = holdsValue == true ? statement.ThenStatement : statement.ElseStatement;
         if (branch is null)
-            return GenericResult<SqlStatementOutcome>.Success(SqlStatementOutcome.Ran());
+            return Result<SqlStatementOutcome>.Succeeded(SqlStatementOutcome.Ran());
 
         var ran = await SqlBatchRunner.Run([branch], context, cancellationToken).ConfigureAwait(false);
-        return ran.IsFailure
-            ? ran.ToNewResult<SqlStatementOutcome>()
-            : GenericResult<SqlStatementOutcome>.Success(SqlStatementOutcome.Block());
+        return !ran.IsSuccess
+            ? ran.PassUp<SqlStatementOutcome>()
+            : Result<SqlStatementOutcome>.Succeeded(SqlStatementOutcome.Block());
     }
 }

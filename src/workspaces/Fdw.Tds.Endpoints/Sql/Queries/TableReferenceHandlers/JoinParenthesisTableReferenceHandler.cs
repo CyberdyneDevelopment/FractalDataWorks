@@ -18,6 +18,8 @@ public sealed class JoinParenthesisTableReferenceHandler : TableReferenceHandler
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<SqlRowSet> Handle(JoinParenthesisTableReference reference, SqlScope outer)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected override Result<SqlRowSet> Handle(JoinParenthesisTableReference reference, SqlScope outer)
         => InMemorySelect.Reference(reference.Join, outer);
 }

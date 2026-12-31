@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.MessageLogging;
 using Fdw.Operations.Abstractions.Escalation;
 using Fdw.Web.RestEndpoints.ErrorMapping;
 using Fdw.Results;
@@ -40,23 +41,23 @@ public abstract class AcknowledgeEscalationAlertEndpointBase : Endpoint<Escalati
     {
         if (User.Identity is not { IsAuthenticated: true, Name: { Length: > 0 } actor })
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.AcknowledgeEscalationAlertNotSignedIn(Logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OperationsEndpointLog<AcknowledgeEscalationAlertEndpointBase>.AcknowledgeEscalationAlertNotSignedIn(Logger.ForOwner<AcknowledgeEscalationAlertEndpointBase>())), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var done = await _alerts.Acknowledge(req.Id, actor, ct).ConfigureAwait(false);
-        if (done.IsFailure)
+        if (!done.HasSucceeded(out var doneValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(done, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (done.Value is null)
+        if (doneValue is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.AcknowledgeEscalationAlertReturnedNothing(Logger, req.Id)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OperationsEndpointLog<AcknowledgeEscalationAlertEndpointBase>.AcknowledgeEscalationAlertReturnedNothing(Logger.ForOwner<AcknowledgeEscalationAlertEndpointBase>(), req.Id)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(EscalationAlertResponse.Of(done.Value), ct).ConfigureAwait(false);
+        await Send.OkAsync(EscalationAlertResponse.Of(doneValue), ct).ConfigureAwait(false);
     }
 }

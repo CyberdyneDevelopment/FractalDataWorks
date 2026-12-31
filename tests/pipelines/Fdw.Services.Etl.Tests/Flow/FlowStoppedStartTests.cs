@@ -29,7 +29,7 @@ public sealed class FlowStoppedStartTests
         var opened = new List<int>();
         var stages = new Stages(opened.Add, stage => ending.Value = stage == 1);
         var failing = new ScriptedComponent(
-            "boom", [], ["output"], (_, _) => Task.FromResult<IGenericResult>(GenericResult.Failure(new GenericMessage("no"))));
+            "boom", [], ["output"], (_, _) => Task.FromResult<Result>(Failure.From(new GenericMessage("no"))));
 
         // The executor reads the component's name on the thread that starts the components, before the component waits for the first stage.
         var later = new HeldComponent("later", () => opened.Contains(1), firstEnded.Task);
@@ -53,7 +53,7 @@ public sealed class FlowStoppedStartTests
 
         var outcome = await _sut.Execute(Staged(only), new FlowRunOptions { LinkCapacity = 2, Stages = stages }, cancel.Token);
 
-        outcome.Result.IsFailure.ShouldBeTrue();
+        outcome.Result.IsCancelled.ShouldBeTrue();
         outcome.Result.CurrentMessage.ShouldNotBeNull().ShouldContain("cancelled");
         only.Ran.ShouldBeFalse();
     }
@@ -95,10 +95,10 @@ public sealed class FlowStoppedStartTests
 
         public bool Ran { get; private set; }
 
-        public Task<IGenericResult> Run(IFlowPorts ports, CancellationToken cancellationToken = default)
+        public Task<Result> Run(IFlowPorts ports, CancellationToken cancellationToken = default)
         {
             Ran = true;
-            return Task.FromResult<IGenericResult>(GenericResult.Success());
+            return Task.FromResult(Result.Succeeded());
         }
     }
 }

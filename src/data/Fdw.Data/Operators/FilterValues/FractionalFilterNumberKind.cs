@@ -1,6 +1,6 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
+using Fdw.Abstractions;
 using Fdw.Collections.Attributes;
 
 namespace Fdw.Data;
@@ -20,5 +20,5 @@ public sealed class FractionalFilterNumberKind : FilterNumberKindBase
     public override bool Holds(object value) => value is double or float;
 
     /// <inheritdoc />
-    public override decimal ToDecimal(object value) => Convert.ToDecimal(value, CultureInfo.InvariantCulture);
+    public override decimal ToDecimal(object value) => DecimalValues.From(value);
 }

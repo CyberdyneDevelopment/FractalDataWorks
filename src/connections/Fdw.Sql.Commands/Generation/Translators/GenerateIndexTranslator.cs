@@ -16,11 +16,12 @@ public sealed class GenerateIndexTranslator : SqlCommandTranslatorBase<GenerateI
 {
     public GenerateIndexTranslator() : base("GenerateIndex", "Stub. Full implementation pending.") { }
 
-    public override Task<IGenericResult<QueryResult<string>>> Translate(GenerateIndexCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(90005)]
+    public override Task<Result<QueryResult<string>>> Translate(GenerateIndexCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<GenerateIndexTranslator>.Instance;
-        GenerateIndexTranslatorLog.Translating(logger, nameof(GenerateIndexCommand));
-        return Task.FromResult<IGenericResult<QueryResult<string>>>(
-            GenericResult<QueryResult<string>>.Failure(GenerateIndexTranslatorLog.NotYetImplemented(logger, nameof(GenerateIndexCommand))));
+        GenerateIndexTranslatorLog<GenerateIndexTranslator>.Translating(logger, nameof(GenerateIndexCommand));
+        return Task.FromResult<Result<QueryResult<string>>>(
+            Failure.From(GenerateIndexTranslatorLog<GenerateIndexTranslator>.NotYetImplemented(logger, nameof(GenerateIndexCommand))));
     }
 }

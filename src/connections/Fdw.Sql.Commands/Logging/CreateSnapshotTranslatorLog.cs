@@ -5,8 +5,9 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Sql.Commands.Logging;
 
 /// <summary>Message logging for <see cref="Fdw.Sql.Commands.Workspace.Translators.CreateSnapshotTranslator"/>.</summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("SQL")]
-public static partial class CreateSnapshotTranslatorLog
+public static partial class CreateSnapshotTranslatorLog<T>
 {
     /// <summary>Logs translator entry.</summary>
     [MessageLogging(
@@ -14,7 +15,7 @@ public static partial class CreateSnapshotTranslatorLog
         Level = LogLevel.Trace,
         Message = "CreateSnapshotTranslator translating CreateSnapshotCommand for '{snapshotName}'")]
     public static partial IGenericMessage Translating(
-        ILogger logger,
+        ILogger<T> logger,
         string snapshotName);
 
     /// <summary>Logs that the command's SnapshotName was missing.</summary>
@@ -23,7 +24,7 @@ public static partial class CreateSnapshotTranslatorLog
         Level = LogLevel.Error,
         Message = "CreateSnapshotTranslator: SnapshotName is required")]
     public static partial IGenericMessage SnapshotNameRequired(
-        ILogger logger);
+        ILogger<T> logger);
 
     /// <summary>Logs a successfully captured snapshot placeholder.</summary>
     [MessageLogging(
@@ -31,7 +32,7 @@ public static partial class CreateSnapshotTranslatorLog
         Level = LogLevel.Information,
         Message = "CreateSnapshotTranslator created snapshot '{snapshotName}' with placeholder id '{placeholderId}'")]
     public static partial IGenericMessage SnapshotCreated(
-        ILogger logger,
+        ILogger<T> logger,
         string snapshotName,
         string placeholderId);
 }

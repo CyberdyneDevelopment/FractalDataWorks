@@ -38,6 +38,16 @@ internal static class ScenarioHost
     // A role the person of FDW_SCENARIO_TOKEN holds that carries datasets:read and datastores:read and not connections:read (FDW-8269).
     internal const string RoleWithoutConnectionsVariable = "FDW_SCENARIO_RUN_ROLE_WITHOUT_CONNECTIONS";
 
+    // FDW-11040: two people of the first person's tenant who hold none of their run roles. The manager holds pipelines:read, pipelines:write and
+    // workspaces:write; the writer holds pipelines:read and pipelines:write and manages no workspace.
+    internal const string PipelineManagerTokenVariable = "FDW_SCENARIO_TOKEN_PIPELINE_MANAGER";
+    internal const string PipelineWriterTokenVariable = "FDW_SCENARIO_TOKEN_PIPELINE_WRITER";
+
+    // FDW-11040: a notification rule, an answer policy and a call that policy lists as NeedsPerson, for the kept answer.
+    internal const string AskRuleVariable = "FDW_SCENARIO_ASK_RULE";
+    internal const string AskPolicyVariable = "FDW_SCENARIO_ASK_POLICY";
+    internal const string AskCallVariable = "FDW_SCENARIO_ASK_CALL";
+
     internal static string Required(string variable)
     {
         var value = Environment.GetEnvironmentVariable(variable);

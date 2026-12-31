@@ -21,10 +21,10 @@ public sealed class DeleteTagFailedReadTests
     private sealed class Probe(ITagConfigurationProvider provider)
         : DeleteTagEndpointBase(NullLogger<DeleteTagEndpointBase>.Instance, new Mock<ITagService>(MockBehavior.Strict).Object, provider)
     {
-        public Task<IGenericResult<bool>> Exists(string name, CancellationToken ct) => CheckExistsForDelete(new TagNameRequest { Name = name }, ct);
+        public Task<Result<bool>> Exists(string name, CancellationToken ct) => CheckExistsForDelete(new TagNameRequest { Name = name }, ct);
     }
 
-    private static Probe Reading(IGenericResult<ITagImplementationConfiguration> answer)
+    private static Probe Reading(Result<ITagImplementationConfiguration> answer)
     {
         var provider = new Mock<ITagConfigurationProvider>(MockBehavior.Strict);
         provider.Setup(p => p.Get("urgent", It.IsAny<CancellationToken>())).ReturnsAsync(answer);
@@ -34,7 +34,7 @@ public sealed class DeleteTagFailedReadTests
     [Fact]
     public async Task AFailedReadIsPassedUpAndNotAnsweredAsNotThere()
     {
-        var exists = await Reading(GenericResult<ITagImplementationConfiguration>.Failure(new GenericMessage("the store is down")))
+        var exists = await Reading(Failure.From(new GenericMessage("the store is down")))
             .Exists("urgent", TestContext.Current.CancellationToken);
 
         exists.IsFailure.ShouldBeTrue();
@@ -44,19 +44,19 @@ public sealed class DeleteTagFailedReadTests
     [Fact]
     public async Task ATagThatIsNotThereAnswersNotThere()
     {
-        var exists = await Reading(GenericResult<ITagImplementationConfiguration>.Success(null!)).Exists("urgent", TestContext.Current.CancellationToken);
+        var exists = await Reading(Result<ITagImplementationConfiguration>.NoValue()).Exists("urgent", TestContext.Current.CancellationToken);
 
-        exists.IsSuccess.ShouldBeTrue();
-        exists.Value.ShouldBeFalse();
+        exists.HasSucceeded(out var existsValue).ShouldBeTrue();
+        existsValue.ShouldBeFalse();
     }
 
     [Fact]
     public async Task ATagThatIsThereAnswersThere()
     {
-        var exists = await Reading(GenericResult<ITagImplementationConfiguration>.Success(new Mock<ITagImplementationConfiguration>().Object))
+        var exists = await Reading(Result<ITagImplementationConfiguration>.Succeeded(new Mock<ITagImplementationConfiguration>().Object))
             .Exists("urgent", TestContext.Current.CancellationToken);
 
-        exists.IsSuccess.ShouldBeTrue();
-        exists.Value.ShouldBeTrue();
+        exists.HasSucceeded(out var existsValue).ShouldBeTrue();
+        existsValue.ShouldBeTrue();
     }
 }

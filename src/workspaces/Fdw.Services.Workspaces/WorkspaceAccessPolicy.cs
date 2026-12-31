@@ -66,7 +66,7 @@ public sealed class WorkspaceAccessPolicy : IWorkspaceAccessPolicy
     private readonly IAuthenticationContextAccessor _authContext;
     private readonly IRoleConfigurationProvider _roles;
     private readonly IDataSetConfigurationProvider _dataSets;
-    private readonly ILogger _logger;
+    private readonly ILogger<WorkspaceAccessPolicy> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="WorkspaceAccessPolicy"/> class.</summary>
     /// <param name="authContext">Supplies the calling user.</param>
@@ -86,60 +86,71 @@ public sealed class WorkspaceAccessPolicy : IWorkspaceAccessPolicy
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult> MaySee(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> MaySee(
         IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default)
     {
         return Answer(workspace, WorkspaceQuestions.See, cancellationToken);
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult> MayView(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> MayView(
         IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default)
     {
         return Answer(workspace, WorkspaceQuestions.View, cancellationToken);
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult> MayWrite(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> MayWrite(
         IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default)
     {
         return Answer(workspace, WorkspaceQuestions.Write, cancellationToken);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<bool>> ManagesAsMember(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<bool>> ManagesAsMember(
         IWorkspaceImplementationConfiguration workspace, string itemType, CancellationToken cancellationToken = default)
     {
-        var (held, unresolved, undetermined) = await StandingOf(workspace, cancellationToken).ConfigureAwait(false);
-        return undetermined
-            ? Deny("WorkspaceAccessUndetermined", workspace.Name, unresolved).ToNewResult<bool>()
-            : GenericResult<bool>.Success(held is not null && held.RightsByStanding(WorkspaceItemTypes.ByName(itemType)).MayManage);
+        var (held, unresolved, roleRead) = await StandingOf(workspace, cancellationToken).ConfigureAwait(false);
+        return !roleRead.IsSuccess
+            ? Undetermined(workspace.Name, unresolved, roleRead).PassUp<bool>()
+            : Result<bool>.Succeeded(held is not null && held.RightsByStanding(WorkspaceItemTypes.ByName(itemType)).MayManage);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<bool>> StandsAsMember(
+    [ReturnsResultCodes(90005, 91010)]
+    public async Task<Result<bool>> StandsAsMember(
         IWorkspaceImplementationConfiguration workspace, string itemType, CancellationToken cancellationToken = default)
     {
-        var (held, unresolved, undetermined) = await StandingOf(workspace, cancellationToken).ConfigureAwait(false);
-        return undetermined
-            ? Deny("WorkspaceAccessUndetermined", workspace.Name, unresolved).ToNewResult<bool>()
-            : GenericResult<bool>.Success(
+        var (held, unresolved, roleRead) = await StandingOf(workspace, cancellationToken).ConfigureAwait(false);
+        return !roleRead.IsSuccess
+            ? Undetermined(workspace.Name, unresolved, roleRead).PassUp<bool>()
+            : Result<bool>.Succeeded(
                 held is not null && (held.RightsByStanding(WorkspaceItemTypes.ByName(itemType)).MayManage || held.Roles.Any(role => role.MayManageMembers)));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyDictionary<Guid, WorkspaceItemStanding>>> ManageStandings(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyDictionary<Guid, WorkspaceItemStanding>>> ManageStandings(
         IReadOnlyList<IWorkspaceImplementationConfiguration> workspaces, string itemType, CancellationToken cancellationToken = default)
     {
         var answers = new Dictionary<Guid, WorkspaceItemStanding>();
         if (workspaces.Count == 0)
-            return GenericResult<IReadOnlyDictionary<Guid, WorkspaceItemStanding>>.Success(answers);
+            return Result<IReadOnlyDictionary<Guid, WorkspaceItemStanding>>.Succeeded(answers);
 
         var caller = await Caller(cancellationToken).ConfigureAwait(false);
-        if (caller.Undetermined)
+        if (!caller.RoleRead.IsSuccess)
         {
-            return Deny("WorkspaceAccessUndetermined", workspaces[0].Name, caller.Unresolved)
-                .ToNewResult<IReadOnlyDictionary<Guid, WorkspaceItemStanding>>();
+            return Undetermined(workspaces[0].Name, caller.Unresolved, caller.RoleRead)
+                .PassUp<IReadOnlyDictionary<Guid, WorkspaceItemStanding>>();
         }
 
         var asked = WorkspaceItemTypes.ByName(itemType);
@@ -150,106 +161,122 @@ public sealed class WorkspaceAccessPolicy : IWorkspaceAccessPolicy
                 held is not null && held.RightsByStanding(asked).MayManage, held is not null && held.RightsOn(asked).MayManage);
         }
 
-        return GenericResult<IReadOnlyDictionary<Guid, WorkspaceItemStanding>>.Success(answers);
+        return Result<IReadOnlyDictionary<Guid, WorkspaceItemStanding>>.Succeeded(answers);
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult> MayViewItems(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> MayViewItems(
         IWorkspaceImplementationConfiguration workspace, string itemType, CancellationToken cancellationToken = default)
         => Answer(workspace, itemType, WorkspaceItemQuestions.View, cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult> MayReadItems(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> MayReadItems(
         IWorkspaceImplementationConfiguration workspace, string itemType, CancellationToken cancellationToken = default)
         => Answer(workspace, itemType, WorkspaceItemQuestions.Read, cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult> MayAddItems(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> MayAddItems(
         IWorkspaceImplementationConfiguration workspace, string itemType, CancellationToken cancellationToken = default)
         => Answer(workspace, itemType, WorkspaceItemQuestions.Add, cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult> MayManageItems(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> MayManageItems(
         IWorkspaceImplementationConfiguration workspace, string itemType, CancellationToken cancellationToken = default)
         => Answer(workspace, itemType, WorkspaceItemQuestions.Manage, cancellationToken);
 
     /// <inheritdoc />
-    public async Task<IGenericResult<WorkspaceItemAccess>> ItemAccess(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<WorkspaceItemAccess>> ItemAccess(
         IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default)
     {
-        var (held, unresolved, undetermined) = await StandingOf(workspace, cancellationToken).ConfigureAwait(false);
-        var viewed = Decide(workspace, WorkspaceQuestions.View, held, unresolved, undetermined);
-        return viewed.IsFailure || held is null
-            ? viewed.ToNewResult<WorkspaceItemAccess>()
-            : GenericResult<WorkspaceItemAccess>.Success(new WorkspaceItemAccess(held));
+        var (held, unresolved, roleRead) = await StandingOf(workspace, cancellationToken).ConfigureAwait(false);
+        var viewed = Decide(workspace, WorkspaceQuestions.View, held, unresolved, roleRead);
+        return !viewed.IsSuccess || held is null
+            ? viewed.PassUp<WorkspaceItemAccess>()
+            : Result<WorkspaceItemAccess>.Succeeded(new WorkspaceItemAccess(held));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<WorkspaceItemRights>> ItemRights(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<WorkspaceItemRights>> ItemRights(
         IWorkspaceImplementationConfiguration workspace, string itemType, CancellationToken cancellationToken = default)
     {
-        var (held, unresolved, undetermined) = await StandingOf(workspace, cancellationToken).ConfigureAwait(false);
-        var viewed = Decide(workspace, itemType, WorkspaceItemQuestions.View, held, unresolved, undetermined);
-        return viewed.IsFailure || held is null
-            ? viewed.ToNewResult<WorkspaceItemRights>()
-            : GenericResult<WorkspaceItemRights>.Success(held.RightsOn(WorkspaceItemTypes.ByName(itemType)));
+        var (held, unresolved, roleRead) = await StandingOf(workspace, cancellationToken).ConfigureAwait(false);
+        var viewed = Decide(workspace, itemType, WorkspaceItemQuestions.View, held, unresolved, roleRead);
+        return !viewed.IsSuccess || held is null
+            ? viewed.PassUp<WorkspaceItemRights>()
+            : Result<WorkspaceItemRights>.Succeeded(held.RightsOn(WorkspaceItemTypes.ByName(itemType)));
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult> MayManageRoles(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> MayManageRoles(
         IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default)
         => Answer(workspace, WorkspaceQuestions.ManageRoles, cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult> MayManageMembers(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> MayManageMembers(
         IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default)
     {
         return Answer(workspace, WorkspaceQuestions.ManageMembers, cancellationToken);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> MayManageRole(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> MayManageRole(
         IWorkspaceImplementationConfiguration workspace, IWorkspaceRole role, CancellationToken cancellationToken = default)
     {
-        var (held, unresolved, undetermined) = await StandingOf(workspace, cancellationToken).ConfigureAwait(false);
-        var manages = Decide(workspace, WorkspaceQuestions.ManageMembers, held, unresolved, undetermined);
-        if (manages.IsFailure) return manages;
+        var (held, unresolved, roleRead) = await StandingOf(workspace, cancellationToken).ConfigureAwait(false);
+        var manages = Decide(workspace, WorkspaceQuestions.ManageMembers, held, unresolved, roleRead);
+        if (!manages.IsSuccess) return manages;
 
         return held!.Outranks(role)
-            ? GenericResult.Success()
+            ? Result.Succeeded()
             : Deny("WorkspaceMemberRankExceeded", workspace.Name,
                 $"the role '{role.Name}' ranks above every role through which the caller manages members");
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> MayAttachDataSet(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> MayAttachDataSet(
         IWorkspaceImplementationConfiguration workspace, Guid dataSetId, CancellationToken cancellationToken = default)
     {
         var dataSetText = dataSetId.ToString("D", CultureInfo.InvariantCulture);
-        DataSetGrantLog.DecidingGrant(_logger, workspace.Name, dataSetText);
+        DataSetGrantLog<WorkspaceAccessPolicy>.DecidingGrant(_logger, workspace.Name, dataSetText);
 
         var adds = await Answer(workspace, "DataSet", WorkspaceItemQuestions.Add, cancellationToken).ConfigureAwait(false);
-        if (adds.IsFailure) return adds;
+        if (!adds.IsSuccess) return adds;
 
         var dataSet = await _dataSets.Get(dataSetId, cancellationToken).ConfigureAwait(false);
-        if (dataSet.IsFailure) return dataSet;
-        if (dataSet.Value is null)
+        if (!dataSet.HasSucceeded(out var dataSetValue)) return dataSet.PassUp();
+        if (dataSetValue is null)
         {
-            return GenericResult.Failure(
-                WorkspacesResultCodes.ByName("DataSetNotVisible"), _logger,
-                ResultDetails.Create("dataSet", dataSetText));
+            return Failure.From(WorkspacesResultCodes.ByName("DataSetNotVisible"), _logger, ResultDetails.Create("dataSet", dataSetText));
         }
 
         if (!HoldsGrant(_authContext.Current, dataSetId))
         {
-            return GenericResult.Failure(
-                WorkspacesResultCodes.ByName("DataSetGrantNotPermitted"), _logger,
-                ResultDetails.Create("dataSet", dataSet.Value.Name, "name", workspace.Name,
+            return Failure.From(WorkspacesResultCodes.ByName("DataSetGrantNotPermitted"), _logger, ResultDetails.Create("dataSet", dataSetValue.Name, "name", workspace.Name,
                     "reason", "the caller holds neither datasets:grant nor datasets/{id}:grant for it"));
         }
 
-        DataSetGrantLog.GrantHeld(_logger, workspace.Name, dataSetText);
-        return GenericResult.Success();
+        DataSetGrantLog<WorkspaceAccessPolicy>.GrantHeld(_logger, workspace.Name, dataSetText);
+        return Result.Succeeded();
     }
 
     // A grant for the data set: the tenant-wide permission, the one for this set, or a wildcard, as PermissionCoverage decides. The
@@ -263,40 +290,49 @@ public sealed class WorkspaceAccessPolicy : IWorkspaceAccessPolicy
         return PermissionCoverage.Covers(caller.Permissions, forThisSet);
     }
 
-    private async Task<IGenericResult> Answer(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Answer(
         IWorkspaceImplementationConfiguration workspace, IWorkspaceQuestion question, CancellationToken cancellationToken)
     {
-        var (held, unresolved, undetermined) = await StandingOf(workspace, cancellationToken).ConfigureAwait(false);
-        return Decide(workspace, question, held, unresolved, undetermined);
+        var (held, unresolved, roleRead) = await StandingOf(workspace, cancellationToken).ConfigureAwait(false);
+        return Decide(workspace, question, held, unresolved, roleRead);
     }
 
-    private async Task<IGenericResult> Answer(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Answer(
         IWorkspaceImplementationConfiguration workspace, string itemType, IWorkspaceItemQuestion question, CancellationToken cancellationToken)
     {
-        var (held, unresolved, undetermined) = await StandingOf(workspace, cancellationToken).ConfigureAwait(false);
-        return Decide(workspace, itemType, question, held, unresolved, undetermined);
+        var (held, unresolved, roleRead) = await StandingOf(workspace, cancellationToken).ConfigureAwait(false);
+        return Decide(workspace, itemType, question, held, unresolved, roleRead);
     }
 
-    private IGenericResult Decide(
-        IWorkspaceImplementationConfiguration workspace, string itemType, IWorkspaceItemQuestion question, WorkspaceStanding? held, string unresolved, bool undetermined)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result Decide(
+        IWorkspaceImplementationConfiguration workspace, string itemType, IWorkspaceItemQuestion question, WorkspaceStanding? held, string unresolved,
+        Result<IReadOnlyCollection<Guid>> roleRead)
     {
-        if (undetermined)
-            return Deny("WorkspaceAccessUndetermined", workspace.Name, unresolved);
+        if (!roleRead.IsSuccess)
+            return Undetermined(workspace.Name, unresolved, roleRead);
         if (held is null)
             return Deny(question.RefusalCode(views: false), workspace.Name, unresolved);
 
         return question.Grants(held.RightsOn(WorkspaceItemTypes.ByName(itemType)))
-            ? GenericResult.Success()
+            ? Result.Succeeded()
             : Deny(question.RefusalCode(views: WorkspaceQuestions.View.Grants(held)), workspace.Name, string.Concat(question.Reason, " (item type ", itemType, ")"));
     }
 
     // One question answered from a standing already worked out, so a caller asking a second thing of the
     // same standing (MayManageRole's rank) does not read the roles twice.
-    private IGenericResult Decide(
-        IWorkspaceImplementationConfiguration workspace, IWorkspaceQuestion question, WorkspaceStanding? held, string unresolved, bool undetermined)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result Decide(
+        IWorkspaceImplementationConfiguration workspace, IWorkspaceQuestion question, WorkspaceStanding? held, string unresolved, Result<IReadOnlyCollection<Guid>> roleRead)
     {
-        if (undetermined)
-            return Deny("WorkspaceAccessUndetermined", workspace.Name, unresolved);
+        if (!roleRead.IsSuccess)
+            return Undetermined(workspace.Name, unresolved, roleRead);
         if (held is null)
             return Deny(question.RefusalCode(views: false), workspace.Name, unresolved);
 
@@ -305,7 +341,7 @@ public sealed class WorkspaceAccessPolicy : IWorkspaceAccessPolicy
             return Deny(question.RefusalCode(views: false), workspace.Name, "it is one person's own workspace, which is shown to nobody");
 
         if (question.Grants(held))
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         // Whether the caller has the workspace at all is what separates a 404 from a 403: one they may
         // view is no secret, so refusing a change to it says so.
@@ -314,31 +350,33 @@ public sealed class WorkspaceAccessPolicy : IWorkspaceAccessPolicy
 
     // The caller's standing, or -- when it cannot be worked out -- why not. The reason travels to the
     // refusal, which carries it under the refusal's own code; there is no separate failure to report.
-    private async Task<(WorkspaceStanding? Held, string Unresolved, bool Undetermined)> StandingOf(
+    // RoleRead is the read of the caller's roles: anything but a success means the decision cannot be made.
+    private async Task<(WorkspaceStanding? Held, string Unresolved, Result<IReadOnlyCollection<Guid>> RoleRead)> StandingOf(
         IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken)
     {
         var caller = await Caller(cancellationToken).ConfigureAwait(false);
         return caller.Resolved is { } resolved
-            ? (StandingIn(workspace, resolved), string.Empty, false)
-            : (null, caller.Unresolved, caller.Undetermined);
+            ? (StandingIn(workspace, resolved), string.Empty, caller.RoleRead)
+            : (null, caller.Unresolved, caller.RoleRead);
     }
 
     // Who is asking, with the ids of their roles, read once however many workspaces the answer is about.
-    private async Task<(ResolvedCaller? Resolved, string Unresolved, bool Undetermined)> Caller(CancellationToken cancellationToken)
+    private async Task<(ResolvedCaller? Resolved, string Unresolved, Result<IReadOnlyCollection<Guid>> RoleRead)> Caller(CancellationToken cancellationToken)
     {
         // Who the caller is decides a refusal; what could not be read decides nothing. A missing
         // context or a non-Guid principal (a service identity) is simply not a member. An unreadable
-        // role store is an outage, and answering it as "no access" would hide it (FDW-937).
+        // role store is an outage, and answering it as "no access" would hide it (FDW-937). A caller whose roles are never read
+        // holds no workspace roles: that is what not being a member means, so their read is a success with none.
         if (_authContext.Current is not { } caller)
-            return (null, "no authentication context", false);
+            return (null, "no authentication context", Result<IReadOnlyCollection<Guid>>.Succeeded([]));
         if (!Guid.TryParse(caller.UserId, out var callerUserId))
-            return (null, "the caller's UserId is not a Guid", false);
+            return (null, "the caller's UserId is not a Guid", Result<IReadOnlyCollection<Guid>>.Succeeded([]));
 
         var callerRoleIds = await ResolveRoleIds(caller, cancellationToken).ConfigureAwait(false);
-        if (callerRoleIds.IsFailure || callerRoleIds.Value is null)
-            return (null, "the caller's roles could not be read", true);
+        if (!callerRoleIds.HasSucceeded(out var callerRoleIdsValue) || callerRoleIdsValue is null)
+            return (null, "the caller's roles could not be read", callerRoleIds.PassUp<IReadOnlyCollection<Guid>>());
 
-        return (new ResolvedCaller(callerUserId, [.. caller.Permissions], callerRoleIds.Value), string.Empty, false);
+        return (new ResolvedCaller(callerUserId, [.. caller.Permissions], callerRoleIdsValue), string.Empty, callerRoleIds);
     }
 
     private static WorkspaceStanding StandingIn(IWorkspaceImplementationConfiguration workspace, ResolvedCaller caller)
@@ -375,7 +413,9 @@ public sealed class WorkspaceAccessPolicy : IWorkspaceAccessPolicy
             ? WorkspaceVisibilities.NotFound
             : WorkspaceVisibilities.ByName(workspace.Visibility);
 
-    private async Task<IGenericResult<IReadOnlyCollection<Guid>>> ResolveRoleIds(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyCollection<Guid>>> ResolveRoleIds(
         IAuthenticationContext caller, CancellationToken cancellationToken)
     {
         // Read through Get rather than GetAllRoles: GetAllRoles answers an unreadable store with an
@@ -383,19 +423,27 @@ public sealed class WorkspaceAccessPolicy : IWorkspaceAccessPolicy
         // reason. The refusal is the same either way; what the operator is told is not.
         // The role rows alone, without their descriptions: a broken one says nothing about who the caller is (FDW-10803).
         var all = await _roles.Get(ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-        if (all.IsFailure || all.Value is null)
-            return all.ToNewResult<IReadOnlyCollection<Guid>>();
+        if (!all.HasSucceeded(out var allValue) || allValue is null)
+            return all.PassUp<IReadOnlyCollection<Guid>>();
 
-        return GenericResult<IReadOnlyCollection<Guid>>.Success(
-            [.. all.Value
+        return Result<IReadOnlyCollection<Guid>>.Succeeded([.. allValue
                 .Where(r => r.IsCurrent && !r.IsDeleted && caller.Roles.Contains(r.Name, StringComparer.OrdinalIgnoreCase))
                 .Select(r => r.Id)]);
     }
 
-    private IGenericResult Deny(string refusalCode, string workspaceName, string reason)
-        => GenericResult.Failure(
-            WorkspacesResultCodes.ByName(refusalCode), _logger,
-            ResultDetails.Create("name", workspaceName, "reason", reason));
+    // A decision that could not be made carries the read behind it: a failed read is chained under WorkspaceAccessUndetermined, and a
+    // cancelled one stays cancelled (Chain keeps a cancel whole), so a cancel is never answered as an outage (FDW-6830). A read that
+    // answered with no value has no result to carry.
+    [ReturnsResultCodes(90005)]
+    private Result Undetermined(string workspaceName, string reason, Result<IReadOnlyCollection<Guid>> roleRead)
+        => roleRead.IsNone
+            ? Deny("WorkspaceAccessUndetermined", workspaceName, reason)
+            : roleRead.PassUp().Chain(WorkspacesResultCodes.ByName("WorkspaceAccessUndetermined"), _logger, ResultDetails.Create("name", workspaceName, "reason", reason));
+
+    [ReturnsResultCodes]
+    [ReturnsCodesOfArgument(nameof(refusalCode), Collection = typeof(WorkspacesResultCodes))]
+    private Result Deny(string refusalCode, string workspaceName, string reason)
+        => Failure.From(WorkspacesResultCodes.ByName(refusalCode), _logger, ResultDetails.Create("name", workspaceName, "reason", reason));
 
     // A caller who could be resolved: their user Id, their token's permissions and the ids of the roles they hold.
     private sealed record ResolvedCaller(Guid UserId, IReadOnlyCollection<string> Permissions, IReadOnlyCollection<Guid> RoleIds);

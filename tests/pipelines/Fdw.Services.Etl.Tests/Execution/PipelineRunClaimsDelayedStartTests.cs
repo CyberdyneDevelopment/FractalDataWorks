@@ -14,7 +14,7 @@ public sealed class PipelineRunClaimsDelayedStartTests
 {
     private static readonly DateTimeOffset Now = new(2026, 10, 29, 10, 0, 0, TimeSpan.Zero);
 
-    private static Fdw.Results.IGenericResult<PipelineRunClaim> Claim(GraphPipelineConfiguration graph, Guid pipelineId) =>
+    private static Fdw.Results.Result<PipelineRunClaim> Claim(GraphPipelineConfiguration graph, Guid pipelineId) =>
         PipelineRunClaims.For(
             new PipelineExecutionRequest
             {
@@ -27,7 +27,7 @@ public sealed class PipelineRunClaimsDelayedStartTests
             },
             graph,
             new PipelineRunLimitValues(8, 8),
-            NullLogger.Instance);
+            NullLogger<PipelineRunClaimsDelayedStartTests>.Instance);
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -38,8 +38,8 @@ public sealed class PipelineRunClaimsDelayedStartTests
 
         var claim = Claim(graph, Guid.NewGuid());
 
-        claim.IsSuccess.ShouldBeTrue(claim.CurrentMessage);
-        var cap = claim.Value!.Cap.ShouldNotBeNull();
+        claim.HasSucceeded(out var claimValue).ShouldBeTrue(claim.CurrentMessage);
+        var cap = claimValue!.Cap.ShouldNotBeNull();
         cap.RefusesWhenFull.ShouldBeFalse();
         cap.Delay.ShouldNotBeNull().DueAt(Now).ShouldBe(Now.AddSeconds(30));
     }
@@ -53,7 +53,7 @@ public sealed class PipelineRunClaimsDelayedStartTests
 
         var claim = Claim(graph, Guid.NewGuid());
 
-        claim.Value!.Cap.ShouldNotBeNull().Delay.ShouldBeNull();
+        claim.ShouldHaveSucceeded()!.Cap.ShouldNotBeNull().Delay.ShouldBeNull();
     }
 
     [Fact]

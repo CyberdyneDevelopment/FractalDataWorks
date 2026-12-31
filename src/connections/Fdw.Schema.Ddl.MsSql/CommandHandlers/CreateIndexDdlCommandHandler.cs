@@ -19,8 +19,9 @@ public sealed class CreateIndexDdlCommandHandler : MsSqlDdlCommandHandlerBase<Cr
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<string> Write(CreateIndexCommand command, ILogger logger) =>
-        GenericResult<string>.Success(MsSqlDdlGenerator.GenerateCreateIndex(command));
+    [ReturnsResultCodes]
+    protected override Result<string> Write(CreateIndexCommand command, ILogger logger) =>
+        Result<string>.Succeeded(MsSqlDdlGenerator.GenerateCreateIndex(command));
 
     /// <inheritdoc/>
     protected override IEnumerable<string?> NamesOf(CreateIndexCommand command) =>

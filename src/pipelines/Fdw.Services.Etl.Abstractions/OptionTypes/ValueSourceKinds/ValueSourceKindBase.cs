@@ -11,28 +11,17 @@ public abstract class ValueSourceKindBase : TypeOptionBase<ValueSourceKindBase>,
     /// Initializes a new instance of the <see cref="ValueSourceKindBase"/> class.
     /// </summary>
     /// <param name="name">The option name.</param>
-    /// <param name="mapsSourceColumn">Whether the kind maps a differently named source column onto the target column, which only a load that takes a source data set can do.</param>
-    /// <param name="requiresSourceField">Whether the kind names the source field it reads.</param>
     /// <param name="requiresSequenceName">Whether the kind names a sequence (with an optional schema and database).</param>
     /// <param name="requiresSequenceOrder">Whether the kind needs ordering columns so a batch is numbered in a stated order.</param>
     /// <param name="requiresConstant">Whether the kind carries a constant value and the type that reads it.</param>
     /// <param name="requiresGuidColumn">Whether the column the kind fills must hold a Guid.</param>
-    protected ValueSourceKindBase(string name, bool mapsSourceColumn, bool requiresSourceField, bool requiresSequenceName, bool requiresSequenceOrder, bool requiresConstant, bool requiresGuidColumn = false) : base(name, "ValueSourceKinds")
+    protected ValueSourceKindBase(string name, bool requiresSequenceName, bool requiresSequenceOrder, bool requiresConstant, bool requiresGuidColumn = false) : base(name, "ValueSourceKinds")
     {
-        MapsSourceColumn = mapsSourceColumn;
-        RequiresSourceField = requiresSourceField;
         RequiresSequenceName = requiresSequenceName;
         RequiresSequenceOrder = requiresSequenceOrder;
         RequiresConstant = requiresConstant;
         RequiresGuidColumn = requiresGuidColumn;
     }
-
-    /// <inheritdoc/>
-    public bool MapsSourceColumn { get; }
-
-    /// <inheritdoc/>
-    /// <inheritdoc/>
-    public bool RequiresSourceField { get; }
 
     /// <inheritdoc/>
     public bool RequiresSequenceName { get; }

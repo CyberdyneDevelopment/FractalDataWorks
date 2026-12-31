@@ -36,7 +36,7 @@ public abstract class GenericEndpointBase<TRequest, TResponse> : Endpoint<TReque
     /// <summary>
     /// Gets the logger instance for this endpoint.
     /// </summary>
-    protected new ILogger Logger { get; }
+    protected new ILogger<GenericEndpointBase<TRequest, TResponse>> Logger { get; }
 
     /// <summary>
     /// Handles the HTTP request with authentication, authorization, and Fdw result patterns.
@@ -47,20 +47,28 @@ public abstract class GenericEndpointBase<TRequest, TResponse> : Endpoint<TReque
         {
             // Check authorization if required
             var authResult = await CheckAuthorization(req, ct).ConfigureAwait(false);
+            if (authResult.IsCancelled)
+            {
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(authResult, HttpContext)).ConfigureAwait(false);
+                return;
+            }
+
             if (!authResult.IsSuccess)
             {
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(WebRestEndpointsAnswerLog.GenericNotSignedIn(Logger)), HttpContext)).ConfigureAwait(false);
+                // Ended here (FDW-10710): the caller is not signed in and is told only that.
+                authResult.LogAndEnd(reason => WebRestEndpointsAnswerLog<GenericEndpointBase<TRequest, TResponse>>.AuthorizationCheckFailed(Logger, reason.Message));
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(WebRestEndpointsAnswerLog<GenericEndpointBase<TRequest, TResponse>>.GenericNotSignedIn(Logger)), HttpContext)).ConfigureAwait(false);
                 return;
             }
 
             // Execute business logic
             var result = await Execute(req, ct).ConfigureAwait(false);
 
-            // Handle IGenericResult conversion to FastEndpoints responses
-            if (result is IGenericResult<TResponse> recResult)
+            // Handle a Result<TResponse> conversion to FastEndpoints responses
+            if (result is Result<TResponse> recResult)
             {
-                if (recResult.IsSuccess && recResult.Value != null)
-                    Response = recResult.Value; // FastEndpoints sends 200 OK
+                if (recResult.HasSucceeded(out var rec) && rec != null)
+                    Response = rec; // FastEndpoints sends 200 OK
                 else
                     await Send.StatusCodeAsync(400, ct).ConfigureAwait(false);
             }
@@ -75,7 +83,7 @@ public abstract class GenericEndpointBase<TRequest, TResponse> : Endpoint<TReque
                 }
                 else
                 {
-                    var orchMsg = EndpointLogger.EndpointError(Logger, new InvalidOperationException(orchestrationResult.Status.ToString()), GetType().Name);
+                    var orchMsg = EndpointLogger<GenericEndpointBase<TRequest, TResponse>>.EndpointError(Logger, new InvalidOperationException(orchestrationResult.Status.ToString()), GetType().Name);
                     await Send.ResultAsync(TypedResults.Json(new FdwErrorResponse
                     {
                         Code = orchMsg.Code ?? EndpointPlaceholders.InternalErrorCode,
@@ -93,7 +101,7 @@ public abstract class GenericEndpointBase<TRequest, TResponse> : Endpoint<TReque
         }
         catch (Exception ex)
         {
-            EndpointLogger.EndpointError(Logger, ex, GetType().Name);
+            EndpointLogger<GenericEndpointBase<TRequest, TResponse>>.EndpointError(Logger, ex, GetType().Name);
             await Send.ResultAsync(TypedResults.Json(new FdwErrorResponse
             {
                 Code = EndpointPlaceholders.InternalErrorCode,
@@ -115,15 +123,17 @@ public abstract class GenericEndpointBase<TRequest, TResponse> : Endpoint<TReque
     /// Checks authorization for the current request.
     /// Override to implement custom authorization logic.
     /// </summary>
-    protected virtual Task<IGenericResult> CheckAuthorization(TRequest request, CancellationToken ct)
-        => Task.FromResult<IGenericResult>(GenericResult.Success());
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected virtual Task<Result> CheckAuthorization(TRequest request, CancellationToken ct)
+        => Task.FromResult<Result>(Result.Succeeded());
 
     /// <summary>
-    /// Creates error messages from an IGenericResult for FastEndpoints.
+    /// Creates error messages from a result for FastEndpoints.
     /// </summary>
-    protected virtual string[] CreateErrorMessages(IGenericResult result)
+    protected virtual string[] CreateErrorMessages(Result result)
     {
-        // A failed result always carries a message (GenericResult refuses one without), so its messages are the
+        // A failed result always carries a message (Failure.From never makes one without), so its messages are the
         // error text; there is no default message (FDW-3580).
         return [.. result.Messages.Select(m => m.Message)];
     }

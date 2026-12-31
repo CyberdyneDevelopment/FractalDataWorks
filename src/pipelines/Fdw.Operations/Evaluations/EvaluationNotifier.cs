@@ -22,7 +22,7 @@ public sealed class EvaluationNotifier : IEvaluationNotifier
 {
     private readonly INotificationServiceProvider? _services;
     private readonly INotificationRuleConfigurationProvider? _rules;
-    private readonly ILogger _logger;
+    private readonly ILogger<EvaluationNotifier> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="EvaluationNotifier"/> class.</summary>
     /// <param name="services">The notification services; none when the host registered none.</param>
@@ -36,8 +36,10 @@ public sealed class EvaluationNotifier : IEvaluationNotifier
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Notify(
-        IReadOnlyList<Guid> rules, string subject, string message, IReadOnlyDictionary<string, object?> metadata, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Notify(
+        Guid tenantId, IReadOnlyList<Guid> rules, string subject, string message, IReadOnlyDictionary<string, object?> metadata, CancellationToken cancellationToken = default)
     {
         if (_services is null || _rules is null)
         {
@@ -47,27 +49,39 @@ public sealed class EvaluationNotifier : IEvaluationNotifier
         foreach (var id in rules)
         {
             var rule = await _rules.Get(id, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-            if (rule.IsFailure || rule.Value is null)
+            if (!rule.HasSucceeded(out var ruleValue) || ruleValue is null)
             {
-                return rule;
+                return rule.PassUp();
+            }
+
+            var hears = await NotificationRuleTenancy.Hears(_rules, ruleValue, tenantId, _logger, cancellationToken).ConfigureAwait(false);
+            if (!hears.HasSucceeded(out var told))
+            {
+                return hears.PassUp();
+            }
+
+            if (!told)
+            {
+                continue;
             }
 
             var delivered = await NotificationRuleDelivery.Deliver(
                 _services,
                 _rules,
-                rule.Value,
-                new RuleNotification { RuleName = rule.Value.Name, Subject = subject, Message = message, Metadata = metadata },
+                ruleValue,
+                new RuleNotification { RuleName = ruleValue.Name, Subject = subject, Message = message, Metadata = metadata },
                 _logger,
                 cancellationToken).ConfigureAwait(false);
-            if (delivered.IsFailure)
+            if (!delivered.IsSuccess)
             {
                 return delivered;
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    private IGenericResult Unavailable(string service) =>
-        GenericResult.Failure(OperationsResultCodes.ByName("PolicyServiceMissing"), _logger, ResultDetails.Create().With("Service", service).With("PolicyType", "Notify"));
+    [ReturnsResultCodes(20009, 60014)]
+    private Result Unavailable(string service) =>
+        Failure.From(OperationsResultCodes.ByName("PolicyServiceMissing"), _logger, ResultDetails.Create().With("Service", service).With("PolicyType", "Notify"));
 }

@@ -46,9 +46,9 @@ public sealed class MsSqlDataField : IMsSqlDataField, IField
     public IReadOnlyList<IDataNode> Nodes => [];
 
     /// <inheritdoc />
-    public IGenericResult<IDataNode> Node(string name) =>
-        GenericResult<IDataNode>.Failure(
-            DataNodeTreeLog.LeafFieldHasNoChild(NullLogger.Instance, Name, name));
+    [ReturnsResultCodes(31040)]
+    public Result<IDataNode> Node(string name) =>
+        Failure.From(DataNodeTreeLog<MsSqlDataField>.LeafFieldHasNoChild(NullLogger<MsSqlDataField>.Instance, Name, name));
 
     /// <inheritdoc />
     public DataTypeOptionBase NativeType { get; }

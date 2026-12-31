@@ -1,9 +1,11 @@
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
 using Fdw.Data.Sqlite.Logging;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
+using Fdw.Results;
 
 namespace Fdw.Data.Sqlite.ErrorHandlers;
 
@@ -19,6 +21,7 @@ public sealed class CheckViolationHandler : SqliteErrorHandlerBase
     }
 
     /// <inheritdoc />
+    [ReturnsResultCodes(90001)]
     public override IGenericMessage CreateFailureMessage(ILogger logger, SqliteException exception, string connectionName)
-        => SqliteConnectionLog.CheckViolation(logger, exception, connectionName, exception.Message);
+        => SqliteConnectionLog<CheckViolationHandler>.CheckViolation(logger.ForOwner<CheckViolationHandler>(), exception, connectionName, exception.Message);
 }

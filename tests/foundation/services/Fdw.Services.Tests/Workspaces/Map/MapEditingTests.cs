@@ -26,7 +26,7 @@ public class MapEditingTests
         authorization
             .Setup(a => a.Authorize(It.IsAny<IAuthenticationContext>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IAuthenticationContext _, string resource, string action, CancellationToken _) =>
-                GenericResult<bool>.Success(granted.Contains($"{resource}:{action}", StringComparer.Ordinal)));
+                Result<bool>.Succeeded(granted.Contains($"{resource}:{action}", StringComparer.Ordinal)));
         return authorization;
     }
 
@@ -35,8 +35,8 @@ public class MapEditingTests
     private static async Task<MapEditing> Resolve(Mock<IFrameworkAuthorizationService> authorization, bool mayEditWorkspace = false)
     {
         var editing = await MapEditing.Resolve(authorization.Object, Caller, mayEditWorkspace, CancellationToken.None);
-        editing.IsSuccess.ShouldBeTrue();
-        return editing.Value!;
+        editing.HasSucceeded(out var editingValue).ShouldBeTrue();
+        return editingValue!;
     }
 
     [Fact]
@@ -85,8 +85,7 @@ public class MapEditingTests
         var authorization = new Mock<IFrameworkAuthorizationService>();
         authorization
             .Setup(a => a.Authorize(It.IsAny<IAuthenticationContext>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<bool>.Failure(
-                WorkspacesResultCodes.ByName("MapRequestInvalid"), ResultDetails.Create("reason", "the authorization could not answer")));
+            .ReturnsAsync(Failure.From(WorkspacesResultCodes.ByName("MapRequestInvalid"), ResultDetails.Create("reason", "the authorization could not answer")));
 
         var editing = await MapEditing.Resolve(authorization.Object, Caller, mayEditWorkspace: false, CancellationToken.None);
 

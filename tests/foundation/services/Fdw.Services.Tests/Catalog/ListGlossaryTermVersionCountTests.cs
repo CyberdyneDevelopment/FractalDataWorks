@@ -76,8 +76,7 @@ public class ListGlossaryTermVersionCountTests
         var provider = new Mock<ICategoryConfigurationProvider>();
         provider
             .Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<ConfigurationPage<CategoryDomainConfiguration>>.Success(
-                new ConfigurationPage<CategoryDomainConfiguration>(0, rows.Length + 1, false, _ => Stream(rows))));
+            .ReturnsAsync(() => Result<ConfigurationPage<CategoryDomainConfiguration>>.Succeeded(new ConfigurationPage<CategoryDomainConfiguration>(0, rows.Length + 1, false, _ => Stream(rows))));
         return provider.Object;
     }
 
@@ -92,23 +91,21 @@ public class ListGlossaryTermVersionCountTests
         var provider = new Mock<IGlossaryTermConfigurationProvider>();
         provider
             .Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DomainQuery query, CancellationToken _) => GenericResult<ConfigurationPage<GlossaryTermDomainConfiguration>>.Success(
-                new ConfigurationPage<GlossaryTermDomainConfiguration>(query.Skip, query.Take, false, _ => Stream(terms))));
+            .ReturnsAsync((DomainQuery query, CancellationToken _) => Result<ConfigurationPage<GlossaryTermDomainConfiguration>>.Succeeded(new ConfigurationPage<GlossaryTermDomainConfiguration>(query.Skip, query.Take, false, _ => Stream(terms))));
         rig.Terms = provider.Object;
 
         rig.Versions
             .Setup(v => v.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
             .Callback((DomainQuery query, CancellationToken _) => rig.VersionsAsked.Add(query))
-            .ReturnsAsync((DomainQuery query, CancellationToken _) => GenericResult<ConfigurationPage<GlossaryTermVersionDomainConfiguration>>.Success(
-                new ConfigurationPage<GlossaryTermVersionDomainConfiguration>(query.Skip, query.Take, false, _ => Stream(versions))));
+            .ReturnsAsync((DomainQuery query, CancellationToken _) => Result<ConfigurationPage<GlossaryTermVersionDomainConfiguration>>.Succeeded(new ConfigurationPage<GlossaryTermVersionDomainConfiguration>(query.Skip, query.Take, false, _ => Stream(versions))));
         rig.Ancestry
             .Setup(a => a.Get(PlaceKinds.Organization, Finance, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<PlaceStep>>.Success([new PlaceStep(PlaceKinds.Organization, Finance, 0), new PlaceStep(PlaceKinds.Tenant, Tenant, 1)]));
+            .ReturnsAsync(Result<IReadOnlyList<PlaceStep>>.Succeeded([new PlaceStep(PlaceKinds.Organization, Finance, 0), new PlaceStep(PlaceKinds.Tenant, Tenant, 1)]));
         rig.Authority
             .Setup(a => a.May(It.IsAny<string>(), It.IsAny<ThingScope>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string _, ThingScope scope, CancellationToken _) => allowed(scope)
-                ? GenericResult.Success()
-                : GenericResult.Failure(new GenericMessage("the caller does not hold the right there")));
+                ? Result.Succeeded()
+                : Failure.From(new GenericMessage("the caller does not hold the right there")));
         return rig;
     }
 
@@ -123,18 +120,18 @@ public class ListGlossaryTermVersionCountTests
         return accessor.Object;
     }
 
-    private static async Task<(IGenericResult<ConfigurationPage<GlossaryTermDomainConfiguration>> Page, IReadOnlyList<GlossaryTermListItem> Items)> List(Rig rig)
+    private static async Task<(Result<ConfigurationPage<GlossaryTermDomainConfiguration>> Page, IReadOnlyList<GlossaryTermListItem> Items)> List(Rig rig)
     {
         var endpoint = new Endpoint(rig);
         var page = await endpoint.Page().ConfigureAwait(false);
         var items = new List<GlossaryTermListItem>();
-        if (page.IsSuccess)
+        if (page.HasSucceeded(out var pageValue))
         {
-            await foreach (var term in page.Value!.Items)
+            await foreach (var term in pageValue!.Items)
             {
                 var item = await endpoint.Summarize(term).ConfigureAwait(false);
-                item.IsSuccess.ShouldBeTrue();
-                items.Add(item.Value!);
+                item.HasSucceeded(out var itemValue).ShouldBeTrue();
+                items.Add(itemValue!);
             }
         }
 
@@ -152,7 +149,7 @@ public class ListGlossaryTermVersionCountTests
 
         var (page, items) = await List(rig);
 
-        page.IsSuccess.ShouldBeTrue();
+        page.HasSucceeded(out _).ShouldBeTrue();
         items.Single(item => item.Name == "Churn").VersionCount.ShouldBe(2);
         items.Single(item => item.Name == "Margin").VersionCount.ShouldBe(1);
     }
@@ -212,7 +209,7 @@ public class ListGlossaryTermVersionCountTests
 
         var (page, items) = await List(rig);
 
-        page.IsSuccess.ShouldBeTrue();
+        page.HasSucceeded(out _).ShouldBeTrue();
         items.ShouldBeEmpty();
         rig.VersionsAsked.ShouldBeEmpty();
         rig.Ancestry.Verify(a => a.Get(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -226,7 +223,7 @@ public class ListGlossaryTermVersionCountTests
         var rig = Create([Term("Churn")], []);
         rig.Ancestry
             .Setup(a => a.Get(PlaceKinds.Organization, Finance, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<PlaceStep>>.Failure(new GenericMessage("the places could not be read")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the places could not be read")));
 
         var (page, _) = await List(rig);
 
@@ -235,16 +232,16 @@ public class ListGlossaryTermVersionCountTests
     }
 
     private sealed class Endpoint(Rig rig) : ListGlossaryTermsEndpointBase(
-        NullLogger.Instance, rig.Terms, Categories(), rig.Versions.Object, rig.Ancestry.Object, rig.Authority.Object, ActingInFinance())
+        NullLogger<ListGlossaryTermsEndpointBase>.Instance, rig.Terms, Categories(), rig.Versions.Object, rig.Ancestry.Object, rig.Authority.Object, ActingInFinance())
     {
         protected override IQueryCollection RequestQuery => new DefaultHttpContext().Request.Query;
 
-        public Task<IGenericResult<ConfigurationPage<GlossaryTermDomainConfiguration>>> Page()
+        public Task<Result<ConfigurationPage<GlossaryTermDomainConfiguration>>> Page()
         {
-            Search = ListSearch.Parse(new DefaultHttpContext(), NullLogger.Instance).Value!;
+            Search = ListSearch.Parse(new DefaultHttpContext(), NullLogger<Endpoint>.Instance).ShouldHaveSucceeded()!;
             return LoadPage(new PaginatedListRequest { Skip = 0, Take = 25 }, CancellationToken.None);
         }
 
-        public Task<IGenericResult<GlossaryTermListItem>> Summarize(GlossaryTermDomainConfiguration term) => ToSummary(term, CancellationToken.None);
+        public Task<Result<GlossaryTermListItem>> Summarize(GlossaryTermDomainConfiguration term) => ToSummary(term, CancellationToken.None);
     }
 }

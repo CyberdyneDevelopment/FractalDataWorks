@@ -30,17 +30,17 @@ public sealed class GetChangeLedgerTranslator
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<QueryResult<ChangeLedgerData>>> Translate(
+    [ReturnsResultCodes(70000)]
+    public override Task<Result<QueryResult<ChangeLedgerData>>> Translate(
         GetChangeLedgerCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        GetChangeLedgerTranslatorLog.Getting(Logger);
+        GetChangeLedgerTranslatorLog<RoslynCommandTranslatorBase>.Getting(Logger);
 
         if (command.Ledger is null)
         {
-            return Task.FromResult(GenericResult<QueryResult<ChangeLedgerData>>.Failure(
-                RoslynResultCodes.ByName("LedgerNotAvailable"), Logger));
+            return Task.FromResult<Result<QueryResult<ChangeLedgerData>>>(Failure.From(RoslynResultCodes.ByName("LedgerNotAvailable"), Logger));
         }
 
         var entries = command.Ledger.Entries;
@@ -60,9 +60,9 @@ public sealed class GetChangeLedgerTranslator
             $"Change ledger contains {entries.Count} entries",
             data);
 
-        GetChangeLedgerTranslatorLog.Retrieved(Logger, entries.Count);
+        GetChangeLedgerTranslatorLog<RoslynCommandTranslatorBase>.Retrieved(Logger, entries.Count);
 
-        return Task.FromResult<IGenericResult<QueryResult<ChangeLedgerData>>>(
-            GenericResult<QueryResult<ChangeLedgerData>>.Success(result));
+        return Task.FromResult<Result<QueryResult<ChangeLedgerData>>>(
+            Result<QueryResult<ChangeLedgerData>>.Succeeded(result));
     }
 }

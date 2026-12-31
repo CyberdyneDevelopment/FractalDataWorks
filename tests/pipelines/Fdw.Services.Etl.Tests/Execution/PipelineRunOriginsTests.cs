@@ -25,8 +25,8 @@ public sealed class PipelineRunOriginsTests
 
         var made = Origins().Of(person, "Queued");
 
-        made.IsSuccess.ShouldBeTrue();
-        var origin = made.Value.ShouldNotBeNull();
+        made.HasSucceeded(out var madeValue).ShouldBeTrue();
+        var origin = madeValue.ShouldNotBeNull();
         origin.ActingPersonId.ShouldBe(person);
         origin.RunMode.ShouldBe("Queued");
         origin.ExecutingHost.ShouldBe("Reference.Etl.Server");
@@ -39,9 +39,9 @@ public sealed class PipelineRunOriginsTests
     {
         var made = Origins(slot: null).Of(null, "Queued");
 
-        made.IsSuccess.ShouldBeTrue();
-        made.Value.ShouldNotBeNull().ActingPersonId.ShouldBeNull();
-        made.Value.ExecutingSlot.ShouldBeNull();
+        made.HasSucceeded(out var madeValue).ShouldBeTrue();
+        madeValue.ShouldNotBeNull().ActingPersonId.ShouldBeNull();
+        madeValue.ExecutingSlot.ShouldBeNull();
     }
 
     [Theory]

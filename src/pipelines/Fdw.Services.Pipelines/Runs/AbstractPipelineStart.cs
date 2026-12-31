@@ -15,14 +15,16 @@ namespace Fdw.Services.Pipelines.Runs;
 public static class AbstractPipelineStart
 {
     /// <summary>Judges a pipeline that is about to be started.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="pipeline">The pipeline, read whole: a read of the record alone holds none of what its type judges.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The refusal, <c>PIPELINERUNS-20833</c>, when the pipeline is abstract; null when it is not, or its type is one no option names, which the start's own lookup refuses.</returns>
-    public static IGenericResult? Refusal(IPipelineImplementationConfiguration pipeline, ILogger logger)
+    public static Result? Refusal<TOwner>(IPipelineImplementationConfiguration pipeline, ILogger<TOwner> logger)
     {
         var type = PipelineTypes.ByName(pipeline.Implementation);
-        return !ReferenceEquals(type, PipelineTypes.NotFound) && type.IsAbstract(pipeline)
-            ? GenericResult.Failure(PipelineRunsLog.PipelineIsAbstract(logger, pipeline.Name))
-            : null;
+        if (ReferenceEquals(type, PipelineTypes.NotFound) || !type.IsAbstract(pipeline))
+            return null;
+
+        return Failure.From(PipelineRunsLog<TOwner>.PipelineIsAbstract(logger, pipeline.Name));
     }
 }

@@ -23,7 +23,7 @@ public sealed class PipelineProjectMembershipsTests
     };
 
     private static Dictionary<Guid, IReadOnlyList<string>> Of(params OrchestrationNodeImplementationConfiguration[] nodes)
-        => PipelineProjectMemberships.Of(nodes, NullLogger.Instance);
+        => PipelineProjectMemberships.Of(nodes, NullLogger<PipelineProjectMemberships>.Instance);
 
     [Fact]
     [Trait("Priority", "P1")]

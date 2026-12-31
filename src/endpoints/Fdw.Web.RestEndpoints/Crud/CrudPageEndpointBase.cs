@@ -40,7 +40,7 @@ public abstract class CrudPageEndpointBase<TItem, TSummary> : EndpointWithoutReq
 {
     /// <summary>Initializes a new instance of the <see cref="CrudPageEndpointBase{TItem, TSummary}"/> class.</summary>
     /// <param name="logger">The logger.</param>
-    protected CrudPageEndpointBase(ILogger logger)
+    protected CrudPageEndpointBase(ILogger<CrudPageEndpointBase<TItem, TSummary>> logger)
     {
         Logger = logger;
     }
@@ -76,7 +76,7 @@ public abstract class CrudPageEndpointBase<TItem, TSummary> : EndpointWithoutReq
         "hasMore says whether another page follows; error, written after the items, says why a page ended early.";
 
     /// <summary>Gets the logger instance.</summary>
-    protected new ILogger Logger { get; }
+    protected new ILogger<CrudPageEndpointBase<TItem, TSummary>> Logger { get; }
 
     /// <summary>
     /// Gets whether this list reads <c>?q=</c>, <c>?match=</c> and <c>?total=true</c> from the request (FDW-1194).
@@ -157,36 +157,36 @@ public abstract class CrudPageEndpointBase<TItem, TSummary> : EndpointWithoutReq
         try
         {
             var paging = await PaginationQuery.Parse(HttpContext, Logger, ct).ConfigureAwait(false);
-            if (paging.IsFailure)
+            if (!paging.HasSucceeded(out var pagingValue))
             {
-                await SendErrorResponse(paging, ct).ConfigureAwait(false);
+                await SendErrorResponse(paging.PassUp(), ct).ConfigureAwait(false);
                 return;
             }
 
             var selections = ReadSelections();
-            if (selections.IsFailure)
+            if (!selections.IsSuccess)
             {
                 await SendErrorResponse(selections, ct).ConfigureAwait(false);
                 return;
             }
 
-            EndpointLogger.PaginatedListRequest(Logger, GetType().Name, paging.Value!.Skip, paging.Value.Take);
+            EndpointLogger<CrudPageEndpointBase<TItem, TSummary>>.PaginatedListRequest(Logger, GetType().Name, pagingValue!.Skip, pagingValue.Take);
 
-            var page = await LoadPage(paging.Value, ct).ConfigureAwait(false);
-            if (page.IsFailure)
+            var page = await LoadPage(pagingValue, ct).ConfigureAwait(false);
+            if (!page.HasSucceeded(out var pageValue))
             {
-                await SendErrorResponse(page, ct).ConfigureAwait(false);
+                await SendErrorResponse(page.PassUp(), ct).ConfigureAwait(false);
                 return;
             }
 
-            var loaded = page.Value!;
-            IGenericResult ended = GenericResult.Success();
+            var loaded = pageValue!;
+            Result? ended = null;
             var response = new StreamedPageResponse<TSummary>(
                 loaded.Skip,
                 loaded.Take,
                 loaded.HasMore,
                 Summaries(loaded, failure => ended = failure, ct),
-                () => Error(ended.IsFailure ? ended : loaded.Outcome),
+                () => Error(ended is { } refusal ? refusal : loaded.Outcome),
                 loaded.Total,
                 LeftOut);
 
@@ -194,7 +194,7 @@ public abstract class CrudPageEndpointBase<TItem, TSummary> : EndpointWithoutReq
         }
         catch (Exception ex)
         {
-            var msg = EndpointLogger.EndpointError(Logger, ex, GetType().Name);
+            var msg = EndpointLogger<CrudPageEndpointBase<TItem, TSummary>>.EndpointError(Logger, ex, GetType().Name);
 
             // Once the first byte is out the status code is fixed; a cut connection is what tells the
             // client the page is incomplete, where a closed body would read as a whole one.
@@ -204,46 +204,52 @@ public abstract class CrudPageEndpointBase<TItem, TSummary> : EndpointWithoutReq
                 return;
             }
 
-            await SendErrorResponse(GenericResult.Failure(msg), ct).ConfigureAwait(false);
+            await SendErrorResponse(Failure.From(msg), ct).ConfigureAwait(false);
         }
     }
 
     // What the request asks of the list beyond its page: the search, the organization, app and workspace, and the tags. The first value that cannot be read refuses the request.
-    private IGenericResult ReadSelections()
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result ReadSelections()
     {
         if (Searchable)
         {
             var search = ListSearch.Parse(HttpContext, Logger);
-            if (search.IsFailure)
-                return search;
+            if (!search.HasSucceeded(out var searchValue))
+                return search.PassUp();
 
-            Search = search.Value!;
+            Search = searchValue!;
         }
 
         if (Scoped)
         {
             var scope = ScopeQuery.Parse(HttpContext, Logger);
-            if (scope.IsFailure)
-                return scope;
+            if (!scope.HasSucceeded(out var scopeValue))
+                return scope.PassUp();
 
-            Scope = scope.Value!;
+            Scope = scopeValue!;
         }
 
         TaggedWith = TagQuery.Read(HttpContext);
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>Reads one page of items from the provider.</summary>
     /// <param name="paging">The page the caller asked for, sized by the pagination settings.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The page, or a structured failure when its rows could not be read.</returns>
-    protected abstract Task<IGenericResult<ConfigurationPage<TItem>>> LoadPage(PaginatedListRequest paging, CancellationToken ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<ConfigurationPage<TItem>>> LoadPage(PaginatedListRequest paging, CancellationToken ct);
 
     /// <summary>Produces the summary written for one item.</summary>
     /// <param name="item">The composed item.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The summary, or a structured failure, which ends the page.</returns>
-    protected abstract Task<IGenericResult<TSummary>> ToSummary(TItem item, CancellationToken ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<TSummary>> ToSummary(TItem item, CancellationToken ct);
 
     /// <summary>Says whether an item is written to the page.</summary>
     /// <param name="item">The composed item.</param>
@@ -266,56 +272,58 @@ public abstract class CrudPageEndpointBase<TItem, TSummary> : EndpointWithoutReq
     /// report an outage as fewer items. A failure ends the page exactly as a failed summary does
     /// (FDW-937). The default asks <see cref="Include"/>, which cannot fail.
     /// </remarks>
-    protected virtual async ValueTask<IGenericResult<bool>> Admits(TItem item, CancellationToken ct)
-        => GenericResult<bool>.Success(await Include(item, ct).ConfigureAwait(false));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected virtual async ValueTask<Result<bool>> Admits(TItem item, CancellationToken ct)
+        => Result<bool>.Succeeded(await Include(item, ct).ConfigureAwait(false));
 
     /// <summary>Sends an error response for a failure found before the page started.</summary>
     /// <param name="result">The failure.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>A task representing the send.</returns>
-    protected virtual Task SendErrorResponse(IGenericResult result, CancellationToken ct)
+    protected virtual Task SendErrorResponse(Result result, CancellationToken ct)
     {
         var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(result, HttpContext);
-        return Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode));
+        return Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).WaitAsync(ct);
     }
 
     private async IAsyncEnumerable<TSummary> Summaries(
         ConfigurationPage<TItem> page,
-        Action<IGenericResult> fail,
+        Action<Result> fail,
         [EnumeratorCancellation] CancellationToken ct)
     {
         var sent = 0;
         await foreach (var item in page.Items.WithCancellation(ct).ConfigureAwait(false))
         {
             var admitted = await Admits(item, ct).ConfigureAwait(false);
-            if (admitted.IsFailure)
+            if (!admitted.HasSucceeded(out var admittedValue))
             {
-                fail(admitted);
-                EndpointLogger.StreamedPageEnded(Logger, GetType().Name, sent, admitted.CurrentMessage);
+                fail(admitted.PassUp());
+                EndpointLogger<CrudPageEndpointBase<TItem, TSummary>>.StreamedPageEnded(Logger, GetType().Name, sent, admitted.CurrentMessage);
                 yield break;
             }
 
-            if (!admitted.Value) continue;
+            if (!admittedValue) continue;
 
             var summary = await ToSummary(item, ct).ConfigureAwait(false);
-            if (summary.IsSuccess)
+            if (summary.HasSucceeded(out var summaryValue))
             {
                 sent++;
-                yield return summary.Value!;
+                yield return summaryValue!;
                 continue;
             }
 
-            fail(summary);
-            EndpointLogger.StreamedPageEnded(Logger, GetType().Name, sent, summary.CurrentMessage);
+            fail(summary.WithoutValue());
+            EndpointLogger<CrudPageEndpointBase<TItem, TSummary>>.StreamedPageEnded(Logger, GetType().Name, sent, summary.CurrentMessage);
             yield break;
         }
 
         if (page.Outcome.IsFailure)
-            EndpointLogger.StreamedPageEnded(Logger, GetType().Name, sent, page.Outcome.CurrentMessage);
+            EndpointLogger<CrudPageEndpointBase<TItem, TSummary>>.StreamedPageEnded(Logger, GetType().Name, sent, page.Outcome.CurrentMessage);
         else
-            EndpointLogger.StreamedPageSent(Logger, GetType().Name, page.Skip, sent, page.HasMore);
+            EndpointLogger<CrudPageEndpointBase<TItem, TSummary>>.StreamedPageSent(Logger, GetType().Name, page.Skip, sent, page.HasMore);
     }
 
-    private Microsoft.AspNetCore.Mvc.ProblemDetails? Error(IGenericResult outcome)
+    private Microsoft.AspNetCore.Mvc.ProblemDetails? Error(Result outcome)
         => outcome.IsFailure ? ResultHttpStatusMapper.Map(outcome, HttpContext).Response : null;
 }

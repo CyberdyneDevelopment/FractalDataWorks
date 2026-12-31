@@ -36,11 +36,11 @@ public sealed class HomePagesTests
     {
         _provider.Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync((string name, CancellationToken _) =>
             _rows.TryGetValue(name, out var row)
-                ? GenericResult<IHomePageImplementationConfiguration>.Success(row)
-                : GenericResult<IHomePageImplementationConfiguration>.Success(null!));
+                ? Result<IHomePageImplementationConfiguration>.Succeeded(row)
+                : Result<IHomePageImplementationConfiguration>.NoValue());
         _provider.Setup(p => p.Save(It.IsAny<IHomePageImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Callback((IHomePageImplementationConfiguration row, string _, string _, string name, CancellationToken _) => _rows[name] = (HomePageImplementationConfiguration)row)
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         _pages = new HomePages(_provider.Object, NullLogger<HomePages>.Instance);
     }
 
@@ -62,8 +62,8 @@ public sealed class HomePagesTests
     {
         var set = await _pages.Get(OrganizationScope(Finance), TestContext.Current.CancellationToken);
 
-        set.IsSuccess.ShouldBeTrue();
-        var held = set.Value.ShouldNotBeNull();
+        set.HasSucceeded(out var setValue).ShouldBeTrue();
+        var held = setValue.ShouldNotBeNull();
         held.Published.ShouldBeNull();
         held.Draft.ShouldBeNull();
     }
@@ -77,7 +77,7 @@ public sealed class HomePagesTests
         (await _pages.SaveDraft(OrganizationScope(Finance), OtherPage, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
 
         var set = await _pages.Get(OrganizationScope(Finance), TestContext.Current.CancellationToken);
-        var held = set.Value.ShouldNotBeNull();
+        var held = set.ShouldHaveSucceeded().ShouldNotBeNull();
         held.Published.ShouldBe(Page);
         held.Draft.ShouldBe(OtherPage);
     }
@@ -89,7 +89,7 @@ public sealed class HomePagesTests
         await Publish(OrganizationScope(Finance), OtherPage);
 
         var set = await _pages.Get(OrganizationScope(Finance), TestContext.Current.CancellationToken);
-        var held = set.Value.ShouldNotBeNull();
+        var held = set.ShouldHaveSucceeded().ShouldNotBeNull();
         held.Published.ShouldBe(OtherPage);
     }
 
@@ -128,7 +128,7 @@ public sealed class HomePagesTests
 
         await Publish(OrganizationScope(Finance), body);
 
-        (await _pages.Get(OrganizationScope(Finance), TestContext.Current.CancellationToken)).Value.ShouldNotBeNull().Published.ShouldBe(body);
+        (await _pages.Get(OrganizationScope(Finance), TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull().Published.ShouldBe(body);
     }
 
     [Fact]
@@ -141,7 +141,7 @@ public sealed class HomePagesTests
 
         var applied = await _pages.Applying(Person, Tenant, Finance, TestContext.Current.CancellationToken);
 
-        var page = applied.Value.ShouldNotBeNull();
+        var page = applied.ShouldHaveSucceeded().ShouldNotBeNull();
         page.SourceKind.ShouldBe(HomePageKinds.Person);
         page.SourceId.ShouldBe(Person);
         page.Body.ShouldBe(OtherPage);
@@ -156,7 +156,7 @@ public sealed class HomePagesTests
 
         var applied = await _pages.Applying(Person, Tenant, Finance, TestContext.Current.CancellationToken);
 
-        var page = applied.Value.ShouldNotBeNull();
+        var page = applied.ShouldHaveSucceeded().ShouldNotBeNull();
         page.SourceKind.ShouldBe(HomePageKinds.Organization);
         page.SourceId.ShouldBe(Finance);
         page.Body.ShouldBe(OtherPage);
@@ -170,7 +170,7 @@ public sealed class HomePagesTests
 
         var applied = await _pages.Applying(Person, Tenant, Finance, TestContext.Current.CancellationToken);
 
-        var page = applied.Value.ShouldNotBeNull();
+        var page = applied.ShouldHaveSucceeded().ShouldNotBeNull();
         page.SourceKind.ShouldBe(HomePageKinds.Tenant);
         page.SourceId.ShouldBe(Tenant);
     }
@@ -183,7 +183,7 @@ public sealed class HomePagesTests
 
         var applied = await _pages.Applying(Person, Tenant, Finance, TestContext.Current.CancellationToken);
 
-        var page = applied.Value.ShouldNotBeNull();
+        var page = applied.ShouldHaveSucceeded().ShouldNotBeNull();
         page.SourceKind.ShouldBe(HomePageKinds.None);
     }
 
@@ -196,7 +196,7 @@ public sealed class HomePagesTests
 
         var applied = await _pages.Applying(Person, Tenant, null, TestContext.Current.CancellationToken);
 
-        var page = applied.Value.ShouldNotBeNull();
+        var page = applied.ShouldHaveSucceeded().ShouldNotBeNull();
         page.SourceKind.ShouldBe(HomePageKinds.Tenant);
     }
 
@@ -208,7 +208,7 @@ public sealed class HomePagesTests
 
         var applied = await _pages.Applying(Person, Tenant, Finance, TestContext.Current.CancellationToken);
 
-        var page = applied.Value.ShouldNotBeNull();
+        var page = applied.ShouldHaveSucceeded().ShouldNotBeNull();
         page.SourceKind.ShouldBe(HomePageKinds.None);
         page.SourceId.ShouldBeNull();
         page.Body.ShouldBeNull();
@@ -220,8 +220,8 @@ public sealed class HomePagesTests
     {
         var applied = await _pages.Applying(Person, Tenant, Finance, TestContext.Current.CancellationToken);
 
-        applied.IsSuccess.ShouldBeTrue();
-        var page = applied.Value.ShouldNotBeNull();
+        applied.HasSucceeded(out var appliedValue).ShouldBeTrue();
+        var page = appliedValue.ShouldNotBeNull();
         page.SourceKind.ShouldBe(HomePageKinds.None);
     }
 
@@ -230,7 +230,7 @@ public sealed class HomePagesTests
     public async Task AFailedReadIsReturnedAndNoLaterScopeIsTried()
     {
         _provider.Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IHomePageImplementationConfiguration>.Failure(new GenericMessage("the store is down")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the store is down")));
 
         var applied = await _pages.Applying(Person, Tenant, Finance, TestContext.Current.CancellationToken);
 

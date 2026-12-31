@@ -20,6 +20,8 @@ namespace Fdw.Services.Data.Endpoints;
 /// Lists the transformations attached to a field mapping, in chain order (FDW-846):
 /// <c>GET /field-mappings/{FieldMappingId}/transformations</c>.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public abstract class ListFieldMappingTransformationsEndpointBase : CrudListEndpointBase<FieldMappingTransformationPayload>
 {
     private readonly TransformationConfigurationProvider _transformations;
@@ -54,53 +56,50 @@ public abstract class ListFieldMappingTransformationsEndpointBase : CrudListEndp
         "Returns the transformations applied to a field mapping, in the order they run.";
 
     /// <inheritdoc/>
-    protected override Task<IGenericResult<List<FieldMappingTransformationPayload>>> LoadItems(CancellationToken ct)
+    protected override Task<Result<List<FieldMappingTransformationPayload>>> LoadItems(CancellationToken ct)
     {
         var routeValue = HttpContext.Request.RouteValues["FieldMappingId"]?.ToString();
         if (!Guid.TryParse(routeValue, out var fieldMappingId))
         {
             // Why fail: an empty list here is indistinguishable from a field mapping that genuinely
             // has no transformations, so a mistyped id reads to the caller as a chain that was lost.
-            return Task.FromResult(GenericResult<List<FieldMappingTransformationPayload>>.Failure(
-                FieldMappingTransformationEndpointLog.FieldMappingIdInvalid(Logger, routeValue ?? string.Empty)));
+            return Task.FromResult<Result<List<FieldMappingTransformationPayload>>>(Failure.From(FieldMappingTransformationEndpointLog<CrudListEndpointBase<FieldMappingTransformationPayload>>.FieldMappingIdInvalid(Logger, routeValue ?? string.Empty)));
         }
 
         return LoadTransforms(fieldMappingId, ct);
     }
 
     /// <summary>Loads a field mapping's attachments and describes each attached transformation.</summary>
-    protected virtual async Task<IGenericResult<List<FieldMappingTransformationPayload>>> LoadTransforms(
+    protected virtual async Task<Result<List<FieldMappingTransformationPayload>>> LoadTransforms(
         Guid fieldMappingId, CancellationToken ct)
     {
-        FieldMappingTransformationEndpointLog.ListingTransforms(Logger);
+        FieldMappingTransformationEndpointLog<CrudListEndpointBase<FieldMappingTransformationPayload>>.ListingTransforms(Logger);
 
         var gateway = _configurationGateways.Get(_transformations.DataStoreName);
-        if (gateway.IsFailure)
-            return gateway.ToNewResult<List<FieldMappingTransformationPayload>>();
+        if (!gateway.HasSucceeded(out var gatewayValue))
+            return gateway.PassUp<List<FieldMappingTransformationPayload>>();
 
         var attached = await FieldMappingTransformations
-            .ForFieldMapping(gateway.Value!, _transformations.DataStoreName, fieldMappingId, ct)
+            .ForFieldMapping(gatewayValue!, _transformations.DataStoreName, fieldMappingId, ct)
             .ConfigureAwait(false);
-        if (attached.IsFailure)
+        if (!attached.HasSucceeded(out var attachedValue))
         {
-            FieldMappingTransformationEndpointLog.ListTransformsFailed(Logger, fieldMappingId);
-            return attached.ToNewResult<List<FieldMappingTransformationPayload>>();
+            FieldMappingTransformationEndpointLog<CrudListEndpointBase<FieldMappingTransformationPayload>>.ListTransformsFailed(Logger, fieldMappingId);
+            return attached.PassUp<List<FieldMappingTransformationPayload>>();
         }
 
         // Only the attached transformations are read, each whole for its parameters -- not every
         // transformation there is, to name the few this mapping uses (FDW-951).
-        var payloads = new List<FieldMappingTransformationPayload>(attached.Value!.Count);
-        foreach (var attachment in attached.Value)
+        var payloads = new List<FieldMappingTransformationPayload>(attachedValue!.Count);
+        foreach (var attachment in attachedValue)
         {
             var read = await _transformations.Get(attachment.TransformationId, ConfigurationLevels.WholeAggregate, ct).ConfigureAwait(false);
-            if (read.IsFailure)
-                return read.ToNewResult<List<FieldMappingTransformationPayload>>();
-            if (read.Value is not { } found)
-                return GenericResult<List<FieldMappingTransformationPayload>>.Failure(
-                    FieldMappingTransformationEndpointLog.TransformationNotFound(Logger, attachment.TransformationId.ToString()));
+            if (!read.HasSucceeded(out var readValue))
+                return read.PassUp<List<FieldMappingTransformationPayload>>();
+            if (readValue is not { } found)
+                return Failure.From(FieldMappingTransformationEndpointLog<CrudListEndpointBase<FieldMappingTransformationPayload>>.TransformationNotFound(Logger, attachment.TransformationId.ToString()));
             if (found is not IFieldTransformationConfiguration transformation)
-                return GenericResult<List<FieldMappingTransformationPayload>>.Failure(
-                    FieldMappingTransformationEndpointLog.TransformationNotFieldLevel(Logger, found.Name, found.Implementation));
+                return Failure.From(FieldMappingTransformationEndpointLog<CrudListEndpointBase<FieldMappingTransformationPayload>>.TransformationNotFieldLevel(Logger, found.Name, found.Implementation));
 
             payloads.Add(new FieldMappingTransformationPayload
             {
@@ -113,7 +112,7 @@ public abstract class ListFieldMappingTransformationsEndpointBase : CrudListEndp
             });
         }
 
-        FieldMappingTransformationEndpointLog.ListedTransforms(Logger, payloads.Count);
-        return GenericResult<List<FieldMappingTransformationPayload>>.Success(payloads);
+        FieldMappingTransformationEndpointLog<CrudListEndpointBase<FieldMappingTransformationPayload>>.ListedTransforms(Logger, payloads.Count);
+        return Result<List<FieldMappingTransformationPayload>>.Succeeded(payloads);
     }
 }

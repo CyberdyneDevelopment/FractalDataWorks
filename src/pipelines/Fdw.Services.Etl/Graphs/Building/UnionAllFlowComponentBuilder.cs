@@ -18,8 +18,9 @@ public sealed class UnionAllFlowComponentBuilder : FlowComponentBuilderBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<IFlowComponent> Create(PipelineComponentConfiguration component, FlowBuildContext context)
+    [ReturnsResultCodes]
+    public override Result<IFlowComponent> Create(PipelineComponentConfiguration component, FlowBuildContext context)
     {
-        return GenericResult<IFlowComponent>.Success(new FlowUnionAll(component.Name, context.InputsOf(component.Name)));
+        return Result<IFlowComponent>.Succeeded(new FlowUnionAll(component.Name, context.InputsOf(component.Name)));
     }
 }

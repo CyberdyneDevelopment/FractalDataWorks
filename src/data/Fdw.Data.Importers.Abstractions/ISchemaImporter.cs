@@ -1,8 +1,8 @@
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.SchemaImporters.Abstractions.Configuration;
+using Fdw.Configuration;
 using Fdw.Results;
-using Fdw.Services.Connections;
 
 namespace Fdw.Data.SchemaImporters.Abstractions;
 
@@ -10,6 +10,8 @@ namespace Fdw.Data.SchemaImporters.Abstractions;
 /// Base interface for schema importers that discover schema from external sources.
 /// Implementations discovered via [TypeOption(typeof(SchemaImporters))] attribute.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ISchemaImporter
 {
     /// <summary>
@@ -39,9 +41,9 @@ public interface ISchemaImporter
     /// <param name="options">The import options; the caller states them.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>
-    /// A <see cref="DataStoreImplementationConfiguration"/> with discovered paths, containers, and fields, or a failure result.
+    /// The discovered data store configuration, with its paths, containers and fields, or a failure result.
     /// </returns>
-    Task<IGenericResult<DataStoreImplementationConfiguration>> Import(
+    Task<Result<IImplementationConfiguration>> Import(
         string source,
         SchemaImporterOptions options,
         CancellationToken cancellationToken = default);
@@ -49,22 +51,26 @@ public interface ISchemaImporter
     /// <summary>
     /// Validates that the source is accessible and can be imported.
     /// </summary>
-    Task<IGenericResult<bool>> Validate(
+    Task<Result<bool>> Validate(
         string source,
         CancellationToken cancellationToken = default);
 }
 
 /// <summary>
-/// Generic schema importer interface with strongly-typed importer configuration.
+/// Schema importer with a strongly-typed importer configuration and data store configuration.
 /// </summary>
 /// <typeparam name="TConfiguration">The importer's strongly-typed configuration type.</typeparam>
-public interface ISchemaImporter<TConfiguration> : ISchemaImporter
+/// <typeparam name="TDataStore">The data store configuration the importer returns.</typeparam>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
+public interface ISchemaImporter<TConfiguration, TDataStore> : ISchemaImporter
     where TConfiguration : class
+    where TDataStore : class, IImplementationConfiguration
 {
     /// <summary>
     /// Imports schema and returns the discovered DataStore configuration.
     /// </summary>
-    new Task<IGenericResult<DataStoreImplementationConfiguration>> Import(
+    new Task<Result<TDataStore>> Import(
         string source,
         SchemaImporterOptions options,
         CancellationToken cancellationToken = default);

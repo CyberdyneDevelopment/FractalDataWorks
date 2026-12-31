@@ -33,7 +33,8 @@ public static class SqlBatchRunner
     /// <param name="text">The batch text.</param>
     /// <param name="context">The request.</param>
     /// <returns>The statements, or error 102.</returns>
-    public static IGenericResult<IReadOnlyList<TSqlStatement>> Parse(string text, SqlExecutionContext context)
+    [ReturnsResultCodes(20001)]
+    public static Result<IReadOnlyList<TSqlStatement>> Parse(string text, SqlExecutionContext context)
     {
         using var reader = new StringReader(text);
         var fragment = new TSql160Parser(context.Session.QuotedIdentifier).Parse(reader, out var errors);
@@ -43,7 +44,7 @@ public static class SqlBatchRunner
         var statements = fragment is TSqlScript script
             ? script.Batches.SelectMany(b => b.Statements).ToList()
             : [];
-        return GenericResult<IReadOnlyList<TSqlStatement>>.Success(statements);
+        return Result<IReadOnlyList<TSqlStatement>>.Succeeded(statements);
     }
 
     /// <summary>Parses and runs a batch.</summary>
@@ -51,12 +52,14 @@ public static class SqlBatchRunner
     /// <param name="context">The request.</param>
     /// <param name="cancellationToken">A token the client's attention signal cancels.</param>
     /// <returns>Success, or the refusal that ended the batch.</returns>
-    public static async Task<IGenericResult> Run(string text, SqlExecutionContext context, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result> Run(string text, SqlExecutionContext context, CancellationToken cancellationToken = default)
     {
         var statements = Parse(text, context);
-        return statements.IsFailure
-            ? statements
-            : await Run(statements.Value!, context, cancellationToken).ConfigureAwait(false);
+        return !statements.HasSucceeded(out var statementsValue)
+            ? statements.PassUp()
+            : await Run(statementsValue!, context, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Runs statements in order.</summary>
@@ -64,7 +67,9 @@ public static class SqlBatchRunner
     /// <param name="context">The request.</param>
     /// <param name="cancellationToken">A token the client's attention signal cancels.</param>
     /// <returns>Success, or the refusal that ended them.</returns>
-    public static async Task<IGenericResult> Run(IEnumerable<TSqlStatement> statements, SqlExecutionContext context, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result> Run(IEnumerable<TSqlStatement> statements, SqlExecutionContext context, CancellationToken cancellationToken = default)
     {
         foreach (var statement in statements)
         {
@@ -73,25 +78,27 @@ public static class SqlBatchRunner
                 continue;
 
             var outcome = await RunOne(statement, context, cancellationToken).ConfigureAwait(false);
-            if (outcome.IsFailure)
-                return outcome;
+            if (!outcome.HasSucceeded(out var outcomeValue))
+                return outcome.PassUp();
 
-            Done(context, outcome.Value!);
-            var flushed = await context.Response.Flush().ConfigureAwait(false);
-            if (flushed.IsFailure)
+            Done(context, outcomeValue!);
+            var flushed = await context.Response.Flush(context.Response.ConnectionToken).ConfigureAwait(false);
+            if (!flushed.IsSuccess)
                 return flushed;
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    private static async Task<IGenericResult<SqlStatementOutcome>> RunOne(TSqlStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<SqlStatementOutcome>> RunOne(TSqlStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
     {
         if (FragmentSearch.ReadsCatalog(statement))
         {
             var catalog = await context.LoadCatalog(cancellationToken).ConfigureAwait(false);
-            if (catalog.IsFailure)
-                return catalog.ToNewResult<SqlStatementOutcome>();
+            if (!catalog.HasSucceeded(out _))
+                return catalog.PassUp<SqlStatementOutcome>();
         }
 
         if (!SqlStatementHandlers.TryFor(statement, out var handler))
@@ -99,11 +106,11 @@ public static class SqlBatchRunner
 
         var started = Stopwatch.GetTimestamp();
         var outcome = await handler.Execute(statement, context, cancellationToken).ConfigureAwait(false);
-        if (outcome.IsSuccess)
+        if (outcome.HasSucceeded(out var outcomeValue))
         {
-            context.Session.LastRowCount = outcome.Value!.RowCount;
-            TdsEndpointLog.StatementRan(context.Logger, context.Session.SessionId, statement.GetType().Name,
-                outcome.Value.RowCount, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            context.Session.LastRowCount = outcomeValue!.RowCount;
+            TdsEndpointLog<Hosting.TdsListener>.StatementRan(context.Logger, context.Session.SessionId, statement.GetType().Name,
+                outcomeValue.RowCount, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         }
 
         return outcome;

@@ -3,9 +3,11 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.RegularExpressions;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Services.Connections.MsSql.Logging;
 using Microsoft.Extensions.Logging;
+using Fdw.Results;
 
 namespace Fdw.Services.Connections.MsSql.ErrorHandlers;
 
@@ -31,10 +33,11 @@ public sealed partial class ReferenceViolationHandler : SqlErrorHandlerBase
     public override bool IsRetryable => false;
 
     /// <inheritdoc />
+    [ReturnsResultCodes(40000, 90004)]
     public override IGenericMessage CreateFailureMessage(ILogger logger, Exception ex, string commandText)
         => string.Equals(ConstraintKind().Match(ex.Message).Value, "CHECK", StringComparison.Ordinal)
-            ? MsSqlConnectionLogger.SqlCheckViolation(logger, ex, commandText, ex.Message)
-            : MsSqlConnectionLogger.SqlReferenceViolation(logger, ex, commandText);
+            ? MsSqlConnectionLogger<ReferenceViolationHandler>.SqlCheckViolation(logger.ForOwner<ReferenceViolationHandler>(), ex, commandText, ex.Message)
+            : MsSqlConnectionLogger<ReferenceViolationHandler>.SqlReferenceViolation(logger.ForOwner<ReferenceViolationHandler>(), ex, commandText);
 
     // The kind of constraint in the server's text. Why the text: the number and the state are the same for both kinds. The kind is a T-SQL word the server
     // writes the same in every language. Why the first match: the names of the constraint and its table can hold such a word too, and they come after the kind

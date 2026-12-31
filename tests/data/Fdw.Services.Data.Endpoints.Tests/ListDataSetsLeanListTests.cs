@@ -56,21 +56,18 @@ public sealed class ListDataSetsLeanListTests
         => _dataSets
             .Setup(p => p.Get(It.IsAny<int>(), It.IsAny<int>(), ConfigurationLevels.RecordOnly, It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .Callback<int, int, int, ConfigurationReadOptions, CancellationToken>((_, _, _, options, _) => _asked.Add(options))
-            .ReturnsAsync((int skip, int take, int _, ConfigurationReadOptions _, CancellationToken _) => GenericResult<ConfigurationPage<IDataSetImplementationConfiguration>>.Success(
-                new ConfigurationPage<IDataSetImplementationConfiguration>(skip, take, false, _ => Stream([Orders()]))));
+            .ReturnsAsync((int skip, int take, int _, ConfigurationReadOptions _, CancellationToken _) => Result<ConfigurationPage<IDataSetImplementationConfiguration>>.Succeeded(new ConfigurationPage<IDataSetImplementationConfiguration>(skip, take, false, _ => Stream([Orders()]))));
 
     // A list narrowed by kind selects its ids from the domain table, then composes only its page, with the options the request states (FDW-8332).
     private void SelectionReads()
     {
         _records
             .Setup(r => r.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DomainQuery query, CancellationToken _) => GenericResult<ConfigurationPage<DataSetDomainConfiguration>>.Success(
-                new ConfigurationPage<DataSetDomainConfiguration>(query.Skip, query.Take, false, _ => Rows([new DataSetDomainConfiguration { Id = OrdersId, Name = "Orders" }]))));
+            .ReturnsAsync((DomainQuery query, CancellationToken _) => Result<ConfigurationPage<DataSetDomainConfiguration>>.Succeeded(new ConfigurationPage<DataSetDomainConfiguration>(query.Skip, query.Take, false, _ => Rows([new DataSetDomainConfiguration { Id = OrdersId, Name = "Orders" }]))));
         _dataSets
             .Setup(p => p.Get(It.IsAny<DomainQuery>(), ConfigurationLevels.RecordOnly, It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .Callback<DomainQuery, int, ConfigurationReadOptions, CancellationToken>((_, _, options, _) => _asked.Add(options))
-            .ReturnsAsync((DomainQuery query, int _, ConfigurationReadOptions _, CancellationToken _) => GenericResult<ConfigurationPage<IDataSetImplementationConfiguration>>.Success(
-                new ConfigurationPage<IDataSetImplementationConfiguration>(query.Skip, query.Take, false, _ => Stream([Orders()]))));
+            .ReturnsAsync((DomainQuery query, int _, ConfigurationReadOptions _, CancellationToken _) => Result<ConfigurationPage<IDataSetImplementationConfiguration>>.Succeeded(new ConfigurationPage<IDataSetImplementationConfiguration>(query.Skip, query.Take, false, _ => Stream([Orders()]))));
     }
 
     private static async IAsyncEnumerable<DataSetDomainConfiguration> Rows(IEnumerable<DataSetDomainConfiguration> rows)
@@ -88,8 +85,7 @@ public sealed class ListDataSetsLeanListTests
         var categories = new Mock<ICategoryConfigurationProvider>();
         categories
             .Setup(c => c.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DomainQuery query, CancellationToken _) => GenericResult<ConfigurationPage<CategoryDomainConfiguration>>.Success(
-                new ConfigurationPage<CategoryDomainConfiguration>(query.Skip, query.Take, false, _ => Empty())));
+            .ReturnsAsync((DomainQuery query, CancellationToken _) => Result<ConfigurationPage<CategoryDomainConfiguration>>.Succeeded(new ConfigurationPage<CategoryDomainConfiguration>(query.Skip, query.Take, false, _ => Empty())));
         return categories;
     }
 
@@ -104,9 +100,9 @@ public sealed class ListDataSetsLeanListTests
         var view = new Mock<IDataSetStatusView>();
         view
             .Setup(v => v.StatusOfNested(It.IsAny<IDataSetImplementationConfiguration>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetStatus?>.Success(null));
+            .ReturnsAsync(Result<IDataSetStatus?>.NoValue());
         var statuses = new Mock<IDataSetStatuses>();
-        statuses.Setup(s => s.Read(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IDataSetStatusView>.Success(view.Object));
+        statuses.Setup(s => s.Read(It.IsAny<CancellationToken>())).ReturnsAsync(Result<IDataSetStatusView>.Succeeded(view.Object));
         return statuses;
     }
 
@@ -115,19 +111,19 @@ public sealed class ListDataSetsLeanListTests
             (DefaultHttpContext context) => context.Request.QueryString = new QueryString(query),
             _dataSets.Object, _records.Object, NoCategories().Object, Statuses().Object);
 
-    private async Task<(IGenericResult<ConfigurationPage<IDataSetImplementationConfiguration>> Page, DataSetSummaryResponse? Summary, Probe Endpoint)> Listed(string query)
+    private async Task<(Result<ConfigurationPage<IDataSetImplementationConfiguration>> Page, DataSetSummaryResponse? Summary, Probe Endpoint)> Listed(string query)
     {
         var endpoint = Endpoint(query);
         var page = await endpoint.Page();
-        if (page.IsFailure || page.Value is null)
+        if (!page.HasSucceeded(out var pageValue) || pageValue is null)
         {
             return (page, null, endpoint);
         }
 
         var summaries = new List<DataSetSummaryResponse>();
-        await foreach (var item in page.Value.Items.WithCancellation(TestContext.Current.CancellationToken))
+        await foreach (var item in pageValue.Items.WithCancellation(TestContext.Current.CancellationToken))
         {
-            summaries.Add((await endpoint.Summarize(item)).Value!);
+            summaries.Add((await endpoint.Summarize(item)).ShouldHaveSucceeded()!);
         }
 
         return (page, summaries.Single(), endpoint);
@@ -140,7 +136,7 @@ public sealed class ListDataSetsLeanListTests
 
         var (page, summary, endpoint) = await Listed(string.Empty);
 
-        page.IsSuccess.ShouldBeTrue(page.CurrentMessage);
+        page.HasSucceeded(out _).ShouldBeTrue(page.CurrentMessage);
         _asked.ShouldHaveSingleItem().ShouldBeSameAs(ConfigurationReadOptions.Whole);
         summary!.Description.ShouldBe("Orders placed");
         endpoint.LeftOutOfPage.ShouldBeNull();
@@ -165,7 +161,7 @@ public sealed class ListDataSetsLeanListTests
 
         var (page, summary, endpoint) = await Listed("?description=false");
 
-        page.IsSuccess.ShouldBeTrue(page.CurrentMessage);
+        page.HasSucceeded(out _).ShouldBeTrue(page.CurrentMessage);
         _asked.ShouldHaveSingleItem().ShouldBeSameAs(ConfigurationReadOptions.WithoutFilledMembers);
         summary!.Description.ShouldBeNull();
         summary.Name.ShouldBe("Orders");
@@ -179,7 +175,7 @@ public sealed class ListDataSetsLeanListTests
 
         var (page, summary, _) = await Listed("?kind=Simple&description=false");
 
-        page.IsSuccess.ShouldBeTrue(page.CurrentMessage);
+        page.HasSucceeded(out _).ShouldBeTrue(page.CurrentMessage);
         _asked.ShouldHaveSingleItem().ShouldBeSameAs(ConfigurationReadOptions.WithoutFilledMembers);
         summary!.Description.ShouldBeNull();
     }
@@ -203,10 +199,10 @@ public sealed class ListDataSetsLeanListTests
 
         public IReadOnlyList<string>? LeftOutOfPage => LeftOut;
 
-        public Task<IGenericResult<ConfigurationPage<IDataSetImplementationConfiguration>>> Page()
+        public Task<Result<ConfigurationPage<IDataSetImplementationConfiguration>>> Page()
             => LoadPage(new PaginatedListRequest { Skip = 0, Take = 25 }, CancellationToken.None);
 
-        public Task<IGenericResult<DataSetSummaryResponse>> Summarize(IDataSetImplementationConfiguration item)
+        public Task<Result<DataSetSummaryResponse>> Summarize(IDataSetImplementationConfiguration item)
             => ToSummary(item, CancellationToken.None);
     }
 }

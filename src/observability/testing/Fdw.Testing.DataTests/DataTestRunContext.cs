@@ -70,18 +70,20 @@ public sealed class DataTestRunContext
     public TimeProvider Clock { get; }
 
     /// <summary>Gets the logger of the run.</summary>
-    public ILogger Logger { get; }
+    public ILogger<DataTestRunContext> Logger { get; }
 
     /// <summary>Reads a step's filter over a container: its <c>{{name}}</c> references are replaced by the scenario's parameters, and the result is read into a filter expression.</summary>
     /// <param name="owner">What the filter is of, for the refusal.</param>
     /// <param name="text">The filter, in the text grammar of a load step's filter expression.</param>
     /// <returns>The filter; or why it cannot be read, or which parameter the scenario does not give.</returns>
-    public IGenericResult<IFilterExpression> Filter(string owner, string text)
+    [ReturnsResultCodes(20216, 91010)]
+    [ReturnsResultCodeRange(20205, 20207)]
+    public Result<IFilterExpression> Filter(string owner, string text)
     {
         var resolved = PipelineRunParameterReferences.Resolve(owner, text, _parameters, Logger);
-        return resolved.IsFailure
-            ? resolved.ToNewResult<IFilterExpression>()
-            : LoadFilterExpressions.Parse(owner, resolved.Value!, Logger);
+        return !resolved.HasSucceeded(out var resolvedValue)
+            ? resolved.PassUp<IFilterExpression>()
+            : LoadFilterExpressions.Parse(owner, resolvedValue!, Logger);
     }
 
     /// <summary>
@@ -92,23 +94,27 @@ public sealed class DataTestRunContext
     /// <param name="text">The filter, in the text grammar of a load step's filter expression.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The filter; or why it cannot be read, which parameter the scenario does not give, or that the data set does not exist.</returns>
-    public async Task<IGenericResult<IFilterExpression>> FilterRows(string name, string text, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IFilterExpression>> FilterRows(string name, string text, CancellationToken cancellationToken = default)
     {
         var resolved = PipelineRunParameterReferences.Resolve(name, text, _parameters, Logger);
-        if (resolved.IsFailure)
-            return resolved.ToNewResult<IFilterExpression>();
+        if (!resolved.HasSucceeded(out var resolvedValue))
+            return resolved.PassUp<IFilterExpression>();
         if (_scratch.TryGetValue(name, out var scratch))
-            return LoadFilterExpressions.Parse(name, resolved.Value!, scratch.Columns, Logger);
+            return LoadFilterExpressions.Parse(name, resolvedValue!, scratch.Columns, Logger);
 
         var dataSet = await DataSets.Get(name, cancellationToken).ConfigureAwait(false);
-        if (dataSet.IsFailure)
-            return dataSet.ToNewResult<IFilterExpression>();
+
+        // A data set that is not there is a None: the filter is refused on it, and any other answer is passed up as it is.
+        if (dataSet.IsNone)
+            return Failure.From(DataTestRunLog<DataTestRunContext>.DataSetNotFound(Logger, name));
+        if (!dataSet.HasSucceeded(out var found))
+            return dataSet.PassUp<IFilterExpression>();
 
         // By exact case, as a source maps its fields: a name in another case would miss its mapping and reach the store as container.column.
-        return dataSet.Value is not { } found
-            ? GenericResult<IFilterExpression>.Failure(DataTestRunLog.DataSetNotFound(Logger, name))
-            : LoadFilterExpressions.Parse(
-                name, resolved.Value!, found.Fields.Select(field => field.Name).ToHashSet(StringComparer.Ordinal), Logger);
+        return LoadFilterExpressions.Parse(
+            name, resolvedValue!, found!.Fields.Select(field => field.Name).ToHashSet(StringComparer.Ordinal), Logger);
     }
 
     /// <summary>Makes the context one scenario runs with: the same gateway, data sets, clock and logger, and no parameter or scratch container.</summary>
@@ -119,15 +125,16 @@ public sealed class DataTestRunContext
     /// <param name="parameter">The parameter.</param>
     /// <param name="value">Its value.</param>
     /// <returns>Success; or that no filter could refer to the parameter, or that the scenario already gives it.</returns>
-    internal IGenericResult Give(string parameter, string value)
+    [ReturnsResultCodeRange(22015, 22016)]
+    internal Result Give(string parameter, string value)
     {
         if (PipelineRunParameterReferences.Names("{{" + parameter + "}}") is not [var referenced]
             || !string.Equals(referenced, parameter, StringComparison.Ordinal))
-            return GenericResult.Failure(DataTestRunLog.ParameterNotReferable(Logger, parameter));
+            return Failure.From(DataTestRunLog<DataTestRunContext>.ParameterNotReferable(Logger, parameter));
 
         return _parameters.TryAdd(parameter, value)
-            ? GenericResult.Success()
-            : GenericResult.Failure(DataTestRunLog.ParameterGivenTwice(Logger, parameter));
+            ? Result.Succeeded()
+            : Failure.From(DataTestRunLog<DataTestRunContext>.ParameterGivenTwice(Logger, parameter));
     }
 
     /// <summary>Opens the rows a step reads by name: those of the scratch container the scenario gave under that name, else those of the data set.</summary>
@@ -135,7 +142,9 @@ public sealed class DataTestRunContext
     /// <param name="filter">The filter, or null for every row.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The rows, or why they cannot be read.</returns>
-    public Task<IGenericResult<IRecordSource<DataRecord>>> OpenRows(string name, IFilterExpression? filter, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IRecordSource<DataRecord>>> OpenRows(string name, IFilterExpression? filter, CancellationToken cancellationToken = default) =>
         _scratch.TryGetValue(name, out var scratch)
             ? Task.FromResult(scratch.Open(filter, Logger))
             : Gateway.OpenRecordSource(new QueryCommand<Dictionary<string, object?>> { Filter = filter }, new DataSetTarget(name), cancellationToken);
@@ -145,18 +154,23 @@ public sealed class DataTestRunContext
     /// <param name="table">The rows, the first the column names.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Success; or that a data set has that name, that the scenario already gives it, or that the table has a column twice.</returns>
-    internal async Task<IGenericResult> GiveRows(string container, DataTestTable table, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal async Task<Result> GiveRows(string container, DataTestTable table, CancellationToken cancellationToken)
     {
         // A scratch container that hid a data set would let a test pass on its own rows while it reads as a test of the data set.
         var dataSet = await DataSets.Get(container, cancellationToken).ConfigureAwait(false);
-        if (dataSet.IsFailure) return dataSet;
-        if (dataSet.Value is not null) return GenericResult.Failure(DataTestRunLog.ScratchIsADataSet(Logger, container));
+        if (dataSet.HasSucceeded(out var hidden) && hidden is not null)
+            return Failure.From(DataTestRunLog<DataTestRunContext>.ScratchIsADataSet(Logger, container));
+
+        // No data set of that name is a None, which is what lets the container have it; any other answer is passed up as it is.
+        if (!dataSet.IsSuccess && !dataSet.IsNone) return dataSet.WithoutValue();
 
         var rows = DataTestScratchRows.Read(container, table, Logger);
-        if (rows.IsFailure) return rows;
+        if (!rows.HasSucceeded(out var kept)) return rows.PassUp();
 
-        return _scratch.TryAdd(container, rows.Value!)
-            ? GenericResult.Success()
-            : GenericResult.Failure(DataTestRunLog.ScratchGivenTwice(Logger, container));
+        return _scratch.TryAdd(container, kept!)
+            ? Result.Succeeded()
+            : Failure.From(DataTestRunLog<DataTestRunContext>.ScratchGivenTwice(Logger, container));
     }
 }

@@ -17,7 +17,7 @@ public sealed class ExecuteDdlFailureStatusTests
     [Trait("Category", "Api")]
     public async Task ARefusalForABadRequestAnswers400()
     {
-        var endpoint = Factory.Create<Probe>(new Outcome(GenericResult.Failure(DataServiceResultCodes.ByName("DataStoreNameRequired"))));
+        var endpoint = Factory.Create<Probe>(new Outcome(Failure.From(DataServiceResultCodes.ByName("DataStoreNameRequired"))));
 
         await endpoint.HandleAsync(Request(), TestContext.Current.CancellationToken);
 
@@ -30,7 +30,7 @@ public sealed class ExecuteDdlFailureStatusTests
     public async Task ARefusalCarriesItsCodeBesideItsText()
     {
         var refusal = DataServiceResultCodes.ByName("DataStoreNameRequired");
-        var endpoint = Factory.Create<Probe>(new Outcome(GenericResult.Failure(refusal)));
+        var endpoint = Factory.Create<Probe>(new Outcome(Failure.From(refusal)));
 
         await endpoint.HandleAsync(Request(), TestContext.Current.CancellationToken);
 
@@ -43,7 +43,7 @@ public sealed class ExecuteDdlFailureStatusTests
     [Trait("Category", "Api")]
     public async Task ASuccessCarriesNoCode()
     {
-        var endpoint = Factory.Create<Probe>(new Outcome(GenericResult.Success()));
+        var endpoint = Factory.Create<Probe>(new Outcome(Result.Succeeded()));
 
         await endpoint.HandleAsync(Request(), TestContext.Current.CancellationToken);
 
@@ -55,9 +55,7 @@ public sealed class ExecuteDdlFailureStatusTests
     [Trait("Category", "Api")]
     public async Task AFailureForSomethingThatIsNotThereAnswers404()
     {
-        var endpoint = Factory.Create<Probe>(new Outcome(GenericResult.Failure(
-            DataServiceResultCodes.ByName("DataSetNotFound"),
-            ResultDetails.Create().With("DataSetName", "Main"))));
+        var endpoint = Factory.Create<Probe>(new Outcome(Failure.From(DataServiceResultCodes.ByName("DataSetNotFound"), ResultDetails.Create().With("DataSetName", "Main"))));
 
         await endpoint.HandleAsync(Request(), TestContext.Current.CancellationToken);
 
@@ -69,7 +67,7 @@ public sealed class ExecuteDdlFailureStatusTests
     [Trait("Category", "Api")]
     public async Task AnUnexpectedFailureStillAnswers500()
     {
-        var endpoint = Factory.Create<Probe>(new Outcome(GenericResult.Failure(DataServiceResultCodes.ByName("ObjectConversionFailed"))));
+        var endpoint = Factory.Create<Probe>(new Outcome(Failure.From(DataServiceResultCodes.ByName("ObjectConversionFailed"))));
 
         await endpoint.HandleAsync(Request(), TestContext.Current.CancellationToken);
 
@@ -81,7 +79,7 @@ public sealed class ExecuteDdlFailureStatusTests
     [Trait("Category", "Api")]
     public async Task ASuccessAnswers200()
     {
-        var endpoint = Factory.Create<Probe>(new Outcome(GenericResult.Success()));
+        var endpoint = Factory.Create<Probe>(new Outcome(Result.Succeeded()));
 
         await endpoint.HandleAsync(Request(), TestContext.Current.CancellationToken);
 
@@ -93,7 +91,7 @@ public sealed class ExecuteDdlFailureStatusTests
     [Trait("Category", "Api")]
     public async Task AColumnThatNamesNoTypeIsRefusedWith400AndNothingIsExecuted()
     {
-        var outcome = new Outcome(GenericResult.Success());
+        var outcome = new Outcome(Result.Succeeded());
         var endpoint = Factory.Create<Probe>(outcome);
         var request = Request();
         request.Columns = [new DdlColumnRequest { Name = "Id" }];
@@ -109,7 +107,7 @@ public sealed class ExecuteDdlFailureStatusTests
     [Trait("Category", "Api")]
     public async Task AColumnThatHasNoNameIsRefusedWith400AndNothingIsExecuted()
     {
-        var outcome = new Outcome(GenericResult.Success());
+        var outcome = new Outcome(Result.Succeeded());
         var endpoint = Factory.Create<Probe>(outcome);
         var request = Request();
         request.Columns = [new DdlColumnRequest { SqlType = "INT" }];
@@ -128,7 +126,7 @@ public sealed class ExecuteDdlFailureStatusTests
     };
 
     // The result the hook answers with; a type of its own so the endpoint's constructor can be given it.
-    private sealed record Outcome(IGenericResult Result)
+    private sealed record Outcome(Result Result)
     {
         // How many times the hook ran.
         public int Calls { get; set; }
@@ -136,7 +134,7 @@ public sealed class ExecuteDdlFailureStatusTests
 
     private sealed class Probe(Outcome outcome) : ExecuteDdlEndpointBase
     {
-        protected override Task<IGenericResult> ExecuteDdl(ExecuteDdlRequest request, CancellationToken ct)
+        protected override Task<Result> ExecuteDdl(ExecuteDdlRequest request, CancellationToken ct)
         {
             outcome.Calls++;
             return Task.FromResult(outcome.Result);

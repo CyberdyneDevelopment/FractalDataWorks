@@ -13,6 +13,8 @@ namespace Fdw.Services.Authentication.Abstractions.Steps;
 /// two hosts in one tenant legitimately differ. A binding between a provider subject and a user is
 /// the opposite — a fact about the tenant — and lives elsewhere.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IAuthenticationFlowProvider
 {
     /// <summary>Returns the flow named <paramref name="flowName"/>.</summary>
@@ -22,7 +24,7 @@ public interface IAuthenticationFlowProvider
     /// Fails when no such flow is configured, which is what makes an unknown selection a clear
     /// refusal rather than a login that silently does nothing.
     /// </remarks>
-    Task<IGenericResult<AuthenticationFlow>> Get(
+    Task<Result<AuthenticationFlow>> Get(
         string flowName, CancellationToken cancellationToken = default);
 
     /// <summary>Returns every flow that loaded and validated.</summary>
@@ -33,7 +35,7 @@ public interface IAuthenticationFlowProvider
     /// whatever the caller tried next. Asking for that flow by name still says why it is broken -
     /// this answers what is on offer, not what exists.
     /// </remarks>
-    Task<IGenericResult<IReadOnlyList<AuthenticationFlow>>> Get(
+    Task<Result<IReadOnlyList<AuthenticationFlow>>> Get(
         CancellationToken cancellationToken = default);
 
     /// <summary>Loads every configured flow and validates each one.</summary>
@@ -44,5 +46,5 @@ public interface IAuthenticationFlowProvider
     /// Each flow is judged on its own: one flow failing this check never stops another, valid flow
     /// from loading. This only fails outright when the configuration itself can't be read at all.
     /// </remarks>
-    Task<IGenericResult> LoadAndValidate(CancellationToken cancellationToken = default);
+    Task<Result> LoadAndValidate(CancellationToken cancellationToken = default);
 }

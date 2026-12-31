@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Configuration;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions;
 using Fdw.Services.Etl.Abstractions.Flow;
@@ -100,38 +101,44 @@ public sealed class FlowStageAdapter : IFlowComponent, IFlowErrorOutputs
     public IReadOnlyList<string> Outputs => _errorOutput is null ? [OutputName] : [OutputName, _errorOutput];
 
     /// <inheritdoc />
-    public Task<IGenericResult> Run(IFlowPorts ports, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Run(IFlowPorts ports, CancellationToken cancellationToken = default) =>
         _wholeInput ? RunWhole(ports, cancellationToken) : RunStreaming(ports, cancellationToken);
 
-    private async Task<IGenericResult> RunStreaming(IFlowPorts ports, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> RunStreaming(IFlowPorts ports, CancellationToken cancellationToken)
     {
         var input = ports.Input(InputName);
         var output = ports.Output(OutputName);
         while (await input.Read(cancellationToken).ConfigureAwait(false) is { } batch)
         {
             var applied = await Apply(batch.Rows, cancellationToken).ConfigureAwait(false);
-            if (applied.IsFailure)
+            if (!applied.HasSucceeded(out var appliedValue))
             {
-                return applied;
+                return applied.PassUp();
             }
 
             var routed = await RouteRejections(ports, cancellationToken).ConfigureAwait(false);
-            if (routed.IsFailure)
+            if (!routed.IsSuccess)
             {
                 return routed;
             }
 
-            if (applied.Value!.Count > 0)
+            if (appliedValue!.Count > 0)
             {
-                await output.Write(new FlowBatch(applied.Value), cancellationToken).ConfigureAwait(false);
+                await output.Write(new FlowBatch(appliedValue), cancellationToken).ConfigureAwait(false);
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // A stage that needs its whole input (Sort, Aggregate, Distinct, LatestBy, whole-table Compute) holds every row it gathers until it has written its result (FDW-5231).
-    private async Task<IGenericResult> RunWhole(IFlowPorts ports, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> RunWhole(IFlowPorts ports, CancellationToken cancellationToken)
     {
         var held = FlowHeld.Of(ports);
         try
@@ -144,7 +151,9 @@ public sealed class FlowStageAdapter : IFlowComponent, IFlowErrorOutputs
         }
     }
 
-    private async Task<IGenericResult> Whole(IFlowPorts ports, FlowHeldGauge? held, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Whole(IFlowPorts ports, FlowHeldGauge? held, CancellationToken cancellationToken)
     {
         var input = ports.Input(InputName);
         var all = new List<IDictionary<string, object?>>();
@@ -155,39 +164,40 @@ public sealed class FlowStageAdapter : IFlowComponent, IFlowErrorOutputs
         }
 
         var applied = await Apply(all, cancellationToken).ConfigureAwait(false);
-        if (applied.IsFailure)
+        if (!applied.HasSucceeded(out var appliedValue))
         {
-            return applied;
+            return applied.PassUp();
         }
 
         var routed = await RouteRejections(ports, cancellationToken).ConfigureAwait(false);
-        if (routed.IsFailure)
+        if (!routed.IsSuccess)
         {
             return routed;
         }
 
         var output = ports.Output(OutputName);
-        foreach (var page in applied.Value!.Chunk(_batchSize))
+        foreach (var page in appliedValue!.Chunk(_batchSize))
         {
             await output.Write(new FlowBatch(page), cancellationToken).ConfigureAwait(false);
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // Why the rows a stage dropped for an error of its own go the same way as the rows it rejected: a row that leaves the stream is
     // never lost without a word. It goes to the error output with the reason, or, with no error output to take it, the run fails.
-    private async Task<IGenericResult> RouteRejections(IFlowPorts ports, CancellationToken cancellationToken)
+    [ReturnsResultCodes(20936)]
+    private async Task<Result> RouteRejections(IFlowPorts ports, CancellationToken cancellationToken)
     {
         var refusals = TakeRefusals();
         if (refusals.Count == 0)
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         if (_errorOutput is not { } errorOutput || refusals.Any(refusal => refusal.Record is null))
         {
-            return GenericResult.Failure(FlowLog.StageRejectedRows(_context.Logger, Name, refusals.Count, refusals[0].Reason));
+            return Failure.From(FlowLog<FlowStageAdapter>.StageRejectedRows(_context.Logger.ForOwner<FlowStageAdapter>(), Name, refusals.Count, refusals[0].Reason));
         }
 
         var errors = new List<IDictionary<string, object?>>();
@@ -200,7 +210,7 @@ public sealed class FlowStageAdapter : IFlowComponent, IFlowErrorOutputs
         }
 
         await ports.Output(errorOutput).Write(new FlowBatch(errors), cancellationToken).ConfigureAwait(false);
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // A rejection is also reported as an error, so the errors that are not one of the new rejections are the stage's own errors:
@@ -223,12 +233,14 @@ public sealed class FlowStageAdapter : IFlowComponent, IFlowErrorOutputs
 
     private sealed record Refusal(IDictionary<string, object?>? Record, string Reason);
 
-    private async Task<IGenericResult<IReadOnlyList<IDictionary<string, object?>>>> Apply(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<IDictionary<string, object?>>>> Apply(
         IReadOnlyList<IDictionary<string, object?>> rows, CancellationToken cancellationToken)
     {
         var transformed = await _stage.TransformBatch(rows, _configuration, _context, cancellationToken).ConfigureAwait(false);
-        return transformed.IsFailure
-            ? transformed.ToNewResult<IReadOnlyList<IDictionary<string, object?>>>()
-            : GenericResult<IReadOnlyList<IDictionary<string, object?>>>.Success([.. transformed.Value!]);
+        return !transformed.HasSucceeded(out var transformedValue)
+            ? transformed.PassUp<IReadOnlyList<IDictionary<string, object?>>>()
+            : Result<IReadOnlyList<IDictionary<string, object?>>>.Succeeded([.. transformedValue!]);
     }
 }

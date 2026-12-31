@@ -28,8 +28,7 @@ public sealed class DataStoreTenantSaveTests() : TenantSaveTestsBase<IDataStoreI
     {
         var read = await Read((Row(AcmeStore), Acme), (Row(BetaStore), Beta));
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldNotBeNull().Id.ShouldBe(AcmeStore);
+        read.ShouldHaveSucceeded().ShouldNotBeNull().Id.ShouldBe(AcmeStore);
     }
 
     [Fact]
@@ -39,8 +38,7 @@ public sealed class DataStoreTenantSaveTests() : TenantSaveTestsBase<IDataStoreI
     {
         var read = await Read((Row(BetaStore), Beta));
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldBeNull();
+        read.ShouldHaveSucceeded().ShouldBeNull();
     }
 
     private protected override DomainConfigurationProviderBase<IDataStoreImplementationConfiguration, DataStoreDomainConfiguration> Provider(
@@ -51,7 +49,7 @@ public sealed class DataStoreTenantSaveTests() : TenantSaveTestsBase<IDataStoreI
 
     private static DataStoreDomainConfiguration Row(Guid id) => StoredDataStores.Row(id, Name, Guid.CreateVersion7());
 
-    private static Task<IGenericResult<IDataStoreImplementationConfiguration>> Read(params (DataStoreDomainConfiguration Row, Guid Tenant)[] rows)
+    private static Task<Result<IDataStoreImplementationConfiguration>> Read(params (DataStoreDomainConfiguration Row, Guid Tenant)[] rows)
         => StoredDataStores.Readable(TenantRows<DataStoreDomainConfiguration>.UnderASystemContextOf(Acme, StoredDataStores.Domain, rows))
             .Get(Name, TestContext.Current.CancellationToken);
 }

@@ -32,12 +32,17 @@ public sealed class EvaluationImplementationServiceProvider<TEvaluator, TFactory
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<IEvaluatorService>> Create(IEvaluationImplementationConfiguration configuration, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Task<Result<IEvaluatorService>> Create(IEvaluationImplementationConfiguration configuration, CancellationToken cancellationToken = default)
     {
         // Through the erased overload: the type's own Create takes its configuration class, and the domain hands the contract; a configuration of another type is refused there.
         var created = ((IServiceFactory<TEvaluator>)_factory).Create((IGenericConfiguration)configuration);
-        return Task.FromResult(created.IsSuccess && created.Value is not null
-            ? GenericResult<IEvaluatorService>.Success(created.Value)
-            : created.ToNewResult<IEvaluatorService>());
+        if (created.IsNone)
+            return Task.FromResult(Result<IEvaluatorService>.NoValue());
+
+        return Task.FromResult(created.HasSucceeded(out var createdValue) && createdValue is not null
+            ? Result<IEvaluatorService>.Succeeded(createdValue)
+            : created.PassUp<IEvaluatorService>());
     }
 }

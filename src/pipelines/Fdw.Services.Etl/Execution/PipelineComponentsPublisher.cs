@@ -28,7 +28,7 @@ public sealed class PipelineComponentsPublisher : BackgroundService
     private readonly RunningFlows _running;
     private readonly IEffectiveSettingsProvider _settings;
     private readonly IServiceScopeFactory _scopes;
-    private readonly ILogger _logger;
+    private readonly ILogger<PipelineComponentsPublisher> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineComponentsPublisher"/> class.</summary>
     public PipelineComponentsPublisher(
@@ -49,15 +49,16 @@ public sealed class PipelineComponentsPublisher : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var read = await _settings.Read<int>(SettingDefinitions.PipelineComponentsPublishSeconds, null, null, stoppingToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } stated)
+        if (read.IsFailure || read.IsCancelled)
         {
-            PipelineComponentsPublisherLog.IntervalUnreadable(_logger, SettingDefinitions.PipelineComponentsPublishSeconds, string.Concat(read.CurrentMessage));
+            // The timer has no caller; without an interval it does not start.
+            read.LogAndEnd(reason => PipelineComponentsPublisherLog<PipelineComponentsPublisher>.IntervalUnreadable(_logger, SettingDefinitions.PipelineComponentsPublishSeconds, reason.Message));
             return;
         }
 
-        if (!stated.TryGetValue(out var seconds) || seconds <= 0)
+        if (!read.HasSucceeded(out var stated) || stated is null || !stated.TryGetValue(out var seconds) || seconds <= 0)
         {
-            PipelineComponentsPublisherLog.IntervalNotSet(_logger, SettingDefinitions.PipelineComponentsPublishSeconds);
+            PipelineComponentsPublisherLog<PipelineComponentsPublisher>.IntervalNotSet(_logger, SettingDefinitions.PipelineComponentsPublishSeconds);
             return;
         }
 
@@ -120,20 +121,21 @@ public sealed class PipelineComponentsPublisher : BackgroundService
         // The group a run's events go to is its pipeline's organization, never its tenant (FDW-4276). A read that failed skips this run this tick and records no
         // fingerprint, so the next tick tries again; a host that stops ends the read, because the broadcast is repeated every tick and nothing waits for this one.
         var owner = await OwningOrg.Of(services, entry.Run.PipelineId, cancellationToken).ConfigureAwait(false);
-        if (owner.IsFailure)
+        if (!owner.HasSucceeded(out var ownerValue))
         {
-            PipelineComponentsPublisherLog.OwnerNotRead(_logger, executionId, owner.CurrentMessage);
+            // A tick has no caller; the next tick reads the owner again.
+            owner.LogAndEnd(reason => PipelineComponentsPublisherLog<PipelineComponentsPublisher>.OwnerNotRead(_logger, executionId, reason.Message));
             return;
         }
 
         try
         {
-            await broadcaster.BroadcastComponents(update, owner.Value, cancellationToken).ConfigureAwait(false);
+            await broadcaster.BroadcastComponents(update, ownerValue, cancellationToken).ConfigureAwait(false);
             sent[executionId] = fingerprint;
         }
         catch (Exception exception)
         {
-            PipelineComponentsPublisherLog.PublishFailed(_logger, exception, executionId);
+            PipelineComponentsPublisherLog<PipelineComponentsPublisher>.PublishFailed(_logger, exception, executionId);
         }
     }
 }

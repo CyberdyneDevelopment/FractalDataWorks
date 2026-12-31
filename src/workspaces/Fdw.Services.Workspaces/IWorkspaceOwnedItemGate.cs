@@ -16,6 +16,8 @@ namespace Fdw.Services.Workspaces;
 /// and whether what they do is recorded. A change goes through the delegate, so nothing is changed when the answer is no, and what is recorded is
 /// recorded before the change.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IWorkspaceOwnedItemGate
 {
     /// <summary>Makes a change that releases resources of a workspace, once the caller may release every one of them.</summary>
@@ -27,9 +29,9 @@ public interface IWorkspaceOwnedItemGate
     /// What the change answers; a refusal or a failure, with nothing changed, when one of the resources may not be released, when that cannot be
     /// decided, or when the record of it cannot be kept.
     /// </returns>
-    Task<IGenericResult> Release(
+    Task<Result> Release(
         IWorkspaceImplementationConfiguration workspace, IReadOnlyList<WorkspaceResourceConfiguration> released,
-        Func<CancellationToken, Task<IGenericResult>> change, CancellationToken cancellationToken = default);
+        Func<CancellationToken, Task<Result>> change, CancellationToken cancellationToken = default);
 
     /// <summary>Makes a change that gives someone standing in a workspace, once the caller may give it.</summary>
     /// <param name="workspace">The workspace as stored, before the change: the caller's own standing is read from it.</param>
@@ -40,7 +42,7 @@ public interface IWorkspaceOwnedItemGate
     /// What the change answers; a refusal or a failure, with nothing changed, when the workspace owns something the caller may not give standing
     /// over, when that cannot be decided, or when the record of it cannot be kept. A workspace that owns nothing decided passes.
     /// </returns>
-    Task<IGenericResult> Admit(
+    Task<Result> Admit(
         IWorkspaceImplementationConfiguration workspace, WorkspaceStandingGrant grant,
-        Func<CancellationToken, Task<IGenericResult>> change, CancellationToken cancellationToken = default);
+        Func<CancellationToken, Task<Result>> change, CancellationToken cancellationToken = default);
 }

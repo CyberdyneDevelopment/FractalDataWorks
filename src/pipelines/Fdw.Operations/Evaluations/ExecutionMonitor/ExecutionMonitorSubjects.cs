@@ -17,7 +17,7 @@ public sealed class ExecutionMonitorSubjects : IExecutionMonitorSubjects
 {
     private readonly IEvaluationConfigurationProvider _evaluations;
     private readonly IEvaluationLinks _links;
-    private readonly ILogger _logger;
+    private readonly ILogger<ExecutionMonitorSubjects> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="ExecutionMonitorSubjects"/> class.</summary>
     /// <param name="evaluations">Reads the ExecutionMonitor evaluations.</param>
@@ -31,28 +31,30 @@ public sealed class ExecutionMonitorSubjects : IExecutionMonitorSubjects
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyList<WatchedSubject>>> Of(IEvaluationSubjectKind kind, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<WatchedSubject>>> Of(IEvaluationSubjectKind kind, CancellationToken cancellationToken = default)
     {
         var monitors = await _evaluations.Find<ExecutionMonitorEvaluationConfiguration>(evaluation => evaluation.IsEnabled, cancellationToken).ConfigureAwait(false);
-        if (monitors.IsFailure)
+        if (!monitors.HasSucceeded(out var monitorsRead) || monitorsRead is null)
         {
-            return monitors.ToNewResult<IReadOnlyList<WatchedSubject>>();
+            return monitors.PassUp<IReadOnlyList<WatchedSubject>>();
         }
 
         var watched = new HashSet<WatchedSubject>();
-        foreach (var monitor in monitors.Value ?? [])
+        foreach (var monitor in monitorsRead)
         {
             var links = await _links.LinksOf(kind.Name, monitor.Id, cancellationToken).ConfigureAwait(false);
-            if (links.IsFailure)
+            if (!links.HasSucceeded(out var linksValue) || linksValue is null)
             {
-                return links.ToNewResult<IReadOnlyList<WatchedSubject>>();
+                return links.PassUp<IReadOnlyList<WatchedSubject>>();
             }
 
-            foreach (var link in links.Value ?? [])
+            foreach (var link in linksValue)
             {
                 if (link.TenantId is not { } tenantId)
                 {
-                    EvaluationLog.ExecutionMonitorLinkHasNoTenant(_logger, monitor.Id, kind.Name, link.SubjectId);
+                    EvaluationLog<ExecutionMonitorSubjects>.ExecutionMonitorLinkHasNoTenant(_logger, monitor.Id, kind.Name, link.SubjectId);
                     continue;
                 }
 
@@ -60,7 +62,7 @@ public sealed class ExecutionMonitorSubjects : IExecutionMonitorSubjects
             }
         }
 
-        EvaluationLog.ExecutionMonitorSubjectsRead(_logger, (monitors.Value ?? []).Count, watched.Count, kind.Name);
-        return GenericResult<IReadOnlyList<WatchedSubject>>.Success([.. watched.OrderBy(subject => subject.SubjectId)]);
+        EvaluationLog<ExecutionMonitorSubjects>.ExecutionMonitorSubjectsRead(_logger, monitorsRead.Count, watched.Count, kind.Name);
+        return Result<IReadOnlyList<WatchedSubject>>.Succeeded([.. watched.OrderBy(subject => subject.SubjectId)]);
     }
 }

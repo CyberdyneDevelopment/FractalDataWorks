@@ -13,5 +13,5 @@ public interface ISessionLimitedConnection
     /// <summary>Keeps every session this connection opens from now on inside its own database.</summary>
     /// <param name="platformConnections">Reads the connections the platform keeps its own rows on.</param>
     void KeepSessionsInOwnDatabase(
-        Func<CancellationToken, Task<IGenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>>> platformConnections);
+        Func<CancellationToken, Task<Result<IReadOnlyList<IConnectionImplementationConfiguration>>>> platformConnections);
 }

@@ -22,8 +22,9 @@
 
   <!-- The generator and what it loads go in this package's analyzers folder, so a project that references the package gets its tests (FDW-9952). A project
        reference drops from the nuspec, so the files are packed here. The pack runs for this project's framework, which the generator does not share, so that
-       property is not handed on. -->
-  <Target Name="FdwPackDataTestGenerator">
+       property is not handed on. It runs for the first framework only: the generator is one build for all of them, and NuGet refuses the same file added
+       by each (NU5118, FDW-10059). -->
+  <Target Name="FdwPackDataTestGenerator" Condition="'$(TargetFramework)' == '$(_FdwFirstTargetFramework)'">
     <MSBuild Projects="..\Fdw.Testing.DataTests.SourceGenerators\Fdw.Testing.DataTests.SourceGenerators.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration)" RemoveProperties="TargetFramework">
       <Output TaskParameter="TargetOutputs" ItemName="_FdwDataTestGenerator" />
     </MSBuild>
@@ -36,7 +37,9 @@
 
   <PropertyGroup>
     <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);FdwPackDataTestGenerator</TargetsForTfmSpecificContentInPackage>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks>$(FdwTargetFrameworks)</TargetFrameworks>
+    <!-- Read by FdwPackDataTestGenerator. A property of its own, because a condition cannot hold the quotes of Split (MSB4090) -->
+    <_FdwFirstTargetFramework>$(FdwTargetFrameworks.Split(';')[0])</_FdwFirstTargetFramework>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <!-- An Exe: after a test project compiles, the package's build target runs this assembly to read every listed feature's steps -->

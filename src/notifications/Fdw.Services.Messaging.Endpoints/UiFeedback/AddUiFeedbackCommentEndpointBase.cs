@@ -17,7 +17,7 @@ public abstract class AddUiFeedbackCommentEndpointBase : Endpoint<AddUiFeedbackC
     /// </summary>
     /// <param name="feedback">The UI comment service.</param>
     /// <param name="logger">The logger of the concrete endpoint.</param>
-    protected AddUiFeedbackCommentEndpointBase(IUiFeedbackService feedback, ILogger logger)
+    protected AddUiFeedbackCommentEndpointBase(IUiFeedbackService feedback, ILogger<AddUiFeedbackCommentEndpointBase> logger)
     {
         Feedback = feedback;
         EndpointLogger = logger;
@@ -27,7 +27,7 @@ public abstract class AddUiFeedbackCommentEndpointBase : Endpoint<AddUiFeedbackC
     protected IUiFeedbackService Feedback { get; }
 
     /// <summary>Gets the logger of the concrete endpoint.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<AddUiFeedbackCommentEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -48,12 +48,12 @@ public abstract class AddUiFeedbackCommentEndpointBase : Endpoint<AddUiFeedbackC
     /// <inheritdoc/>
     public override async Task HandleAsync(AddUiFeedbackCommentEndpointRequest req, CancellationToken ct)
     {
-        MessagingEndpointLog.TraceUiFeedbackEndpoint(EndpointLogger, "add a comment");
+        MessagingEndpointLog<AddUiFeedbackCommentEndpointBase>.TraceUiFeedbackEndpoint(EndpointLogger, "add a comment");
 
         var added = await Feedback.AddComment(req.Id, req.Body, ct).ConfigureAwait(false);
-        if (!added.IsSuccess || added.Value is not { } comment)
+        if (!added.HasSucceeded(out var addedValue) || addedValue is not { } comment)
         {
-            await Send.ResultAsync(MessagingFailures.Of(added, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(MessagingFailures.Of(added.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 

@@ -22,8 +22,9 @@ public sealed class ContinuePolicy : PolicyBase<ContinuePolicyConfiguration>
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult> Act(PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes]
+    public override Task<Result> Act(PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default)
     {
-        return Task.FromResult(GenericResult.Success());
+        return Task.FromResult(Result.Succeeded());
     }
 }

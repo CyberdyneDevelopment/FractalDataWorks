@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Fdw.Abstractions;
 using Fdw.Data.Abstractions;
 
 namespace Fdw.Data.DataContainers.Abstractions;
@@ -83,7 +84,7 @@ public class DataRow : IDataRow
         // Attempt conversion
         try
         {
-            return (T)Convert.ChangeType(value, typeof(T), System.Globalization.CultureInfo.InvariantCulture);
+            return (T)DecimalValues.ChangeType(value, typeof(T))!;
         }
         catch (Exception ex)
         {
@@ -141,7 +142,7 @@ public class DataRow : IDataRow
 
         try
         {
-            value = (T)Convert.ChangeType(rawValue, typeof(T), System.Globalization.CultureInfo.InvariantCulture);
+            value = (T)DecimalValues.ChangeType(rawValue, typeof(T))!;
             return true;
         }
         catch (InvalidCastException ex)

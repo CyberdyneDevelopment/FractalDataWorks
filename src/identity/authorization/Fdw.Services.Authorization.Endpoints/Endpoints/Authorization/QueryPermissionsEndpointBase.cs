@@ -21,7 +21,7 @@ public abstract class QueryPermissionsEndpointBase : QueryDomainEndpointBase<Per
     /// <summary>Initializes a new instance of the <see cref="QueryPermissionsEndpointBase"/> class.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="permissionProvider">Reads the page from the permissions domain table.</param>
-    protected QueryPermissionsEndpointBase(ILogger logger, IPermissionConfigurationProvider permissionProvider)
+    protected QueryPermissionsEndpointBase(ILogger<QueryPermissionsEndpointBase> logger, IPermissionConfigurationProvider permissionProvider)
         : base(logger, permissionProvider)
     {
     }

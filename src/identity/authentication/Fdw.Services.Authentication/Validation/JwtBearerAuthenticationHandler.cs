@@ -44,7 +44,7 @@ internal sealed class JwtBearerAuthenticationHandler : IAuthenticationHandler
 {
     private readonly IAuthenticationServiceConfigurationProvider _configuration;
     private readonly IRoleGrants _roleGrants;
-    private readonly ILogger _log;
+    private readonly ILogger<JwtBearerAuthenticationHandler> _log;
 
     // Keyed by issuer rather than by scheme: two services naming the same issuer read the same
     // document, and the manager holds the fetch and the refresh schedule for it.
@@ -94,18 +94,31 @@ internal sealed class JwtBearerAuthenticationHandler : IAuthenticationHandler
             return AuthenticateResult.NoResult();
 
         var parameters = await ResolveParameters(_context.RequestAborted).ConfigureAwait(false);
-        if (!parameters.IsSuccess || parameters.Value is null)
+        if (parameters.IsCancelled) return AuthenticateResult.NoResult();
+
+        if (!parameters.HasSucceeded(out var parametersValue))
+            return AuthenticateResult.Fail(new UnsuccessfulResultException(parameters.WithoutValue()));
+
+        if (parametersValue is null)
             return AuthenticateResult.Fail(parameters.CurrentMessage ?? string.Empty);
 
         var validated = await new JsonWebTokenHandler()
-            .ValidateTokenAsync(token, parameters.Value)
+            .ValidateTokenAsync(token, parametersValue)
             .ConfigureAwait(false);
 
         if (!validated.IsValid)
             return AuthenticateResult.Fail(Text(validated.Exception is { } rejection
-                ? AuthenticationValidationLog.TokenRejected(_log, ServiceName, rejection.Message)
-                : AuthenticationValidationLog.TokenRejectedWithoutReason(_log, ServiceName)));
+                ? AuthenticationValidationLog<JwtBearerAuthenticationHandler>.TokenRejected(_log, ServiceName, rejection.Message)
+                : AuthenticationValidationLog<JwtBearerAuthenticationHandler>.TokenRejectedWithoutReason(_log, ServiceName)));
 
+        return await Accepted(validated, parametersValue, _scheme.Name, _context.RequestAborted).ConfigureAwait(false);
+    }
+
+    // A validated foreign token: the platform claims it may not carry are removed, the entry's declared roles are conferred, and the
+    // caller is authenticated with them.
+    private async Task<AuthenticateResult> Accepted(
+        TokenValidationResult validated, TokenValidationParameters parameters, string schemeName, CancellationToken cancellationToken)
+    {
         RemoveForeignPlatformClaims(validated.ClaimsIdentity);
 
         // The token proves who called; it says nothing about what they may do here, because it
@@ -113,14 +126,16 @@ internal sealed class JwtBearerAuthenticationHandler : IAuthenticationHandler
         // confer that, and they expand to permissions through the same role catalogue a signed-in user's
         // roles go through.
         var conferred = await ConferDeclaredRoles(
-            validated.ClaimsIdentity, parameters.Value.ValidAudience, _context.RequestAborted).ConfigureAwait(false);
-        if (!conferred.IsSuccess)
-            return AuthenticateResult.Fail(conferred.FailureReason().Message);
+            validated.ClaimsIdentity, parameters.ValidAudience, cancellationToken).ConfigureAwait(false);
+        if (conferred.IsCancelled) return AuthenticateResult.NoResult();
 
-        AuthenticationValidationLog.TokenAccepted(_log, ServiceName, validated.ClaimsIdentity.Name ?? LogPlaceholders.NoName);
+        if (!conferred.IsSuccess)
+            return AuthenticateResult.Fail(new UnsuccessfulResultException(conferred));
+
+        AuthenticationValidationLog<JwtBearerAuthenticationHandler>.TokenAccepted(_log, ServiceName, validated.ClaimsIdentity.Name ?? LogPlaceholders.NoName);
 
         return AuthenticateResult.Success(
-            new AuthenticationTicket(new ClaimsPrincipal(validated.ClaimsIdentity), _scheme.Name));
+            new AuthenticationTicket(new ClaimsPrincipal(validated.ClaimsIdentity), schemeName));
     }
 
     /// <summary>Removes the platform's authority claims the foreign token carried, and reports it when it carried any.</summary>
@@ -133,31 +148,32 @@ internal sealed class JwtBearerAuthenticationHandler : IAuthenticationHandler
     {
         var removed = ForeignClaims.WithoutPlatformClaims(identity, _acceptedClaims);
         if (removed.Count > 0)
-            AuthenticationValidationLog.ForeignPlatformClaimsRemoved(
+            AuthenticationValidationLog<JwtBearerAuthenticationHandler>.ForeignPlatformClaimsRemoved(
                 _log, ServiceName, identity.FindFirst(ClaimDefinitions.sub.Name)?.Value, string.Join(", ", removed));
     }
 
     /// <summary>Builds what this scheme checks a token against, from the entry it was taken for.</summary>
     /// <param name="cancellationToken">A token to cancel the reads.</param>
-    private async Task<IGenericResult<TokenValidationParameters>> ResolveParameters(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<TokenValidationParameters>> ResolveParameters(CancellationToken cancellationToken)
     {
         var headers = await _configuration.Get(cancellationToken).ConfigureAwait(false);
-        if (!headers.IsSuccess || headers.Value is null)
-            return headers.ToNewResult<TokenValidationParameters>();
+        if (!headers.HasSucceeded(out var headersValue) || headersValue is null)
+            return headers.PassUp<TokenValidationParameters>();
 
         // The issuer is on the domain row: every kind has one, and it is what routed the token here.
-        if (headers.Value.FirstOrDefault(
+        if (headersValue.FirstOrDefault(
                 e => string.Equals(e.Name, ServiceName, StringComparison.OrdinalIgnoreCase)) is not { } header)
         {
-            return GenericResult<TokenValidationParameters>.Failure(
-                AuthenticationValidationLog.JwtBearerEntryUnreadable(_log, ServiceName));
+            return Failure.From(AuthenticationValidationLog<JwtBearerAuthenticationHandler>.JwtBearerEntryUnreadable(_log, ServiceName));
         }
 
         // Through the same rule the binding was built with, so the string the selector matched and the
         // string checked here cannot differ - see IssuerName.
         var issuer = IssuerName.Read(header.Authority, ServiceName, _log);
-        if (!issuer.IsSuccess || issuer.Value is null)
-            return issuer.ToNewResult<TokenValidationParameters>();
+        if (!issuer.HasSucceeded(out var issuerValue) || issuerValue is null)
+            return issuer.PassUp<TokenValidationParameters>();
 
         // The audience and roles are on the implementation row, which the provider dispatches to by
         // the kind the domain row names.
@@ -165,28 +181,31 @@ internal sealed class JwtBearerAuthenticationHandler : IAuthenticationHandler
         // record itself for the implementation contract can never match, and the failure is silent in
         // the worst way: the scheme builds with no key and no issuer and refuses every valid token.
         var record = await _configuration.Get(header.Id, cancellationToken).ConfigureAwait(false);
-        if (!record.IsSuccess || record.Value is not IJwtBearerAuthenticationConfiguration body)
+        // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+        if (record.IsCancelled)
+            return record.PassUp<TokenValidationParameters>();
+
+        if (!record.HasSucceeded(out var recordValue) || recordValue is not IJwtBearerAuthenticationConfiguration body)
         {
-            return UpstreamFailure.Of(record, AuthenticationValidationLog.JwtBearerEntryUnreadable(_log, ServiceName))
-                .ToNewResult<TokenValidationParameters>();
+            return record.Caused(AuthenticationValidationLog<JwtBearerAuthenticationHandler>.JwtBearerEntryUnreadable(_log, ServiceName)).PassUp<TokenValidationParameters>();
         }
 
         var declared = ReadDeclarations(body);
-        if (declared.IsFailure)
-            return declared.ToNewResult<TokenValidationParameters>();
+        if (!declared.IsSuccess)
+            return declared.PassUp<TokenValidationParameters>();
 
-        var keys = await Keys(issuer.Value, cancellationToken).ConfigureAwait(false);
-        if (!keys.IsSuccess || keys.Value is null)
-            return keys.ToNewResult<TokenValidationParameters>();
+        var keys = await Keys(issuerValue, cancellationToken).ConfigureAwait(false);
+        if (!keys.HasSucceeded(out var keysValue) || keysValue is null)
+            return keys.PassUp<TokenValidationParameters>();
 
-        return GenericResult<TokenValidationParameters>.Success(new TokenValidationParameters
+        return Result<TokenValidationParameters>.Succeeded(new TokenValidationParameters
         {
             ValidateIssuer = true,
 
             // Both spellings, because this comparison happens inside the JWT handler and is ordinal.
             // The minter and this validator read the issuer from different rows and neither is
             // obliged to carry a trailing slash; matching on bytes 401d every route twice in one day.
-            ValidIssuers = IssuerName.Spellings(issuer.Value),
+            ValidIssuers = IssuerName.Spellings(issuerValue),
             ValidateAudience = true,
             ValidAudience = body.Audience,
             ValidateLifetime = true,
@@ -194,7 +213,7 @@ internal sealed class JwtBearerAuthenticationHandler : IAuthenticationHandler
 
             // Every key the issuer currently publishes rather than one pinned key: it rotates on its
             // own schedule, and the manager refreshes the document without a restart here.
-            IssuerSigningKeys = keys.Value,
+            IssuerSigningKeys = keysValue,
 
             RoleClaimType = ClaimDefinitions.roles.Name,
             NameClaimType = ClaimDefinitions.sub.Name,
@@ -211,7 +230,10 @@ internal sealed class JwtBearerAuthenticationHandler : IAuthenticationHandler
 
     /// <summary>Reads what the entry declares about the caller its tokens stand for, refusing an entry that leaves any of it out.</summary>
     /// <param name="body">The entry's implementation row.</param>
-    private IGenericResult ReadDeclarations(IJwtBearerAuthenticationConfiguration body)
+    [ReturnsResultCodeRange(61104, 61105)]
+    [ReturnsResultCodeRange(61129, 61131)]
+    [ReturnsResultCodes(90002, 91010)]
+    private Result ReadDeclarations(IJwtBearerAuthenticationConfiguration body)
     {
         // Checked rather than assumed present. The column is nullable and the generated mapper turns
         // DBNull into string.Empty, so an unset audience arrives as "" and a null test would let it
@@ -219,21 +241,21 @@ internal sealed class JwtBearerAuthenticationHandler : IAuthenticationHandler
         // log never names. Worse here than for LocalKey: without an audience the roles below would be
         // conferred on every token this issuer mints, for any client.
         if (string.IsNullOrWhiteSpace(body.Audience))
-            return GenericResult.Failure(AuthenticationValidationLog.JwtBearerMissingAudience(_log, ServiceName));
+            return Failure.From(AuthenticationValidationLog<JwtBearerAuthenticationHandler>.JwtBearerMissingAudience(_log, ServiceName));
 
         if (string.IsNullOrWhiteSpace(body.Roles))
-            return GenericResult.Failure(AuthenticationValidationLog.JwtBearerMissingRoles(_log, ServiceName));
+            return Failure.From(AuthenticationValidationLog<JwtBearerAuthenticationHandler>.JwtBearerMissingRoles(_log, ServiceName));
 
         var accepted = AcceptedClaims.Read(body.AcceptedClaims, ServiceName, _log);
-        if (accepted.IsFailure || accepted.Value is null)
-            return accepted;
+        if (!accepted.HasSucceeded(out var acceptedValue) || acceptedValue is null)
+            return accepted.PassUp();
 
         // Split where it is read, so the delimited column is one column's shape rather than a
         // convention every consumer has to know.
         _declaredRoles = body.Roles
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        _acceptedClaims = accepted.Value;
-        return GenericResult.Success();
+        _acceptedClaims = acceptedValue;
+        return Result.Succeeded();
     }
 
     /// <summary>Adds the roles this entry declares, and the permissions they expand to.</summary>
@@ -245,18 +267,24 @@ internal sealed class JwtBearerAuthenticationHandler : IAuthenticationHandler
     /// authenticating someone into nothing means every route they reach denies them, which reads as
     /// a permissions problem rather than role grants being unreadable.
     /// </remarks>
-    private async Task<IGenericResult> ConferDeclaredRoles(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> ConferDeclaredRoles(
         ClaimsIdentity identity, string? audience, CancellationToken cancellationToken)
     {
         var roles = _declaredRoles;
         var permissions = await _roleGrants
             .Get(roles, cancellationToken).ConfigureAwait(false);
 
-        if (permissions.IsFailure || permissions.Value is not { } granted)
+        // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+        if (permissions.IsCancelled)
+            return permissions.WithoutValue();
+
+        if (!permissions.HasSucceeded(out var permissionsValue) || permissionsValue is not { } granted)
         {
-            return UpstreamFailure.Of(permissions, AuthenticationValidationLog.DeclaredRolesNotResolved(
+            return permissions.Caused(AuthenticationValidationLog<JwtBearerAuthenticationHandler>.DeclaredRolesNotResolved(
                 _log, ServiceName, string.Join(", ", roles),
-                permissions.NoValueReason().Message));
+                permissions.NoValueReason().Message)).PassUp();
         }
 
         foreach (var role in roles)
@@ -265,11 +293,11 @@ internal sealed class JwtBearerAuthenticationHandler : IAuthenticationHandler
         foreach (var permission in granted)
             identity.AddClaim(new Claim(ClaimDefinitions.perm.Name, permission));
 
-        AuthenticationValidationLog.DeclaredRolesConferred(
+        AuthenticationValidationLog<JwtBearerAuthenticationHandler>.DeclaredRolesConferred(
             _log, ServiceName, roles.Count, granted.Count,
             identity.FindFirst(ClaimDefinitions.sub.Name)?.Value ?? string.Empty);
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>Reads the signing keys the issuer currently publishes.</summary>
@@ -279,7 +307,8 @@ internal sealed class JwtBearerAuthenticationHandler : IAuthenticationHandler
     /// Awaited here rather than resolved inside <see cref="TokenValidationParameters"/>, whose key
     /// resolver is synchronous and would mean blocking on the fetch.
     /// </remarks>
-    private async Task<IGenericResult<IEnumerable<SecurityKey>>> Keys(
+    [ReturnsResultCodeRange(71120, 71121)]
+    private async Task<Result<IEnumerable<SecurityKey>>> Keys(
         string issuer, CancellationToken cancellationToken)
     {
         ConfigurationManager<OpenIdConnectConfiguration> manager;
@@ -302,14 +331,12 @@ internal sealed class JwtBearerAuthenticationHandler : IAuthenticationHandler
         {
             var document = await manager.GetConfigurationAsync(cancellationToken).ConfigureAwait(false);
             return document.SigningKeys is { Count: > 0 } signing
-                ? GenericResult<IEnumerable<SecurityKey>>.Success(signing)
-                : GenericResult<IEnumerable<SecurityKey>>.Failure(
-                    AuthenticationValidationLog.JwtBearerNoSigningKeys(_log, ServiceName, issuer));
+                ? Result<IEnumerable<SecurityKey>>.Succeeded(signing)
+                : Failure.From(AuthenticationValidationLog<JwtBearerAuthenticationHandler>.JwtBearerNoSigningKeys(_log, ServiceName, issuer));
         }
         catch (Exception ex)
         {
-            return GenericResult<IEnumerable<SecurityKey>>.Failure(
-                AuthenticationValidationLog.JwtBearerKeysUnreachable(_log, ServiceName, issuer, ex.Message));
+            return Failure.From(AuthenticationValidationLog<JwtBearerAuthenticationHandler>.JwtBearerKeysUnreachable(_log, ServiceName, issuer, ex.Message));
         }
     }
 

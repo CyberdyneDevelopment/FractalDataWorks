@@ -54,7 +54,7 @@ public sealed class RelativeGuidePathTests
                 solution,
                 TestContext.Current.CancellationToken);
 
-            result.IsSuccess.ShouldBeTrue();
+            result.HasSucceeded(out _).ShouldBeTrue();
 
             var expected = Path.Combine(root, "PACKAGE-MIGRATION.md");
             File.Exists(expected).ShouldBeTrue();
@@ -90,7 +90,7 @@ public sealed class RelativeGuidePathTests
                 solution,
                 TestContext.Current.CancellationToken);
 
-            result.IsSuccess.ShouldBeTrue();
+            result.HasSucceeded(out _).ShouldBeTrue();
             File.Exists(Path.Combine(root, "docs", "ledger.md")).ShouldBeTrue();
         }
         finally
@@ -115,7 +115,7 @@ public sealed class RelativeGuidePathTests
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe("RelativeOutputPathNeedsSolutionPath");
     }
 
@@ -136,7 +136,7 @@ public sealed class RelativeGuidePathTests
                 solution,
                 TestContext.Current.CancellationToken);
 
-            result.IsSuccess.ShouldBeTrue();
+            result.HasSucceeded(out _).ShouldBeTrue();
             File.Exists(target).ShouldBeTrue();
         }
         finally

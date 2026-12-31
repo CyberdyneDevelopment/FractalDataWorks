@@ -30,7 +30,7 @@ public abstract class CrudListEndpointBase<TSummary> : EndpointWithoutRequest<Li
 
     /// <summary>Initializes a new instance of the <see cref="CrudListEndpointBase{TSummary}"/> class.</summary>
     protected CrudListEndpointBase(
-        ILogger logger,
+        ILogger<CrudListEndpointBase<TSummary>> logger,
         IETagProvider? etagProvider = null)
     {
         Logger = logger;
@@ -108,7 +108,7 @@ public abstract class CrudListEndpointBase<TSummary> : EndpointWithoutRequest<Li
     /// <summary>
     /// Gets the logger instance.
     /// </summary>
-    protected new ILogger Logger { get; }
+    protected new ILogger<CrudListEndpointBase<TSummary>> Logger { get; }
 
     /// <summary>
     /// Gets whether this list reads <c>?q=</c>, <c>?match=</c>, <c>?id=</c> and <c>?total=true</c> from the request (FDW-8147).
@@ -173,7 +173,7 @@ public abstract class CrudListEndpointBase<TSummary> : EndpointWithoutRequest<Li
                         var ifNoneMatch = HttpContext.Request.Headers.IfNoneMatch.ToString();
                         if (string.Equals(etag, ifNoneMatch, StringComparison.Ordinal))
                         {
-                            ETagLogger.ETagComputed(Logger, ETagContainerName, etag);
+                            ETagLogger<CrudListEndpointBase<TSummary>>.ETagComputed(Logger, ETagContainerName, etag);
                             await Send.NotModifiedAsync(ct).ConfigureAwait(false);
                             return;
                         }
@@ -185,38 +185,38 @@ public abstract class CrudListEndpointBase<TSummary> : EndpointWithoutRequest<Li
             }
 
             var paging = await PaginationQuery.Parse(HttpContext, Logger, ct).ConfigureAwait(false);
-            if (paging.IsFailure)
+            if (!paging.HasSucceeded(out var pagingValue))
             {
-                await SendErrorResponse(paging, ct).ConfigureAwait(false);
+                await SendErrorResponse(paging.PassUp(), ct).ConfigureAwait(false);
                 return;
             }
 
             var searched = ReadSearch();
-            if (searched.IsFailure)
+            if (!searched.IsSuccess)
             {
                 await SendErrorResponse(searched, ct).ConfigureAwait(false);
                 return;
             }
 
-            EndpointLogger.PaginatedListRequest(Logger, GetType().Name, paging.Value!.Skip, paging.Value.Take);
+            EndpointLogger<CrudListEndpointBase<TSummary>>.PaginatedListRequest(Logger, GetType().Name, pagingValue!.Skip, pagingValue.Take);
 
-            var result = await LoadItems(paging.Value, ct).ConfigureAwait(false);
+            var result = await LoadItems(pagingValue, ct).ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            if (!result.HasSucceeded(out var resultValue))
             {
-                await SendErrorResponse(result, ct).ConfigureAwait(false);
+                await SendErrorResponse(result.PassUp(), ct).ConfigureAwait(false);
                 return;
             }
 
-            var response = paging.Value.Apply(result.Value!, result.Messages);
+            var response = pagingValue.Apply(resultValue!, result.Messages);
 
-            EndpointLogger.PaginatedListResponse(Logger, GetType().Name, response.Items.Count, response.TotalCount);
+            EndpointLogger<CrudListEndpointBase<TSummary>>.PaginatedListResponse(Logger, GetType().Name, response.Items.Count, response.TotalCount);
 
             await SendPaginatedResponse(response, ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            var msg = EndpointLogger.EndpointError(Logger, ex, GetType().Name);
+            var msg = EndpointLogger<CrudListEndpointBase<TSummary>>.EndpointError(Logger, ex, GetType().Name);
             await Send.ResultAsync(TypedResults.Json(new FdwErrorResponse
             {
                 Code = msg.Code ?? EndpointPlaceholders.InternalErrorCode,
@@ -237,7 +237,9 @@ public abstract class CrudListEndpointBase<TSummary> : EndpointWithoutRequest<Li
     /// <param name="paging">The pagination parameters from the query string.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>A result containing the list of summaries.</returns>
-    protected virtual Task<IGenericResult<List<TSummary>>> LoadItems(PaginatedListRequest paging, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected virtual Task<Result<List<TSummary>>> LoadItems(PaginatedListRequest paging, CancellationToken ct)
     {
         return LoadItems(ct);
     }
@@ -249,7 +251,9 @@ public abstract class CrudListEndpointBase<TSummary> : EndpointWithoutRequest<Li
     /// When only this method is overridden, pagination is applied in-memory by the base class.
     /// For server-side pagination, override <see cref="LoadItems(PaginatedListRequest, CancellationToken)"/> instead.
     /// </remarks>
-    protected abstract Task<IGenericResult<List<TSummary>>> LoadItems(CancellationToken ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<List<TSummary>>> LoadItems(CancellationToken ct);
 
     /// <summary>
     /// Sends the paginated response. Override to customize the response format.
@@ -258,29 +262,30 @@ public abstract class CrudListEndpointBase<TSummary> : EndpointWithoutRequest<Li
     /// <param name="ct">The cancellation token.</param>
     /// <returns>A task representing the asynchronous send operation.</returns>
     protected virtual Task SendPaginatedResponse(PaginatedResponse<TSummary> response, CancellationToken ct)
-        => Send.ResultAsync(TypedResults.Json(response));
+        => Send.ResultAsync(TypedResults.Json(response)).WaitAsync(ct);
 
     // The search the request asks for, when this list reads one: a list that does not answers success and reads nothing.
-    private IGenericResult ReadSearch()
+    [ReturnsResultCodes(21003, 90002, 91010, 61005)]
+    private Result ReadSearch()
     {
         if (!Searchable)
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         var search = ListSearch.Parse(HttpContext, Logger);
-        if (search.IsFailure || search.Value is not { } asked)
-            return search;
+        if (!search.HasSucceeded(out var searchValue) || searchValue is not { } asked)
+            return search.PassUp();
 
         Search = asked;
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>
     /// Sends an error response when LoadItems fails. Override to customize error format.
     /// </summary>
-    protected virtual Task SendErrorResponse(IGenericResult result, CancellationToken ct)
+    protected virtual Task SendErrorResponse(Result result, CancellationToken ct)
     {
         var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(result, HttpContext);
-        return Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode));
+        return Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).WaitAsync(ct);
     }
 }
 
@@ -299,7 +304,7 @@ public abstract class CrudListEndpointBase<TListRequest, TSummary> : Endpoint<TL
 
     /// <summary>Initializes a new instance of the <see cref="CrudListEndpointBase{TListRequest, TSummary}"/> class.</summary>
     protected CrudListEndpointBase(
-        ILogger logger,
+        ILogger<CrudListEndpointBase<TListRequest, TSummary>> logger,
         IETagProvider? etagProvider = null)
     {
         Logger = logger;
@@ -370,7 +375,7 @@ public abstract class CrudListEndpointBase<TListRequest, TSummary> : Endpoint<TL
     /// <summary>
     /// Gets the logger instance.
     /// </summary>
-    protected new ILogger Logger { get; }
+    protected new ILogger<CrudListEndpointBase<TListRequest, TSummary>> Logger { get; }
 
     /// <summary>
     /// Gets whether this list reads <c>?q=</c>, <c>?match=</c>, <c>?id=</c> and <c>?total=true</c> from the request (FDW-8147).
@@ -434,7 +439,7 @@ public abstract class CrudListEndpointBase<TListRequest, TSummary> : Endpoint<TL
                         var ifNoneMatch = HttpContext.Request.Headers.IfNoneMatch.ToString();
                         if (string.Equals(etag, ifNoneMatch, StringComparison.Ordinal))
                         {
-                            ETagLogger.ETagComputed(Logger, ETagContainerName, etag);
+                            ETagLogger<CrudListEndpointBase<TListRequest, TSummary>>.ETagComputed(Logger, ETagContainerName, etag);
                             await Send.NotModifiedAsync(ct).ConfigureAwait(false);
                             return;
                         }
@@ -446,7 +451,7 @@ public abstract class CrudListEndpointBase<TListRequest, TSummary> : Endpoint<TL
             }
 
             var searched = ReadSearch();
-            if (searched.IsFailure)
+            if (!searched.IsSuccess)
             {
                 await SendErrorResponse(searched, ct).ConfigureAwait(false);
                 return;
@@ -456,31 +461,31 @@ public abstract class CrudListEndpointBase<TListRequest, TSummary> : Endpoint<TL
 
             var result = await LoadItems(req, ct).ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            if (!result.HasSucceeded(out var resultValue))
             {
-                await SendErrorResponse(result, ct).ConfigureAwait(false);
+                await SendErrorResponse(result.PassUp(), ct).ConfigureAwait(false);
                 return;
             }
 
             // Why the page is cut here rather than left to LoadItems: this envelope used to go out
             // with skip 0 and take = count, claiming a page while carrying the whole table.
             var paging = await ResolvePaging(req, ct).ConfigureAwait(false);
-            if (paging.IsFailure)
+            if (!paging.HasSucceeded(out var pagingValue))
             {
-                await SendErrorResponse(paging, ct).ConfigureAwait(false);
+                await SendErrorResponse(paging.PassUp(), ct).ConfigureAwait(false);
                 return;
             }
 
-            EndpointLogger.PaginatedListRequest(Logger, GetType().Name, paging.Value!.Skip, paging.Value.Take);
+            EndpointLogger<CrudListEndpointBase<TListRequest, TSummary>>.PaginatedListRequest(Logger, GetType().Name, pagingValue!.Skip, pagingValue.Take);
 
-            var response = paging.Value.Apply(result.Value!, result.Messages);
+            var response = pagingValue.Apply(resultValue!, result.Messages);
 
-            EndpointLogger.PaginatedListResponse(Logger, GetType().Name, response.Items.Count, response.TotalCount);
+            EndpointLogger<CrudListEndpointBase<TListRequest, TSummary>>.PaginatedListResponse(Logger, GetType().Name, response.Items.Count, response.TotalCount);
             await Send.ResultAsync(TypedResults.Json(response)).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            var msg = EndpointLogger.EndpointError(Logger, ex, GetType().Name);
+            var msg = EndpointLogger<CrudListEndpointBase<TListRequest, TSummary>>.EndpointError(Logger, ex, GetType().Name);
             await Send.ResultAsync(TypedResults.Json(new FdwErrorResponse
             {
                 Code = msg.Code ?? EndpointPlaceholders.InternalErrorCode,
@@ -495,7 +500,9 @@ public abstract class CrudListEndpointBase<TListRequest, TSummary> : Endpoint<TL
     /// <summary>
     /// Loads the list of resource summaries based on the request parameters.
     /// </summary>
-    protected abstract Task<IGenericResult<List<TSummary>>> LoadItems(TListRequest request, CancellationToken ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<List<TSummary>>> LoadItems(TListRequest request, CancellationToken ct);
 
     /// <summary>Gets the tags this request names with <c>?tag=</c>; none when it names none (FDW-3816).</summary>
     /// <remarks>Read from the request before the items are loaded; settable so a test that calls <c>LoadItems</c> directly can state them without a running host.</remarks>
@@ -510,31 +517,34 @@ public abstract class CrudListEndpointBase<TListRequest, TSummary> : Endpoint<TL
     /// <remarks>
     /// Override when the request type declares its own paging fields (for example Page/PageSize),
     /// so the fields a caller can see in the contract are the ones that take effect. Size the page
-    /// with <see cref="PaginationQuery.Resolve(HttpContext, ILogger, int, int?, CancellationToken)"/> so it honours the same settings as every other list.
+    /// with <see cref="PaginationQuery.Resolve{TOwner}(HttpContext, ILogger{TOwner}, int, int?, CancellationToken)"/> so it honours the same settings as every other list.
     /// </remarks>
-    protected virtual Task<IGenericResult<PaginatedListRequest>> ResolvePaging(TListRequest request, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected virtual Task<Result<PaginatedListRequest>> ResolvePaging(TListRequest request, CancellationToken cancellationToken = default)
         => PaginationQuery.Parse(HttpContext, Logger, cancellationToken);
 
     // The search the request asks for, when this list reads one: a list that does not answers success and reads nothing.
-    private IGenericResult ReadSearch()
+    [ReturnsResultCodes(21003, 90002, 91010, 61005)]
+    private Result ReadSearch()
     {
         if (!Searchable)
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         var search = ListSearch.Parse(HttpContext, Logger);
-        if (search.IsFailure || search.Value is not { } asked)
-            return search;
+        if (!search.HasSucceeded(out var searchValue) || searchValue is not { } asked)
+            return search.PassUp();
 
         Search = asked;
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>
     /// Sends an error response when LoadItems fails.
     /// </summary>
-    protected virtual Task SendErrorResponse(IGenericResult result, CancellationToken ct)
+    protected virtual Task SendErrorResponse(Result result, CancellationToken ct)
     {
         var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(result, HttpContext);
-        return Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode));
+        return Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).WaitAsync(ct);
     }
 }

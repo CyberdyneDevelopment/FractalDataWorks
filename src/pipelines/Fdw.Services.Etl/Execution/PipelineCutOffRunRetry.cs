@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Results;
 using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Etl.Execution.Claims;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,7 +18,7 @@ internal sealed class PipelineCutOffRunRetry
     private readonly PipelineRunsInHand _inHand;
     private readonly IServiceScopeFactory _scopes;
     private readonly Func<PipelineExecutionRequest, CancellationToken, Task<Task>> _start;
-    private readonly ILogger _logger;
+    private readonly ILogger<PipelineCutOffRunRetry> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineCutOffRunRetry"/> class.</summary>
     /// <param name="storedRuns">The runs taken up at host start.</param>
@@ -26,13 +27,13 @@ internal sealed class PipelineCutOffRunRetry
     /// <param name="start">Starts a run and returns its work.</param>
     /// <param name="logger">The logger.</param>
     public PipelineCutOffRunRetry(
-        StoredRunsAtStart storedRuns, PipelineRunsInHand inHand, IServiceScopeFactory scopes, Func<PipelineExecutionRequest, CancellationToken, Task<Task>> start, ILogger? logger = null)
+        StoredRunsAtStart storedRuns, PipelineRunsInHand inHand, IServiceScopeFactory scopes, Func<PipelineExecutionRequest, CancellationToken, Task<Task>> start, ILogger<PipelineCutOffRunRetry>? logger = null)
     {
         _storedRuns = storedRuns;
         _inHand = inHand;
         _scopes = scopes;
         _start = start;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<PipelineCutOffRunRetry>.Instance;
     }
 
     /// <summary>Makes a pass at each interval while cut-off runs are left.</summary>
@@ -69,7 +70,15 @@ internal sealed class PipelineCutOffRunRetry
     {
         try
         {
-            foreach (var request in await _storedRuns.LookAgain(stoppingToken).ConfigureAwait(false))
+            var again = await _storedRuns.LookAgain(stoppingToken).ConfigureAwait(false);
+            if (!again.HasSucceeded(out var requests) || requests is null)
+            {
+                // A pass has no caller, and the runs stay for the next one.
+                again.PassUp().LogAndEnd(reason => PipelineRunRecoveryLog<PipelineCutOffRunRetry>.StoredRunsNotRead(_logger, reason.Message));
+                return;
+            }
+
+            foreach (var request in requests)
             {
                 await Start(request, running, stoppingToken).ConfigureAwait(false);
             }
@@ -77,7 +86,7 @@ internal sealed class PipelineCutOffRunRetry
         catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
         {
             // An exception here would end the passes.
-            PipelineRunRecoveryLog.StoredRunsNotRead(_logger, ex.Message);
+            PipelineRunRecoveryLog<PipelineCutOffRunRetry>.StoredRunsNotRead(_logger, ex.Message);
         }
     }
 
@@ -96,7 +105,7 @@ internal sealed class PipelineCutOffRunRetry
         catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
         {
             _inHand.GiveBack(request.ExecutionId);
-            PipelineRunRecoveryLog.StoredRunNotStarted(_logger, request.ExecutionId, request.PipelineName, ex.Message);
+            PipelineRunRecoveryLog<PipelineCutOffRunRetry>.StoredRunNotStarted(_logger, request.ExecutionId, request.PipelineName, ex.Message);
         }
     }
 }

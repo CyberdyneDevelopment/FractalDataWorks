@@ -43,18 +43,18 @@ public sealed partial class DescriptionServiceTests
     {
         // A save with no unit of its own runs in one the provider opens; the unit is not needed to prove what is written in it.
         _descriptions
-            .Setup(d => d.InUnit(It.IsAny<Func<ConfigurationWriteScope, Task<IGenericResult>>>(), It.IsAny<CancellationToken>()))
-            .Returns<Func<ConfigurationWriteScope, Task<IGenericResult>>, CancellationToken>((work, _) => work(null!));
+            .Setup(d => d.InUnit(It.IsAny<Func<ConfigurationWriteScope, Task<Result>>>(), It.IsAny<CancellationToken>()))
+            .Returns<Func<ConfigurationWriteScope, Task<Result>>, CancellationToken>((work, _) => work(null!));
         SavesInTheUnit();
         // The rows the unit holds now, which a save reads to remove the parts it no longer has and a delete reads to remove what it names.
         _descriptions
             .Setup(d => d.ReadCurrent(It.IsAny<FilterExpression>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((FilterExpression filter, ConfigurationWriteScope _, CancellationToken _) =>
-                GenericResult<IReadOnlyList<DescriptionDomainConfiguration>>.Success([.. _held.Where(row => Selects(filter, row))]));
+                Result<IReadOnlyList<DescriptionDomainConfiguration>>.Succeeded([.. _held.Where(row => Selects(filter, row))]));
         _descriptions
             .Setup(d => d.Delete(It.IsAny<Guid>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .Callback<Guid, ConfigurationWriteScope, CancellationToken>((id, _, _) => _deleted.Add(id))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         return new DescriptionService(
             _descriptions.Object, settings is null ? new StatedLanguage(language) : settings, Gateways(), Anonymous(), partLength,
             declaring is null ? new DefaultDescriptionServiceType() : declaring,
@@ -219,7 +219,7 @@ public sealed partial class DescriptionServiceTests
         var key = new DescriptionKey("DataSet", "Text", Thing, "en-US");
         _held = [Held("DataSet", Thing, "fr-FR", 1), Held("DataSet", Guid.NewGuid(), "en-US", 1)];
         // What the provider answered on the 1.5 line, where the description was one row named by its key: a delete of a row that is not there.
-        var onTheOneFiveLine = GenericResult.Failure(DefaultConfigurationProviderLog.DeleteTargetNotFound(NullLogger.Instance, nameof(IDescriptionImplementationConfiguration), key.AsName()));
+        Result onTheOneFiveLine = Failure.From(DefaultConfigurationProviderLog<DescriptionServiceTests>.DeleteTargetNotFound(NullLogger<DescriptionServiceTests>.Instance, nameof(IDescriptionImplementationConfiguration), key.AsName()));
 
         var deleted = await Service().Delete(key, TestContext.Current.CancellationToken);
 
@@ -256,8 +256,8 @@ public sealed partial class DescriptionServiceTests
     {
         var language = await Service("de-DE").Language(TestContext.Current.CancellationToken);
 
-        language.IsSuccess.ShouldBeTrue();
-        language.Value.ShouldBe("de-DE");
+        language.HasSucceeded(out var languageValue).ShouldBeTrue();
+        languageValue.ShouldBe("de-DE");
     }
 
     [Fact]
@@ -277,8 +277,7 @@ public sealed partial class DescriptionServiceTests
         _descriptions
             .Setup(d => d.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
             .Callback<DomainQuery, CancellationToken>((query, _) => asked.Add(query))
-            .ReturnsAsync(() => GenericResult<ConfigurationPage<DescriptionDomainConfiguration>>.Success(
-                new ConfigurationPage<DescriptionDomainConfiguration>(0, int.MaxValue - 1, false, _ => Stream(pages[Math.Min(next++, pages.Length - 1)]))));
+            .ReturnsAsync(() => Result<ConfigurationPage<DescriptionDomainConfiguration>>.Succeeded(new ConfigurationPage<DescriptionDomainConfiguration>(0, int.MaxValue - 1, false, _ => Stream(pages[Math.Min(next++, pages.Length - 1)]))));
         return asked;
     }
 
@@ -298,8 +297,8 @@ public sealed partial class DescriptionServiceTests
         var read = await ((IDescriptionReader)Service()).ReadMany("DataSet", DescriptionTextSubType.OptionName, ids, TestContext.Current.CancellationToken);
 
         read.IsSuccess.ShouldBeTrue();
-        read.Value!.Keys.Order().ShouldBe([ids[0], ids[2]]);
-        read.Value[ids[0]].Text.ShouldBe("text of a");
+        read.ShouldHaveSucceeded()!.Keys.Order().ShouldBe([ids[0], ids[2]]);
+        read.ShouldHaveSucceeded()![ids[0]].Text.ShouldBe("text of a");
         asked.Count.ShouldBe(3);
         var condition = ((FilterGroup)asked[0].Filter!.Root!).Nodes.OfType<FilterCondition>().Single(c => c.PropertyName == "ThingId");
         ((IEnumerable<object?>)condition.Value!).Count().ShouldBe(2);
@@ -316,7 +315,7 @@ public sealed partial class DescriptionServiceTests
         var read = await ((IDescriptionReader)Service()).ReadOwnedBy("DataSetField", DescriptionTextSubType.OptionName, [owner], TestContext.Current.CancellationToken);
 
         read.IsSuccess.ShouldBeTrue();
-        read.Value![Thing].Owner!.Id.ShouldBe(owner);
+        read.ShouldHaveSucceeded()![Thing].Owner!.Id.ShouldBe(owner);
         ((FilterGroup)asked.Single().Filter!.Root!).Nodes.OfType<FilterCondition>().ShouldContain(c => c.PropertyName == "OwnerId");
     }
 
@@ -330,7 +329,7 @@ public sealed partial class DescriptionServiceTests
         var found = await ((IDescriptionReader)Service()).Find("DataSetField", DescriptionTextSubType.OptionName, "total", TestContext.Current.CancellationToken);
 
         found.IsSuccess.ShouldBeTrue(found.CurrentMessage);
-        found.Value!.Order().ShouldBe(new[] { other, Thing }.Order());
+        found.ShouldHaveSucceeded()!.Order().ShouldBe(new[] { other, Thing }.Order());
         var conditions = ((FilterGroup)asked.Single().Filter!.Root!).Nodes.OfType<FilterCondition>().ToList();
         conditions.Single(c => c.PropertyName == "Text").Value.ShouldBe("total");
         conditions.Single(c => c.PropertyName == "Language").Value.ShouldBe("en-US");
@@ -348,8 +347,8 @@ public sealed partial class DescriptionServiceTests
         var subType = await reader.Find("DataSetField", "Banana", "x", TestContext.Current.CancellationToken);
         var unstated = await ((IDescriptionReader)Service(language: null)).Find("DataSetField", DescriptionTextSubType.OptionName, "x", TestContext.Current.CancellationToken);
 
-        none.IsSuccess.ShouldBeTrue();
-        none.Value!.ShouldBeEmpty();
+        none.HasSucceeded(out var noneValue).ShouldBeTrue();
+        noneValue!.ShouldBeEmpty();
         unknown.IsFailure.ShouldBeTrue();
         subType.IsFailure.ShouldBeTrue();
         unstated.IsFailure.ShouldBeTrue();
@@ -365,7 +364,7 @@ public sealed partial class DescriptionServiceTests
         var subType = await reader.ReadMany("DataSet", "Banana", [Thing], TestContext.Current.CancellationToken);
         var unstated = await ((IDescriptionReader)Service(language: null)).ReadMany("DataSet", DescriptionTextSubType.OptionName, [Thing], TestContext.Current.CancellationToken);
 
-        none.Value!.ShouldBeEmpty();
+        none.ShouldHaveSucceeded()!.ShouldBeEmpty();
         unknown.Code!.Name.ShouldBe("DescriptionTypeUnknown");
         subType.Code!.Name.ShouldBe("DescriptionSubTypeUnknown");
         unstated.Code!.Name.ShouldBe("DescriptionLanguageNotStated");
@@ -378,7 +377,7 @@ public sealed partial class DescriptionServiceTests
             .Setup(d => d.Save<IDescriptionImplementationConfiguration>(
                 It.IsAny<IDescriptionImplementationConfiguration>(), Domain, Domain, It.IsAny<string>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .Callback<IDescriptionImplementationConfiguration, string, string, string, ConfigurationWriteScope, CancellationToken>((saved, _, _, _, _, _) => _saved.Add(saved))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -482,13 +481,10 @@ public sealed partial class DescriptionServiceTests
         public StatedLanguage(string? language) => _language = language;
 
 
-        public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
-            => Task.FromResult(Read<T>(settingName, tenantId, roleName));
-
-        public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
-            => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)
-                ? GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Of(value))
-                : GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Nothing);
+        public Task<Result<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null, CancellationToken cancellationToken = default)
+            => Task.FromResult(TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)
+                ? Result<StatedSetting<T>>.Succeeded(StatedSetting<T>.Of(value))
+                : Result<StatedSetting<T>>.Succeeded(StatedSetting<T>.Nothing));
 
         public bool TryGetEffectiveValue<T>(string settingName, out T value, Guid? tenantId = null, string? roleName = null)
         {

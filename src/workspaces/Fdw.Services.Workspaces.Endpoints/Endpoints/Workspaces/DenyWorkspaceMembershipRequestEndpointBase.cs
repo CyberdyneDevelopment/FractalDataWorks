@@ -62,30 +62,29 @@ public abstract class DenyWorkspaceMembershipRequestEndpointBase : Endpoint<Deny
     public override async Task HandleAsync(DenyWorkspaceMembershipRequestRequest req, CancellationToken ct)
     {
         var workspace = await _workspaces.Get(req.Name, ct).ConfigureAwait(false);
-        if (workspace.IsFailure) { await SendError(workspace, ct).ConfigureAwait(false); return; }
-        if (workspace.Value is null) { await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(WorkspacesAnswerLog.DenyWorkspaceMembershipRequestNotFound(_logger)), HttpContext)).ConfigureAwait(false); return; }
+        if (!workspace.HasSucceeded(out var workspaceValue)) { await SendError(workspace.PassUp(), ct).ConfigureAwait(false); return; }
+        if (workspaceValue is null) { await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(WorkspacesAnswerLog<DenyWorkspaceMembershipRequestEndpointBase>.DenyWorkspaceMembershipRequestNotFound(_logger)), HttpContext)).ConfigureAwait(false); return; }
 
-        var permitted = await _access.MayManageMembers(workspace.Value, ct).ConfigureAwait(false);
-        if (WorkspaceAccessRefusals.Hides(permitted)) { await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(WorkspacesAnswerLog.DenyWorkspaceMembershipRequestNotFound2(_logger)), HttpContext)).ConfigureAwait(false); return; }
+        var permitted = await _access.MayManageMembers(workspaceValue, ct).ConfigureAwait(false);
+        if (permitted.IsCancelled) { await SendError(permitted, ct).ConfigureAwait(false); return; }
+        if (WorkspaceAccessRefusals.Hides(permitted)) { await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(WorkspacesAnswerLog<DenyWorkspaceMembershipRequestEndpointBase>.DenyWorkspaceMembershipRequestNotFound2(_logger)), HttpContext)).ConfigureAwait(false); return; }
         if (permitted.IsFailure) { await SendError(permitted, ct).ConfigureAwait(false); return; }
 
         if (_authContext.Current is not { } caller || !Guid.TryParse(caller.UserId, out var reviewedByUserId))
         {
-            await SendError(GenericResult.Failure(
-                WorkspacesResultCodes.ByName("WorkspaceOwnerUnresolved"), _logger,
-                ResultDetails.Create("name", req.Name, "reason", "the caller could not be resolved")), ct).ConfigureAwait(false);
+            await SendError(Failure.From(WorkspacesResultCodes.ByName("WorkspaceOwnerUnresolved"), _logger, ResultDetails.Create("name", req.Name, "reason", "the caller could not be resolved")), ct).ConfigureAwait(false);
             return;
         }
 
-        var lookup = WorkspaceMembershipRequestLookup.FindPending(workspace.Value, _logger, req.Name, req.RequestId);
-        if (lookup.IsFailure) { await SendError(lookup, ct).ConfigureAwait(false); return; }
+        var lookup = WorkspaceMembershipRequestLookup.FindPending(workspaceValue, _logger, req.Name, req.RequestId);
+        if (!lookup.HasSucceeded(out var lookupValue)) { await SendError(lookup.PassUp(), ct).ConfigureAwait(false); return; }
 
-        var found = lookup.Value!;
+        var found = lookupValue!;
         // Read before the save: names that cannot be read refuse the answer with nothing changed (FDW-10655).
         var names = await WorkspacePeople.OfRequests(
             [found], reviewedByUserId,
             Resolve<IUserConfigurationProvider>(), Resolve<IRoleConfigurationProvider>(), Resolve<IConfigurationGatewayProvider>(), ct).ConfigureAwait(false);
-        if (names.IsFailure) { await SendError(names, ct).ConfigureAwait(false); return; }
+        if (!names.HasSucceeded(out var namesValue)) { await SendError(names.PassUp(), ct).ConfigureAwait(false); return; }
 
         found.Status = "Declined";
         found.ReviewedByUserId = reviewedByUserId;
@@ -94,15 +93,15 @@ public abstract class DenyWorkspaceMembershipRequestEndpointBase : Endpoint<Deny
 
         // The request is a child of the workspace aggregate; found is the instance inside it.
         var saved = await _workspaces.Update(
-            workspace.Value, workspace.Value.Domain, workspace.Value.Implementation, workspace.Value.Name, ct).ConfigureAwait(false);
-        if (saved.IsFailure) { await SendError(saved, ct).ConfigureAwait(false); return; }
+            workspaceValue, workspaceValue.Domain, workspaceValue.Implementation, workspaceValue.Name, ct).ConfigureAwait(false);
+        if (!saved.IsSuccess) { await SendError(saved, ct).ConfigureAwait(false); return; }
 
-        await Send.OkAsync(WorkspaceMembershipRequestDtos.From(found, names.Value!), ct).ConfigureAwait(false);
+        await Send.OkAsync(WorkspaceMembershipRequestDtos.From(found, namesValue!), ct).ConfigureAwait(false);
     }
 
-    private async Task SendError(IGenericResult result, CancellationToken ct)
+    private async Task SendError(Result result, CancellationToken ct)
     {
         var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(result, HttpContext);
-        await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).ConfigureAwait(false);
+        await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).WaitAsync(ct).ConfigureAwait(false);
     }
 }

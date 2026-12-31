@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
+using Fdw.Abstractions;
 using Fdw.Collections.Attributes;
 
 namespace Fdw.Data.Transformations;
@@ -19,5 +20,5 @@ public sealed class DoubleNumericInputKind : NumericInputKindBase
     public override bool Holds(object value) => value is double;
 
     /// <inheritdoc />
-    public override decimal ToDecimal(object value) => Convert.ToDecimal((double)value);
+    public override decimal ToDecimal(object value) => DecimalValues.FromDouble((double)value);
 }

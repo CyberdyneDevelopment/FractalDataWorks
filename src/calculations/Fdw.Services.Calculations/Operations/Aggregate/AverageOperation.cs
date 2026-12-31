@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Abstractions;
 using Fdw.Collections.Attributes;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions;
@@ -38,41 +38,40 @@ public sealed class AverageOperation : CalculationOperationBase
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<object>> Calculate(
+    [ReturnsResultCodes(21004, 91006)]
+    public override Task<Result<object>> Calculate(
         IReadOnlyDictionary<string, object?> parameters,
         CancellationToken cancellationToken = default)
     {
-        CalculationOperationLog.OperationExecutionStarted(_logger, Name, Category);
+        CalculationOperationLog<AverageOperation>.OperationExecutionStarted(_logger, Name, Category);
 
         try
         {
             if (parameters["Values"] is not IEnumerable<object> values)
             {
-                return Task.FromResult(GenericResult<object>.Failure(
-                    CalculationOperationLog.ParameterTypeMismatch(_logger, "Values", Name, "IEnumerable<object>")));
+                return Task.FromResult<Result<object>>(Failure.From(CalculationOperationLog<AverageOperation>.ParameterTypeMismatch(_logger, "Values", Name, "IEnumerable<object>")));
             }
 
             var decimalValues = values
-                .Select(v => Convert.ToDecimal(v, CultureInfo.InvariantCulture))
+                .Select(v => DecimalValues.From(v))
                 .ToList();
 
-            CalculationOperationLog.AggregateProcessing(_logger, Name, decimalValues.Count);
+            CalculationOperationLog<AverageOperation>.AggregateProcessing(_logger, Name, decimalValues.Count);
 
             if (decimalValues.Count == 0)
             {
-                CalculationOperationLog.AggregateEmptyValues(_logger, Name);
-                return Task.FromResult(GenericResult<object>.Success((object)0m));
+                CalculationOperationLog<AverageOperation>.AggregateEmptyValues(_logger, Name);
+                return Task.FromResult(Result<object>.Succeeded((object)0m));
             }
 
             var result = decimalValues.Average();
 
-            CalculationOperationLog.OperationExecutionSucceeded(_logger, Name);
-            return Task.FromResult(GenericResult<object>.Success((object)result));
+            CalculationOperationLog<AverageOperation>.OperationExecutionSucceeded(_logger, Name);
+            return Task.FromResult(Result<object>.Succeeded((object)result));
         }
         catch (Exception ex)
         {
-            return Task.FromResult(GenericResult<object>.Failure(
-                CalculationOperationLog.OperationExecutionFailed(_logger, ex, Name)));
+            return Task.FromResult<Result<object>>(Failure.From(CalculationOperationLog<AverageOperation>.OperationExecutionFailed(_logger, ex, Name)));
         }
     }
 }

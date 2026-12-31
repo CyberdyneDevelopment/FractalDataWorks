@@ -40,14 +40,14 @@ public sealed class NarrowedRecordSource : IRecordSource<DataRecord>
     public RecordSchema Schema { get; }
 
     /// <inheritdoc />
-    public IEnumerable<IGenericResult<DataRecord>> Read()
+    public IEnumerable<Result<DataRecord>> Read()
     {
         foreach (var record in _inner.Read())
             yield return Narrow(record);
     }
 
     /// <inheritdoc />
-    public async IAsyncEnumerable<IGenericResult<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
+    public async IAsyncEnumerable<Result<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         await foreach (var record in _inner.Read(cancellationToken).ConfigureAwait(false))
             yield return Narrow(record);
@@ -59,16 +59,18 @@ public sealed class NarrowedRecordSource : IRecordSource<DataRecord>
     /// <inheritdoc />
     public ValueTask DisposeAsync() => _inner.DisposeAsync();
 
-    private IGenericResult<DataRecord> Narrow(IGenericResult<DataRecord> record)
+    [ReturnsResultCodes]
+    [ReturnsCodesOfArgument(nameof(record))]
+    private Result<DataRecord> Narrow(Result<DataRecord> record)
     {
-        if (record.IsFailure)
+        if (!record.HasSucceeded(out var recordValue))
             return record;
 
-        var source = record.Value.Values;
+        var source = recordValue.Values;
         var values = new object?[_ordinals.Length];
         for (var i = 0; i < values.Length; i++)
             values[i] = source[_ordinals[i]];
 
-        return GenericResult<DataRecord>.Success(new DataRecord(Schema, values));
+        return Result<DataRecord>.Succeeded(new DataRecord(Schema, values));
     }
 }

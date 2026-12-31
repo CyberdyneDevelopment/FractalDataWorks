@@ -13,7 +13,7 @@ namespace Fdw.Calculations.Endpoints;
 public abstract class ListPeriodComparisonTypesEndpointBase : EndpointWithoutRequest<PeriodComparisonTypesResponse>
 {
     /// <summary>Initializes a new instance of the <see cref="ListPeriodComparisonTypesEndpointBase"/> class.</summary>
-    protected ListPeriodComparisonTypesEndpointBase(ILogger logger)
+    protected ListPeriodComparisonTypesEndpointBase(ILogger<ListPeriodComparisonTypesEndpointBase> logger)
     {
         EndpointLogger = logger;
     }
@@ -21,7 +21,7 @@ public abstract class ListPeriodComparisonTypesEndpointBase : EndpointWithoutReq
     /// <summary>
     /// Gets the logger instance. Resolved during HandleAsync.
     /// </summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<ListPeriodComparisonTypesEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc />
     public override void Configure()
@@ -44,7 +44,7 @@ public abstract class ListPeriodComparisonTypesEndpointBase : EndpointWithoutReq
     public override Task HandleAsync(CancellationToken ct)
     {
         
-        CalculationEndpointLog.ListingPeriodComparisonTypes(EndpointLogger);
+        CalculationEndpointLog<ListPeriodComparisonTypesEndpointBase>.ListingPeriodComparisonTypes(EndpointLogger);
 
         var types = PeriodComparisonTypes.All();
         var dtos = new PeriodComparisonTypePayload[types.Count];
@@ -60,7 +60,7 @@ public abstract class ListPeriodComparisonTypesEndpointBase : EndpointWithoutReq
             };
         }
 
-        CalculationEndpointLog.ListedPeriodComparisonTypes(EndpointLogger, dtos.Length);
+        CalculationEndpointLog<ListPeriodComparisonTypesEndpointBase>.ListedPeriodComparisonTypes(EndpointLogger, dtos.Length);
 
         return Send.OkAsync(new PeriodComparisonTypesResponse { Types = dtos }, ct);
     }

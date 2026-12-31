@@ -8,6 +8,8 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Workspaces.Endpoints;
 
 /// <summary>One kind of node the map knows, and what the map does with an object of that kind.</summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IMapKindOption : ITypeOption<int, MapKindOptionBase>
 {
     /// <summary>Gets the id the map's node for an object of this kind carries.</summary>
@@ -23,5 +25,5 @@ public interface IMapKindOption : ITypeOption<int, MapKindOptionBase>
     /// The total of the domain table (null when the store gave none), the failure of the read, or the refusal: a kind the summary does not
     /// count from a domain table has none to give.
     /// </returns>
-    Task<IGenericResult<int?>> Count(MapCountProviders providers, ILogger logger, CancellationToken cancellationToken = default);
+    Task<Result<int?>> Count(MapCountProviders providers, ILogger logger, CancellationToken cancellationToken = default);
 }

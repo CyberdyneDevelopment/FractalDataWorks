@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Operations.Abstractions.Policies;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Etl.Abstractions.Evaluations;
@@ -38,7 +40,7 @@ public sealed class WaitHoldGate
 {
     private readonly IServiceScopeFactory _scopes;
     private readonly TimeProvider _time;
-    private readonly ILogger _logger;
+    private readonly ILogger<WaitHoldGate> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="WaitHoldGate"/> class.</summary>
     /// <param name="scopes">Opens the scope each check resolves the evaluation source and the evaluator in.</param>
@@ -57,81 +59,97 @@ public sealed class WaitHoldGate
     /// <param name="snapshot">The queue as it last stood.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Open, or the evaluation and the reason that refuse the run; a failure when the run cannot be asked about.</returns>
-    public async Task<IGenericResult<PipelineRunStopCheck>> Check(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<PipelineRunStopCheck>> Check(
         PipelineExecutionRequest request, WaitEvaluationLayer owner, PipelineRunQueueSnapshot snapshot, CancellationToken cancellationToken = default)
     {
         if (!owner.Mode.StatesEvaluations)
         {
-            return GenericResult<PipelineRunStopCheck>.Success(PipelineRunStopCheck.Open);
+            return Result<PipelineRunStopCheck>.Succeeded(PipelineRunStopCheck.Open);
         }
 
         if (request.TenantId is not { } tenantId)
         {
-            return GenericResult<PipelineRunStopCheck>.Failure(WaitEvaluationLog.HoldRunHasNoTenant(_logger, request.PipelineName));
+            return Failure.From(WaitEvaluationLog<WaitHoldGate>.HoldRunHasNoTenant(_logger, request.PipelineName));
         }
 
         var kind = WaitEvaluationOwnerKinds.ByName(KindOf(owner));
         if (ReferenceEquals(kind, WaitEvaluationOwnerKinds.NotFound))
         {
-            return GenericResult<PipelineRunStopCheck>.Failure(WaitEvaluationLog.HoldOwnerKindUnknown(_logger, request.PipelineName, owner.Owner));
+            return Failure.From(WaitEvaluationLog<WaitHoldGate>.HoldOwnerKindUnknown(_logger, request.PipelineName, owner.Owner));
         }
 
         var asked = kind.Queue(request, tenantId, [.. snapshot.Waiting.Select(entry => entry.Run)], _time.GetUtcNow(), _logger);
-        if (asked.IsFailure || asked.Value is not { } subject)
+        if (!asked.HasSucceeded(out var askedValue) || askedValue is not { } subject)
         {
-            return asked.ToNewResult<PipelineRunStopCheck>();
+            return asked.PassUp<PipelineRunStopCheck>();
         }
 
         // The scope and the tenant live for the rest of the check: the evaluations are read under the run's tenant and the policies' handlers are this scope's.
         using var scope = _scopes.CreateScope();
         using var tenant = new SystemAuthenticationContextScope(scope.ServiceProvider.GetRequiredService<IAuthenticationContextAccessor>(), tenantId);
-        var matched = await scope.ServiceProvider.GetRequiredService<IEvaluations<RunQueue>>().Holds(subject, cancellationToken).ConfigureAwait(false);
-        if (matched.IsFailure)
-        {
-            return matched.ToNewResult<PipelineRunStopCheck>();
-        }
-
         // Why an answer that is not there is a failure: the evaluations answer a list, empty when nothing holds; none at all is an answer that did not say, and a run is not taken
         // on what was not said.
-        if (matched.Value is not { } held)
+        var matched = (await scope.ServiceProvider.GetRequiredService<IEvaluations<RunQueue>>().Holds(subject, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+            () => Failure.From(WaitEvaluationLog<WaitHoldGate>.HoldEvaluationsNotRead(_logger, request.PipelineName, subject.Kind.Name)));
+        if (!matched.HasSucceeded(out var held) || held is null)
         {
-            return GenericResult<PipelineRunStopCheck>.Failure(WaitEvaluationLog.HoldEvaluationsNotRead(_logger, request.PipelineName, subject.Kind.Name));
+            return matched.PassUp<PipelineRunStopCheck>();
         }
 
         // Why each matching rule's policy acts: a HoldNewRuns policy that keeps its hold (for a time, or until released) opens it now, so the hold outlives the criteria; one that
         // holds only while the criteria hold opens nothing. A policy that did not act stops the run: a hold that was meant to open is never assumed open or not.
         var policies = scope.ServiceProvider.GetRequiredService<IPolicies>();
-        foreach (var match in held)
+        var actedOn = await Act(policies, request, subject, held, cancellationToken).ConfigureAwait(false);
+        if (!actedOn.IsSuccess)
         {
-            var acted = await policies.Act(
-                match.PolicyId, new PolicyFiring<IEvaluationSubject>(subject, match.EvaluationName, match.RuleNumber, subject.Facts, match.Reason), cancellationToken).ConfigureAwait(false);
-            if (acted.IsFailure)
-            {
-                return GenericResult<PipelineRunStopCheck>.Failure(
-                    WaitEvaluationLog.HoldPolicyNotActed(_logger, request.PipelineName, match.EvaluationName, match.RuleNumber, acted.CurrentMessage));
-            }
+            return actedOn.PassUp<PipelineRunStopCheck>();
         }
 
         if (held.Count > 0)
         {
-            WaitEvaluationLog.RunStopped(_logger, request.PipelineName, held[0].EvaluationName, owner.Owner);
-            return GenericResult<PipelineRunStopCheck>.Success(new PipelineRunStopCheck(true, held[0].EvaluationName, $"The server is not taking new runs: {held[0].Reason}"));
+            WaitEvaluationLog<WaitHoldGate>.RunStopped(_logger, request.PipelineName, held[0].EvaluationName, owner.Owner);
+            return Result<PipelineRunStopCheck>.Succeeded(new PipelineRunStopCheck(true, held[0].EvaluationName, $"The server is not taking new runs: {held[0].Reason}"));
         }
 
         var open = await policies.HoldsAt(subject.Kind, subject.SubjectId, subject.TenantId, subject.At, cancellationToken).ConfigureAwait(false);
-        if (open.IsFailure || open.Value is not { } holds)
+        if (open.IsCancelled) return open.PassUp<PipelineRunStopCheck>();
+        if (!open.HasSucceeded(out var openValue) || openValue is not { } holds)
         {
-            return GenericResult<PipelineRunStopCheck>.Failure(WaitEvaluationLog.HoldsNotRead(_logger, request.PipelineName, subject.Kind.Name, open.CurrentMessage));
+            return open.Caused(WaitEvaluationLog<WaitHoldGate>.HoldsNotRead(_logger, request.PipelineName, subject.Kind.Name, open.CurrentMessage)).PassUp<PipelineRunStopCheck>();
         }
 
         if (holds.Count == 0)
         {
-            return GenericResult<PipelineRunStopCheck>.Success(PipelineRunStopCheck.Open);
+            return Result<PipelineRunStopCheck>.Succeeded(PipelineRunStopCheck.Open);
         }
 
-        WaitEvaluationLog.RunHeldByOpenHold(_logger, request.PipelineName, holds[0].EvaluationName, subject.Kind.Name);
-        return GenericResult<PipelineRunStopCheck>.Success(
+        WaitEvaluationLog<WaitHoldGate>.RunHeldByOpenHold(_logger, request.PipelineName, holds[0].EvaluationName, subject.Kind.Name);
+        return Result<PipelineRunStopCheck>.Succeeded(
             new PipelineRunStopCheck(true, holds[0].EvaluationName, $"The server is not taking new runs: a hold the evaluation '{holds[0].EvaluationName}' opened is still open"));
+    }
+
+    // Each matching rule's policy acts, in order; the first that did not act stops the check, a cancel as the cancel it is.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Act(IPolicies policies, PipelineExecutionRequest request, RunQueue subject, IReadOnlyList<EvaluationMatch> held, CancellationToken cancellationToken)
+    {
+        foreach (var match in held)
+        {
+            var acted = await policies.Act(
+                match.PolicyId, new PolicyFiring<IEvaluationSubject>(subject, match.EvaluationName, match.RuleNumber, subject.Facts, match.Reason), cancellationToken).ConfigureAwait(false);
+            if (acted.IsCancelled) return acted;
+            if (!acted.IsSuccess)
+            {
+                return Failure.Combine([
+                    Failure.From(WaitEvaluationLog<WaitHoldGate>.HoldPolicyNotActed(_logger, request.PipelineName, match.EvaluationName, match.RuleNumber, acted.CurrentMessage)),
+                    acted,
+                ]);
+            }
+        }
+
+        return Result.Succeeded();
     }
 
     // A level's Owner is its kind alone for the server, and the kind, a colon and the name for a pipeline or a schedule.

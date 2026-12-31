@@ -30,7 +30,7 @@ public sealed class GenerateDdlKeysTests
 
     private sealed class Endpoint : GenerateDdlEndpointBase
     {
-        protected override Task<IGenericResult<IReadOnlyList<IStorageContainer>>> DiscoverContainers(
+        protected override Task<Result<IReadOnlyList<IStorageContainer>>> DiscoverContainers(
             string connectionName,
             DataStoreDiscoveryOptions options,
             CancellationToken ct)
@@ -42,7 +42,7 @@ public sealed class GenerateDdlKeysTests
         public IReadOnlyList<IDdlCommand> Commands(IReadOnlyList<IStorageContainer> containers, string? schemaFilter)
             => BuildCreateTableCommands(containers, schemaFilter);
 
-        public IList<GenerateDdlWarning> Warnings(IGenericResult discovery, IReadOnlyList<IStorageContainer> containers, string? schemaFilter)
+        public IList<GenerateDdlWarning> Warnings(Result discovery, IReadOnlyList<IStorageContainer> containers, string? schemaFilter)
             => WarningsOf(discovery, containers, schemaFilter);
     }
 
@@ -84,7 +84,7 @@ public sealed class GenerateDdlKeysTests
     }
 
     private static IReadOnlyList<IStorageContainer> Discover(params DiscoveredContainerSpec[] specs)
-        => DiscoveredContainers.Assemble(specs, Messages).Value!;
+        => DiscoveredContainers.Assemble(specs, Messages).ShouldHaveSucceeded()!;
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -99,8 +99,8 @@ public sealed class GenerateDdlKeysTests
         command.PrimaryKeyColumns.ShouldNotBeNull().ShouldBe(new[] { "OrderId", "LineNo" });
 
         var script = new MsSqlDdlGenerator().GenerateScript([command]);
-        script.IsSuccess.ShouldBeTrue();
-        script.Value!.ShouldContain("CONSTRAINT [PK_OrderLine] PRIMARY KEY ([OrderId], [LineNo])");
+        script.HasSucceeded(out var scriptValue).ShouldBeTrue();
+        scriptValue!.ShouldContain("CONSTRAINT [PK_OrderLine] PRIMARY KEY ([OrderId], [LineNo])");
     }
 
     [Fact]
@@ -158,7 +158,7 @@ public sealed class GenerateDdlKeysTests
                 ["Id"],
                 new DiscoveredForeignKeySpec("FK_Order_Customer", [new DiscoveredForeignKeySpecColumn("CustomerId", "Id")], "dbo", "Customer")));
 
-        var warnings = new Endpoint().Warnings(GenericResult.Success(), containers, null);
+        var warnings = new Endpoint().Warnings(Result.Succeeded(), containers, null);
 
         var warning = warnings.Single();
         warning.Message.ShouldContain("FK_Order_Customer");
@@ -170,9 +170,9 @@ public sealed class GenerateDdlKeysTests
     [Trait("Category", "DataIntegrity")]
     public void TheWarningsOfTheDiscoveryAreCarriedOverToo()
     {
-        var discovery = GenericResult<int>.Success(1, ResultStatuses.ByName("SuccessWithWarnings"), Message("target not read"));
+        var discovery = Result<int>.Succeeded(1, ResultStatuses.ByName("SuccessWithWarnings"), Message("target not read"));
 
-        var warnings = new Endpoint().Warnings(discovery, Discover(Table("Customer", [Column("Id")], ["Id"])), null);
+        var warnings = new Endpoint().Warnings(discovery.WithoutValue(), Discover(Table("Customer", [Column("Id")], ["Id"])), null);
 
         warnings.Single().Message.ShouldBe("target not read");
     }

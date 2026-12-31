@@ -22,10 +22,14 @@ internal sealed class ConnectionLinkTargets : ILinkTargets
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<string>>> Kinds(Guid organizationId, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<string>>> Kinds(Guid organizationId, CancellationToken cancellationToken = default) =>
         _runner.Run(organizationId, new ListLinkTargetKindsCommand(organizationId), cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult<bool>> Exists(Guid organizationId, string targetKind, Guid targetId, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<bool>> Exists(Guid organizationId, string targetKind, Guid targetId, CancellationToken cancellationToken = default) =>
         _runner.Run(organizationId, new LinkTargetExistsCommand(organizationId, targetKind, targetId), cancellationToken);
 }

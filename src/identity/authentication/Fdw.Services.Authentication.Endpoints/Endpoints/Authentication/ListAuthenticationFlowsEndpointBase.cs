@@ -23,12 +23,12 @@ namespace Fdw.Services.Authentication.Endpoints;
 public abstract class ListAuthenticationFlowsEndpointBase : EndpointWithoutRequest<IReadOnlyList<AuthenticationFlowResponse>>
 {
     private readonly IAuthenticationFlowSearch _flows;
-    private readonly ILogger _logger;
+    private readonly ILogger<ListAuthenticationFlowsEndpointBase> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="ListAuthenticationFlowsEndpointBase"/> class.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="flows">Reads the flows a request selects, searched in the query that reads them (FDW-8147).</param>
-    protected ListAuthenticationFlowsEndpointBase(ILogger logger, IAuthenticationFlowSearch flows)
+    protected ListAuthenticationFlowsEndpointBase(ILogger<ListAuthenticationFlowsEndpointBase> logger, IAuthenticationFlowSearch flows)
     {
         _logger = logger;
         _flows = flows;
@@ -61,23 +61,25 @@ public abstract class ListAuthenticationFlowsEndpointBase : EndpointWithoutReque
     public override async Task HandleAsync(CancellationToken ct)
     {
         var flows = await Selected(ct).ConfigureAwait(false);
-        if (flows.IsFailure || flows.Value is null)
+        if (!flows.HasSucceeded(out var flowsValue) || flowsValue is null)
         {
             var (statusCode, problem) = ResultHttpStatusMapper.Map(flows, HttpContext);
             await Send.ResultAsync(TypedResults.Json(problem, statusCode: statusCode)).ConfigureAwait(false);
             return;
         }
 
-        AuthenticationEndpointLog.FlowsListed(_logger, flows.Value.Count);
-        await Send.OkAsync([.. flows.Value.Select(AuthenticationFlowResponse.From)], ct).ConfigureAwait(false);
+        AuthenticationEndpointLog<ListAuthenticationFlowsEndpointBase>.FlowsListed(_logger, flowsValue.Count);
+        await Send.OkAsync([.. flowsValue.Select(AuthenticationFlowResponse.From)], ct).ConfigureAwait(false);
     }
 
     // The flows the request selects; a search the request states wrongly is refused before anything is read.
-    private async Task<IGenericResult<IReadOnlyList<AuthenticationFlowState>>> Selected(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<AuthenticationFlowState>>> Selected(CancellationToken ct)
     {
         var search = ListSearch.Parse(HttpContext, _logger);
-        return search.IsFailure || search.Value is not { } asked
-            ? search.ToNewResult<IReadOnlyList<AuthenticationFlowState>>()
+        return !search.HasSucceeded(out var searchValue) || searchValue is not { } asked
+            ? search.PassUp<IReadOnlyList<AuthenticationFlowState>>()
             : await _flows.Get(asked.Ids, asked.Search, ct).ConfigureAwait(false);
     }
 }

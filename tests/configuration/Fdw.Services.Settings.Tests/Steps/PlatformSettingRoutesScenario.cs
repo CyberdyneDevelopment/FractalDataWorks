@@ -128,15 +128,14 @@ internal sealed class PlatformSettingRoutesScenario
         var provider = new Mock<IServerSettingConfigurationProvider>();
         provider.Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => ServerSettingStore.Records());
         provider.Setup(p => p.Get(It.IsAny<CancellationToken>())).ReturnsAsync(() => ServerUnreadable
-            ? GenericResult<IReadOnlyList<IServerSettingImplementationConfiguration>>.Failure(new GenericMessage("the store did not answer"))
-            : GenericResult<IReadOnlyList<IServerSettingImplementationConfiguration>>.Success([.. Server]));
+            ? Failure.From(new GenericMessage("the store did not answer"))
+            : Result<IReadOnlyList<IServerSettingImplementationConfiguration>>.Succeeded([.. Server]));
         provider.AnswersTogether(() => ServerUnreadable
-            ? GenericResult<IReadOnlyList<IServerSettingImplementationConfiguration>>.Failure(new GenericMessage("the store did not answer"))
-            : GenericResult<IReadOnlyList<IServerSettingImplementationConfiguration>>.Success([.. Server]));
+            ? Failure.From(new GenericMessage("the store did not answer"))
+            : Result<IReadOnlyList<IServerSettingImplementationConfiguration>>.Succeeded([.. Server]));
         provider.Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync((string name, CancellationToken _) => ServerUnreadable
-            ? GenericResult<IServerSettingImplementationConfiguration>.Failure(new GenericMessage("the store did not answer"))
-            : GenericResult<IServerSettingImplementationConfiguration>.Success(
-                Server.SingleOrDefault(row => string.Equals(row.Name, name, StringComparison.OrdinalIgnoreCase))!));
+            ? Failure.From(new GenericMessage("the store did not answer"))
+            : (Server.SingleOrDefault(row => string.Equals(row.Name, name, StringComparison.OrdinalIgnoreCase)) is { } held ? Result<IServerSettingImplementationConfiguration>.Succeeded(held) : Result<IServerSettingImplementationConfiguration>.NoValue()));
         provider.Setup(p => p.Save(It.IsAny<IServerSettingImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IServerSettingImplementationConfiguration row, string _, string _, string _, CancellationToken _) => Keep(Server, row, row.Name));
         provider.Setup(p => p.Update(It.IsAny<IServerSettingImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -149,8 +148,8 @@ internal sealed class PlatformSettingRoutesScenario
         var provider = new Mock<ITenantSettingConfigurationProvider>();
         provider.Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => ServerSettingStore.Records());
         provider.Setup(p => p.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Success([.. Tenants]));
-        provider.HoldsRows(() => GenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Success([.. Tenants]));
+            .ReturnsAsync(() => Result<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Succeeded([.. Tenants]));
+        provider.HoldsRows(() => Result<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Succeeded([.. Tenants]));
         provider.Setup(p => p.Save(It.IsAny<ITenantSettingImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((ITenantSettingImplementationConfiguration row, string _, string _, string _, CancellationToken _) => Keep(Tenants, row, row.Name));
         provider.Setup(p => p.Update(It.IsAny<ITenantSettingImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -163,29 +162,29 @@ internal sealed class PlatformSettingRoutesScenario
         var provider = new Mock<IOrganizationSettingConfigurationProvider>();
         provider.Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => ServerSettingStore.Records());
         provider.Setup(p => p.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IOrganizationSettingImplementationConfiguration>>.Success([]));
-        provider.HoldsRows(() => GenericResult<IReadOnlyList<IOrganizationSettingImplementationConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<IOrganizationSettingImplementationConfiguration>>.Succeeded([]));
+        provider.HoldsRows(() => Result<IReadOnlyList<IOrganizationSettingImplementationConfiguration>>.Succeeded([]));
         return provider.Object;
     }
 
     // A write stores the record it was given, replacing the one of the same name, and is noted.
-    private IGenericResult Keep<TRow>(List<TRow> rows, TRow row, string name)
+    private Result Keep<TRow>(List<TRow> rows, TRow row, string name)
     {
         if (!rows.Contains(row))
             rows.Add(row);
         Written.Add(name);
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     private IDescriptionReader Reader()
     {
         var reader = new Mock<IDescriptionReader>();
         reader.Setup(r => r.ReadMany(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Success(new Dictionary<Guid, DescriptionEntry>()));
+            .ReturnsAsync(Result<IReadOnlyDictionary<Guid, DescriptionEntry>>.Succeeded(new Dictionary<Guid, DescriptionEntry>()));
         reader.Setup(r => r.Fill(
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<ServerSettingDetailDto>>(), It.IsAny<Func<ServerSettingDetailDto, Guid>>(),
                 It.IsAny<Action<ServerSettingDetailDto, string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => DescriptionsUnreadable ? GenericResult.Failure(new GenericMessage("the server has no description language")) : GenericResult.Success());
+            .ReturnsAsync(() => DescriptionsUnreadable ? Failure.From(new GenericMessage("the server has no description language")) : Result.Succeeded());
         return reader.Object;
     }
 
@@ -194,7 +193,7 @@ internal sealed class PlatformSettingRoutesScenario
         var audit = new Mock<IAdministrativeAudit>();
         audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.IsAny<CancellationToken>()))
             .Callback((AdministrativeChangeEntry entry, CancellationToken _) => Recorded.Add(entry))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         return audit.Object;
     }
 
@@ -206,19 +205,19 @@ internal sealed class PlatformSettingRoutesScenario
     }
 
     private sealed class SetPlatformRoute(IInheritedSettings settings, IAdministrativeAudit audit, ISystemRoleConfiguration roles)
-        : SetPlatformInheritedSettingEndpointBase(NullLogger.Instance, settings, audit, roles)
+        : SetPlatformInheritedSettingEndpointBase(NullLogger<SetPlatformInheritedSettingEndpointBase>.Instance, settings, audit, roles)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
 
     private sealed class SetTenantRoute(IInheritedSettings settings, IAdministrativeAudit audit, ISystemRoleConfiguration roles)
-        : SetTenantInheritedSettingEndpointBase(NullLogger.Instance, settings, audit, roles)
+        : SetTenantInheritedSettingEndpointBase(NullLogger<SetTenantInheritedSettingEndpointBase>.Instance, settings, audit, roles)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
 
     private sealed class LiftTenantRoute(IInheritedSettings settings, IAdministrativeAudit audit, ISystemRoleConfiguration roles)
-        : LiftTenantSettingLockEndpointBase(NullLogger.Instance, settings, audit, roles)
+        : LiftTenantSettingLockEndpointBase(NullLogger<LiftTenantSettingLockEndpointBase>.Instance, settings, audit, roles)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }

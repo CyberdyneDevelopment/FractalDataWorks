@@ -48,7 +48,7 @@ public sealed class DataStoreOwnershipKindTests
         var workspaces = new Mock<IWorkspaceConfigurationProvider>();
         workspaces
             .Setup(w => w.Update(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         var workspace = new Mock<IWorkspaceImplementationConfiguration>().WithDataContents();
         workspace.SetupGet(w => w.Name).Returns("Quakes");
         workspace.SetupGet(w => w.Domain).Returns("Workspace");

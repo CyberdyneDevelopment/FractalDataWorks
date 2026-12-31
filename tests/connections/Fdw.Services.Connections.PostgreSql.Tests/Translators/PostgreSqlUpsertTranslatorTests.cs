@@ -50,7 +50,7 @@ public sealed class PostgreSqlUpsertTranslatorTests
     private static List<Dictionary<string, object?>> Rows(int count) =>
         Enumerable.Range(1, count).Select(i => new Dictionary<string, object?> { ["code"] = $"C{i}", ["name"] = $"Name {i}" }).ToList();
 
-    private static Task<IGenericResult<NpgsqlCommand>> Run(UpsertOptions options, int rows = 3)
+    private static Task<Result<NpgsqlCommand>> Run(UpsertOptions options, int rows = 3)
         => new PostgreSqlBulkUpsertTranslator().Translate(
             new BulkUpsertCommand<Dictionary<string, object?>>(Rows(rows), options), Container(), NullLogger.Instance, TestContext.Current.CancellationToken);
 
@@ -65,8 +65,8 @@ public sealed class PostgreSqlUpsertTranslatorTests
         var result = await Run(new UpsertOptions(["code"], ["name"], ["code", "name"]), rows: 500);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var sql = resultValue!.CommandText;
         Count(sql, "UPDATE").ShouldBe(1);
         Count(sql, "INSERT").ShouldBe(1);
         Count(sql, "DELETE").ShouldBe(0);
@@ -76,8 +76,8 @@ public sealed class PostgreSqlUpsertTranslatorTests
             + "WHERE t.\"code\" = s.\"code\" AND (t.\"name\" IS DISTINCT FROM s.\"name\"); "
             + $"INSERT INTO {Target} (\"code\", \"name\") SELECT s.\"code\", s.\"name\" FROM json_populate_recordset(NULL::{Target}, @fdw_rows) AS s "
             + $"WHERE NOT EXISTS (SELECT 1 FROM {Target} AS e WHERE e.\"code\" = s.\"code\")");
-        result.Value.Parameters.Single().NpgsqlDbType.ShouldBe(NpgsqlDbType.Json);
-        ((string)result.Value.Parameters[0].Value!).ShouldContain("Name 500");
+        resultValue.Parameters.Single().NpgsqlDbType.ShouldBe(NpgsqlDbType.Json);
+        ((string)resultValue.Parameters[0].Value!).ShouldContain("Name 500");
     }
 
     [Fact]
@@ -95,13 +95,13 @@ public sealed class PostgreSqlUpsertTranslatorTests
         var result = await Run(options);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var sql = resultValue!.CommandText;
         sql.ShouldStartWith($"LOCK TABLE {Target} IN SHARE ROW EXCLUSIVE MODE; UPDATE {Target} AS t SET \"valid_to\" = now(), \"is_current\" = @fdw_closed FROM ");
         sql.ShouldContain("AND t.\"valid_to\" IS NULL AND (t.\"name\" IS DISTINCT FROM s.\"name\") AND (t.\"status\" IS NULL OR t.\"status\" <> @fdw_marker)");
         sql.ShouldContain($"INSERT INTO {Target} (\"code\", \"name\", \"valid_from\", \"valid_to\", \"is_current\") SELECT s.\"code\", s.\"name\", now(), NULL, @fdw_current FROM ");
         sql.ShouldContain("AND e.\"valid_to\" IS NULL)");
-        result.Value.Parameters.Select(p => p.ParameterName).OrderBy(n => n, StringComparer.Ordinal)
+        resultValue.Parameters.Select(p => p.ParameterName).OrderBy(n => n, StringComparer.Ordinal)
             .ShouldBe(new[] { "fdw_closed", "fdw_current", "fdw_marker", "fdw_rows" });
     }
 
@@ -112,8 +112,8 @@ public sealed class PostgreSqlUpsertTranslatorTests
     {
         var result = await Run(new UpsertOptions(["code"], [], ["code", "name", "row_id"]));
 
-        result.Value!.CommandText.ShouldNotContain("\"row_id\" = s.");
-        result.Value.CommandText.ShouldNotContain("s.\"row_id\"");
+        result.ShouldHaveSucceeded()!.CommandText.ShouldNotContain("\"row_id\" = s.");
+        result.ShouldHaveSucceeded().CommandText.ShouldNotContain("s.\"row_id\"");
     }
 
     [Fact]
@@ -128,8 +128,9 @@ public sealed class PostgreSqlUpsertTranslatorTests
 
         var result = await Run(options);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("valid_from");
+        result.Messages.Select(m => m.Code).ShouldContain("CMDDATA-22061");
     }
 
     [Fact]
@@ -139,7 +140,30 @@ public sealed class PostgreSqlUpsertTranslatorTests
     {
         var result = await Run(new UpsertOptions(["code"], ["missing"], ["code", "missing"]));
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("missing");
+        result.Messages.Select(m => m.Code).ShouldContain("CMDDATA-22062");
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ACompareColumnThatIsAlsoAKeyAnswersItsOwnCode()
+    {
+        var result = await Run(new UpsertOptions(["code"], ["code"], ["code", "name"]));
+
+        result.HasSucceeded(out _).ShouldBeFalse();
+        result.Messages.Select(m => m.Code).ShouldContain("CMDDATA-22063");
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AnIdentityCompareColumnAnswersItsOwnCode()
+    {
+        var result = await Run(new UpsertOptions(["code"], ["row_id"], ["code", "row_id"]));
+
+        result.HasSucceeded(out _).ShouldBeFalse();
+        result.Messages.Select(m => m.Code).ShouldContain("CMDDATA-22065");
     }
 }

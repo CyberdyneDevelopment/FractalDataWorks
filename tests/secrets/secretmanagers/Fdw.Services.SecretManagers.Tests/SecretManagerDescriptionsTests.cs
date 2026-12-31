@@ -56,7 +56,7 @@ public sealed class SecretManagerDescriptionsTests
     private void ExpectDescribe(string? text)
         => _writer
             .Setup(w => w.Describe("SecretManager", "Text", ManagerId, "vault", text, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -124,7 +124,7 @@ public sealed class SecretManagerDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("SecretManager", "Text", ManagerId, "vault", "a text", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         var written = await Provider().Written(new DescribedBody { Description = "a text" }, null!, TestContext.Current.CancellationToken);
 
@@ -136,7 +136,7 @@ public sealed class SecretManagerDescriptionsTests
     [Trait("Priority", "P0")]
     public async Task DeletingASecretManagerRemovesItsDescriptionInEveryLanguage()
     {
-        _writer.Setup(w => w.DeleteAbout("SecretManager", ManagerId, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _writer.Setup(w => w.DeleteAbout("SecretManager", ManagerId, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
         var removed = await Provider().RemoveReferences(ManagerId, null!, TestContext.Current.CancellationToken);
 
@@ -154,7 +154,7 @@ public sealed class SecretManagerDescriptionsTests
         };
         _reader
             .Setup(r => r.ReadMany("SecretManager", "Text", It.Is<IReadOnlyCollection<Guid>>(ids => ids.SequenceEqual(new[] { ManagerId })), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Success(held));
+            .ReturnsAsync(Result<IReadOnlyDictionary<Guid, DescriptionEntry>>.Succeeded(held));
         var shown = new JsonObject { ["Address"] = "https://vault", ["Description"] = null };
 
         var filled = await SecretManagerDescriptions.Fill(shown, new DescribedBody(), _reader.Object, TestContext.Current.CancellationToken);
@@ -171,7 +171,7 @@ public sealed class SecretManagerDescriptionsTests
     {
         _reader
             .Setup(r => r.ReadMany("SecretManager", "Text", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Success(new Dictionary<Guid, DescriptionEntry>()));
+            .ReturnsAsync(Result<IReadOnlyDictionary<Guid, DescriptionEntry>>.Succeeded(new Dictionary<Guid, DescriptionEntry>()));
         var shown = new JsonObject { ["Description"] = null };
 
         var filled = await SecretManagerDescriptions.Fill(shown, new DescribedBody(), _reader.Object, TestContext.Current.CancellationToken);
@@ -186,7 +186,7 @@ public sealed class SecretManagerDescriptionsTests
     {
         _reader
             .Setup(r => r.ReadMany("SecretManager", "Text", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
         var shown = new JsonObject { ["Description"] = null };
 
         var filled = await SecretManagerDescriptions.Fill(shown, new DescribedBody(), _reader.Object, TestContext.Current.CancellationToken);

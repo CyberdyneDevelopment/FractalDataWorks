@@ -45,9 +45,9 @@ internal sealed class DataTestRunsOnAHostSteps(IUnitTestRuntimeProvider runtime)
     private readonly TaskCompletionSource _continue = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private DataTestRunHarness? _harness;
     private DataTestRuns? _runs;
-    private IGenericResult<System.Collections.Generic.IReadOnlyList<DataTestUndefinedStep>>? _saved;
-    private IGenericResult<Guid>? _submitted;
-    private IGenericResult<DataTestRunReport>? _read;
+    private Result<System.Collections.Generic.IReadOnlyList<DataTestUndefinedStep>>? _saved;
+    private Result<Guid>? _submitted;
+    private Result<DataTestRunReport>? _read;
     private string _suite = string.Empty;
     private Guid _run;
     private int _places = 4;
@@ -103,7 +103,7 @@ internal sealed class DataTestRunsOnAHostSteps(IUnitTestRuntimeProvider runtime)
     public async Task ARunThatIsRunning()
     {
         await Submit();
-        _run = Succeeded(_submitted).Value;
+        _run = Succeeded(_submitted);
         await _asked.Task.WaitAsync(Ct);
     }
 
@@ -111,7 +111,7 @@ internal sealed class DataTestRunsOnAHostSteps(IUnitTestRuntimeProvider runtime)
     public async Task ARunThatHasEnded()
     {
         await Submit();
-        _run = Succeeded(_submitted).Value;
+        _run = Succeeded(_submitted);
         await Harness.Ended(_runs!, _run);
     }
 
@@ -131,8 +131,8 @@ internal sealed class DataTestRunsOnAHostSteps(IUnitTestRuntimeProvider runtime)
     public async Task ARunIsSubmitted()
     {
         await Submit();
-        if (_submitted!.IsSuccess)
-            _run = _submitted.Value;
+        if (_submitted is { IsSuccess: true } submitted)
+            _run = submitted.ShouldHaveSucceeded();
     }
 
     [When("the data set reads continue")]
@@ -160,7 +160,7 @@ internal sealed class DataTestRunsOnAHostSteps(IUnitTestRuntimeProvider runtime)
     [Then("the answer holds that step's scenario, line and reason")]
     public void TheAnswerHoldsTheStep()
     {
-        var step = Succeeded(_saved).Value!.ShouldHaveSingleItem();
+        var step = Succeeded(_saved).ShouldHaveSingleItem();
         step.Scenario.ShouldBe("A step nobody reads");
         step.Line.ShouldBe(3);
         step.Text.ShouldBe("the orders are fine");
@@ -172,7 +172,7 @@ internal sealed class DataTestRunsOnAHostSteps(IUnitTestRuntimeProvider runtime)
     {
         var read = await (await Harness.Suites()).Get(_suite, Ct);
         DataTestRunHarness.Succeeds(read);
-        read.Value.ShouldNotBeNull().FeatureText.ShouldBe(SecondStepFails);
+        read.ShouldHaveSucceeded().ShouldNotBeNull().FeatureText.ShouldBe(SecondStepFails);
         (await _database!.Rows("SELECT RowId FROM testing.DataTestSuite WHERE [Name] = @name AND IsCurrent = 1", ("@name", _suite))).Count.ShouldBe(1);
     }
 
@@ -181,7 +181,7 @@ internal sealed class DataTestRunsOnAHostSteps(IUnitTestRuntimeProvider runtime)
     {
         var read = await _runs!.Read(_run, Ct);
         DataTestRunHarness.Succeeds(read);
-        read.Value!.State.Name.ShouldBe(state);
+        read.ShouldHaveSucceeded().State.Name.ShouldBe(state);
     }
 
     [Then("the run ends as {string}")]
@@ -208,24 +208,19 @@ internal sealed class DataTestRunsOnAHostSteps(IUnitTestRuntimeProvider runtime)
     }
 
     [Then("the submit is refused")]
-    public void TheSubmitIsRefused() => _submitted!.IsFailure.ShouldBeTrue();
+    public void TheSubmitIsRefused() => _submitted.ShouldNotBeNull().IsFailure.ShouldBeTrue();
 
     [Then("the suite has {int} recorded run(s)")]
     public async Task TheSuiteHasRuns(int count)
         => (await _database!.Rows("SELECT Id FROM ops.ExecutionItem WHERE ItemType = 'Test' AND [Name] = @name", ("@name", _suite))).Count.ShouldBe(count);
 
     [Then("the read fails")]
-    public void TheReadFails() => _read!.IsFailure.ShouldBeTrue();
+    public void TheReadFails() => _read.ShouldNotBeNull().IsFailure.ShouldBeTrue();
 
     private static DataTestSuiteImplementationConfiguration Suite(string name, string text)
         => new() { Name = name, Owner = "dana", FeatureText = text, Language = "en" };
 
-    private static T Succeeded<T>(T? result)
-        where T : class, IGenericResult
-    {
-        DataTestRunHarness.Succeeds(result.ShouldNotBeNull());
-        return result!;
-    }
+    private static T Succeeded<T>(Result<T>? result) => result.ShouldNotBeNull().ShouldHaveSucceeded();
 
     private async Task Submit()
     {

@@ -20,35 +20,40 @@ namespace Fdw.Services.Data.Builders;
 public static class DataContainerTypeRule
 {
     /// <summary>Checks that a container states a type and that ContainerTypes holds it.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="container">The container.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The container's type, or a coded failure naming the container.</returns>
-    public static IGenericResult<IContainerType> Stated(DataContainerConfiguration container, ILogger logger)
+    [ReturnsResultCodes(31029, 31042)]
+    public static Result<IContainerType> Stated<TOwner>(DataContainerConfiguration container, ILogger<TOwner> logger)
     {
         // A container states its type; none is assumed for it, and nothing is looked up by an empty name (FDW-6387).
         if (string.IsNullOrEmpty(container.TypeId))
-            return GenericResult<IContainerType>.Failure(DataStoreLoaderLog.ContainerTypeNotStated(logger, container.Name));
+            return Failure.From(DataStoreLoaderLog<TOwner>.ContainerTypeNotStated(logger, container.Name));
 
         var type = ContainerTypes.ByName(container.TypeId);
         return ReferenceEquals(type, ContainerTypes.NotFound)
-            ? GenericResult<IContainerType>.Failure(DataStoreLoaderLog.ContainerTypeNotRegistered(logger, container.Name, container.TypeId))
-            : GenericResult<IContainerType>.Success(type);
+            ? Failure.From(DataStoreLoaderLog<TOwner>.ContainerTypeNotRegistered(logger, container.Name, container.TypeId))
+            : Result<IContainerType>.Succeeded(type);
     }
 
     /// <summary>Checks that a container states a registered type and that a store of the data store type holds it.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="container">The container.</param>
     /// <param name="storeType">The data store type of the store the container is written to or built into.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The container's type, or a coded failure naming the container.</returns>
-    public static IGenericResult<IContainerType> Check(DataContainerConfiguration container, IDataStoreType storeType, ILogger logger)
+    [ReturnsResultCodes(31029)]
+    [ReturnsResultCodeRange(31042, 31043)]
+    public static Result<IContainerType> Check<TOwner>(DataContainerConfiguration container, IDataStoreType storeType, ILogger<TOwner> logger)
     {
         var stated = Stated(container, logger);
-        if (stated.IsFailure || stated.Value is not { } type)
+        if (!stated.HasSucceeded(out var statedValue) || statedValue is not { } type)
             return stated;
 
         return storeType.ContainerTypeNames.Contains(type.Name, StringComparer.Ordinal)
             ? stated
-            : GenericResult<IContainerType>.Failure(DataStoreLoaderLog.ContainerTypeNotHeldByStoreType(
+            : Failure.From(DataStoreLoaderLog<TOwner>.ContainerTypeNotHeldByStoreType(
                 logger, container.Name, type.Name, storeType.Name, string.Join(", ", storeType.ContainerTypeNames)));
     }
 }

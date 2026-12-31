@@ -37,9 +37,6 @@ public sealed partial class PipelineComponentValueSourceConfiguration : IGeneric
     [ValuesFrom(typeof(ValueSourceKinds))]
     public string SourceKind { get; set; } = string.Empty;
 
-    /// <summary>Gets or sets the field of the received rows a Column value is taken from.</summary>
-    public string? SourceField { get; set; }
-
     /// <summary>Gets or sets the sequence a NextSequenceValue value is drawn from.</summary>
     public string? SequenceName { get; set; }
 

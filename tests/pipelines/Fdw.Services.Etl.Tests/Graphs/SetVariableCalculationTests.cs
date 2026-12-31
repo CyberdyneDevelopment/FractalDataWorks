@@ -35,16 +35,16 @@ public sealed class SetVariableCalculationTests
         return step;
     }
 
-    private static async Task<(IGenericResult Result, FlowVariables Variables)> Run(
+    private static async Task<(Result Result, FlowVariables Variables)> Run(
         PipelineComponentConfiguration step, Action<FlowVariables> declare)
     {
         var variables = new FlowVariables();
         declare(variables);
         var context = ContextWith(new GraphPipelineConfiguration { Name = "Ingest" }, new Dictionary<string, object?>());
         var built = new SetVariableFlowStepBuilder().Create(step, [], context);
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
+        built.HasSucceeded(out var builtValue).ShouldBeTrue(built.CurrentMessage);
 
-        var ran = await built.Value!.Run(StepContext(variables, new FlowRunTally(new FlowExecutor())), TestContext.Current.CancellationToken);
+        var ran = await builtValue!.Run(StepContext(variables, new FlowRunTally(new FlowExecutor())), TestContext.Current.CancellationToken);
         return (ran, variables);
     }
 
@@ -160,14 +160,14 @@ public sealed class SetVariableCalculationTests
         var graph = Steps(Calculate("FileName", "{{Nowhere}}", "FormatDateTime"));
         graph.Variables.Add(new PipelineVariableConfiguration { Name = "FileName", DataType = "String", ValueText = "" });
 
-        var reasons = GraphShapeValidator.Problems(graph, NullLogger.Instance).Select(problem => problem.Reason).ToList();
+        var reasons = GraphShapeValidator.Problems(graph, NullLogger<SetVariableCalculationTests>.Instance).Select(problem => problem.Reason).ToList();
 
         reasons.ShouldContain(reason => reason.Contains("Nowhere", StringComparison.Ordinal));
         reasons.ShouldContain(reason => reason.Contains("required parameter 'format'", StringComparison.Ordinal));
 
         var unknown = Steps(Calculate("FileName", "x", "NoSuchTransformation"));
         unknown.Variables.Add(new PipelineVariableConfiguration { Name = "FileName", DataType = "String", ValueText = "" });
-        GraphShapeValidator.Problems(unknown, NullLogger.Instance).ShouldHaveSingleItem().Path.ShouldBe(["components", "calc", "settings", "transformation"]);
+        GraphShapeValidator.Problems(unknown, NullLogger<SetVariableCalculationTests>.Instance).ShouldHaveSingleItem().Path.ShouldBe(["components", "calc", "settings", "transformation"]);
     }
 
     [Fact]
@@ -179,13 +179,13 @@ public sealed class SetVariableCalculationTests
         typed.ConstantType = "String";
         var graph = Steps(typed);
         graph.Variables.Add(new PipelineVariableConfiguration { Name = "FileName", DataType = "String", ValueText = "" });
-        GraphShapeValidator.Problems(graph, NullLogger.Instance).ShouldHaveSingleItem().Path.ShouldBe(["components", "calc", "settings", "valueType"]);
+        GraphShapeValidator.Problems(graph, NullLogger<SetVariableCalculationTests>.Instance).ShouldHaveSingleItem().Path.ShouldBe(["components", "calc", "settings", "valueType"]);
 
         var valueless = Calculate("FileName", "x", "Concatenate", ("prefix", "a"));
         valueless.ConstantText = null;
         var none = Steps(valueless);
         none.Variables.Add(new PipelineVariableConfiguration { Name = "FileName", DataType = "String", ValueText = "" });
-        GraphShapeValidator.Problems(none, NullLogger.Instance).ShouldHaveSingleItem().Path.ShouldBe(["components", "calc", "settings", "value"]);
+        GraphShapeValidator.Problems(none, NullLogger<SetVariableCalculationTests>.Instance).ShouldHaveSingleItem().Path.ShouldBe(["components", "calc", "settings", "value"]);
     }
 
     [Fact]
@@ -196,13 +196,13 @@ public sealed class SetVariableCalculationTests
         var plain = new PipelineComponentConfiguration { Name = "calc", ComponentType = "SetVariable", VariableName = "V", ConstantText = "1" };
         var untyped = Steps(plain);
         untyped.Variables.Add(new PipelineVariableConfiguration { Name = "V", DataType = "String", ValueText = "" });
-        GraphShapeValidator.Problems(untyped, NullLogger.Instance).ShouldHaveSingleItem().Path.ShouldBe(["components", "calc", "settings", "valueType"]);
+        GraphShapeValidator.Problems(untyped, NullLogger<SetVariableCalculationTests>.Instance).ShouldHaveSingleItem().Path.ShouldBe(["components", "calc", "settings", "valueType"]);
 
         var withParameters = new PipelineComponentConfiguration { Name = "calc", ComponentType = "SetVariable", VariableName = "V", ConstantType = "String", ConstantText = "1" };
         withParameters.Parameters.Add(new PipelineComponentParameterConfiguration { ParameterName = "prefix", ValueText = "a" });
         var stray = Steps(withParameters);
         stray.Variables.Add(new PipelineVariableConfiguration { Name = "V", DataType = "String", ValueText = "" });
-        GraphShapeValidator.Problems(stray, NullLogger.Instance).ShouldHaveSingleItem().Path.ShouldBe(["components", "calc", "settings", "parameters"]);
+        GraphShapeValidator.Problems(stray, NullLogger<SetVariableCalculationTests>.Instance).ShouldHaveSingleItem().Path.ShouldBe(["components", "calc", "settings", "parameters"]);
     }
 
     [Fact]
@@ -213,7 +213,7 @@ public sealed class SetVariableCalculationTests
         var graph = Steps(Calculate("Locked", "x", "Concatenate", ("prefix", "a")));
         graph.Parameters.Add(new PipelineParameterConfiguration { Name = "Locked", ParameterType = "String", IsReadOnly = true });
 
-        GraphShapeValidator.Problems(graph, NullLogger.Instance).ShouldHaveSingleItem().Reason.ShouldContain("read-only");
+        GraphShapeValidator.Problems(graph, NullLogger<SetVariableCalculationTests>.Instance).ShouldHaveSingleItem().Reason.ShouldContain("read-only");
     }
 
     [Fact]
@@ -225,7 +225,7 @@ public sealed class SetVariableCalculationTests
         graph.Variables.Add(new PipelineVariableConfiguration { Name = "Stamp", DataType = "String", ValueText = "20261019" });
         graph.Variables.Add(new PipelineVariableConfiguration { Name = "FileName", DataType = "String", ValueText = "" });
 
-        GraphShapeValidator.Problems(graph, NullLogger.Instance).ShouldBeEmpty();
+        GraphShapeValidator.Problems(graph, NullLogger<SetVariableCalculationTests>.Instance).ShouldBeEmpty();
         GraphScope.AssignedVariables(graph).ShouldContain("FileName");
     }
 }

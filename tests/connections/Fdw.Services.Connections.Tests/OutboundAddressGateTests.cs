@@ -24,7 +24,7 @@ public sealed class OutboundAddressGateTests
     private static readonly Uri Espn = new("https://site.api.espn.com/apis/site/v2/");
     private static readonly Uri Metadata = new("http://169.254.169.254/latest/meta-data/");
 
-    private static (Mock<IConnectionType> Type, IConnectionImplementationConfiguration Connection) Calling(IGenericResult<IReadOnlyList<Uri>> answer)
+    private static (Mock<IConnectionType> Type, IConnectionImplementationConfiguration Connection) Calling(Result<IReadOnlyList<Uri>> answer)
     {
         var connection = new Mock<IConnectionImplementationConfiguration>();
         connection.SetupGet(c => c.Name).Returns("Scores");
@@ -34,8 +34,8 @@ public sealed class OutboundAddressGateTests
         return (type, connection.Object);
     }
 
-    private static IGenericResult<IReadOnlyList<Uri>> Addresses(params Uri[] addresses)
-        => GenericResult<IReadOnlyList<Uri>>.Success(addresses);
+    private static Result<IReadOnlyList<Uri>> Addresses(params Uri[] addresses)
+        => Result<IReadOnlyList<Uri>>.Succeeded(addresses);
 
     private static Mock<IOutboundAddressPolicy> Policy(params Uri[] allowed)
     {
@@ -43,8 +43,8 @@ public sealed class OutboundAddressGateTests
         policy
             .Setup(p => p.Check(It.IsAny<Uri>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Uri address, CancellationToken _) => Array.IndexOf(allowed, address) >= 0
-                ? GenericResult.Success()
-                : GenericResult.Failure(
+                ? Result.Succeeded()
+                : Failure.From(
                     ServicesResultCodes.ByName("OutboundAddressNotAllowed"),
                     ResultDetails.Create("address", address.ToString(), "setting", "AllowedOutboundAddresses")));
         return policy;
@@ -105,7 +105,7 @@ public sealed class OutboundAddressGateTests
     [Trait("Category", "Connections.FDW9221")]
     public async Task AConnectionTypeThatCannotSayWhichAddressItCallsIsARefusalAndTheListIsNotAsked()
     {
-        var undetermined = GenericResult<IReadOnlyList<Uri>>.Failure(
+        var undetermined = Failure.From(
             ConnectionsResultCodes.ByName("CalledAddressesUndetermined"),
             ResultDetails.Create("name", "Scores", "reason", "its base address is not an absolute http or https address"));
         var (type, connection) = Calling(undetermined);
@@ -126,7 +126,7 @@ public sealed class OutboundAddressGateTests
         var policy = new Mock<IOutboundAddressPolicy>(MockBehavior.Strict);
         policy
             .Setup(p => p.Check(Espn, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("the store is down")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("the store is down")));
 
         var result = await OutboundAddressGate.Admit(type.Object, connection, policy.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
@@ -139,7 +139,7 @@ public sealed class OutboundAddressGateTests
     [Trait("Category", "Connections.FDW9221")]
     public void TheRefusalIsA400WhoseDetailStatesTheAddressAndWhoAllowsIt()
     {
-        var result = GenericResult.Failure(
+        var result = Failure.From(
             ServicesResultCodes.ByName("OutboundAddressNotAllowed"),
             ResultDetails.Create("address", "http://169.254.169.254:80", "setting", "AllowedOutboundAddresses"));
 

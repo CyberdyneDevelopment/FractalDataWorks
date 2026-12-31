@@ -51,108 +51,124 @@ public sealed class ExecutionTenantScopes : IExecutionTenantScopes, IExecutionRe
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<ExecutionTenantScope>> ToReadItems(IAuthenticationContext? caller, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<ExecutionTenantScope>> ToReadItems(IAuthenticationContext? caller, CancellationToken cancellationToken = default)
         => KindOf(caller).ItemsToRead(caller, this, cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult<ExecutionTenantScope>> ToChangeItems(IAuthenticationContext? caller, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<ExecutionTenantScope>> ToChangeItems(IAuthenticationContext? caller, CancellationToken cancellationToken = default)
         => KindOf(caller).ItemsToChange(caller, this, cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult<ExecutionTenantScope>> ToReachRows(IAuthenticationContext? caller, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<ExecutionTenantScope>> ToReachRows(IAuthenticationContext? caller, CancellationToken cancellationToken = default)
         => KindOf(caller).Rows(caller, this, cancellationToken);
 
     /// <inheritdoc />
-    public async Task<IGenericResult> ReportWidenedReach(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> ReportWidenedReach(CancellationToken cancellationToken = default)
     {
         foreach (var setting in ExecutionReachSettings.All())
         {
             var on = await IsOn(setting, cancellationToken).ConfigureAwait(false);
-            if (on.IsFailure)
-                return on;
+            if (!on.HasSucceeded(out var onValue))
+                return on.PassUp();
 
-            if (!on.Value)
+            if (!onValue)
                 continue;
 
             if (setting.NeedsMemberships && _memberships is null)
-                return GenericResult.Failure(OperationsLog.ExecutionReachMembershipsNotRegistered(_logger, setting.Name));
+                return Failure.From(OperationsLog<ExecutionTenantScopes>.ExecutionReachMembershipsNotRegistered(_logger, setting.Name));
 
-            OperationsLog.ExecutionReachWidened(_logger, setting.Name);
+            OperationsLog<ExecutionTenantScopes>.ExecutionReachWidened(_logger, setting.Name);
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<bool>> IsOn(IExecutionReachSetting setting, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<bool>> IsOn(IExecutionReachSetting setting, CancellationToken cancellationToken = default)
     {
         var read = await Stated(setting.Name, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
-            return read.ToNewResult<bool>();
+        if (!read.HasSucceeded(out var readValue))
+            return read.PassUp<bool>();
 
         // A declared value is already a switch; a row's is text, which must say true or false.
-        if (read.Value is bool declared)
-            return GenericResult<bool>.Success(declared);
+        if (readValue is bool declared)
+            return Result<bool>.Succeeded(declared);
 
-        var text = Convert.ToString(read.Value, CultureInfo.InvariantCulture) ?? string.Empty;
+        var text = Convert.ToString(readValue, CultureInfo.InvariantCulture) ?? string.Empty;
         return bool.TryParse(text, out var stated)
-            ? GenericResult<bool>.Success(stated)
-            : GenericResult<bool>.Failure(OperationsLog.ExecutionReachSettingNotTrueOrFalse(_logger, setting.Name, text));
+            ? Result<bool>.Succeeded(stated)
+            : Failure.From(OperationsLog<ExecutionTenantScopes>.ExecutionReachSettingNotTrueOrFalse(_logger, setting.Name, text));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<string>> ValueOf(string setting, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<string>> ValueOf(string setting, CancellationToken cancellationToken = default)
     {
         var read = await Stated(setting, cancellationToken).ConfigureAwait(false);
-        return read.IsFailure
-            ? read.ToNewResult<string>()
-            : GenericResult<string>.Success(Convert.ToString(read.Value, CultureInfo.InvariantCulture) ?? string.Empty);
+        return !read.HasSucceeded(out var readValue)
+            ? read.PassUp<string>()
+            : Result<string>.Succeeded(Convert.ToString(readValue, CultureInfo.InvariantCulture) ?? string.Empty);
     }
 
     // What the setting states: the active server row's text, else the value the host declares; the platform's own policy, read under a system context so that
     // what a caller may see never decides what it reaches.
-    private async Task<IGenericResult<object>> Stated(string setting, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<object>> Stated(string setting, CancellationToken cancellationToken)
     {
         using var systemScope = new SystemAuthenticationContextScope(_authContext);
 
         var read = await _settings.Get(setting, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
+        if (!read.HasSucceeded(out var readValue))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return GenericResult.Caused(read, OperationsLog.ExecutionReachSettingUnread(_logger, setting)).ToNewResult<object>();
+            return read.Caused(OperationsLog<ExecutionTenantScopes>.ExecutionReachSettingUnread(_logger, setting)).WithoutValue().PassUp<object>();
         }
 
-        if (read.Value is { IsActive: true } row)
-            return GenericResult<object>.Success(row.SettingValue);
+        if (readValue is { IsActive: true } row)
+            return Result<object>.Succeeded(row.SettingValue);
 
         return _declared.TryGetValue(setting, out var declared)
-            ? GenericResult<object>.Success(declared)
-            : GenericResult<object>.Failure(OperationsLog.ExecutionReachSettingNotDeclared(_logger, setting));
+            ? Result<object>.Succeeded(declared)
+            : Failure.From(OperationsLog<ExecutionTenantScopes>.ExecutionReachSettingNotDeclared(_logger, setting));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<bool>> HoldsGlobalMembership(IAuthenticationContext caller, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<bool>> HoldsGlobalMembership(IAuthenticationContext caller, CancellationToken cancellationToken = default)
     {
         if (_memberships is null)
         {
-            return GenericResult<bool>.Failure(OperationsLog.ExecutionReachMembershipsNotRegistered(
+            return Failure.From(OperationsLog<ExecutionTenantScopes>.ExecutionReachMembershipsNotRegistered(
                 _logger, ExecutionReachSettings.GlobalWorkloadReachesEveryTenant.Name));
         }
 
         // A principal that is no id holds no membership: the database's own rule joins the membership on the id.
         if (!Guid.TryParse(caller.UserId, out var principal))
-            return GenericResult<bool>.Success(false);
+            return Result<bool>.Succeeded(false);
 
         using var systemScope = new SystemAuthenticationContextScope(_authContext);
 
         var held = await _memberships.Get(principal, cancellationToken).ConfigureAwait(false);
-        if (held.IsFailure)
+        if (!held.HasSucceeded(out var heldValue))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return GenericResult.Caused(held, OperationsLog.ExecutionReachMembershipUnread(_logger, principal)).ToNewResult<bool>();
+            return held.Caused(OperationsLog<ExecutionTenantScopes>.ExecutionReachMembershipUnread(_logger, principal)).WithoutValue().PassUp<bool>();
         }
 
-        return GenericResult<bool>.Success(held.Value!.Any(membership => membership.TenantId == AuthConstants.GlobalTenantId));
+        return Result<bool>.Succeeded(heldValue!.Any(membership => membership.TenantId == AuthConstants.GlobalTenantId));
     }
 
     // The first kind, in precedence order, the caller is. Every caller is one: the last two kinds take any caller, and none.

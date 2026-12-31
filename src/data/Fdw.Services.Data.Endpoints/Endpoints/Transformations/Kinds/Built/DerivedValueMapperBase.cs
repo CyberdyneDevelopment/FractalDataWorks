@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions.Sets;
 using Fdw.Services.Data.Clients.Models;
@@ -20,12 +21,13 @@ public abstract class DerivedValueMapperBase : TypeOptionBase<DerivedValueMapper
     }
 
     /// <inheritdoc />
-    public IGenericResult<DerivedValueDefinition> Map(DerivedValuePayload value, ILogger logger)
+    [ReturnsResultCodes(21571)]
+    public Result<DerivedValueDefinition> Map(DerivedValuePayload value, ILogger logger)
     {
         var problem = Problem(value);
         return problem is null
-            ? GenericResult<DerivedValueDefinition>.Success(Make(value))
-            : GenericResult<DerivedValueDefinition>.Failure(BuiltTransformationEndpointLog.DerivedInvalid(logger, value.Name, problem));
+            ? Result<DerivedValueDefinition>.Succeeded(Make(value))
+            : Failure.From(BuiltTransformationEndpointLog<DerivedValueMapperBase>.DerivedInvalid(logger.ForOwner<DerivedValueMapperBase>(), value.Name, problem));
     }
 
     /// <summary>Names what is wrong with the payload for this kind.</summary>

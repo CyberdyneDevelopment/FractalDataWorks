@@ -33,11 +33,13 @@ public sealed class CatalogSnapshot
     /// <param name="endpoint">The endpoint.</param>
     /// <param name="cancellationToken">A token to cancel the read.</param>
     /// <returns>The snapshot, or the failure reading it.</returns>
-    public static async Task<IGenericResult<CatalogSnapshot>> Load(TdsEndpointBase endpoint, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<CatalogSnapshot>> Load(TdsEndpointBase endpoint, CancellationToken cancellationToken = default)
     {
         var names = await endpoint.Schemas(cancellationToken).ConfigureAwait(false);
-        if (names.IsFailure)
-            return names.ToNewResult<CatalogSnapshot>();
+        if (!names.HasSucceeded(out var namesValue))
+            return names.PassUp<CatalogSnapshot>();
 
         var schemas = new List<CatalogSchema>
         {
@@ -47,19 +49,19 @@ public sealed class CatalogSnapshot
         };
         var tables = new List<CatalogTable>();
 
-        foreach (var name in names.Value!)
+        foreach (var name in namesValue!)
         {
             var schemaId = CatalogIds.SchemaId(name);
             schemas.Add(new CatalogSchema(name, schemaId, isSystem: false));
 
             var listed = await endpoint.Tables(name, cancellationToken).ConfigureAwait(false);
-            if (listed.IsFailure)
-                return listed.ToNewResult<CatalogSnapshot>();
+            if (!listed.HasSucceeded(out var listedValue))
+                return listed.PassUp<CatalogSnapshot>();
 
-            tables.AddRange(listed.Value!.Select(t => new CatalogTable(t, CatalogIds.ObjectId(t.Schema, t.Name), schemaId)));
+            tables.AddRange(listedValue!.Select(t => new CatalogTable(t, CatalogIds.ObjectId(t.Schema, t.Name), schemaId)));
         }
 
-        return GenericResult<CatalogSnapshot>.Success(new CatalogSnapshot(schemas, tables));
+        return Result<CatalogSnapshot>.Succeeded(new CatalogSnapshot(schemas, tables));
     }
 
     /// <summary>Finds a table by schema and name, ignoring case.</summary>

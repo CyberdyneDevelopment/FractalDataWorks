@@ -44,7 +44,8 @@ public abstract class PolicyTypeOptionBase<TPolicy, TFactory, TConfiguration> : 
     }
 
     /// <inheritdoc/>
-    IGenericResult<IHostApplicationBuilder> IPolicyTypeWiring.RegisterTypeServices(IHostApplicationBuilder builder)
+    [ReturnsResultCodes]
+    Result<IHostApplicationBuilder> IPolicyTypeWiring.RegisterTypeServices(IHostApplicationBuilder builder)
     {
         builder.Services.TryAdd(new ServiceDescriptor(typeof(TFactory), typeof(TFactory), ServiceLifetime.Scoped));
         builder.Services.TryAddScoped<PolicyImplementationServiceProvider<TPolicy, TFactory, TConfiguration>>();
@@ -62,26 +63,32 @@ public abstract class PolicyTypeOptionBase<TPolicy, TFactory, TConfiguration> : 
         {
             var provider = (IPolicyServiceProvider)existing.ImplementationFactory!(sp);
             var registered = provider.Register(Name, () => sp.GetRequiredService<PolicyImplementationServiceProvider<TPolicy, TFactory, TConfiguration>>());
-            if (registered.IsFailure)
+            if (!registered.IsSuccess)
             {
-                ServiceTypeLog.OptionFactoryRegistrationFailed(
+                ServiceTypeLog<PolicyTypes>.OptionFactoryRegistrationFailed(
                     sp.GetService<ILoggerFactory>()?.CreateLogger<PolicyTypes>() ?? NullLogger<PolicyTypes>.Instance,
                     GetType().Name, Name, typeof(TFactory).Name, registered.CurrentMessage);
+
+                // A factory of a container answers only a provider or an exception.
+                throw new UnsuccessfulResultException(registered);
             }
 
             return provider;
         });
 
-        return GenericResult<IHostApplicationBuilder>.Success(builder);
+        return Result<IHostApplicationBuilder>.Succeeded(builder);
     }
 
     /// <inheritdoc/>
     /// <remarks>PolicyConfigurationProvider is a singleton, so this reaches the instance every later resolution sees.</remarks>
-    IGenericResult<IHost> IPolicyTypeWiring.AttachConfigurationProvider(IHost host)
+    [ReturnsResultCodes(61007, 61013, 90002, 91010)]
+    [ReturnsResultCodeRange(60005, 60007)]
+    [ReturnsResultCodeRange(60011, 60012)]
+    Result<IHost> IPolicyTypeWiring.AttachConfigurationProvider(IHost host)
     {
         var registered = host.Services.GetRequiredService<PolicyConfigurationProvider>()
             .Register(Name, host.Services.GetRequiredService<PolicyImplementationConfigurationProvider<TConfiguration>>());
-        return registered.IsFailure ? registered.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+        return registered.IsSuccess ? Result<IHost>.Succeeded(host) : registered.PassUp<IHost>();
     }
 
     /// <inheritdoc/>

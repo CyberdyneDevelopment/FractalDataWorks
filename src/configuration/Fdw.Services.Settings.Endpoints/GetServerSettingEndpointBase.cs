@@ -42,19 +42,21 @@ public abstract class GetServerSettingEndpointBase : CrudGetEndpointBase<Setting
     protected override string GetResourceIdentifier(SettingNameRequest request) => request.SettingName;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<ServerSettingDetailDto?>> FindByIdentifier(SettingNameRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<ServerSettingDetailDto?>> FindByIdentifier(SettingNameRequest request, CancellationToken ct)
     {
-        SettingsEndpointLog.GettingServerSetting(Logger, request.SettingName);
+        SettingsEndpointLog<CrudGetEndpointBase<SettingNameRequest, ServerSettingDetailDto>>.GettingServerSetting(Logger, request.SettingName);
 
         var settingResult = await _provider.Get(request.SettingName, ct).ConfigureAwait(false);
-        if (!settingResult.IsSuccess)
-            return settingResult.ToNewResult<ServerSettingDetailDto?>();
-        IServerSettingImplementationConfiguration? setting = settingResult.Value;
+        if (!settingResult.HasSucceeded(out var settingResultValue))
+            return settingResult.PassUp<ServerSettingDetailDto?>();
+        IServerSettingImplementationConfiguration? setting = settingResultValue;
 
         if (setting is null)
         {
-            SettingsEndpointLog.ServerSettingNotFound(Logger, request.SettingName);
-            return GenericResult<ServerSettingDetailDto?>.Success(null);
+            SettingsEndpointLog<CrudGetEndpointBase<SettingNameRequest, ServerSettingDetailDto>>.ServerSettingNotFound(Logger, request.SettingName);
+            return Result<ServerSettingDetailDto?>.NoValue();
         }
 
         var detail = new ServerSettingDetailDto
@@ -71,9 +73,11 @@ public abstract class GetServerSettingEndpointBase : CrudGetEndpointBase<Setting
         // The provider never fills a description on load; one read answers this setting. A read that fails leaves the description empty and the answer carries the
         // notice that says so, read the one way the update route reads it (FDW-10803): someone who repairs the language reads this setting first, so the read route
         // cannot refuse the setting when the language is not set.
-        if (await ServerSettingDescription.FillOrNotice(_reader, Logger, detail, setting.Name, ct).ConfigureAwait(false) is { } notice)
-            detail.Notice = notice;
+        var described = await ServerSettingDescription.FillOrNotice(_reader, Logger, detail, setting.Name, ct).ConfigureAwait(false);
+        if (!described.HasSucceeded(out var notice))
+            return described.PassUp<ServerSettingDetailDto?>();
+        detail.Notice = notice;
 
-        return GenericResult<ServerSettingDetailDto?>.Success(detail);
+        return Result<ServerSettingDetailDto?>.Succeeded(detail);
     }
 }

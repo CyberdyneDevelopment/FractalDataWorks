@@ -22,7 +22,8 @@ internal sealed record MapChildrenQuery(int Skip, int? Take, string? Text, bool 
     /// <param name="request">The request.</param>
     /// <param name="nodeKind">The kind of node being exploded, from its id.</param>
     /// <param name="logger">Records a refusal.</param>
-    public static IGenericResult<MapChildrenQuery> Parse(MapChildrenRequest request, string nodeKind, ILogger logger)
+    [ReturnsResultCodes(20004)]
+    public static Result<MapChildrenQuery> Parse(MapChildrenRequest request, string nodeKind, ILogger logger)
     {
         if (request.Skip is < 0)
             return MapRequestRefusals.Invalid<MapChildrenQuery>(logger, $"skip {request.Skip} is below 0");
@@ -38,8 +39,7 @@ internal sealed record MapChildrenQuery(int Skip, int? Take, string? Text, bool 
             return MapRequestRefusals.Invalid<MapChildrenQuery>(logger, $"kinds {FieldKind} applies to a data set; the node is a {nodeKind}");
 
         var text = string.IsNullOrWhiteSpace(request.Q) ? null : request.Q.Trim();
-        return GenericResult<MapChildrenQuery>.Success(
-            new MapChildrenQuery(
+        return Result<MapChildrenQuery>.Succeeded(new MapChildrenQuery(
                 request.Skip.HasValue ? request.Skip.Value : 0,
                 request.Take,
                 text,

@@ -23,7 +23,9 @@ public sealed class AlertPolicy : PolicyBase<AlertPolicyConfiguration>
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult> Act(PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result> Act(PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default)
     {
         if (_alerts is null)
         {
@@ -33,6 +35,6 @@ public sealed class AlertPolicy : PolicyBase<AlertPolicyConfiguration>
         var opened = await _alerts.Open(
             new EscalationAlertRequest(firing.Subject.TenantId, firing.Subject.Kind.Name, firing.Subject.Name, firing.EvaluationName, Configuration.Id, Title(firing), firing.Reason),
             cancellationToken).ConfigureAwait(false);
-        return opened.IsFailure ? opened : GenericResult.Success();
+        return opened.HasSucceeded(out _) ? Result.Succeeded() : opened.PassUp();
     }
 }

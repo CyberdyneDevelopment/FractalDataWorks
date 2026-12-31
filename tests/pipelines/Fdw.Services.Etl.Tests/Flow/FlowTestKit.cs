@@ -24,7 +24,7 @@ internal static class FlowTestKit
                 await output.Write(batch, ct);
             }
 
-            return GenericResult.Success();
+            return Result.Succeeded();
         });
 
     /// <summary>A pass-through component whose input maps its rows (FDW-2013).</summary>
@@ -84,7 +84,7 @@ internal static class FlowTestKit
                 rows.AddRange(batch.Rows);
             }
 
-            return Task.FromResult<IGenericResult>(GenericResult.Success());
+            return Task.FromResult<Result>(Result.Succeeded());
         });
         return (component, rows);
     }
@@ -102,13 +102,13 @@ internal static class FlowTestKit
 /// <summary>A component whose behaviour a test writes inline.</summary>
 internal sealed class ScriptedComponent : IFlowComponent
 {
-    private readonly Func<IFlowPorts, CancellationToken, Task<IGenericResult>> _run;
+    private readonly Func<IFlowPorts, CancellationToken, Task<Result>> _run;
 
     public ScriptedComponent(
         string name,
         IReadOnlyList<string> inputs,
         IReadOnlyList<string> outputs,
-        Func<IFlowPorts, CancellationToken, Task<IGenericResult>> run)
+        Func<IFlowPorts, CancellationToken, Task<Result>> run)
     {
         Name = name;
         Inputs = inputs;
@@ -122,9 +122,9 @@ internal sealed class ScriptedComponent : IFlowComponent
 
     public IReadOnlyList<string> Outputs { get; }
 
-    public Task<IGenericResult> Run(IFlowPorts ports, CancellationToken cancellationToken = default) => _run(ports, cancellationToken);
+    public Task<Result> Run(IFlowPorts ports, CancellationToken cancellationToken = default) => _run(ports, cancellationToken);
 
     /// <summary>A component with one input and one output that does nothing.</summary>
     public static ScriptedComponent Idle(string name) =>
-        new(name, ["input"], ["output"], (_, _) => Task.FromResult<IGenericResult>(GenericResult.Success()));
+        new(name, ["input"], ["output"], (_, _) => Task.FromResult<Result>(Result.Succeeded()));
 }

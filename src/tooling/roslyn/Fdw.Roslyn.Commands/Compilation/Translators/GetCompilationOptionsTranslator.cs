@@ -33,29 +33,27 @@ public sealed class GetCompilationOptionsTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<CompilationOptionsData>>> Translate(
+    [ReturnsResultCodes(31015, 91004)]
+    public override async Task<Result<QueryResult<CompilationOptionsData>>> Translate(
         GetCompilationOptionsCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        GetCompilationOptionsTranslatorLog.Retrieving(Logger, command.ProjectName);
+        GetCompilationOptionsTranslatorLog<RoslynCommandTranslatorBase>.Retrieving(Logger, command.ProjectName);
 
         var project = solution.Projects.FirstOrDefault(p =>
             string.Equals(p.Name, command.ProjectName, StringComparison.OrdinalIgnoreCase));
 
         if (project is null)
         {
-            return GenericResult<QueryResult<CompilationOptionsData>>.Failure(
-                RoslynResultCodes.ByName("ProjectNotFound"),
-                Logger,
+            return Failure.From(RoslynResultCodes.ByName("ProjectNotFound"), Logger,
                 ResultDetails.Create().With("ProjectName", command.ProjectName));
         }
 
         var compilation = await project.GetCompilationAsync(cancellationToken).ConfigureAwait(false);
         if (compilation is null)
         {
-            return GenericResult<QueryResult<CompilationOptionsData>>.Failure(
-                RoslynResultCodes.ByName("FailedToGetCompilation"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToGetCompilation"), Logger);
         }
 
         var options = compilation.Options;
@@ -80,8 +78,8 @@ public sealed class GetCompilationOptionsTranslator
             $"Retrieved compilation options for {command.ProjectName}",
             data);
 
-        GetCompilationOptionsTranslatorLog.Retrieved(Logger, command.ProjectName);
+        GetCompilationOptionsTranslatorLog<RoslynCommandTranslatorBase>.Retrieved(Logger, command.ProjectName);
 
-        return GenericResult<QueryResult<CompilationOptionsData>>.Success(result);
+        return Result<QueryResult<CompilationOptionsData>>.Succeeded(result);
     }
 }

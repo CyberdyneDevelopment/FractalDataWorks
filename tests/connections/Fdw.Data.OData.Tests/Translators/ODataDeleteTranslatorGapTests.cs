@@ -36,7 +36,7 @@ public sealed class ODataDeleteTranslatorGapTests
     {
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields ?? []);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields ?? []);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields ?? []);
 
         // A container states its primary key in Keys (FDW-6309).
         var metadata = new Dictionary<string, object>();
@@ -77,8 +77,8 @@ public sealed class ODataDeleteTranslatorGapTests
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.RequestUri!.ToString().ShouldBe("/Customers/99");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.RequestUri!.ToString().ShouldBe("/Customers/99");
     }
 
     [Fact]
@@ -163,8 +163,8 @@ public sealed class ODataDeleteTranslatorGapTests
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.RequestUri!.ToString().ShouldBe("/Customers/123");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.RequestUri!.ToString().ShouldBe("/Customers/123");
     }
 
     [Fact]
@@ -185,8 +185,8 @@ public sealed class ODataDeleteTranslatorGapTests
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.RequestUri!.ToString().ShouldBe($"/Customers/{guid}");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.RequestUri!.ToString().ShouldBe($"/Customers/{guid}");
     }
 
     [Fact]
@@ -206,7 +206,7 @@ public sealed class ODataDeleteTranslatorGapTests
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.RequestUri!.ToString().ShouldBe("/Customers/abc-123");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.RequestUri!.ToString().ShouldBe("/Customers/abc-123");
     }
 }

@@ -32,47 +32,61 @@ public sealed partial class DescriptionService
     private const string RowIdColumn = "RowId";
 
     // Moves the description write of a system-owned thing out of the thing's unit when that is allowed; answers whether it did.
-    private async Task<IGenericResult<bool>> WrittenAfterOwner(
-        string type, Guid thingId, ConfigurationWriteScope unit, Func<ConfigurationWriteScope, Task<IGenericResult>> write, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<bool>> WrittenAfterOwner(
+        string type, Guid thingId, ConfigurationWriteScope unit, Func<ConfigurationWriteScope, Task<Result>> write, CancellationToken cancellationToken)
     {
         var allowed = await SystemOwnedAllowed(type, cancellationToken).ConfigureAwait(false);
-        if (allowed.IsFailure || allowed.Value is not { } owningRow)
-            return allowed.ToNewResult<bool>(false);
+        if (allowed.IsFailure || allowed.IsCancelled)
+            return allowed.PassUp<bool>();
+
+        if (!allowed.HasSucceeded(out var allowedValue) || allowedValue is not { } owningRow)
+            return Result<bool>.Succeeded(false);
 
         var tenant = await OwningTenant(type, thingId, owningRow, unit, cancellationToken).ConfigureAwait(false);
-        if (tenant.IsFailure || tenant.Value != AuthConstants.SystemTenantId)
-            return tenant.ToNewResult<bool>(false);
+        if (tenant.IsFailure || tenant.IsCancelled)
+            return tenant.PassUp<bool>();
+
+        if (!tenant.HasSucceeded(out var tenantValue) || tenantValue != AuthConstants.SystemTenantId)
+            return Result<bool>.Succeeded(false);
 
         var caller = _authentication.Current?.UserId ?? string.Empty;
         unit.AfterCommit(committed => Elevated(type, thingId, caller, write, committed));
-        return GenericResult<bool>.Success(true);
+        return Result<bool>.Succeeded(true);
     }
 
     // The row the type states, when the type states one, the setting (read for the platform only) allows it and the caller administers the platform; null otherwise.
     // The setting is read before the caller is judged, so with it off nothing here depends on the host's administrator role.
-    private async Task<IGenericResult<DescriptionOwningRow?>> SystemOwnedAllowed(string type, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<DescriptionOwningRow?>> SystemOwnedAllowed(string type, CancellationToken cancellationToken)
     {
         if (DescriptionTypes.ByName(type).SystemOwnedRow is not { } owningRow
             || _authentication.Current is not { IsAuthenticated: true, IsSystemContext: false } caller)
-            return GenericResult<DescriptionOwningRow?>.Success(null);
+            return Result<DescriptionOwningRow?>.NoValue();
 
         var on = await SystemOwnedSettingOn(cancellationToken).ConfigureAwait(false);
-        if (on.IsFailure || on.Value is not true)
-            return on.ToNewResult<DescriptionOwningRow?>(null);
+        if (on.IsFailure || on.IsCancelled)
+            return on.PassUp<DescriptionOwningRow?>();
+
+        if (!on.HasSucceeded(out var onValue) || onValue is not true)
+            return Result<DescriptionOwningRow?>.NoValue();
 
         // A host that registers no administrator role (one without the authorization service type) cannot judge a platform administrator: the write is refused.
         if (_systemRoles is not { } roles)
-            return GenericResult<DescriptionOwningRow?>.Failure(
-                DescriptionsResultCodes.ByName("SystemRolesNotRegistered"), _logger, ResultDetails.Create("setting", SystemOwnedSetting));
+            return Failure.From(DescriptionsResultCodes.ByName("SystemRolesNotRegistered"), _logger, ResultDetails.Create("setting", SystemOwnedSetting));
 
-        return GenericResult<DescriptionOwningRow?>.Success(AdministersPlatform(caller, roles) ? owningRow : null);
+        return AdministersPlatform(caller, roles) ? Result<DescriptionOwningRow?>.Succeeded(owningRow) : Result<DescriptionOwningRow?>.NoValue();
     }
 
-    private async Task<IGenericResult<bool>> SystemOwnedSettingOn(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<bool>> SystemOwnedSettingOn(CancellationToken cancellationToken)
     {
         var read = await _settings.Read<string>(SystemOwnedSetting, null, null, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } found)
-            return read.ToNewResult<bool>();
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } found)
+            return read.PassUp<bool>();
 
         object? inForce = null;
         if (found.TryGetValue(out var stated))
@@ -82,10 +96,8 @@ public sealed partial class DescriptionService
 
         var written = Convert.ToString(inForce, CultureInfo.InvariantCulture);
         return bool.TryParse(written, out var on)
-            ? GenericResult<bool>.Success(on)
-            : GenericResult<bool>.Failure(
-                DescriptionsResultCodes.ByName("SystemOwnedAdministrationInvalid"), _logger,
-                ResultDetails.Create("setting", SystemOwnedSetting, "value", written ?? string.Empty));
+            ? Result<bool>.Succeeded(on)
+            : Failure.From(DescriptionsResultCodes.ByName("SystemOwnedAdministrationInvalid"), _logger, ResultDetails.Create("setting", SystemOwnedSetting, "value", written ?? string.Empty));
     }
 
     // A platform administrator holds the administrator role in a session that carries the global-tenant claim: the test the system:admin policy makes.
@@ -98,46 +110,48 @@ public sealed partial class DescriptionService
     // nothing waits on the save's locks; only the id, the row id and the tenant are read. A row the unit cannot find is read once more in the system scope (FDW-9431),
     // because a row policy hides a system-tenant row from the caller's session; only a system-tenant row found there counts. A row found nowhere, or found only in
     // another tenant, is a coded failure, never "not the system's".
-    private async Task<IGenericResult<Guid>> OwningTenant(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<Guid>> OwningTenant(
         string type, Guid thingId, DescriptionOwningRow owningRow, ConfigurationWriteScope unit, CancellationToken cancellationToken)
     {
         var target = new DataStoreTarget(DescriptionServiceTypes.ConfigurationConnection, owningRow.Path, owningRow.Container);
         var read = await unit.Read<IEnumerable<Dictionary<string, object?>>>(OwningRowQuery(thingId), target, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } rows)
-            return read.ToNewResult<Guid>();
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } rows)
+            return read.PassUp<Guid>();
 
         if (TenantOf(rows) is { } tenant)
-            return GenericResult<Guid>.Success(tenant);
+            return Result<Guid>.Succeeded(tenant);
 
         var system = await HeldBySystemTenant(type, thingId, target, cancellationToken).ConfigureAwait(false);
-        if (system.IsFailure)
-            return system.ToNewResult<Guid>();
+        if (system.IsFailure || system.IsCancelled)
+            return system.PassUp<Guid>();
 
-        return system.Value
-            ? GenericResult<Guid>.Success(AuthConstants.SystemTenantId)
-            : GenericResult<Guid>.Failure(
-                DescriptionsResultCodes.ByName("OwningRowNotFound"), _logger,
-                ResultDetails.Create("type", type, "thingId", thingId.ToString("D"), "container", $"{owningRow.Path}.{owningRow.Container}"));
+        return system.HasSucceeded(out var heldBySystem) && heldBySystem
+            ? Result<Guid>.Succeeded(AuthConstants.SystemTenantId)
+            : Failure.From(DescriptionsResultCodes.ByName("OwningRowNotFound"), _logger, ResultDetails.Create("type", type, "thingId", thingId.ToString("D"), "container", $"{owningRow.Path}.{owningRow.Container}"));
     }
 
     // Whether the system tenant owns the thing's row, read in a system session for the system tenant on a connection of its own (FDW-9431). The read sees only
     // committed rows; no lock of the caller's unit can be on a system-tenant row, because the unit could not touch one. Nothing of another tenant's row is answered,
     // and the read is never cached, so no other session is ever served what a system session read.
-    private async Task<IGenericResult<bool>> HeldBySystemTenant(string type, Guid thingId, DataStoreTarget target, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<bool>> HeldBySystemTenant(string type, Guid thingId, DataStoreTarget target, CancellationToken cancellationToken)
     {
         var gateway = _gateways.Get(DescriptionServiceTypes.ConfigurationConnection);
-        if (gateway.IsFailure || gateway.Value is not { } configuration)
-            return gateway.ToNewResult<bool>();
+        if (!gateway.HasSucceeded(out var gatewayValue) || gatewayValue is not { } configuration)
+            return gateway.PassUp<bool>();
 
-        DescriptionsLog.OwningRowReadInSystemScope(_logger, type, thingId);
-        IGenericResult<IEnumerable<Dictionary<string, object?>>> read;
+        DescriptionsLog<DescriptionService>.OwningRowReadInSystemScope(_logger, type, thingId);
+        Result<IEnumerable<Dictionary<string, object?>>> read;
         using (new SystemAuthenticationContextScope(_authentication, AuthConstants.SystemTenantId))
             read = await configuration.Execute<IEnumerable<Dictionary<string, object?>>>(OwningRowQuery(thingId), target, useCache: false, cancellationToken).ConfigureAwait(false);
 
-        if (read.IsFailure || read.Value is not { } rows)
-            return read.ToNewResult<bool>();
+        if (!read.HasSucceeded(out var rowsValue) || rowsValue is not { } rows)
+            return read.PassUp<bool>();
 
-        return GenericResult<bool>.Success(TenantOf(rows) == AuthConstants.SystemTenantId);
+        return Result<bool>.Succeeded(TenantOf(rows) == AuthConstants.SystemTenantId);
     }
 
     // The first version of the thing's row: its id, row id and tenant only.
@@ -160,17 +174,18 @@ public sealed partial class DescriptionService
 
     // The moved write, in its own unit, with a system session stamped for the system tenant, so its rows stay the system tenant's. Every use is recorded. A failure
     // answers that the thing was saved and its description was not, with the cause inside.
-    private async Task<IGenericResult> Elevated(
-        string type, Guid thingId, string caller, Func<ConfigurationWriteScope, Task<IGenericResult>> write, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Elevated(
+        string type, Guid thingId, string caller, Func<ConfigurationWriteScope, Task<Result>> write, CancellationToken cancellationToken)
     {
-        DescriptionsLog.SystemOwnedWritten(_logger, caller, type, thingId);
-        IGenericResult written;
+        DescriptionsLog<DescriptionService>.SystemOwnedWritten(_logger, caller, type, thingId);
+        Result written;
         using (new SystemAuthenticationContextScope(_authentication, AuthConstants.SystemTenantId))
             written = await _descriptions.InUnit(write, cancellationToken).ConfigureAwait(false);
 
-        return written.IsFailure
-            ? GenericResult.Chain(
-                DescriptionsResultCodes.ByName("DescriptionNotWrittenAfterOwner"), written, _logger, ResultDetails.Create("type", type, "thingId", thingId.ToString("D")))
+        return !written.IsSuccess
+            ? written.Chain(DescriptionsResultCodes.ByName("DescriptionNotWrittenAfterOwner"), _logger, ResultDetails.Create("type", type, "thingId", thingId.ToString("D")))
             : written;
     }
 }

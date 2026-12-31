@@ -16,6 +16,8 @@ using Fdw.Services.Scheduling.Commands;
 using Fdw.Services.Scheduling.Logging;
 using Fdw.ServiceTypes.Logging;
 using Microsoft.Extensions.DependencyInjection;
+using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.Pipelines.Abstractions.Rights;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -70,11 +72,11 @@ public partial class SchedulerTypes : ServiceTypeCollectionBase<
         var providerService = typeof(ISchedulerServiceProvider).ToString();
 
         // The failed fires of a schedule are judged by evaluations (FDW-6144), so a host that schedules runs without the evaluator is miswired and does not start.
-        Requires<IEvaluations<ScheduleFireAttempt>>(ScheduleFailureLog.EvaluatorNotRegistered);
+        Requires<IEvaluations<ScheduleFireAttempt>>(ScheduleFailureLog<ServiceRequirement>.EvaluatorNotRegistered);
 
         // The schedule provider writes each schedule's description with the descriptions writer, in the unit of the write (FDW-6208): a host that registered this collection
         // without the Descriptions service type is refused here with a coded message, never given a provider that fails on its first save.
-        Requires<Fdw.Services.Descriptions.IDescriptionWriter>(ScheduleDescriptionsRegistrationLog.DescriptionWriterNotRegistered);
+        Requires<Fdw.Services.Descriptions.IDescriptionWriter>(ScheduleDescriptionsRegistrationLog<ServiceRequirement>.DescriptionWriterNotRegistered);
 
         // Why every trigger kind registers the SAME provider: the kinds share one sched.ScheduleConfiguration row and the domain row's Implementation names which kind it is, so
         // dispatch lands on the one provider whatever the kind. Without these the domain read finds its row and then has nothing to hand it to. Done after Build, so a kind
@@ -83,7 +85,7 @@ public partial class SchedulerTypes : ServiceTypeCollectionBase<
         Initialization((host, loggerFactory) =>
         {
             var initialized = initializeOptions(host, loggerFactory);
-            if (initialized.IsFailure)
+            if (!initialized.HasSucceeded(out _))
             {
                 return initialized;
             }
@@ -93,15 +95,15 @@ public partial class SchedulerTypes : ServiceTypeCollectionBase<
             foreach (var kind in TriggerTypes.All())
             {
                 var registered = domain.Register(kind.Name, implementation);
-                if (registered.IsFailure)
+                if (!registered.IsSuccess)
                 {
-                    return registered.ToNewResult<IHost>();
+                    return registered.PassUp<IHost>();
                 }
             }
 
             // The list of schedules is searched and read with the schedules' descriptions in one query, so the store of sched.Schedule declares the descriptions (FDW-8147).
             var declared = host.Services.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>().DeclaredBeside(ConfigurationConnection, "Schedule");
-            return declared.IsFailure ? declared.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+            return !declared.IsSuccess ? declared.PassUp<IHost>() : Result<IHost>.Succeeded(host);
         });
 
         Registration((builder, loggerFactory) =>
@@ -142,6 +144,9 @@ public partial class SchedulerTypes : ServiceTypeCollectionBase<
                 return domain;
             });
             builder.Services.TryAddSingleton<IScheduleConfigurationProvider>(sp => sp.GetRequiredService<ScheduleConfigurationProvider>());
+            // The schedules that carry somebody's rights, which a save of a pipeline is judged against (FDW-11040).
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IRunRightsHolders, ScheduleRunRightsHolders>(sp => new ScheduleRunRightsHolders(
+                sp.GetRequiredService<ScheduleConfigurationProvider>(), sp.GetRequiredService<IAuthenticationContextAccessor>())));
             builder.Services.TryAddSingleton<IScheduleDispatchTarget>(sp => new ScheduleDispatchTarget(
                 sp.GetRequiredService<Fdw.Services.Pipelines.Clients.Abstractions.IPipelineJobClientProvider>(),
                 sp.GetService<ILogger<ScheduleDispatchTarget>>()));
@@ -157,21 +162,24 @@ public partial class SchedulerTypes : ServiceTypeCollectionBase<
 
                 var stLogger = sp.GetService<ILoggerFactory>()?.CreateLogger<SchedulerTypes>()
                     ?? NullLogger<SchedulerTypes>.Instance;
-                ServiceTypeLog.DomainProviderConstructing(stLogger, nameof(SchedulerTypes), provider.GetType().Name);
+                ServiceTypeLog<SchedulerTypes>.DomainProviderConstructing(stLogger, nameof(SchedulerTypes), provider.GetType().Name);
                 var cfgProvider = sp.GetService<ISchedulerConfigurationProvider>();
                 try
                 {
                     if (cfgProvider is not null)
                     {
                         var domainResult = provider.Register(cfgProvider);
-                        if (domainResult.IsSuccess)
-                            ServiceTypeLog.DomainConfigurationSourceAttached(stLogger, nameof(SchedulerTypes), provider.GetType().Name, cfgProvider.GetType().Name);
-                        else
-                            ServiceTypeLog.DomainConfigurationSourceRejected(stLogger, nameof(SchedulerTypes), provider.GetType().Name, cfgProvider.GetType().Name, domainResult.CurrentMessage);
+                        if (!domainResult.IsSuccess)
+                        {
+                            ServiceTypeLog<SchedulerTypes>.DomainConfigurationSourceRejected(stLogger, nameof(SchedulerTypes), provider.GetType().Name, cfgProvider.GetType().Name, domainResult.CurrentMessage);
+                            throw new UnsuccessfulResultException(domainResult);
+                        }
+
+                        ServiceTypeLog<SchedulerTypes>.DomainConfigurationSourceAttached(stLogger, nameof(SchedulerTypes), provider.GetType().Name, cfgProvider.GetType().Name);
                     }
                     else
                     {
-                        ServiceTypeLog.DomainHasNoConfigurationSource(
+                        ServiceTypeLog<SchedulerTypes>.DomainHasNoConfigurationSource(
                             stLogger,
                             nameof(SchedulerTypes),
                             provider.GetType().Name,
@@ -180,7 +188,7 @@ public partial class SchedulerTypes : ServiceTypeCollectionBase<
                 }
                 catch (Exception ex)
                 {
-                    ServiceTypeLog.FactoryRegistrationException(stLogger, ex, nameof(SchedulerTypes));
+                    ServiceTypeLog<SchedulerTypes>.FactoryRegistrationException(stLogger, ex, nameof(SchedulerTypes));
                     throw;
                 }
 
@@ -190,22 +198,22 @@ public partial class SchedulerTypes : ServiceTypeCollectionBase<
             foreach (var option in Options)
             {
                 var optionRegistered = option.Register(builder, loggerFactory);
-                if (optionRegistered.IsFailure)
+                if (!optionRegistered.HasSucceeded(out _))
                     return optionRegistered;
             }
 
             var declaredOptions = Options;
             var optionNames = string.Join(", ", declaredOptions.Select(option => option.Name));
 
-            ServiceTypeLog.DomainOptionsCollected(log, nameof(SchedulerTypes), declaredOptions.Length, optionNames);
-            ServiceTypeLog.DomainProviderDeclared(log, nameof(SchedulerTypes), providerService);
+            ServiceTypeLog<SchedulerTypes>.DomainOptionsCollected(log, nameof(SchedulerTypes), declaredOptions.Length, optionNames);
+            ServiceTypeLog<SchedulerTypes>.DomainProviderDeclared(log, nameof(SchedulerTypes), providerService);
 
             if (declaredOptions.Length == 0)
-                ServiceTypeLog.DomainRegisteredWithNoOptions(log, nameof(SchedulerTypes), providerService);
+                ServiceTypeLog<SchedulerTypes>.DomainRegisteredWithNoOptions(log, nameof(SchedulerTypes), providerService);
             else
-                ServiceTypeLog.DomainRegistered(log, nameof(SchedulerTypes), declaredOptions.Length, optionNames, providerService);
+                ServiceTypeLog<SchedulerTypes>.DomainRegistered(log, nameof(SchedulerTypes), declaredOptions.Length, optionNames, providerService);
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
     }
 }

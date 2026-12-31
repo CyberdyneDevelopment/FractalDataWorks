@@ -22,10 +22,10 @@ internal static class DescriptionDoubles
         var writer = new Mock<IDescriptionWriter>(MockBehavior.Strict);
         writer
             .Setup(w => w.Describe(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         writer
             .Setup(w => w.DeleteAbout(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         return writer.Object;
     }
 
@@ -36,7 +36,7 @@ internal static class DescriptionDoubles
         reader
             .Setup(r => r.Fill(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<ICalculationEntityImplementationConfiguration>>(),
                 It.IsAny<Func<ICalculationEntityImplementationConfiguration, Guid>>(), It.IsAny<Action<ICalculationEntityImplementationConfiguration, string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         return reader.Object;
     }
 

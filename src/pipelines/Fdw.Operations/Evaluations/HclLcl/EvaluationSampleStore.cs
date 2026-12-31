@@ -25,7 +25,7 @@ internal sealed class EvaluationSampleStore : IEvaluationSamples
 
     private readonly IDataGatewayProvider _dataGateways;
     private readonly string? _dataStoreName;
-    private readonly ILogger _logger;
+    private readonly ILogger<EvaluationSampleStore> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="EvaluationSampleStore"/> class.</summary>
     /// <param name="dataGateways">Supplies the gateway onto the operational store.</param>
@@ -44,20 +44,24 @@ internal sealed class EvaluationSampleStore : IEvaluationSamples
     private DataStoreTarget Target => new(_dataStoreName!, PathName, ContainerName);
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyList<double>>> Newest(EvaluationSampleSeries series, int take, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<double>>> Newest(EvaluationSampleSeries series, int take, CancellationToken cancellationToken = default)
     {
         var read = await Read(series, 0, take, cancellationToken).ConfigureAwait(false);
-        return read.IsFailure
-            ? read.ToNewResult<IReadOnlyList<double>>()
-            : GenericResult<IReadOnlyList<double>>.Success([.. read.Value!.Select(row => row.Value)]);
+        return read.HasSucceeded(out var readValue)
+            ? Result<IReadOnlyList<double>>.Succeeded([.. readValue!.Select(row => row.Value)])
+            : read.PassUp<IReadOnlyList<double>>();
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> Keep(EvaluationSample sample, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Keep(EvaluationSample sample, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(_dataStoreName))
         {
-            return GenericResult.Failure(EvaluationLog.EvaluationStoreNotStated(_logger, What));
+            return Failure.From(EvaluationLog<EvaluationSampleStore>.EvaluationStoreNotStated(_logger, What));
         }
 
         var row = new EvaluationSampleRow
@@ -74,18 +78,30 @@ internal sealed class EvaluationSampleStore : IEvaluationSamples
             CreatedAt = DateTimeOffset.UtcNow,
         };
         var written = await Gateway.Execute<int>(new InsertCommand<EvaluationSampleRow>(row), Target, cancellationToken).ConfigureAwait(false);
+        if (written.IsCancelled)
+        {
+            return written.WithoutValue();
+        }
+
         return written.IsFailure
-            ? GenericResult.Failure(EvaluationLog.SampleNotKept(_logger, sample.Series.EvaluationId, sample.Series.SubjectKind, sample.Series.SubjectId, sample.Series.Fact, written.CurrentMessage))
-            : GenericResult.Success();
+            ? written.Caused(EvaluationLog<EvaluationSampleStore>.SampleNotKept(_logger, sample.Series.EvaluationId, sample.Series.SubjectKind, sample.Series.SubjectId, sample.Series.Fact, written.CurrentMessage)).PassUp()
+            : Result.Succeeded();
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> Trim(EvaluationSampleSeries series, int keep, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Trim(EvaluationSampleSeries series, int keep, CancellationToken cancellationToken = default)
     {
         var past = await Read(series, keep, null, cancellationToken).ConfigureAwait(false);
-        if (past.IsFailure || past.Value is not { Count: > 0 } rows)
+        if (!past.HasSucceeded(out var pastValue) || pastValue is not { } rows)
         {
-            return past;
+            return past.PassUp();
+        }
+
+        if (rows.Count == 0)
+        {
+            return Result.Succeeded();
         }
 
         var removed = await Gateway.Execute<int>(
@@ -96,21 +112,28 @@ internal sealed class EvaluationSampleStore : IEvaluationSamples
                     Root = new FilterCondition { PropertyName = nameof(EvaluationSampleRow.Id), Operator = FilterOperators.ByName("In"), Value = rows.Select(row => row.Id).ToList() },
                 },
             }, Target, cancellationToken).ConfigureAwait(false);
-        if (removed.IsFailure)
+        if (removed.IsCancelled)
         {
-            return GenericResult.Failure(EvaluationLog.SamplesNotTrimmed(_logger, series.EvaluationId, series.SubjectKind, series.SubjectId, series.Fact, keep, removed.CurrentMessage));
+            return removed.WithoutValue();
         }
 
-        EvaluationLog.SamplesTrimmed(_logger, series.EvaluationId, series.SubjectKind, series.SubjectId, series.Fact, rows.Count);
-        return GenericResult.Success();
+        if (removed.IsFailure)
+        {
+            return removed.Caused(EvaluationLog<EvaluationSampleStore>.SamplesNotTrimmed(_logger, series.EvaluationId, series.SubjectKind, series.SubjectId, series.Fact, keep, removed.CurrentMessage)).PassUp();
+        }
+
+        EvaluationLog<EvaluationSampleStore>.SamplesTrimmed(_logger, series.EvaluationId, series.SubjectKind, series.SubjectId, series.Fact, rows.Count);
+        return Result.Succeeded();
     }
 
     // The rows of a series, newest first, past the first skip; every one past it when take is none.
-    private async Task<IGenericResult<IReadOnlyList<EvaluationSampleRow>>> Read(EvaluationSampleSeries series, int skip, int? take, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<EvaluationSampleRow>>> Read(EvaluationSampleSeries series, int skip, int? take, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(_dataStoreName))
         {
-            return GenericResult<IReadOnlyList<EvaluationSampleRow>>.Failure(EvaluationLog.EvaluationStoreNotStated(_logger, What));
+            return Failure.From(EvaluationLog<EvaluationSampleStore>.EvaluationStoreNotStated(_logger, What));
         }
 
         var read = await Gateway.Execute<IEnumerable<EvaluationSampleRow>>(
@@ -123,12 +146,17 @@ internal sealed class EvaluationSampleStore : IEvaluationSamples
                 },
                 Paging = new PagingExpression { Skip = skip, Take = take },
             }, Target, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
+        if (read.IsCancelled)
         {
-            return GenericResult<IReadOnlyList<EvaluationSampleRow>>.Failure(EvaluationLog.EvaluationStoreNotRead(_logger, What, read.CurrentMessage));
+            return read.PassUp<IReadOnlyList<EvaluationSampleRow>>();
         }
 
-        return GenericResult<IReadOnlyList<EvaluationSampleRow>>.Success([.. read.Value ?? []]);
+        if (!read.HasSucceeded(out var rows) || rows is null)
+        {
+            return read.Caused(EvaluationLog<EvaluationSampleStore>.EvaluationStoreNotRead(_logger, What, read.CurrentMessage)).PassUp<IReadOnlyList<EvaluationSampleRow>>();
+        }
+
+        return Result<IReadOnlyList<EvaluationSampleRow>>.Succeeded([.. rows]);
     }
 
     private static FilterExpression Of(EvaluationSampleSeries series)

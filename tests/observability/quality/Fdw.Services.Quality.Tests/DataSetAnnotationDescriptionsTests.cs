@@ -92,13 +92,13 @@ public sealed class DataSetAnnotationDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("DataSetAnnotation", "Text", AnnotationId, "Orders", "Orders placed", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         _writer
             .Setup(w => w.DescribeOwned(
                 "DataSetAnnotationField", "Text", It.Is<DescriptionOwner>(o => o.Id == AnnotationId && o.Name == "Orders"),
                 It.Is<IReadOnlyList<OwnedDescription>>(things => things.SequenceEqual(new[] { new OwnedDescription(FieldA, "Total", "The order total"), new OwnedDescription(FieldB, "Placed", string.Empty) })),
                 It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var written = await Provider().Written(Annotation("Orders placed", (FieldA, "Total", "The order total"), (FieldB, "Placed", string.Empty)), null!, TestContext.Current.CancellationToken);
 
@@ -112,7 +112,7 @@ public sealed class DataSetAnnotationDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("DataSetAnnotation", "Text", AnnotationId, "Orders", "Orders placed", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         var written = await Provider().Written(Annotation("Orders placed", (FieldA, "Total", "The order total")), null!, TestContext.Current.CancellationToken);
 
@@ -131,7 +131,7 @@ public sealed class DataSetAnnotationDescriptionsTests
         };
         _reader
             .Setup(r => r.ReadOwnedBy("DataSetAnnotationField", "Text", It.Is<IReadOnlyCollection<Guid>>(ids => ids.SequenceEqual(new[] { AnnotationId })), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Success(held));
+            .ReturnsAsync(Result<IReadOnlyDictionary<Guid, DescriptionEntry>>.Succeeded(held));
         var annotation = Annotation(null, (FieldA, "Total", string.Empty), (FieldB, "Placed", string.Empty));
 
         var read = await Provider().Read([annotation], null, TestContext.Current.CancellationToken);
@@ -160,7 +160,7 @@ public sealed class DataSetAnnotationDescriptionsTests
     {
         _reader
             .Setup(r => r.ReadOwnedBy("DataSetAnnotationField", "Text", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         var read = await Provider().Read([Annotation(null, (FieldA, "Total", string.Empty))], null, TestContext.Current.CancellationToken);
 
@@ -172,8 +172,8 @@ public sealed class DataSetAnnotationDescriptionsTests
     [Trait("Priority", "P0")]
     public async Task DeletingAnAnnotationRemovesItsDescriptionAndThoseOfItsFieldsInEveryLanguage()
     {
-        _writer.Setup(w => w.DeleteAbout("DataSetAnnotation", AnnotationId, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-        _writer.Setup(w => w.DeleteOwnedBy("DataSetAnnotationField", AnnotationId, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _writer.Setup(w => w.DeleteAbout("DataSetAnnotation", AnnotationId, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
+        _writer.Setup(w => w.DeleteOwnedBy("DataSetAnnotationField", AnnotationId, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
         var removed = await Provider().RemoveReferences(AnnotationId, null!, TestContext.Current.CancellationToken);
 

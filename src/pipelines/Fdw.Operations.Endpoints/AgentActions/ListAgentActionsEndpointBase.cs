@@ -18,7 +18,7 @@ namespace Fdw.Operations.Endpoints.AgentActions;
 public abstract class ListAgentActionsEndpointBase : Endpoint<ListAgentActionsRequest, IReadOnlyList<AgentActionRecord>>
 {
     private readonly IAgentActionService _agentActionService;
-    private readonly ILogger _logger;
+    private readonly ILogger<ListAgentActionsEndpointBase> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ListAgentActionsEndpointBase"/> class.
@@ -49,21 +49,27 @@ public abstract class ListAgentActionsEndpointBase : Endpoint<ListAgentActionsRe
     public override async Task HandleAsync(ListAgentActionsRequest req, CancellationToken ct)
     {
         var statusFilter = req.Status ?? LogPlaceholders.NoFilter;
-        OperationsEndpointLog.ListingAgentActions(_logger, statusFilter);
+        OperationsEndpointLog<ListAgentActionsEndpointBase>.ListingAgentActions(_logger, statusFilter);
 
         try
         {
             var result = await _agentActionService.List(req.Status, ct).ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            if (result.IsCancelled)
             {
-                OperationsEndpointLog.ListAgentActionsFailed(_logger, result.CurrentMessage!);
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            OperationsEndpointLog.AgentActionsListed(_logger, result.Value!.Count);
-            await Send.OkAsync(result.Value!, ct).ConfigureAwait(false);
+            if (!result.HasSucceeded(out var resultValue))
+            {
+                OperationsEndpointLog<ListAgentActionsEndpointBase>.ListAgentActionsFailed(_logger, result.CurrentMessage!);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
+                return;
+            }
+
+            OperationsEndpointLog<ListAgentActionsEndpointBase>.AgentActionsListed(_logger, resultValue!.Count);
+            await Send.OkAsync(resultValue!, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -71,8 +77,8 @@ public abstract class ListAgentActionsEndpointBase : Endpoint<ListAgentActionsRe
         }
         catch (Exception ex)
         {
-            OperationsEndpointLog.ListAgentActionsFailed(_logger, ex.Message);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.ListAgentActionsFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            OperationsEndpointLog<ListAgentActionsEndpointBase>.ListAgentActionsFailed(_logger, ex.Message);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OperationsEndpointLog<ListAgentActionsEndpointBase>.ListAgentActionsFaulted(_logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 }

@@ -27,14 +27,14 @@ public sealed class ParentChain
     private readonly Func<string, ConfigurationRowReader> _readers;
     private readonly IReadOnlyList<RowHop> _hops;
     private readonly int _maxKeys;
-    private readonly ILogger _logger;
+    private readonly ILogger<ParentChain> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="ParentChain"/> class.</summary>
     /// <param name="readers">Gives the reader of a configuration container by its name.</param>
     /// <param name="hops">The steps from a row up to the rows it hangs from, in order.</param>
     /// <param name="maxKeys">The most keys one lookup carries, each a parameter of the statement: <see cref="IConfigurationGatewayProvider.KeyChunkSize"/>.</param>
     /// <param name="logger">The logger.</param>
-    public ParentChain(Func<string, ConfigurationRowReader> readers, IReadOnlyList<RowHop> hops, int maxKeys, ILogger logger)
+    public ParentChain(Func<string, ConfigurationRowReader> readers, IReadOnlyList<RowHop> hops, int maxKeys, ILogger<ParentChain> logger)
     {
         _readers = readers;
         _hops = hops;
@@ -47,7 +47,9 @@ public sealed class ParentChain
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>For each start key whose chain could be followed, the names outermost first (a step that asks a row's Id reports it after that row's
     /// name); a key whose chain could not is absent.</returns>
-    public async Task<IGenericResult<IReadOnlyDictionary<long, IReadOnlyList<string>>>> Names(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyDictionary<long, IReadOnlyList<string>>>> Names(
         IReadOnlyCollection<long> startKeys, CancellationToken cancellationToken)
     {
         // Each start key keeps the key it is at, and the names collected so far, innermost first.
@@ -64,8 +66,7 @@ public sealed class ParentChain
 
             if (wanted.Count > _maxKeys)
             {
-                return GenericResult<IReadOnlyDictionary<long, IReadOnlyList<string>>>.Failure(
-                    ConfigurationRowReaderLog.LookupRefused(_logger, hop.Container, wanted.Count, _maxKeys));
+                return Failure.From(ConfigurationRowReaderLog<ParentChain>.LookupRefused(_logger, hop.Container, wanted.Count, _maxKeys));
             }
 
             var read = await _readers(hop.Container).Page(
@@ -75,17 +76,16 @@ public sealed class ParentChain
                 wanted.Count,
                 false,
                 cancellationToken).ConfigureAwait(false);
-            if (read.IsFailure)
+            if (!read.HasSucceeded(out var readValue))
             {
-                return read.ToNewResult<IReadOnlyDictionary<long, IReadOnlyList<string>>>();
+                return read.PassUp<IReadOnlyDictionary<long, IReadOnlyList<string>>>();
             }
 
-            ConfigurationRowReaderLog.HopRead(_logger, hop.Container, wanted.Count);
-            Step(hop, read.Value!, at, names);
+            ConfigurationRowReaderLog<ParentChain>.HopRead(_logger, hop.Container, wanted.Count);
+            Step(hop, readValue!, at, names);
         }
 
-        return GenericResult<IReadOnlyDictionary<long, IReadOnlyList<string>>>.Success(
-            at.Keys.ToDictionary(key => key, key => (IReadOnlyList<string>)Enumerable.Reverse(names[key]).ToList()));
+        return Result<IReadOnlyDictionary<long, IReadOnlyList<string>>>.Succeeded(at.Keys.ToDictionary(key => key, key => (IReadOnlyList<string>)Enumerable.Reverse(names[key]).ToList()));
     }
 
     // Moves every start key one row up: collects the name the row holds and the key it points on to. A key whose row is not there is dropped.
@@ -96,7 +96,7 @@ public sealed class ParentChain
         {
             if (!byKey.TryGetValue(at[start], out var row))
             {
-                ConfigurationRowReaderLog.RowNotReadable(_logger, hop.Container, at[start]);
+                ConfigurationRowReaderLog<ParentChain>.RowNotReadable(_logger, hop.Container, at[start]);
                 at.Remove(start);
                 names.Remove(start);
                 continue;

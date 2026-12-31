@@ -2,9 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Services.Connections.MsSql.Logging;
 using Microsoft.Extensions.Logging;
+using Fdw.Results;
 
 namespace Fdw.Services.Connections.MsSql.ErrorHandlers;
 
@@ -28,6 +30,7 @@ public sealed class ConnectionFailedHandler : SqlErrorHandlerBase
     public override bool IsRetryable => true;
 
     /// <inheritdoc />
+    [ReturnsResultCodes(71016)]
     public override IGenericMessage CreateFailureMessage(ILogger logger, Exception ex, string commandText)
-        => MsSqlConnectionLogger.SqlServerUnreachable(logger, ex, commandText);
+        => MsSqlConnectionLogger<ConnectionFailedHandler>.SqlServerUnreachable(logger.ForOwner<ConnectionFailedHandler>(), ex, commandText);
 }

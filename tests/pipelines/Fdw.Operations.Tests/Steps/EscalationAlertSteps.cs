@@ -49,20 +49,21 @@ internal sealed class EscalationAlertSteps
     private string? _priority;
     private EscalationAlerts? _alerts;
     private EscalationAlert? _first;
-    private IGenericResult<EscalationOpened>? _opened;
-    private IGenericResult<EscalationAlert>? _changed;
-    private IGenericResult<IReadOnlyList<EscalationAlert>>? _list;
-    private IGenericResult<int>? _advanced;
+    private Result<EscalationOpened>? _opened;
+    private Result<EscalationAlert>? _changed;
+    private Result<IReadOnlyList<EscalationAlert>>? _list;
+    private Result<int>? _advanced;
 
     public EscalationAlertSteps()
     {
         _policies.Setup(p => p.GetAllPolicies(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IReadOnlyList<IEscalationPolicy>>.Success([.. _listed]));
+            .ReturnsAsync(() => Result<IReadOnlyList<IEscalationPolicy>>.Succeeded([.. _listed]));
         _policies.Setup(p => p.GetEnabledPolicies(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IReadOnlyList<IEscalationPolicy>>.Success([.. _listed.Where(policy => policy.IsEnabled)]));
-        _changes.Setup(c => c.Observe(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<string>>.Success([]));
+            .ReturnsAsync(() => Result<IReadOnlyList<IEscalationPolicy>>.Succeeded([.. _listed.Where(policy => policy.IsEnabled)]));
+        _changes.Setup(c => c.Observe(It.IsAny<CancellationToken>())).ReturnsAsync(Result<IReadOnlyList<string>>.Succeeded([]));
+        _policies.Setup(p => p.TenantOf(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<Guid>.Succeeded(Tenant));
         _notifications.Setup(n => n.GetInTenant(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPlatformNotification>.Failure(new GenericMessage("the tenant has no such channel")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the tenant has no such channel")));
         var context = new Mock<IAuthenticationContext>();
         context.SetupGet(c => c.IsSystemContext).Returns(false);
         context.SetupGet(c => c.ActiveTenantId).Returns(Tenant);
@@ -81,27 +82,27 @@ internal sealed class EscalationAlertSteps
     {
         public List<EscalationAlertRow> Rows { get; } = [];
 
-        public Task<IGenericResult> Add(EscalationAlertRow alert, CancellationToken cancellationToken = default)
+        public Task<Result> Add(EscalationAlertRow alert, CancellationToken cancellationToken = default)
         {
             Rows.Add(alert);
-            return Task.FromResult(GenericResult.Success());
+            return Task.FromResult(Result.Succeeded());
         }
 
-        public Task<IGenericResult> Update(EscalationAlertRow alert, IReadOnlyList<string> sets, CancellationToken cancellationToken = default) => Task.FromResult(GenericResult.Success());
+        public Task<Result> Update(EscalationAlertRow alert, IReadOnlyList<string> sets, CancellationToken cancellationToken = default) => Task.FromResult(Result.Succeeded());
 
-        public Task<IGenericResult<EscalationAlertRow?>> Find(Guid id, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult<EscalationAlertRow?>.Success(Rows.FirstOrDefault(row => row.Id == id)));
+        public Task<Result<EscalationAlertRow?>> Find(Guid id, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<EscalationAlertRow?>.Succeeded(Rows.FirstOrDefault(row => row.Id == id)));
 
-        public Task<IGenericResult<IReadOnlyList<EscalationAlertRow>>> OfEvaluation(
+        public Task<Result<IReadOnlyList<EscalationAlertRow>>> OfEvaluation(
             Guid tenantId, string subjectKind, string subjectName, string evaluationName, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult<IReadOnlyList<EscalationAlertRow>>.Success([.. Rows.Where(row =>
+            Task.FromResult(Result<IReadOnlyList<EscalationAlertRow>>.Succeeded([.. Rows.Where(row =>
                 row.TenantId == tenantId
                 && string.Equals(row.SubjectKind, subjectKind, StringComparison.Ordinal)
                 && string.Equals(row.SubjectName, subjectName, StringComparison.Ordinal)
                 && string.Equals(row.EvaluationName, evaluationName, StringComparison.Ordinal))]));
 
-        public Task<IGenericResult<IReadOnlyList<EscalationAlertRow>>> List(string? state, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult<IReadOnlyList<EscalationAlertRow>>.Success([.. Rows.Where(row => state is null || string.Equals(row.State, state, StringComparison.Ordinal))]));
+        public Task<Result<IReadOnlyList<EscalationAlertRow>>> List(string? state, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<EscalationAlertRow>>.Succeeded([.. Rows.Where(row => state is null || string.Equals(row.State, state, StringComparison.Ordinal))]));
     }
 
     private sealed class TestRecipient(string recipient, string recipientType) : IEscalationRecipient
@@ -153,13 +154,10 @@ internal sealed class EscalationAlertSteps
 
     private sealed class Settings(string? priority) : IEffectiveSettingsProvider
     {
-        public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
-            => Task.FromResult(Read<T>(settingName, tenantId, roleName));
-
-        public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
-            => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)
-                ? GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Of(value))
-                : GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Nothing);
+        public Task<Result<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null, CancellationToken cancellationToken = default)
+            => Task.FromResult(TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)
+                ? Result<StatedSetting<T>>.Succeeded(StatedSetting<T>.Of(value))
+                : Result<StatedSetting<T>>.Succeeded(StatedSetting<T>.Nothing));
 
         public bool TryGetEffectiveValue<T>(string settingName, out T value, Guid? tenantId = null, string? roleName = null)
         {
@@ -178,7 +176,7 @@ internal sealed class EscalationAlertSteps
     {
         _alerts ??= new EscalationAlerts(
             _store, _policies.Object, _notifications.Object, new Settings(_priority), _auth.Object, new ExecutionReachStore().Scopes(_auth.Object),
-            _changes.Object, _clock, NullLogger.Instance);
+            _changes.Object, _clock, NullLogger<EscalationAlerts>.Instance);
         return _alerts;
     }
 
@@ -193,7 +191,7 @@ internal sealed class EscalationAlertSteps
         _listed[index] = change(_listed[index]);
     }
 
-    private void ListsInOrder(params IGenericResult<IReadOnlyList<IEscalationPolicy>>[] reads)
+    private void ListsInOrder(params Result<IReadOnlyList<IEscalationPolicy>>[] reads)
     {
         var sequence = _policies.SetupSequence(p => p.GetAllPolicies(It.IsAny<CancellationToken>()));
         foreach (var read in reads)
@@ -202,9 +200,13 @@ internal sealed class EscalationAlertSteps
         }
     }
 
-    private static IGenericResult<IReadOnlyList<IEscalationPolicy>> Listed(params IEscalationPolicy[] policies) => GenericResult<IReadOnlyList<IEscalationPolicy>>.Success(policies);
+    private static Result<IReadOnlyList<IEscalationPolicy>> Listed(params IEscalationPolicy[] policies) => Result<IReadOnlyList<IEscalationPolicy>>.Succeeded(policies);
 
-    private EscalationAlert Alert() => Assert.IsType<EscalationAlert>(Assert.IsAssignableFrom<IGenericResult<EscalationOpened>>(_opened).Value?.Alert);
+    private EscalationAlert Alert()
+    {
+        Assert.True(Assert.IsAssignableFrom<Result<EscalationOpened>>(_opened).HasSucceeded(out var openedValue));
+        return Assert.IsType<EscalationAlert>(openedValue?.Alert);
+    }
 
     [Given("the Alert policy {string} with two levels and a cooldown of {int} minutes")]
     public void TheAlertPolicy(string name, int cooldown) => _listed.Add(Policy(name, true, cooldown, withLevels: true));
@@ -221,7 +223,11 @@ internal sealed class EscalationAlertSteps
 
     [Given("the policy {string} belongs to {string}")]
     public void ThePolicyBelongsTo(string name, string tenant)
-        => _policies.Setup(p => p.TenantOf(PolicyIds[name], It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(Tenants[tenant]));
+        => _policies.Setup(p => p.TenantOf(PolicyIds[name], It.IsAny<CancellationToken>())).ReturnsAsync(Result<Guid>.Succeeded(Tenants[tenant]));
+
+    [Given("the tenant of the policy {string} cannot be read")]
+    public void TheTenantOfThePolicyCannotBeRead(string name)
+        => _policies.Setup(p => p.TenantOf(PolicyIds[name], It.IsAny<CancellationToken>())).ReturnsAsync(Failure.From(new GenericMessage("the store refused the query")));
 
     [Given("{string} has the channel of the levels")]
     public void HasTheChannelOfTheLevels(string tenant)
@@ -229,10 +235,10 @@ internal sealed class EscalationAlertSteps
         var channel = new Mock<INotificationService>();
         channel.SetupGet(c => c.ServiceType).Returns("Email");
         channel.Setup(c => c.Send(It.IsAny<INotificationRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<INotificationResult>.Success(new Mock<INotificationResult>().Object));
+            .ReturnsAsync(Result<INotificationResult>.Succeeded(new Mock<INotificationResult>().Object));
         _channels[tenant] = channel;
         _notifications.Setup(n => n.GetInTenant("OpsMail", Tenants[tenant], It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPlatformNotification>.Success(channel.Object));
+            .ReturnsAsync(Result<IPlatformNotification>.Succeeded(channel.Object));
     }
 
     [Given("the escalation priority setting is {string}")]
@@ -242,7 +248,7 @@ internal sealed class EscalationAlertSteps
     public void AnotherHostWroteIt(string name)
     {
         ListsInOrder(Listed(), Listed([.. _listed.Where(policy => policy.Id == PolicyIds[name])]));
-        _changes.Setup(c => c.Observe(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<string>>.Success(["workflow.Policy"]));
+        _changes.Setup(c => c.Observe(It.IsAny<CancellationToken>())).ReturnsAsync(Result<IReadOnlyList<string>>.Succeeded(["workflow.Policy"]));
     }
 
     [Given("no host has written the policy {string}")]
@@ -250,11 +256,11 @@ internal sealed class EscalationAlertSteps
 
     [Given("the published changes cannot be read: {string}")]
     public void TheChangesCannotBeRead(string reason) =>
-        _changes.Setup(c => c.Observe(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<string>>.Failure(new GenericMessage(reason)));
+        _changes.Setup(c => c.Observe(It.IsAny<CancellationToken>())).ReturnsAsync(Failure.From(new GenericMessage(reason)));
 
     [Given("the second read of this host's list fails: {string}")]
     public void TheSecondReadFails(string reason) =>
-        ListsInOrder(Listed(), GenericResult<IReadOnlyList<IEscalationPolicy>>.Failure(new GenericMessage(reason)));
+        ListsInOrder(Listed(), Failure.From(new GenericMessage(reason)));
 
     [Given("an alert of {string} is firing")]
     public void AnAlertIsFiring(string tenant)
@@ -286,8 +292,8 @@ internal sealed class EscalationAlertSteps
         _opened = await Alerts().Open(
             new EscalationAlertRequest(Tenant, "Pipeline", "monthly-sales", evaluation, PolicyIds[policy], "monthly-sales keeps failing", "Last failures: ..."),
             TestContext.Current.CancellationToken);
-        if (_opened.IsSuccess)
-            _first ??= _opened.Value?.Alert;
+        if (Assert.IsAssignableFrom<Result<EscalationOpened>>(_opened).HasSucceeded(out var openedValue))
+            _first ??= openedValue?.Alert;
     }
 
     [When("{string} acknowledges the alert")]
@@ -315,9 +321,9 @@ internal sealed class EscalationAlertSteps
     [Then("the answer is {string}")]
     public void TheAnswerIs(string outcome)
     {
-        var opened = Assert.IsAssignableFrom<IGenericResult<EscalationOpened>>(_opened);
+        var opened = Assert.IsAssignableFrom<Result<EscalationOpened>>(_opened);
         Assert.True(opened.IsSuccess, opened.CurrentMessage);
-        Assert.Equal(outcome, Assert.IsType<EscalationOpened>(opened.Value).Outcome.Name);
+        Assert.Equal(outcome, Assert.IsType<EscalationOpened>(opened.ShouldHaveSucceeded()).Outcome.Name);
     }
 
     [Then("the answer is {string}, with the first alert")]
@@ -346,7 +352,7 @@ internal sealed class EscalationAlertSteps
     [Then("the open is refused with the code {string}")]
     public void TheOpenIsRefusedWithTheCode(string code)
     {
-        var opened = Assert.IsAssignableFrom<IGenericResult<EscalationOpened>>(_opened);
+        var opened = Assert.IsAssignableFrom<Result<EscalationOpened>>(_opened);
         Assert.True(opened.IsFailure);
         Assert.Equal(code, opened.Messages[^1].Code);
     }
@@ -354,7 +360,7 @@ internal sealed class EscalationAlertSteps
     [Then("the open is refused with the message {string}")]
     public void TheOpenIsRefusedWithTheMessage(string message)
     {
-        var opened = Assert.IsAssignableFrom<IGenericResult<EscalationOpened>>(_opened);
+        var opened = Assert.IsAssignableFrom<Result<EscalationOpened>>(_opened);
         Assert.True(opened.IsFailure);
         Assert.Equal(message, opened.CurrentMessage);
     }
@@ -362,9 +368,9 @@ internal sealed class EscalationAlertSteps
     [Then("the alert is {string} by {string}")]
     public void TheAlertIsAcknowledgedBy(string state, string person)
     {
-        var changed = Assert.IsAssignableFrom<IGenericResult<EscalationAlert>>(_changed);
+        var changed = Assert.IsAssignableFrom<Result<EscalationAlert>>(_changed);
         Assert.True(changed.IsSuccess, changed.CurrentMessage);
-        var alert = Assert.IsType<EscalationAlert>(changed.Value);
+        var alert = Assert.IsType<EscalationAlert>(changed.ShouldHaveSucceeded());
         Assert.Equal(state, alert.State);
         Assert.Equal(person, alert.AcknowledgedBy);
     }
@@ -372,25 +378,25 @@ internal sealed class EscalationAlertSteps
     [Then("the alert is {string} at the start")]
     public void TheAlertIsResolvedAtTheStart(string state)
     {
-        var changed = Assert.IsAssignableFrom<IGenericResult<EscalationAlert>>(_changed);
+        var changed = Assert.IsAssignableFrom<Result<EscalationAlert>>(_changed);
         Assert.True(changed.IsSuccess, changed.CurrentMessage);
-        var alert = Assert.IsType<EscalationAlert>(changed.Value);
+        var alert = Assert.IsType<EscalationAlert>(changed.ShouldHaveSucceeded());
         Assert.Equal(state, alert.State);
         Assert.Equal(Start, alert.ResolvedAt);
     }
 
     [Then("that is refused")]
-    public void ThatIsRefused() => Assert.True(Assert.IsAssignableFrom<IGenericResult<EscalationAlert>>(_changed).IsFailure);
+    public void ThatIsRefused() => Assert.True(Assert.IsAssignableFrom<Result<EscalationAlert>>(_changed).IsFailure);
 
     [Then("the list is refused")]
-    public void TheListIsRefused() => Assert.True(Assert.IsAssignableFrom<IGenericResult<IReadOnlyList<EscalationAlert>>>(_list).IsFailure);
+    public void TheListIsRefused() => Assert.True(Assert.IsAssignableFrom<Result<IReadOnlyList<EscalationAlert>>>(_list).IsFailure);
 
     [Then("no alert is listed")]
-    public void NoAlertIsListed() => Assert.Empty(Assert.IsAssignableFrom<IReadOnlyList<EscalationAlert>>(_list?.Value));
+    public void NoAlertIsListed() => Assert.Empty(Assert.IsAssignableFrom<IReadOnlyList<EscalationAlert>>(Assert.IsAssignableFrom<Result<IReadOnlyList<EscalationAlert>>>(_list).ShouldHaveSucceeded()));
 
     [Then("the alerts listed are those of {string}")]
     public void TheAlertsListedAreThoseOf(string tenant) =>
-        Assert.Equal(Tenants[tenant], Assert.Single(Assert.IsAssignableFrom<IReadOnlyList<EscalationAlert>>(_list?.Value)).TenantId);
+        Assert.Equal(Tenants[tenant], Assert.Single(Assert.IsAssignableFrom<IReadOnlyList<EscalationAlert>>(Assert.IsAssignableFrom<Result<IReadOnlyList<EscalationAlert>>>(_list).ShouldHaveSucceeded())).TenantId);
 
     [Then("the alert of {string} is still firing")]
     public void TheAlertIsStillFiring(string tenant) => Assert.Equal(EscalationAlertStates.Firing, _rows[tenant].State);
@@ -402,9 +408,9 @@ internal sealed class EscalationAlertSteps
     [Then("{int} level(s) is/are sent")]
     public void LevelsAreSent(int count)
     {
-        var advanced = Assert.IsAssignableFrom<IGenericResult<int>>(_advanced);
+        var advanced = Assert.IsAssignableFrom<Result<int>>(_advanced);
         Assert.True(advanced.IsSuccess, advanced.CurrentMessage);
-        Assert.Equal(count, advanced.Value);
+        Assert.Equal(count, advanced.ShouldHaveSucceeded());
     }
 
     [Then("the alert is at level {int}")]

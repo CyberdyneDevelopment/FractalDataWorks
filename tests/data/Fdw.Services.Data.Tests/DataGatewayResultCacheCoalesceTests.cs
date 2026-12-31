@@ -35,11 +35,11 @@ public sealed class DataGatewayResultCacheCoalesceTests
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var runs = 0;
 
-        async Task<IGenericResult<string>> Read()
+        async Task<Result<string>> Read()
         {
             Interlocked.Increment(ref runs);
             await release.Task;
-            return GenericResult<string>.Success("one read");
+            return Result<string>.Succeeded("one read");
         }
 
         var calls = Enumerable.Range(0, 10)
@@ -49,7 +49,7 @@ public sealed class DataGatewayResultCacheCoalesceTests
         var results = await Task.WhenAll(calls);
 
         runs.ShouldBe(1);
-        results.ShouldAllBe(result => result.IsSuccess && result.Value == "one read");
+        results.Select(result => result.ShouldHaveSucceeded()).ShouldAllBe(value => value == "one read");
     }
 
     [Fact]
@@ -60,10 +60,10 @@ public sealed class DataGatewayResultCacheCoalesceTests
         var cache = Cache();
         var runs = 0;
 
-        Task<IGenericResult<string>> Read()
+        Task<Result<string>> Read()
         {
             Interlocked.Increment(ref runs);
-            return Task.FromResult(GenericResult<string>.Success("read"));
+            return Task.FromResult(Result<string>.Succeeded("read"));
         }
 
         await cache.Coalesce(Key, Read, TestContext.Current.CancellationToken);
@@ -81,11 +81,11 @@ public sealed class DataGatewayResultCacheCoalesceTests
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var runs = 0;
 
-        async Task<IGenericResult<string>> Read()
+        async Task<Result<string>> Read()
         {
             Interlocked.Increment(ref runs);
             await release.Task;
-            return GenericResult<string>.Success("read");
+            return Result<string>.Succeeded("read");
         }
 
         var first = cache.Coalesce(Key, Read, TestContext.Current.CancellationToken);
@@ -105,11 +105,11 @@ public sealed class DataGatewayResultCacheCoalesceTests
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var runs = 0;
 
-        async Task<IGenericResult<string>> Read()
+        async Task<Result<string>> Read()
         {
             Interlocked.Increment(ref runs);
             await release.Task;
-            return GenericResult<string>.Failure(new Fdw.Messages.GenericMessage("the database refused"));
+            return Failure.From(new Fdw.Messages.GenericMessage("the database refused"));
         }
 
         var calls = Enumerable.Range(0, 4)
@@ -131,17 +131,17 @@ public sealed class DataGatewayResultCacheCoalesceTests
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var leaderToken = new CancellationTokenSource();
 
-        async Task<IGenericResult<string>> LeaderRead()
+        async Task<Result<string>> LeaderRead()
         {
             await release.Task;
             leaderToken.Token.ThrowIfCancellationRequested();
-            return GenericResult<string>.Success("never returned");
+            return Result<string>.Succeeded("never returned");
         }
 
         var leader = cache.Coalesce(Key, LeaderRead, leaderToken.Token);
         var waiter = cache.Coalesce(
             Key,
-            () => Task.FromResult(GenericResult<string>.Success("the waiter's own read")),
+            () => Task.FromResult(Result<string>.Succeeded("the waiter's own read")),
             TestContext.Current.CancellationToken);
 
         leaderToken.Cancel();
@@ -150,8 +150,37 @@ public sealed class DataGatewayResultCacheCoalesceTests
         await Should.ThrowAsync<OperationCanceledException>(leader);
         var result = await waiter;
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe("the waiter's own read");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe("the waiter's own read");
+    }
+
+    // FDW-10081: a connection returns the cancel instead of throwing it, and it was handed to every caller waiting on the read.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "CoreFramework")]
+    public async Task ALeaderWhoseReadReturnsACancelDoesNotCancelAWaiter()
+    {
+        var cache = Cache();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var leaderToken = new CancellationTokenSource();
+
+        async Task<Result<string>> LeaderRead()
+        {
+            await release.Task;
+            return Cancelled.From();
+        }
+
+        var leader = cache.Coalesce(Key, LeaderRead, leaderToken.Token);
+        var waiter = cache.Coalesce(
+            Key,
+            () => Task.FromResult(Result<string>.Succeeded("the waiter's own read")),
+            TestContext.Current.CancellationToken);
+
+        await leaderToken.CancelAsync();
+        release.SetResult();
+
+        (await leader).IsCancelled.ShouldBeTrue();
+        (await waiter).ShouldHaveSucceeded().ShouldBe("the waiter's own read");
     }
 
     [Fact]
@@ -164,11 +193,11 @@ public sealed class DataGatewayResultCacheCoalesceTests
         var runs = 0;
         using var waiterToken = new CancellationTokenSource();
 
-        async Task<IGenericResult<string>> Read()
+        async Task<Result<string>> Read()
         {
             Interlocked.Increment(ref runs);
             await release.Task;
-            return GenericResult<string>.Success("the leader's read");
+            return Result<string>.Succeeded("the leader's read");
         }
 
         var leader = cache.Coalesce(Key, Read, TestContext.Current.CancellationToken);
@@ -182,8 +211,8 @@ public sealed class DataGatewayResultCacheCoalesceTests
         var result = await leader;
 
         runs.ShouldBe(1);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe("the leader's read");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe("the leader's read");
     }
 
     [Fact]
@@ -206,19 +235,19 @@ public sealed class DataGatewayResultCacheCoalesceTests
         using var leaderToken = new CancellationTokenSource();
         var runs = 0;
 
-        async Task<IGenericResult<string>> LeaderRead()
+        async Task<Result<string>> LeaderRead()
         {
             await release.Task;
             leaderToken.Token.ThrowIfCancellationRequested();
-            return GenericResult<string>.Success("never returned");
+            return Result<string>.Succeeded("never returned");
         }
 
-        async Task<IGenericResult<string>> WaiterRead()
+        async Task<Result<string>> WaiterRead()
         {
             Interlocked.Increment(ref runs);
             Arrived();
             await again.Task;
-            return GenericResult<string>.Success("one new read");
+            return Result<string>.Succeeded("one new read");
         }
 
         var leader = cache.Coalesce(Key, LeaderRead, leaderToken.Token);
@@ -232,7 +261,7 @@ public sealed class DataGatewayResultCacheCoalesceTests
         var results = await Task.WhenAll(waiters);
 
         runs.ShouldBe(1);
-        results.ShouldAllBe(result => result.IsSuccess && result.Value == "one new read");
+        results.Select(result => result.ShouldHaveSucceeded()).ShouldAllBe(value => value == "one new read");
     }
 
     [Fact]
@@ -244,21 +273,21 @@ public sealed class DataGatewayResultCacheCoalesceTests
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var leaderToken = new CancellationTokenSource();
 
-        async Task<IGenericResult<string>> LeaderRead()
+        async Task<Result<string>> LeaderRead()
         {
             await release.Task;
-            return GenericResult<string>.Failure(new GenericMessage("the leader was cancelled"));
+            return Failure.From(new GenericMessage("the leader was cancelled"));
         }
 
         var leader = cache.Coalesce(Key, LeaderRead, leaderToken.Token);
         var waiter = cache.Coalesce(
-            Key, () => Task.FromResult(GenericResult<string>.Success("the waiter's own read")), TestContext.Current.CancellationToken);
+            Key, () => Task.FromResult(Result<string>.Succeeded("the waiter's own read")), TestContext.Current.CancellationToken);
 
         await leaderToken.CancelAsync();
         release.SetResult();
 
         (await leader).IsSuccess.ShouldBeFalse();
-        (await waiter).Value.ShouldBe("the waiter's own read");
+        (await waiter).ShouldHaveSucceeded().ShouldBe("the waiter's own read");
     }
 
     [Fact]
@@ -280,17 +309,17 @@ public sealed class DataGatewayResultCacheCoalesceTests
         var again = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var runs = 0;
 
-        async Task<IGenericResult<string>> Build()
+        async Task<Result<string>> Build()
         {
             Arrived();
             if (Interlocked.Increment(ref runs) == 1)
             {
                 await release.Task;
-                return GenericResult<string>.Failure(new GenericMessage("the first build broke"));
+                return Failure.From(new GenericMessage("the first build broke"));
             }
 
             await again.Task;
-            return GenericResult<string>.Success("built");
+            return Result<string>.Succeeded("built");
         }
 
         var calls = Enumerable.Range(0, 6).Select(_ => cache.CoalesceBuild(Key, Build, TestContext.Current.CancellationToken)).ToArray();
@@ -301,6 +330,6 @@ public sealed class DataGatewayResultCacheCoalesceTests
         var waiters = await Task.WhenAll(calls.Skip(1));
 
         runs.ShouldBe(2);
-        waiters.ShouldAllBe(result => result.IsSuccess && result.Value == "built");
+        waiters.Select(result => result.ShouldHaveSucceeded()).ShouldAllBe(value => value == "built");
     }
 }

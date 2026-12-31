@@ -46,16 +46,16 @@ public sealed class DataStoreContainerPagesTests
 
         var read = await PagesOf(store).Page(null, null, false, 0, 10, false, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value!.Entries.Select(entry => (entry.ContainerName, entry.PathName, entry.DataStoreName, entry.ContainerType)).ToList().ShouldBe(
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue!.Entries.Select(entry => (entry.ContainerName, entry.PathName, entry.DataStoreName, entry.ContainerType)).ToList().ShouldBe(
         [
             ("Audit", "Raw", "Ops", "File"),
             ("Customers", "Reports", "Sales", "Table"),
             ("Orders", "Reports", "Sales", "Table"),
         ]);
-        read.Value.Entries.Select(entry => (entry.PathId, entry.DataStoreId)).ToList().ShouldBe([(Id(20), Id(2)), (Id(10), Id(1)), (Id(10), Id(1))]);
-        read.Value.HasMore.ShouldBeFalse();
-        read.Value.Total.ShouldBeNull();
+        readValue.Entries.Select(entry => (entry.PathId, entry.DataStoreId)).ToList().ShouldBe([(Id(20), Id(2)), (Id(10), Id(1)), (Id(10), Id(1))]);
+        readValue.HasMore.ShouldBeFalse();
+        readValue.Total.ShouldBeNull();
     }
 
     [Fact]
@@ -66,10 +66,10 @@ public sealed class DataStoreContainerPagesTests
         var first = await PagesOf(store).Page(null, null, false, 0, 2, false, TestContext.Current.CancellationToken);
         var second = await PagesOf(store).Page(null, null, false, 2, 2, false, TestContext.Current.CancellationToken);
 
-        first.Value!.Entries.Select(entry => entry.ContainerName).ToList().ShouldBe(["A", "B"]);
-        first.Value.HasMore.ShouldBeTrue();
-        second.Value!.Entries.Select(entry => entry.ContainerName).ToList().ShouldBe(["C"]);
-        second.Value.HasMore.ShouldBeFalse();
+        first.ShouldHaveSucceeded()!.Entries.Select(entry => entry.ContainerName).ToList().ShouldBe(["A", "B"]);
+        first.ShouldHaveSucceeded().HasMore.ShouldBeTrue();
+        second.ShouldHaveSucceeded()!.Entries.Select(entry => entry.ContainerName).ToList().ShouldBe(["C"]);
+        second.ShouldHaveSucceeded().HasMore.ShouldBeFalse();
     }
 
     [Fact]
@@ -79,7 +79,7 @@ public sealed class DataStoreContainerPagesTests
 
         var read = await PagesOf(store).Page(null, null, false, 100, 10, false, TestContext.Current.CancellationToken);
 
-        read.Value!.Entries.Count.ShouldBe(10);
+        read.ShouldHaveSucceeded()!.Entries.Count.ShouldBe(10);
         // One more than the page, then the one path, its store configuration and its store: 11 + 1 + 1 + 1.
         store.RowsReturned.ShouldBe(14);
         store.Queries.ShouldBe(["DataContainer", "DataPath", "DataStoreConfiguration", "DataStore"]);
@@ -93,9 +93,9 @@ public sealed class DataStoreContainerPagesTests
 
         var read = await PagesOf(store).Page(condition, null, false, 0, 1, true, TestContext.Current.CancellationToken);
 
-        read.Value!.Entries.Select(entry => entry.ContainerName).ToList().ShouldBe(["OrderLines"]);
-        read.Value.HasMore.ShouldBeTrue();
-        read.Value.Total.ShouldBe(2);
+        read.ShouldHaveSucceeded()!.Entries.Select(entry => entry.ContainerName).ToList().ShouldBe(["OrderLines"]);
+        read.ShouldHaveSucceeded().HasMore.ShouldBeTrue();
+        read.ShouldHaveSucceeded().Total.ShouldBe(2);
     }
 
     [Fact]
@@ -105,11 +105,11 @@ public sealed class DataStoreContainerPagesTests
 
         var read = await PagesOf(store).Page(null, new DomainSearch("file", FilterOperators.ByName("Contains")), false, 0, 10, true, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        var entry = read.Value!.Entries.ShouldHaveSingleItem();
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        var entry = readValue!.Entries.ShouldHaveSingleItem();
         entry.ContainerName.ShouldBe("Audit");
         entry.Description.ShouldBeNull();
-        read.Value.Total.ShouldBe(1);
+        readValue.Total.ShouldBe(1);
     }
 
     [Fact]
@@ -119,7 +119,7 @@ public sealed class DataStoreContainerPagesTests
 
         var read = await PagesOf(store).Page(null, null, false, 0, 10, false, TestContext.Current.CancellationToken);
 
-        read.Value!.Entries.Select(entry => entry.ContainerName).ToList().ShouldBe(["Orders"]);
+        read.ShouldHaveSucceeded()!.Entries.Select(entry => entry.ContainerName).ToList().ShouldBe(["Orders"]);
     }
 
     [Theory]

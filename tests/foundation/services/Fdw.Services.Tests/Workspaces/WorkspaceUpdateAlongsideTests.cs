@@ -69,20 +69,20 @@ public sealed class WorkspaceUpdateAlongsideTests
 
     // A workspace that owns a path and a container is updated, with the release of what it owns made alongside. The implementation provider stands in:
     // its write of the workspace's own row is one write into the unit it is given.
-    private static async Task<IGenericResult> Close(UnitStore store)
+    private static async Task<Result> Close(UnitStore store)
     {
         var gateway = new Mock<IConfigurationGateway>();
         gateway.SetupGet(g => g.DataStores).Returns([WorkspaceStore()]);
         gateway.Setup(g => g.BeginTransaction(Store, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataGatewayTransaction>.Success(store));
+            .ReturnsAsync(Result<IDataGatewayTransaction>.Succeeded(store));
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(p => p.Get(Store)).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(p => p.Get(Store)).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
 
         var writer = new Mock<IDescriptionWriter>();
         writer.Setup(w => w.Describe(
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<ConfigurationWriteScope>(),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var implementation = new Mock<IConfigurationWriteParticipant<IWorkspaceImplementationConfiguration>>();
         // The stand-in states the configuration type the real implementation provider saves, so the domain's attach check walks it (FDW-8314).
@@ -109,7 +109,7 @@ public sealed class WorkspaceUpdateAlongsideTests
 
         return await provider.UpdateAlongside(
             workspace, workspace.Domain, workspace.Implementation, workspace.Name,
-            async (unit, token) => await owners.ReleaseOnArchive(workspace, unit, token), TestContext.Current.CancellationToken);
+            async (unit, token) => (await owners.ReleaseOnArchive(workspace, unit, token)).WithoutValue(), TestContext.Current.CancellationToken);
     }
 
     private static WorkspaceResourceConfiguration Owns(string kind) => new()
@@ -122,10 +122,10 @@ public sealed class WorkspaceUpdateAlongsideTests
         var domain = new Mock<IDataContainer>();
         domain.SetupGet(c => c.Name).Returns("Workspace");
         var path = new Mock<IDataNodePath>();
-        path.Setup(p => p.Container("Workspace")).Returns(GenericResult<IDataContainer>.Success(domain.Object));
+        path.Setup(p => p.Container("Workspace")).Returns(Result<IDataContainer>.Succeeded(domain.Object));
         var store = new Mock<IDataStore>();
         store.SetupGet(s => s.Name).Returns(Store);
-        store.Setup(s => s.Path("workspace")).Returns(GenericResult<IDataNodePath>.Success(path.Object));
+        store.Setup(s => s.Path("workspace")).Returns(Result<IDataNodePath>.Succeeded(path.Object));
         return store.Object;
     }
 
@@ -151,7 +151,7 @@ public sealed class WorkspaceUpdateAlongsideTests
 
         public bool IsActive => !Committed && !RolledBack;
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+        public Task<Result<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
         {
             if (typeof(T) == typeof(IEnumerable<WorkspaceDomainConfiguration>))
                 return Answer<T>(new[] { new WorkspaceDomainConfiguration { Id = workspaceId, TenantId = Tenant, Name = "VendorTeam", Domain = "Workspace", Implementation = WorkspaceConfigurationProvider.ImplementationName } });
@@ -160,34 +160,34 @@ public sealed class WorkspaceUpdateAlongsideTests
                 return Answer<T>(new[] { new Dictionary<string, object?>(StringComparer.Ordinal) { ["RowId"] = 7, ["Id"] = workspaceId } });
 
             if (string.Equals(target.Container, ResourceRow, StringComparison.Ordinal) && ++_releases == FailingRelease)
-                return Task.FromResult<IGenericResult<T>>(GenericResult<T>.Failure(new GenericMessage("The store refused the release.")));
+                return Task.FromResult<Result<T>>(Failure.From(new GenericMessage("The store refused the release.")));
 
             Made.Add(target.Container);
             _pending.Add(target.Container);
             return Answer<T>(new ConfigurationWriteResult([], null));
         }
 
-        public Task<IGenericResult> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default) =>
+        public Task<Result> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("The update makes no write without a result.");
 
-        public Task<IGenericResult> Commit(CancellationToken cancellationToken = default)
+        public Task<Result> Commit(CancellationToken cancellationToken = default)
         {
             Committed = true;
             Kept.AddRange(_pending);
             _pending.Clear();
-            return Task.FromResult(GenericResult.Success());
+            return Task.FromResult(Result.Succeeded());
         }
 
-        public Task<IGenericResult> Rollback(CancellationToken cancellationToken = default)
+        public Task<Result> Rollback(CancellationToken cancellationToken = default)
         {
             RolledBack = true;
             _pending.Clear();
-            return Task.FromResult(GenericResult.Success());
+            return Task.FromResult(Result.Succeeded());
         }
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
-        private static Task<IGenericResult<T>> Answer<T>(object answer) =>
-            Task.FromResult<IGenericResult<T>>(GenericResult<T>.Success((T)answer));
+        private static Task<Result<T>> Answer<T>(object answer) =>
+            Task.FromResult<Result<T>>(Result<T>.Succeeded((T)answer));
     }
 }

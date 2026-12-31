@@ -17,7 +17,7 @@ internal sealed class PipelineTemplatesListState
     public IReadOnlyList<string> Tags { get; set; } = [];
 
     /// <summary>Gets the answers of the list, by the skip each was asked from; the last one asked is also <see cref="Last"/>.</summary>
-    public Dictionary<int, IGenericResult<ConfigurationPage<DomainConfiguration>>> Pages { get; } = [];
+    public Dictionary<int, Result<ConfigurationPage<DomainConfiguration>>> Pages { get; } = [];
 
-    public IGenericResult<ConfigurationPage<DomainConfiguration>>? Last { get; set; }
+    public Result<ConfigurationPage<DomainConfiguration>>? Last { get; set; }
 }

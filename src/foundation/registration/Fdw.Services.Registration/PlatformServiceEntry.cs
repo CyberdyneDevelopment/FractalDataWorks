@@ -50,9 +50,9 @@ public sealed record PlatformServiceEntry(string CategoryName, IServiceTypeColle
     public bool Registered => _register.HasRun;
 
     // ── Phase-delegate replacements (author-curated variant selection; the keyset stays frozen) ─────────
-    private Func<IHostApplicationBuilder, ILoggerFactory?, IGenericResult<IHostApplicationBuilder>>? _configurationMethod;
-    private Func<IHostApplicationBuilder, ILoggerFactory?, IGenericResult<IHostApplicationBuilder>>? _registrationMethod;
-    private Func<IHost, ILoggerFactory?, IGenericResult<IHost>>? _initializationMethod;
+    private Func<IHostApplicationBuilder, ILoggerFactory?, Result<IHostApplicationBuilder>>? _configurationMethod;
+    private Func<IHostApplicationBuilder, ILoggerFactory?, Result<IHostApplicationBuilder>>? _registrationMethod;
+    private Func<IHost, ILoggerFactory?, Result<IHost>>? _initializationMethod;
 
     /// <summary>
     /// Selects an alternative Configure phase delegate for this entry, replacing the descriptor default.
@@ -61,7 +61,7 @@ public sealed record PlatformServiceEntry(string CategoryName, IServiceTypeColle
     /// BEFORE the Configure collect runs for this entry. Returns <c>this</c> for fluent chaining.
     /// </summary>
     /// <exception cref="InvalidOperationException">The Configure phase has already run for this entry.</exception>
-    public PlatformServiceEntry Configuration(Func<IHostApplicationBuilder, ILoggerFactory?, IGenericResult<IHostApplicationBuilder>> replacement)
+    public PlatformServiceEntry Configuration(Func<IHostApplicationBuilder, ILoggerFactory?, Result<IHostApplicationBuilder>> replacement)
     {
         if (Configured)
             throw new InvalidOperationException(
@@ -77,7 +77,7 @@ public sealed record PlatformServiceEntry(string CategoryName, IServiceTypeColle
     /// called BEFORE the Register collect runs for this entry. Returns <c>this</c> for fluent chaining.
     /// </summary>
     /// <exception cref="InvalidOperationException">The Register phase has already run for this entry.</exception>
-    public PlatformServiceEntry Registration(Func<IHostApplicationBuilder, ILoggerFactory?, IGenericResult<IHostApplicationBuilder>> replacement)
+    public PlatformServiceEntry Registration(Func<IHostApplicationBuilder, ILoggerFactory?, Result<IHostApplicationBuilder>> replacement)
     {
         if (Registered)
             throw new InvalidOperationException(
@@ -93,7 +93,7 @@ public sealed record PlatformServiceEntry(string CategoryName, IServiceTypeColle
     /// called BEFORE the Initialize collect runs for this entry. Returns <c>this</c> for fluent chaining.
     /// </summary>
     /// <exception cref="InvalidOperationException">The Initialize phase has already run for this entry.</exception>
-    public PlatformServiceEntry Initialization(Func<IHost, ILoggerFactory?, IGenericResult<IHost>> replacement)
+    public PlatformServiceEntry Initialization(Func<IHost, ILoggerFactory?, Result<IHost>> replacement)
     {
         if (Initialized)
             throw new InvalidOperationException(
@@ -116,14 +116,16 @@ public sealed record PlatformServiceEntry(string CategoryName, IServiceTypeColle
     /// Run even if this phase is <see cref="PhaseStates.Deferred"/> or has already
     /// <see cref="PhaseStates.Ran"/>. Overrides <paramref name="defer"/>.
     /// </param>
-    public IGenericResult<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool defer = false, bool force = false)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Result<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool defer = false, bool force = false)
     {
-        if (!force && _initialize.HasRun) return GenericResult<IHost>.Success(host);
+        if (!force && _initialize.HasRun) return Result<IHost>.Succeeded(host);
 
         if (defer && !force)
         {
             _initialize = PhaseStates.Deferred;
-            return GenericResult<IHost>.Success(host);
+            return Result<IHost>.Succeeded(host);
         }
 
         // Why system context: Initialize is the platform reading its own configuration after Build,
@@ -160,14 +162,16 @@ public sealed record PlatformServiceEntry(string CategoryName, IServiceTypeColle
     /// Run even if this phase is <see cref="PhaseStates.Deferred"/> or has already
     /// <see cref="PhaseStates.Ran"/>. Overrides <paramref name="defer"/>.
     /// </param>
-    public IGenericResult<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool defer = false, bool force = false)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Result<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool defer = false, bool force = false)
     {
-        if (!force && _configure.HasRun) return GenericResult<IHostApplicationBuilder>.Success(builder);
+        if (!force && _configure.HasRun) return Result<IHostApplicationBuilder>.Succeeded(builder);
 
         if (defer && !force)
         {
             _configure = PhaseStates.Deferred;
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         }
 
         var result = _configurationMethod is not null
@@ -193,14 +197,16 @@ public sealed record PlatformServiceEntry(string CategoryName, IServiceTypeColle
     /// Run even if this phase is <see cref="PhaseStates.Deferred"/> or has already
     /// <see cref="PhaseStates.Ran"/>. Overrides <paramref name="defer"/>.
     /// </param>
-    public IGenericResult<IHostApplicationBuilder> Register(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool defer = false, bool force = false)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Result<IHostApplicationBuilder> Register(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool defer = false, bool force = false)
     {
-        if (!force && _register.HasRun) return GenericResult<IHostApplicationBuilder>.Success(builder);
+        if (!force && _register.HasRun) return Result<IHostApplicationBuilder>.Succeeded(builder);
 
         if (defer && !force)
         {
             _register = PhaseStates.Deferred;
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         }
 
         // Why every host gets one: the authentication-context accessor is what every connection

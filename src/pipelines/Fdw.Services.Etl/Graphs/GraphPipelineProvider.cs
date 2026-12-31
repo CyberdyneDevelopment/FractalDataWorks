@@ -53,7 +53,9 @@ public sealed class GraphPipelineProvider
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IEtlPipeline>> Create(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Task<Result<IEtlPipeline>> Create(
         IPipelineImplementationConfiguration configuration,
         CancellationToken cancellationToken = default)
         => Task.FromResult(_factory.Create(configuration));

@@ -20,15 +20,15 @@ internal sealed class DataGatewayTransaction : IDataGatewayTransaction
 {
     private readonly IDataConnectionTransaction _connectionTransaction;
     private readonly string _connectionName;
-    private readonly Func<IDataCommand, DataStoreTarget, CancellationToken, Task<IGenericResult<IDataContainer>>> _resolveContainer;
-    private readonly ILogger _logger;
+    private readonly Func<IDataCommand, DataStoreTarget, CancellationToken, Task<Result<IDataContainer>>> _resolveContainer;
+    private readonly ILogger<EtlDataGateway> _logger;
     private bool _disposed;
 
     internal DataGatewayTransaction(
         IDataConnectionTransaction connectionTransaction,
         string connectionName,
-        Func<IDataCommand, DataStoreTarget, CancellationToken, Task<IGenericResult<IDataContainer>>> resolveContainer,
-        ILogger logger)
+        Func<IDataCommand, DataStoreTarget, CancellationToken, Task<Result<IDataContainer>>> resolveContainer,
+        ILogger<EtlDataGateway> logger)
     {
         _connectionTransaction = connectionTransaction;
         _connectionName = connectionName;
@@ -40,49 +40,59 @@ internal sealed class DataGatewayTransaction : IDataGatewayTransaction
     public bool IsActive => !_disposed && _connectionTransaction.IsActive;
 
     /// <inheritdoc />
-    public async Task<IGenericResult<T>> Execute<T>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<T>> Execute<T>(
         IDataCommand command,
         DataStoreTarget target,
         CancellationToken cancellationToken = default)
     {
         if (_disposed)
-            return GenericResult<T>.Failure(DataGatewayLogger.BeginTransactionFailed(_logger, _connectionName, "Transaction scope is disposed."));
+            return Failure.From(DataGatewayLogger<EtlDataGateway>.TransactionEnded(_logger, _connectionName, command.CommandType));
 
         if (!string.Equals(target.DataStore, _connectionName, StringComparison.OrdinalIgnoreCase))
         {
-            return GenericResult<T>.Failure(
-                DataGatewayLogger.TransactionConnectionMismatch(_logger, _connectionName, target.DataStore));
+            return Failure.From(DataGatewayLogger<EtlDataGateway>.TransactionConnectionMismatch(_logger, _connectionName, target.DataStore));
         }
 
         var containerResult = await _resolveContainer(command, target, cancellationToken).ConfigureAwait(false);
-        if (!containerResult.IsSuccess)
-            return containerResult.ToNewResult<T>();
-        if (containerResult.Value is null)
+        if (!containerResult.HasSucceeded(out var container))
+            return containerResult.PassUp<T>();
+        if (container is null)
         {
-            return GenericResult<T>.Failure(
-                DataGatewayLogger.BeginTransactionFailed(_logger, _connectionName, $"Container '{target.Container}' could not be resolved."));
+            return Failure.From(DataGatewayLogger<EtlDataGateway>.TransactionContainerNotDeclared(_logger, _connectionName, target.Container));
         }
 
-        return await _connectionTransaction.Execute<T>(command, containerResult.Value, cancellationToken)
-            .ConfigureAwait(false);
+        // A list read that finds nothing answers an empty list, never a None, inside a unit as outside one (FDW-8934).
+        return (await _connectionTransaction.Execute<T>(command, container, cancellationToken)
+            .ConfigureAwait(false)).EmptyWhenNone();
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Execute(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Execute(
         IDataCommand command,
         DataStoreTarget target,
         CancellationToken cancellationToken = default)
     {
         var result = await Execute<object>(command, target, cancellationToken).ConfigureAwait(false);
-        return result.IsSuccess ? GenericResult.Success() : result;
+        return result.WithoutValue();
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult> Commit(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(40000, 49999)]
+    [ReturnsResultCodeRange(70000, 99999)]
+    [ReturnsResultCodeRange(110000, 119999)]
+    public Task<Result> Commit(CancellationToken cancellationToken = default)
         => _connectionTransaction.Commit(cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult> Rollback(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(40000, 49999)]
+    [ReturnsResultCodeRange(70000, 79999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    [ReturnsResultCodeRange(110000, 119999)]
+    public Task<Result> Rollback(CancellationToken cancellationToken = default)
         => _connectionTransaction.Rollback(cancellationToken);
 
     /// <inheritdoc />

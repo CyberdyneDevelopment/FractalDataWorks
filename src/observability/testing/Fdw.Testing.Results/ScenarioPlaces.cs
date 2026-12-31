@@ -41,12 +41,15 @@ public static class ScenarioPlaces
     private const string FileScheme = "file:";
 
     /// <summary>Places each scenario of a run: its feature file made repo-relative and its place hashed.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="reading">The run as its result file says it went.</param>
     /// <param name="format">The words of the format it was read in.</param>
     /// <param name="roots">What the runner's feature file paths are relative to.</param>
     /// <param name="logger">The logger for the messages.</param>
     /// <returns>The run with each scenario placed, or a failure stating the path that has no place or the two scenarios at one place.</returns>
-    public static IGenericResult<ScenarioRun> Place(RunReading reading, string format, FeaturePathRoots roots, ILogger logger)
+    [ReturnsResultCodes(20005, 91010)]
+    [ReturnsResultCodeRange(20011, 20014)]
+    public static Result<ScenarioRun> Place<TOwner>(RunReading reading, string format, FeaturePathRoots roots, ILogger<TOwner> logger)
     {
         var paths = new Dictionary<string, string>(StringComparer.Ordinal);
         var keys = new HashSet<string>(StringComparer.Ordinal);
@@ -56,34 +59,36 @@ public static class ScenarioPlaces
             if (!paths.TryGetValue(scenario.FeatureUri, out var path))
             {
                 var made = FeaturePath(scenario.FeatureUri, roots, logger);
-                if (made.IsFailure)
+                if (!made.HasSucceeded(out var madeValue))
                 {
-                    return made.ToNewResult<ScenarioRun>();
+                    return made.PassUp<ScenarioRun>();
                 }
 
-                path = made.Value!;
+                path = madeValue!;
                 paths[scenario.FeatureUri] = path;
             }
 
             var key = Key(path, scenario.Scenario, scenario.ExamplesOrdinal, scenario.RowOrdinal);
             if (!keys.Add(key))
             {
-                return GenericResult<ScenarioRun>.Failure(TestResultsLog.ScenarioPlaceRepeated(logger, path, Words(scenario)));
+                return Failure.From(TestResultsLog<TOwner>.ScenarioPlaceRepeated(logger, path, Words(scenario)));
             }
 
             placed.Add(new PlacedScenario { Reading = scenario, FeaturePath = path, PlaceKey = key });
         }
 
-        TestResultsLog.RunPlaced(logger, placed.Count, format, paths.Values.Distinct(StringComparer.Ordinal).Count());
-        return GenericResult<ScenarioRun>.Success(new ScenarioRun { Format = format, Reading = reading, Scenarios = placed });
+        TestResultsLog<TOwner>.RunPlaced(logger, placed.Count, format, paths.Values.Distinct(StringComparer.Ordinal).Count());
+        return Result<ScenarioRun>.Succeeded(new ScenarioRun { Format = format, Reading = reading, Scenarios = placed });
     }
 
     /// <summary>Makes a feature file's path, as a runner wrote it, repo-relative with forward slashes (the steps are in the remarks above).</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="featureUri">The path or URI the runner wrote.</param>
     /// <param name="roots">What the runner's paths are relative to.</param>
     /// <param name="logger">The logger for the messages.</param>
     /// <returns>The repo-relative path, or a failure saying why the path has no place in the repository.</returns>
-    public static IGenericResult<string> FeaturePath(string featureUri, FeaturePathRoots roots, ILogger logger)
+    [ReturnsResultCodeRange(20011, 20014)]
+    public static Result<string> FeaturePath<TOwner>(string featureUri, FeaturePathRoots roots, ILogger<TOwner> logger)
     {
         var path = featureUri.Replace('\\', '/');
         if (path.StartsWith(FileScheme, StringComparison.OrdinalIgnoreCase))
@@ -92,17 +97,17 @@ public static class ScenarioPlaces
         }
         else if (Scheme(path) is { } scheme)
         {
-            return GenericResult<string>.Failure(TestResultsLog.SchemeNotPlaced(logger, featureUri, scheme));
+            return Failure.From(TestResultsLog<TOwner>.SchemeNotPlaced(logger, featureUri, scheme));
         }
 
-        var relative = Rooted(path) ? UnderCheckout(featureUri, path, roots, logger) : GenericResult<string>.Success(InFolder(path, roots.RelativeTo));
-        if (relative.IsFailure)
+        var relative = Rooted(path) ? UnderCheckout(featureUri, path, roots, logger) : Result<string>.Succeeded(InFolder(path, roots.RelativeTo));
+        if (!relative.HasSucceeded(out var relativeValue))
         {
             return relative;
         }
 
-        return relative.Value!.Split('/').Any(segment => string.Equals(segment, "..", StringComparison.Ordinal))
-            ? GenericResult<string>.Failure(TestResultsLog.PathClimbsOut(logger, featureUri))
+        return relativeValue!.Split('/').Any(segment => string.Equals(segment, "..", StringComparison.Ordinal))
+            ? Failure.From(TestResultsLog<TOwner>.PathClimbsOut(logger, featureUri))
             : relative;
     }
 
@@ -143,23 +148,24 @@ public static class ScenarioPlaces
         return colon > 1 && path[..colon].All(c => char.IsAsciiLetterOrDigit(c) || c is '+' or '-' or '.') ? path[..(colon + 1)] : null;
     }
 
-    private static bool Rooted(string path) => path.StartsWith('/') || IsDrive(path);
+    private static bool Rooted(string path) => path.AsSpan().StartsWith('/') || IsDrive(path);
 
     private static bool IsDrive(string path) => path.Length >= 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] == '/';
 
     // An absolute path made relative to the checkout root it must be under.
-    private static IGenericResult<string> UnderCheckout(string featureUri, string path, FeaturePathRoots roots, ILogger logger)
+    [ReturnsResultCodeRange(20011, 20012)]
+    private static Result<string> UnderCheckout<TOwner>(string featureUri, string path, FeaturePathRoots roots, ILogger<TOwner> logger)
     {
         if (string.IsNullOrWhiteSpace(roots.CheckoutRoot))
         {
-            return GenericResult<string>.Failure(TestResultsLog.CheckoutRootNotStated(logger, featureUri));
+            return Failure.From(TestResultsLog<TOwner>.CheckoutRootNotStated(logger, featureUri));
         }
 
         var root = $"{roots.CheckoutRoot.Replace('\\', '/').TrimEnd('/')}/";
         var comparison = IsDrive(root) || root.StartsWith("//", StringComparison.Ordinal) ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         return path.StartsWith(root, comparison)
-            ? GenericResult<string>.Success(path[root.Length..])
-            : GenericResult<string>.Failure(TestResultsLog.OutsideCheckoutRoot(logger, featureUri, roots.CheckoutRoot));
+            ? Result<string>.Succeeded(path[root.Length..])
+            : Failure.From(TestResultsLog<TOwner>.OutsideCheckoutRoot(logger, featureUri, roots.CheckoutRoot));
     }
 
     // A relative path put under the repository folder it is relative to, any leading ./ taken off.

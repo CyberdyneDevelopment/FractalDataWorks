@@ -18,6 +18,8 @@ public sealed class QueryDerivedTableHandler : TableReferenceHandlerBase<QueryDe
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<SqlRowSet> Handle(QueryDerivedTable reference, SqlScope outer)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected override Result<SqlRowSet> Handle(QueryDerivedTable reference, SqlScope outer)
         => InMemorySelect.Derived(reference, outer);
 }

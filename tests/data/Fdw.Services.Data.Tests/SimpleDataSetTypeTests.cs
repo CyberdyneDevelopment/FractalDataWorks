@@ -44,23 +44,26 @@ public sealed class SimpleDataSetTypeTests
     ];
 
     private static (DataSetExecutionContext Context, Func<IDataCommand?> Received) BuildContext(params DataSetFieldConfiguration[] fields)
+        => BuildContextOver([], fields);
+
+    private static (DataSetExecutionContext Context, Func<IDataCommand?> Received) BuildContextOver(IReadOnlyList<IDataRow> rows, DataSetFieldConfiguration[] fields)
     {
         var container = new Mock<IDataContainer> { DefaultValue = DefaultValue.Mock };
         container.Setup(c => c.Parent.Store.ConnectionId).Returns(ConnectionId);
 
         var stores = new Mock<IDataStoreProvider>();
         stores.Setup(s => s.Get("Store", "dbo", "Team", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataContainer>.Success(container.Object));
+            .ReturnsAsync(Result<IDataContainer>.Succeeded(container.Object));
 
         IDataCommand? received = null;
         var connection = new Mock<IDataConnection>();
         connection.Setup(c => c.Execute<IEnumerable<IDataRow>>(It.IsAny<IDataCommand>(), It.IsAny<IDataContainer>(), It.IsAny<CancellationToken>()))
             .Callback<IDataCommand, IDataContainer, CancellationToken>((command, _, _) => received = command)
-            .ReturnsAsync(GenericResult<IEnumerable<IDataRow>>.Success(Array.Empty<IDataRow>()));
+            .ReturnsAsync(Result<IEnumerable<IDataRow>>.Succeeded(rows));
 
         var connections = new Mock<IDataConnectionProvider>();
         connections.Setup(c => c.Get(ConnectionId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataConnection>.Success(connection.Object));
+            .ReturnsAsync(Result<IDataConnection>.Succeeded(connection.Object));
 
         // The source has no field mappings, so the resolver returns before it reads anything; its
         // collaborators are never called.
@@ -69,7 +72,7 @@ public sealed class SimpleDataSetTypeTests
             gateways.Object,
             new TransformationConfigurationProvider(
                 NullLogger<TransformationConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "transform", "Transformation",
-                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries()));
+                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries(), Mock.Of<Fdw.Services.Configuration.IRunContentSaveGate>(gate => gate.Admits(It.IsAny<Fdw.Services.Configuration.RunContentChange>(), It.IsAny<System.Threading.CancellationToken>()) == System.Threading.Tasks.Task.FromResult(Fdw.Results.Result.Succeeded()))));
 
         var config = new SimpleDataSetConfiguration
         {
@@ -97,7 +100,7 @@ public sealed class SimpleDataSetTypeTests
                 stores.Object,
                 new PredicatePushdownAnalyzer(NullLogger<PredicatePushdownAnalyzer>.Instance),
                 resolver,
-                NullLogger.Instance),
+                NullLogger.Instance, new ContainerReader(null, null, null)),
             () => received);
     }
 
@@ -123,7 +126,7 @@ public sealed class SimpleDataSetTypeTests
         var result = await new SimpleDataSetType()
             .Execute<IEnumerable<IDataRow>>(context, query, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         var sent = received().ShouldBeAssignableTo<IQueryCommand>();
         sent.ShouldNotBeNull();
         sent.Filter.ShouldNotBeNull("the caller's filter must reach the source");
@@ -140,7 +143,7 @@ public sealed class SimpleDataSetTypeTests
         var result = await new SimpleDataSetType().Execute<IEnumerable<IDataRow>>(
             context, new QueryCommand<IDataRow> { Paging = new PagingExpression { Skip = 0, Take = 4 } }, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         var sent = received().ShouldBeAssignableTo<IQueryCommand>();
         sent.ShouldNotBeNull();
         var ordered = sent.Ordering.ShouldNotBeNull().OrderedFields;
@@ -159,7 +162,7 @@ public sealed class SimpleDataSetTypeTests
         var result = await new SimpleDataSetType().Execute<IEnumerable<IDataRow>>(
             context, new QueryCommand<IDataRow> { Ordering = stated, Paging = new PagingExpression { Skip = 0, Take = 4 } }, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         var sent = received().ShouldBeAssignableTo<IQueryCommand>();
         sent.ShouldNotBeNull();
         // FDW-5024: the stated order first, then the keys it leaves out, so rows sharing a Name still have one place across pages.
@@ -192,10 +195,49 @@ public sealed class SimpleDataSetTypeTests
         var result = await new SimpleDataSetType()
             .Execute<IEnumerable<IDataRow>>(context, new QueryCommand<IDataRow>(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         var sent = received().ShouldBeAssignableTo<IQueryCommand>();
         sent.ShouldNotBeNull();
         sent.Filter.ShouldBeNull();
         sent.Paging.ShouldBeNull();
+    }
+
+    // FDW-10760: a row without its calculated value looks like a row whose value is empty, so the read fails.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataSets")]
+    public async Task ACalculatedFieldThatThrowsFailsTheReadWithTheFieldAndTheReason()
+    {
+        var (context, _) = BuildContextOver(
+            DataSetExecutionHelpers.DictionariesToRows([new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase) { ["Name"] = "Bears" }]),
+            [
+                new DataSetFieldConfiguration { Name = "Name", Ordinal = 0 },
+                new DataSetFieldConfiguration { Name = "Wins", Ordinal = 1, Calculator = _ => throw new InvalidOperationException("no games were played") },
+            ]);
+
+        var result = await new SimpleDataSetType()
+            .Execute<IEnumerable<IDataRow>>(context, new QueryCommand<IDataRow>(), TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.FailureReason().Code.ShouldBe("DATAGATEWAY-91003");
+        result.FailureReason().Message.ShouldBe("Failed to calculate field Wins in dataset Teams: no games were played");
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataSets")]
+    public async Task ACalculatedFieldIsAnsweredWithItsValue()
+    {
+        var (context, _) = BuildContextOver(
+            DataSetExecutionHelpers.DictionariesToRows([new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase) { ["Name"] = "Bears" }]),
+            [
+                new DataSetFieldConfiguration { Name = "Name", Ordinal = 0 },
+                new DataSetFieldConfiguration { Name = "Wins", Ordinal = 1, Calculator = _ => 11 },
+            ]);
+
+        var result = await new SimpleDataSetType()
+            .Execute<IEnumerable<IDataRow>>(context, new QueryCommand<IDataRow>(), TestContext.Current.CancellationToken);
+
+        result.ShouldHaveSucceeded().ShouldHaveSingleItem().AsDictionary()["Wins"].ShouldBe(11);
     }
 }

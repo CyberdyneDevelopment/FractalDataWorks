@@ -41,8 +41,8 @@ internal sealed class ScheduleFireRecordingSteps
     private readonly Mock<IDataGateway> _gateway = new();
     private readonly Mock<ILogger<ScheduleFireRecorder>> _logger = new();
     private ScheduleFire? _fire;
-    private IGenericResult<Guid?>? _opened;
-    private IGenericResult? _closed;
+    private Result<Guid?>? _opened;
+    private Result? _closed;
 
     public ScheduleFireRecordingSteps()
     {
@@ -52,16 +52,16 @@ internal sealed class ScheduleFireRecordingSteps
             .Setup(t => t.CreateItem(
                 It.IsAny<IExecutionItemType>(), It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<Guid?>(),
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<IReadOnlyDictionary<string, object?>?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IExecutionItem>.Success(item.Object));
+            .ReturnsAsync(Result<IExecutionItem>.Succeeded(item.Object));
         _tracker
             .Setup(t => t.TransitionState(It.IsAny<Guid>(), It.IsAny<IExecutionStateType>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         _tracker
             .Setup(t => t.Close(It.IsAny<Guid>(), It.IsAny<IExecutionStateType>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         _gateway
             .Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<int>.Success(1));
+            .ReturnsAsync(Result<int>.Succeeded(1));
         _logger.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
     }
 
@@ -76,32 +76,31 @@ internal sealed class ScheduleFireRecordingSteps
 
     [When("the fire is opened and then closed as {string} for the code {string} and the text {string}")]
     public Task TheFireIsOpenedAndClosedFor(string outcome, string code, string text)
-        => OpenAndClose(Outcomes[outcome], GenericResult.Failure(new GenericMessage(MessageSeverity.Error, text, code)));
+        => OpenAndClose(Outcomes[outcome], Failure.From(new ClientMessage(MessageSeverity.Error, text, code, null, text)));
 
     // A client's relayed refusal: its own code on its message, the downstream's code in its details, as ApiClientBase builds one.
     [When("the fire is opened and then closed as {string} for the code {string} relaying the code {string} and the text {string}")]
     public Task TheFireIsOpenedAndClosedRelaying(string outcome, string code, string relayed, string text)
     {
-        var failure = new Mock<IGenericResult>();
-        failure.SetupGet(r => r.IsSuccess).Returns(false);
-        failure.SetupGet(r => r.Messages).Returns([new GenericMessage(MessageSeverity.Error, text, code)]);
-        failure.SetupGet(r => r.Details).Returns(ResultDetails.Create(ResultDetailKeys.UpstreamCode, relayed));
-        return OpenAndClose(Outcomes[outcome], failure.Object);
+        // Result is a union, so the refusal is a real Failure, built as ApiClientBase builds one.
+        return OpenAndClose(
+            Outcomes[outcome],
+            Failure.From([new GenericMessage(MessageSeverity.Error, text, code)]).WithDetails(ResultDetails.Create(ResultDetailKeys.UpstreamCode, relayed)));
     }
 
     [When("the fire is opened and then closed in a state that is not one of the process states")]
     public Task TheFireIsClosedInNoProcessState() => OpenAndClose(ProcessStates.NotFound, null);
 
     [Then("the close was refused")]
-    public void TheCloseWasRefused() => Assert.True(_closed!.IsFailure);
+    public void TheCloseWasRefused() => Assert.True(_closed is { IsFailure: true });
 
     // The line the recorder refuses the outcome with, built again for the same fire and item, so its code and text are the ones the item must hold.
     [Then("the item of the fire was closed {string} with the code and text of the line that refused its outcome")]
     public void TheItemWasClosedWithTheRefusal(string state)
     {
-        var refusal = ScheduleFireLog.FireOutcomeUnknown(NullLogger.Instance, _fire!.ScheduleName, FireItemId);
+        var refusal = ScheduleFireLog<ScheduleFireRecordingSteps>.FireOutcomeUnknown(NullLogger<ScheduleFireRecordingSteps>.Instance, _fire!.ScheduleName, FireItemId);
 
-        // FireOutcomeUnknown is a declared MessageLogging line (14305), so its message carries a code; a line without one fails here, never as a
+        // FireOutcomeUnknown is a declared MessageLogging line (94305), so its message carries a code; a line without one fails here, never as a
         // close the tracker was not asked for.
         var code = refusal.Code;
         Assert.NotNull(code);
@@ -111,8 +110,8 @@ internal sealed class ScheduleFireRecordingSteps
     [Then("the fire was opened with no item")]
     public void TheFireWasOpenedWithNoItem()
     {
-        Assert.True(_opened!.IsSuccess);
-        Assert.Null(_opened.Value);
+        // A fire opened with no item answers a None, which is not IsSuccess on 2.0.
+        Assert.True(_opened is { IsNone: true }, _opened?.CurrentMessage);
     }
 
     [Then("the tracker was asked for no item")]
@@ -145,13 +144,13 @@ internal sealed class ScheduleFireRecordingSteps
             Enum.Parse<LogLevel>(level), It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), It.IsAny<Exception?>(),
             It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Never);
 
-    private async Task OpenAndClose(IProcessState outcome, IGenericResult? reason)
+    private async Task OpenAndClose(IProcessState outcome, Result? reason)
     {
         var gateways = new Mock<IDataGatewayProvider>();
         gateways.Setup(p => p.ByName(It.IsAny<string>())).Returns(_gateway.Object);
         var recorder = new ScheduleFireRecorder(_tracker.Object, gateways.Object, TimeProvider.System, _logger.Object);
         _opened = await recorder.Opened(_fire!, TestContext.Current.CancellationToken);
-        _closed = await recorder.Closed(_fire!, _opened.IsSuccess ? _opened.Value : null, outcome, reason, TestContext.Current.CancellationToken);
+        _closed = await recorder.Closed(_fire!, _opened is { } opened && opened.HasSucceeded(out var openedValue) ? openedValue : null, outcome, reason, TestContext.Current.CancellationToken);
     }
 
     private static ScheduleFire Fire(Guid? tenant)

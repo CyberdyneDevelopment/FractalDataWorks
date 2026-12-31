@@ -30,19 +30,19 @@ public sealed class PromotionSourcesReadTests
         new(id, "promotion", from, to, "DataSet", Thing, Person, Moment);
 
     private static PromotionSources Sources(
-        IReadOnlyList<WorkspacePromotionRecord> records, IReadOnlyList<WorkspaceConfiguration> workspaces, IGenericResult<IUserImplementationConfiguration> user)
+        IReadOnlyList<WorkspacePromotionRecord> records, IReadOnlyList<WorkspaceConfiguration> workspaces, Result<IUserImplementationConfiguration> user)
     {
         var recordReads = new Mock<IWorkspacePromotionRecords>(MockBehavior.Strict);
         recordReads.Setup(r => r.Of(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<WorkspacePromotionRecord>>.Success(records));
+            .ReturnsAsync(Result<IReadOnlyList<WorkspacePromotionRecord>>.Succeeded(records));
 
         var workspaceReads = new Mock<IWorkspaceConfigurationProvider>(MockBehavior.Strict);
         workspaceReads.Setup(p => p.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, int _, ConfigurationReadOptions _, CancellationToken _) =>
-                GenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Success([.. workspaces.Where(w => ids.Contains(w.Id))]));
+                Result<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Succeeded([.. workspaces.Where(w => ids.Contains(w.Id))]));
 
         var access = new Mock<IWorkspaceAccessPolicy>(MockBehavior.Strict);
-        access.Setup(a => a.MayView(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        access.Setup(a => a.MayView(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
         var users = new Mock<IUserConfigurationProvider>(MockBehavior.Strict);
         users.Setup(u => u.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(user);
@@ -50,11 +50,11 @@ public sealed class PromotionSourcesReadTests
         return new PromotionSources(recordReads.Object, workspaceReads.Object, access.Object, users.Object, NullLogger<PromotionSources>.Instance);
     }
 
-    private static IGenericResult<IUserImplementationConfiguration> Named(string name)
+    private static Result<IUserImplementationConfiguration> Named(string name)
     {
         var user = new Mock<IUserImplementationConfiguration>();
         user.SetupGet(x => x.Name).Returns(name);
-        return GenericResult<IUserImplementationConfiguration>.Success(user.Object);
+        return Result<IUserImplementationConfiguration>.Succeeded(user.Object);
     }
 
     [Fact]
@@ -70,17 +70,17 @@ public sealed class PromotionSourcesReadTests
         var forward = await Sources([smaller, larger], [older, newer], Named("Ada")).PromotedFrom("DataSet", Thing, TestContext.Current.CancellationToken);
         var reversed = await Sources([larger, smaller], [older, newer], Named("Ada")).PromotedFrom("DataSet", Thing, TestContext.Current.CancellationToken);
 
-        forward.IsSuccess.ShouldBeTrue(forward.CurrentMessage);
-        reversed.IsSuccess.ShouldBeTrue(reversed.CurrentMessage);
-        forward.Value!.WorkspaceName.ShouldBe("Newer", "the greater Id is the newer of two records of one instant");
-        reversed.Value!.WorkspaceName.ShouldBe(forward.Value.WorkspaceName);
+        forward.HasSucceeded(out var forwardValue).ShouldBeTrue(forward.CurrentMessage);
+        reversed.HasSucceeded(out var reversedValue).ShouldBeTrue(reversed.CurrentMessage);
+        forwardValue!.WorkspaceName.ShouldBe("Newer", "the greater Id is the newer of two records of one instant");
+        reversedValue!.WorkspaceName.ShouldBe(forwardValue.WorkspaceName);
     }
 
     [Fact]
     public async Task AUserReadThatFailsEndsTheReadAsItWasGivenAndIsNotADepartedAccount()
     {
         var source = new WorkspaceConfiguration { Id = Guid.NewGuid(), Name = "Sketch" };
-        var failed = GenericResult<IUserImplementationConfiguration>.Failure(
+        var failed = Failure.From(
             WorkspacesResultCodes.ByName("WorkspaceAccessUndetermined"), NullLogger.Instance, ResultDetails.Create("name", "users"));
 
         var read = await Sources([Record(Guid.NewGuid(), source.Id, Guid.NewGuid())], [source], failed)
@@ -93,15 +93,15 @@ public sealed class PromotionSourcesReadTests
     [Fact]
     public async Task AHiddenSourceIsAnsweredAsPromotedAndNothingMoreWithoutLookingAnybodyUp()
     {
-        var failed = GenericResult<IUserImplementationConfiguration>.Failure(
+        var failed = Failure.From(
             WorkspacesResultCodes.ByName("WorkspaceAccessUndetermined"), NullLogger.Instance, ResultDetails.Create("name", "users"));
 
         // The source is not among the workspaces the caller may read, so it is hidden; a user read would fail the answer, and none is made.
         var read = await Sources([Record(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid())], [], failed)
             .PromotedFrom("DataSet", Thing, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldBe(WorkspacePromotedFrom.Hidden);
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue.ShouldBe(WorkspacePromotedFrom.Hidden);
     }
 
     [Fact]
@@ -112,8 +112,8 @@ public sealed class PromotionSourcesReadTests
         var read = await Sources([Record(Guid.NewGuid(), source.Id, Guid.NewGuid())], [source], Named(string.Empty))
             .PromotedFrom("DataSet", Thing, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value!.PromotedByName.ShouldBeNull();
-        read.Value.WorkspaceName.ShouldBe("Sketch");
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue!.PromotedByName.ShouldBeNull();
+        readValue.WorkspaceName.ShouldBe("Sketch");
     }
 }

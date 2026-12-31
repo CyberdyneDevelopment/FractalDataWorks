@@ -33,10 +33,10 @@ public class TestHub : RealTimeHubBase<ITestHubClient>
     }
 
     /// <inheritdoc/>
-    protected override Task OnJoin()
+    protected override Task OnJoin(System.Threading.CancellationToken cancellationToken = default)
     {
         OnJoinInvoked = true;
-        return OnJoinOverride?.Invoke() ?? Task.CompletedTask;
+        return (OnJoinOverride?.Invoke() ?? Task.CompletedTask).WaitAsync(cancellationToken);
     }
 
     /// <inheritdoc/>

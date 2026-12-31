@@ -30,17 +30,17 @@ public sealed class WorkspaceContentsTests
     {
         public Rig(WorkspaceConfiguration workspace, bool gateAdmits = true, bool holdsAny = false, string? limit = null, params string[] permissions)
         {
-            Workspaces.Setup(w => w.Get("Quakes", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(workspace));
-            Workspaces.Setup(w => w.Update<IWorkspaceImplementationConfiguration>(workspace, It.IsAny<string>(), It.IsAny<string>(), "Quakes", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-            Gate.Setup(g => g.Admit(workspace, It.IsAny<WorkspaceStandingGrant>(), It.IsAny<Func<CancellationToken, Task<IGenericResult>>>(), It.IsAny<CancellationToken>()))
-                .Returns((IWorkspaceImplementationConfiguration _, WorkspaceStandingGrant _, Func<CancellationToken, Task<IGenericResult>> change, CancellationToken token) =>
-                    gateAdmits ? change(token) : Task.FromResult<IGenericResult>(GenericResult.Failure(WorkspacesResultCodes.ByName("WorkspaceAccessUndetermined"), NullLogger.Instance, ResultDetails.Create("name", "Quakes"))));
-            Retirement.Setup(r => r.RemoveRole(workspace, It.IsAny<WorkspaceRoleConfiguration>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-            Retirement.Setup(r => r.RemoveItemType(workspace, It.IsAny<WorkspaceItemTypeConfiguration>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+            Workspaces.Setup(w => w.Get("Quakes", It.IsAny<CancellationToken>())).ReturnsAsync(Result<IWorkspaceImplementationConfiguration>.Succeeded(workspace));
+            Workspaces.Setup(w => w.Update<IWorkspaceImplementationConfiguration>(workspace, It.IsAny<string>(), It.IsAny<string>(), "Quakes", It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
+            Gate.Setup(g => g.Admit(workspace, It.IsAny<WorkspaceStandingGrant>(), It.IsAny<Func<CancellationToken, Task<Result>>>(), It.IsAny<CancellationToken>()))
+                .Returns((IWorkspaceImplementationConfiguration _, WorkspaceStandingGrant _, Func<CancellationToken, Task<Result>> change, CancellationToken token) =>
+                    gateAdmits ? change(token) : Task.FromResult<Result>(Failure.From(WorkspacesResultCodes.ByName("WorkspaceAccessUndetermined"), NullLogger.Instance, ResultDetails.Create("name", "Quakes"))));
+            Retirement.Setup(r => r.RemoveRole(workspace, It.IsAny<WorkspaceRoleConfiguration>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
+            Retirement.Setup(r => r.RemoveItemType(workspace, It.IsAny<WorkspaceItemTypeConfiguration>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
             Retirement.Setup(r => r.RemoveRoleRight(workspace, It.IsAny<WorkspaceRoleRightConfiguration>(), It.IsAny<CancellationToken>()))
                 .Callback((IWorkspaceImplementationConfiguration _, WorkspaceRoleRightConfiguration right, CancellationToken _) => workspace.RoleRights.Remove(right))
-                .ReturnsAsync(GenericResult.Success());
-            Items.Setup(i => i.HoldsAny(workspace, It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<bool>.Success(holdsAny));
+                .ReturnsAsync(Result.Succeeded());
+            Items.Setup(i => i.HoldsAny(workspace, It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<bool>.Succeeded(holdsAny));
             Service = new WorkspaceContents(
                 Workspaces.Object, CallerInWorkspace.Policy(permissions), Gate.Object, Retirement.Object, Items.Object, WorkspaceTemplateDoubles.Limit(limit));
         }
@@ -200,5 +200,19 @@ public sealed class WorkspaceContentsTests
 
         removed.IsSuccess.ShouldBe(!holdsAny, removed.CurrentMessage);
         if (holdsAny) removed.Code.ShouldBeOfType<WorkspaceItemTypeInUseCode>();
+    }
+
+    // FDW-10710: whether an item of it is left cannot be asked for a type this host does not have, so it is not asked.
+    [Fact]
+    public async Task AnItemTypeThisHostNoLongerHasIsTakenOff()
+    {
+        var workspace = CallerInWorkspace.Workspace("Steward");
+        workspace.ItemTypes = [new WorkspaceItemTypeConfiguration { Id = Guid.CreateVersion7(), Name = "Spreadsheet" }];
+        var rig = new Rig(workspace, holdsAny: true);
+
+        var removed = await rig.Service.RemoveItemType("Quakes", "Spreadsheet", TestContext.Current.CancellationToken);
+
+        removed.IsSuccess.ShouldBeTrue(removed.CurrentMessage);
+        rig.Items.Invocations.ShouldBeEmpty();
     }
 }

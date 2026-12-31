@@ -22,12 +22,13 @@ internal static class StandInValueGenerator
     /// </param>
     /// <param name="logger">The logger a refusal is written to.</param>
     [SuppressMessage("Security", "SCS0005:Weak random number generator", Justification = "Generates sample/preview data, not security-sensitive")]
-    public static IGenericResult<IReadOnlyList<string?>> Generate(
+    [ReturnsResultCodes(20009, 91010)]
+    public static Result<IReadOnlyList<string?>> Generate(
         SetDataSetFieldStandInRequest request, int count, ILogger logger, IReadOnlyList<string>? drawFromDataSetCandidates = null)
     {
         var handler = StandInHandlers.For(request.Name, request.Field, request.Strategy, logger);
-        if (handler.IsFailure)
-            return handler.ToNewResult<IReadOnlyList<string?>>();
+        if (!handler.HasSucceeded(out var handlerValue))
+            return handler.PassUp<IReadOnlyList<string?>>();
 
         var random = CreateRandom(request.Seed);
         var values = new List<string?>(count);
@@ -40,10 +41,10 @@ internal static class StandInValueGenerator
                 continue;
             }
 
-            values.Add(handler.Value!.Generate(request, random, i, drawFromDataSetCandidates));
+            values.Add(handlerValue!.Generate(request, random, i, drawFromDataSetCandidates));
         }
 
-        return GenericResult<IReadOnlyList<string?>>.Success(values);
+        return Result<IReadOnlyList<string?>>.Succeeded(values);
     }
 
     private static Random CreateRandom(string? seed) =>

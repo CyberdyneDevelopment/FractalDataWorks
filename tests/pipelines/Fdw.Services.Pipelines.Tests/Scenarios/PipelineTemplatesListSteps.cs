@@ -74,13 +74,13 @@ internal sealed class PipelineTemplatesListSteps(PipelineTemplatesListState stat
     public async Task PageLists(int skip, string names) => string.Join(", ", await Names(Page(skip)).ConfigureAwait(false)).ShouldBe(names);
 
     [Then("the page from {int} says there is more")]
-    public void PageSaysMore(int skip) => Page(skip).Value!.HasMore.ShouldBeTrue();
+    public void PageSaysMore(int skip) => Page(skip).ShouldHaveSucceeded().HasMore.ShouldBeTrue();
 
     [Then("the page from {int} says there is no more")]
-    public void PageSaysNoMore(int skip) => Page(skip).Value!.HasMore.ShouldBeFalse();
+    public void PageSaysNoMore(int skip) => Page(skip).ShouldHaveSucceeded().HasMore.ShouldBeFalse();
 
     [Then("the page total is {int}")]
-    public void PageTotal(int total) => Answered().Value!.Total.ShouldBe(total);
+    public void PageTotal(int total) => Answered().ShouldHaveSucceeded().Total.ShouldBe(total);
 
     [Then("the store was read in batches of {int} starting at {string}")]
     public void ReadInBatches(int size, string starts) => Store.Batches.ShouldBe(
@@ -105,15 +105,15 @@ internal sealed class PipelineTemplatesListSteps(PipelineTemplatesListState stat
         state.Last = state.Pages[skip] = await list.Load(new PaginatedListRequest { Skip = skip, Take = take }, state.Tags, Cancel).ConfigureAwait(false);
     }
 
-    private IGenericResult<ConfigurationPage<DomainConfiguration>> Answered() => state.Last.ShouldNotBeNull("the scenario asks for the list before it checks the answer");
+    private Result<ConfigurationPage<DomainConfiguration>> Answered() => state.Last.ShouldNotBeNull("the scenario asks for the list before it checks the answer");
 
-    private IGenericResult<ConfigurationPage<DomainConfiguration>> Page(int skip) =>
+    private Result<ConfigurationPage<DomainConfiguration>> Page(int skip) =>
         state.Pages.TryGetValue(skip, out var page) ? page : throw new InvalidOperationException($"The scenario did not ask for the page from {skip}.");
 
-    private static async Task<List<string>> Names(IGenericResult<ConfigurationPage<DomainConfiguration>> page)
+    private static async Task<List<string>> Names(Result<ConfigurationPage<DomainConfiguration>> page)
     {
         var names = new List<string>();
-        await foreach (var item in page.Value!.Items)
+        await foreach (var item in page.ShouldHaveSucceeded().Items)
         {
             names.Add(item.Name);
         }

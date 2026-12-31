@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks>$(FdwTargetFrameworks)</TargetFrameworks>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
@@ -21,13 +21,13 @@
     <ProjectReference Include="..\..\foundation\results\Fdw.Results\Fdw.Results.csproj" />
 
     <!-- For schema importers -->
-    <ProjectReference Include="..\..\data\Fdw.Data.Importers.Abstractions\Fdw.Data.Importers.Abstractions.csproj" />
     <ProjectReference Include="..\..\data\Fdw.Data.Builders\Fdw.Data.Builders.csproj" />
     <ProjectReference Include="..\..\foundation\messagelogging\Fdw.Messages\Fdw.Messages.csproj" />
     <ProjectReference Include="..\..\foundation\messagelogging\Fdw.MessageLogging.Abstractions\Fdw.MessageLogging.Abstractions.csproj" />
 
     <!-- Source Generators -->
     <ProjectReference Include="..\..\foundation\messagelogging\Fdw.MessageLogging.SourceGenerators\Fdw.MessageLogging.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="..\..\data\Fdw.Data.Importers.Abstractions\Fdw.Data.Importers.Abstractions.csproj" />
   </ItemGroup>
 
   <ItemGroup>

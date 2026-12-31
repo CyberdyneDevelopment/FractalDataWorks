@@ -24,7 +24,7 @@ public sealed class QueryClaimsTests
     [Trait("Category", "Concurrency")]
     public void AKindThatCannotHoldRowsRefusesAClaim()
     {
-        var refused = QueryClaims.Refused(Query(claims: true), "DataSet", "SQLite", NullLogger.Instance);
+        var refused = QueryClaims.Refused(Query(claims: true), "DataSet", "SQLite", NullLogger<QueryClaimsTests>.Instance);
 
         refused.IsFailure.ShouldBeTrue();
         refused.Messages.Select(message => message.Code).ShouldContain("DATAABSTRACTIONS-62040");
@@ -34,7 +34,7 @@ public sealed class QueryClaimsTests
     [Trait("Priority", "P0")]
     [Trait("Category", "Concurrency")]
     public void AQueryThatClaimsNothingPassesAKindThatCannotHoldRows()
-        => QueryClaims.Refused(Query(claims: false), "DataSet", "SQLite", NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        => QueryClaims.Refused(Query(claims: false), "DataSet", "SQLite", NullLogger<QueryClaimsTests>.Instance).IsSuccess.ShouldBeTrue();
 
     [Theory]
     [InlineData(true, false)]
@@ -43,7 +43,7 @@ public sealed class QueryClaimsTests
     [Trait("Category", "Concurrency")]
     public void AClaimSentOutsideAUnitOfWorkIsRefusedAndAQueryThatClaimsNothingPasses(bool claims, bool passes)
     {
-        var outside = QueryClaims.OutsideUnit(Query(claims), "DataSet", NullLogger.Instance);
+        var outside = QueryClaims.OutsideUnit(Query(claims), "DataSet", NullLogger<QueryClaimsTests>.Instance);
 
         outside.IsSuccess.ShouldBe(passes);
         if (!passes) outside.Messages.Select(message => message.Code).ShouldContain("DATAABSTRACTIONS-62042");
@@ -54,7 +54,7 @@ public sealed class QueryClaimsTests
     [Trait("Category", "Concurrency")]
     public void AClaimThatPagesIsRefusedByAKindThatHonoursClaims()
     {
-        var refused = QueryClaims.OneContainer(Query(claims: true, paged: true), "DataSet", "SQL Server", NullLogger.Instance);
+        var refused = QueryClaims.OneContainer(Query(claims: true, paged: true), "DataSet", "SQL Server", NullLogger<QueryClaimsTests>.Instance);
 
         refused.IsFailure.ShouldBeTrue();
         refused.Messages.Select(message => message.Code).ShouldContain("DATAABSTRACTIONS-62041");
@@ -66,5 +66,5 @@ public sealed class QueryClaimsTests
     [Trait("Priority", "P0")]
     [Trait("Category", "Concurrency")]
     public void AClaimOfOneContainerByAFilterAndAQueryThatClaimsNothingPassAKindThatHonoursClaims(bool claims)
-        => QueryClaims.OneContainer(Query(claims), "DataSet", "SQL Server", NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        => QueryClaims.OneContainer(Query(claims), "DataSet", "SQL Server", NullLogger<QueryClaimsTests>.Instance).IsSuccess.ShouldBeTrue();
 }

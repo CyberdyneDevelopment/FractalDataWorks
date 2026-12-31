@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.MessageLogging;
 using Fdw.Configuration;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
@@ -25,7 +26,7 @@ public abstract class SetMemberAppEndpointBase<TConfiguration> : Endpoint<SetMem
 {
     private readonly IDomainConfigurationProvider<TConfiguration> _members;
     private readonly IAppLinkedConfigurationProvider<TConfiguration> _links;
-    private readonly ILogger _logger;
+    private readonly ILogger<SetMemberAppEndpointBase<TConfiguration>> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="SetMemberAppEndpointBase{TConfiguration}"/> class.</summary>
     /// <param name="logger">The logger.</param>
@@ -34,7 +35,7 @@ public abstract class SetMemberAppEndpointBase<TConfiguration> : Endpoint<SetMem
     protected SetMemberAppEndpointBase(
         ILogger logger, IDomainConfigurationProvider<TConfiguration> members, IAppLinkedConfigurationProvider<TConfiguration> links)
     {
-        _logger = logger;
+        _logger = logger.ForOwner<SetMemberAppEndpointBase<TConfiguration>>();
         _members = members;
         _links = links;
     }
@@ -68,12 +69,12 @@ public abstract class SetMemberAppEndpointBase<TConfiguration> : Endpoint<SetMem
         if (req.Enabled is not { } enabled)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(
-                GenericResult.Failure(AppEndpointLog.MemberEnabledRequired(_logger, _links.AppLinkKind, req.Name, req.App)), HttpContext)).ConfigureAwait(false);
+                Failure.From(AppEndpointLog<SetMemberAppEndpointBase<TConfiguration>>.MemberEnabledRequired(_logger, _links.AppLinkKind, req.Name, req.App)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var member = await AppMembers.Find(_members, _links.AppLinkKind, req.Name, _logger, ct).ConfigureAwait(false);
-        if (member.IsFailure)
+        if (!member.IsSuccess)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(member, HttpContext)).ConfigureAwait(false);
             return;
@@ -91,20 +92,20 @@ public abstract class SetMemberAppEndpointBase<TConfiguration> : Endpoint<SetMem
                     : await _links.AppLinks.Detach(linked, req.App, ct).ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
-        if (set.IsFailure || linked is null)
+        if (set.IsFailure || set.IsCancelled || linked is null)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(
-                set.IsFailure ? set : GenericResult.Failure(AppEndpointLog.MemberNotFound(_logger, _links.AppLinkKind, req.Name)), HttpContext)).ConfigureAwait(false);
+                set.IsFailure || set.IsCancelled ? set.PassUp() : Failure.From(AppEndpointLog<SetMemberAppEndpointBase<TConfiguration>>.MemberNotFound(_logger, _links.AppLinkKind, req.Name)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var apps = await _links.AppLinks.AppsOf(linked, ct).ConfigureAwait(false);
-        if (apps.IsFailure)
+        if (!apps.HasSucceeded(out var appsValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(apps, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync([.. apps.Value!.Select(MemberAppResponse.From)], ct).ConfigureAwait(false);
+        await Send.OkAsync([.. appsValue!.Select(MemberAppResponse.From)], ct).ConfigureAwait(false);
     }
 }

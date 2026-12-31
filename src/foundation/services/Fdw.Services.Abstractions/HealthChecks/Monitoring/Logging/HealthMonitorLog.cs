@@ -9,8 +9,9 @@ namespace Fdw.Services.Abstractions.Health.Monitoring.Logging;
 /// Static logger class for health monitoring operations.
 /// Uses MessageLogging source generator for high-performance structured logging.
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("ABSTRACTIONS3")]
-public static partial class HealthMonitorLog
+public static partial class HealthMonitorLog<T>
 {
     // ═══════════════════════════════════════════════════════════════════════════
     // Health Check Events (8501-8520)
@@ -24,7 +25,7 @@ public static partial class HealthMonitorLog
         Level = LogLevel.Debug,
         Message = "[HealthMonitor] Starting system health check with {serviceCount} registered service(s)")]
     public static partial IGenericMessage SystemHealthCheckStarting(
-        ILogger logger,
+        ILogger<T> logger,
         int serviceCount);
 
     /// <summary>
@@ -35,7 +36,7 @@ public static partial class HealthMonitorLog
         Level = LogLevel.Information,
         Message = "[HealthMonitor] System health check completed - overall status: {overallStatus}")]
     public static partial IGenericMessage SystemHealthCheckCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         string overallStatus);
 
     /// <summary>
@@ -46,7 +47,7 @@ public static partial class HealthMonitorLog
         Level = LogLevel.Error,
         Message = "[HealthMonitor] System health check completed - overall status: {overallStatus}")]
     public static partial IGenericMessage SystemHealthCheckUnhealthy(
-        ILogger logger,
+        ILogger<T> logger,
         string overallStatus);
 
     /// <summary>
@@ -57,7 +58,7 @@ public static partial class HealthMonitorLog
         Level = LogLevel.Trace,
         Message = "[HealthMonitor] Checking health for service '{serviceName}'")]
     public static partial IGenericMessage ServiceHealthCheckStarting(
-        ILogger logger,
+        ILogger<T> logger,
         string serviceName);
 
     /// <summary>
@@ -68,7 +69,7 @@ public static partial class HealthMonitorLog
         Level = LogLevel.Debug,
         Message = "[HealthMonitor] Service '{serviceName}' health check completed - status: {status}, response time: {responseTimeMs}ms")]
     public static partial IGenericMessage ServiceHealthCheckCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         string serviceName,
         string status,
         double responseTimeMs);
@@ -81,7 +82,7 @@ public static partial class HealthMonitorLog
         Level = LogLevel.Error,
         Message = "[HealthMonitor] Service '{serviceName}' health check completed - status: {status}, response time: {responseTimeMs}ms")]
     public static partial IGenericMessage ServiceHealthCheckCompletedUnhealthy(
-        ILogger logger,
+        ILogger<T> logger,
         string serviceName,
         string status,
         double responseTimeMs);
@@ -94,7 +95,7 @@ public static partial class HealthMonitorLog
         Level = LogLevel.Error,
         Message = "[HealthMonitor] Service '{serviceName}' health check failed")]
     public static partial IGenericMessage ServiceHealthCheckFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         string serviceName);
 
@@ -107,7 +108,7 @@ public static partial class HealthMonitorLog
         Level = LogLevel.Error,
         Message = "[HealthMonitor] Service '{serviceName}' health check returned a failure result: {reason}")]
     public static partial IGenericMessage ServiceHealthCheckReturnedFailure(
-        ILogger logger,
+        ILogger<T> logger,
         string serviceName,
         string? reason);
 
@@ -119,7 +120,7 @@ public static partial class HealthMonitorLog
         Level = LogLevel.Warning,
         Message = "[HealthMonitor] Service '{serviceName}' not found in registered services")]
     public static partial IGenericMessage ServiceNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         string serviceName);
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -134,7 +135,7 @@ public static partial class HealthMonitorLog
         Level = LogLevel.Trace,
         Message = "[HealthMonitor] Getting throughput for '{serviceName}' over {windowSeconds}s window")]
     public static partial IGenericMessage GettingThroughput(
-        ILogger logger,
+        ILogger<T> logger,
         string serviceName,
         double windowSeconds);
 
@@ -146,7 +147,7 @@ public static partial class HealthMonitorLog
         Level = LogLevel.Debug,
         Message = "[HealthMonitor] Throughput for '{serviceName}': {requestsPerSecond} req/s, avg latency {avgLatencyMs}ms, {dataPointCount} data point(s)")]
     public static partial IGenericMessage ThroughputComputed(
-        ILogger logger,
+        ILogger<T> logger,
         string serviceName,
         double requestsPerSecond,
         double avgLatencyMs,
@@ -164,7 +165,7 @@ public static partial class HealthMonitorLog
         Level = LogLevel.Trace,
         Message = "[HealthMonitor] Getting health history for '{serviceName}' over {windowSeconds}s window")]
     public static partial IGenericMessage GettingHealthHistory(
-        ILogger logger,
+        ILogger<T> logger,
         string serviceName,
         double windowSeconds);
 
@@ -176,7 +177,7 @@ public static partial class HealthMonitorLog
         Level = LogLevel.Debug,
         Message = "[HealthMonitor] Returning {checkPointCount} health check point(s) for '{serviceName}'")]
     public static partial IGenericMessage HealthHistoryReturned(
-        ILogger logger,
+        ILogger<T> logger,
         int checkPointCount,
         string serviceName);
 
@@ -192,7 +193,7 @@ public static partial class HealthMonitorLog
         Level = LogLevel.Information,
         Message = "[HealthMonitor] Registered health checkable service '{serviceName}'")]
     public static partial IGenericMessage ServiceRegistered(
-        ILogger logger,
+        ILogger<T> logger,
         string serviceName);
 
     /// <summary>
@@ -203,7 +204,7 @@ public static partial class HealthMonitorLog
         Level = LogLevel.Information,
         Message = "[HealthMonitor] Health monitor initialized with check interval {checkIntervalSeconds}s, history retention {historyRetentionMinutes}m")]
     public static partial IGenericMessage HealthMonitorInitialized(
-        ILogger logger,
+        ILogger<T> logger,
         int checkIntervalSeconds,
         int historyRetentionMinutes);
 
@@ -215,7 +216,7 @@ public static partial class HealthMonitorLog
         Level = LogLevel.Trace,
         Message = "[HealthMonitor] Pruned {prunedCount} expired history entries for '{serviceName}'")]
     public static partial IGenericMessage HistoryPruned(
-        ILogger logger,
+        ILogger<T> logger,
         int prunedCount,
         string serviceName);
 
@@ -224,11 +225,11 @@ public static partial class HealthMonitorLog
     /// not supported (structured failure, never a silent no-op).
     /// </summary>
     [MessageLogging(
-        EventId = 41001,
+        EventId = 90004,
         Level = LogLevel.Warning,
         Message = "[HealthMonitor] '{monitorName}' does not accept commands — the health monitor domain is query-only")]
     public static partial IGenericMessage CommandsNotSupported(
-        ILogger logger,
+        ILogger<T> logger,
         string monitorName);
 
     /// <summary>
@@ -239,7 +240,7 @@ public static partial class HealthMonitorLog
         Level = LogLevel.Warning,
         Message = "[HealthMonitor] Factory '{factoryName}' requires {expectedType} but received {actualType}")]
     public static partial IGenericMessage FactoryConfigurationCastFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string factoryName,
         string expectedType,
         string actualType);
@@ -253,7 +254,7 @@ public static partial class HealthMonitorLog
         Level = LogLevel.Warning,
         Message = "[HealthMonitor] Host declares {rowCount} HealthMonitors rows — exactly one is required")]
     public static partial IGenericMessage MonitorRowCountInvalid(
-        ILogger logger,
+        ILogger<T> logger,
         int rowCount);
 
     /// <summary>
@@ -265,7 +266,7 @@ public static partial class HealthMonitorLog
         Level = LogLevel.Warning,
         Message = "[HealthMonitor] No HealthMonitors row named '{name}' is bound from this host's configuration")]
     public static partial IGenericMessage MonitorRowNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         string name);
 
     /// <summary>
@@ -277,6 +278,6 @@ public static partial class HealthMonitorLog
         Level = LogLevel.Warning,
         Message = "[HealthMonitor] {operation} is not supported — health monitor rows are host configuration (appsettings/environment)")]
     public static partial IGenericMessage WriteNotSupported(
-        ILogger logger,
+        ILogger<T> logger,
         string operation);
 }

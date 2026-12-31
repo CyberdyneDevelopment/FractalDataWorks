@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Messages;
 using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Operations.Abstractions.Policies;
 using Fdw.Results;
@@ -32,7 +33,8 @@ internal sealed class SchedulePausingSteps
     private readonly Mock<IConfigurationGateway> _gateway = new();
     private IDataCommand? _sent;
     private int _rows;
-    private IGenericResult? _paused;
+    private string? _refusal;
+    private Result? _paused;
     private ScheduleImplementationConfiguration? _schedule;
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
@@ -40,21 +42,24 @@ internal sealed class SchedulePausingSteps
         public override DateTimeOffset GetUtcNow() => now;
     }
 
-    private IGenericResult Paused() => Assert.IsAssignableFrom<IGenericResult>(_paused);
+    private Result Paused() => Assert.IsAssignableFrom<Result>(_paused);
 
     private ScheduleImplementationConfiguration Schedule() => Assert.IsType<ScheduleImplementationConfiguration>(_schedule);
 
     [Given("the schedule's current row takes the write {int} time")]
     public void TheRowTakesTheWrite(int rows) => _rows = rows;
 
+    [Given("the store refuses the write because {string}")]
+    public void TheStoreRefusesTheWrite(string reason) => _refusal = reason;
+
     [When("a rule pauses the {string} the firing is about")]
     public async Task ARulePauses(string kind)
     {
         _gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback((IDataCommand command, DataStoreTarget _, CancellationToken _) => _sent = command)
-            .ReturnsAsync(GenericResult<int>.Success(_rows));
+            .ReturnsAsync(() => _refusal is { } reason ? Failure.From(new GenericMessage(MessageSeverity.Error, reason, "FDW-90021")) : Result<int>.Succeeded(_rows));
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(p => p.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(_gateway.Object));
+        gateways.Setup(p => p.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(_gateway.Object));
         _paused = await new ScheduleImplementationConfigurationProvider(
                 NullLogger<ScheduleImplementationConfigurationProvider>.Instance, gateways.Object, "ConfigurationDb", "sched", "ScheduleConfiguration",
                 Mock.Of<IScheduleFailureReporter>(), new FixedClock(Now))
@@ -87,6 +92,14 @@ internal sealed class SchedulePausingSteps
     {
         Assert.True(Paused().IsFailure);
         Assert.Equal(code, Assert.IsType<FailureMessage>(Paused().FirstFailureMessage()).Code);
+    }
+
+    [Then("the pause is refused because {string}, then with the code {string}")]
+    public void ThePauseIsRefusedBecause(string reason, string code)
+    {
+        Assert.True(Paused().IsFailure);
+        Assert.Equal(reason, Paused().Messages[0].Message);
+        Assert.Equal(code, Paused().Messages[^1].Code);
     }
 
     [Then("nothing is written")]

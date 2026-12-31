@@ -45,54 +45,58 @@ public abstract class DeleteTransformationEndpointBase : CrudDeleteEndpointBase<
     protected override string GetResourceIdentifier(TransformationNameRequest request) => request.Name;
 
     /// <inheritdoc/>
-    protected override async Task<IGenericResult<bool>> CheckExistsForDelete(TransformationNameRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExistsForDelete(TransformationNameRequest request, CancellationToken ct)
     {
         var found = await _transformations.Get(request.Name, ct).ConfigureAwait(false);
-        if (found.IsFailure)
-            return found.ToNewResult<bool>();
+        if (!found.HasSucceeded(out var foundValue))
+            return found.PassUp<bool>();
 
-        return GenericResult<bool>.Success(found.Value is not null);
+        return Result<bool>.Succeeded(foundValue is not null);
     }
 
     /// <inheritdoc/>
-    protected override async Task<IGenericResult> ValidateDelete(TransformationNameRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result> ValidateDelete(TransformationNameRequest request, CancellationToken ct)
     {
         var found = await _transformations.Get(request.Name, ct).ConfigureAwait(false);
-        if (found.IsFailure)
-            return found;
-        if (found.Value is null)
-            return GenericResult.Failure(FieldMappingTransformationEndpointLog.TransformationNotFound(Logger, request.Name));
+        if (!found.HasSucceeded(out var foundValue))
+            return found.PassUp();
+        if (foundValue is null)
+            return Failure.From(FieldMappingTransformationEndpointLog<CrudDeleteEndpointBase<TransformationNameRequest>>.TransformationNotFound(Logger, request.Name));
 
-        if (found.Value.IsSystemProvided)
-            return GenericResult.Failure(
-                FieldMappingTransformationEndpointLog.SystemProvidedTransformationImmutable(Logger, request.Name));
+        if (foundValue.IsSystemProvided)
+            return Failure.From(FieldMappingTransformationEndpointLog<CrudDeleteEndpointBase<TransformationNameRequest>>.SystemProvidedTransformationImmutable(Logger, request.Name));
 
         // Why refuse rather than cascade: detaching it silently would change what every one of those
         // field mappings produces. The caller detaches deliberately first.
         var gateway = _configurationGateways.Get(_transformations.DataStoreName);
-        if (gateway.IsFailure)
-            return gateway;
+        if (!gateway.HasSucceeded(out var gatewayValue))
+            return gateway.PassUp();
 
         var attached = await FieldMappingTransformations
-            .ForTransformation(gateway.Value!, _transformations.DataStoreName, found.Value.Id, ct)
+            .ForTransformation(gatewayValue!, _transformations.DataStoreName, foundValue.Id, ct)
             .ConfigureAwait(false);
-        if (attached.IsFailure)
-            return attached;
-        if (attached.Value!.Count > 0)
-            return GenericResult.Failure(
-                FieldMappingTransformationEndpointLog.TransformationStillAttached(Logger, request.Name, attached.Value.Count));
+        if (!attached.HasSucceeded(out var attachedValue))
+            return attached.PassUp();
+        if (attachedValue!.Count > 0)
+            return Failure.From(FieldMappingTransformationEndpointLog<CrudDeleteEndpointBase<TransformationNameRequest>>.TransformationStillAttached(Logger, request.Name, attachedValue.Count));
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <inheritdoc/>
-    protected override async Task<IGenericResult> Delete(TransformationNameRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result> Delete(TransformationNameRequest request, CancellationToken ct)
     {
         var deleted = await _transformations.Delete(request.Name, ct).ConfigureAwait(false);
-        if (deleted.IsFailure)
+        if (!deleted.IsSuccess)
             return deleted;
 
-        FieldMappingTransformationEndpointLog.TransformationDeleted(Logger, request.Name);
-        return GenericResult.Success();
+        FieldMappingTransformationEndpointLog<CrudDeleteEndpointBase<TransformationNameRequest>>.TransformationDeleted(Logger, request.Name);
+        return Result.Succeeded();
     }
 }

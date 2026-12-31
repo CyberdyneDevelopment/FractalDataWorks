@@ -15,5 +15,7 @@ public interface IConnectionTypeResolver
     /// <param name="connectionId">The connection.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The connection type, or a failure saying why it cannot be found.</returns>
-    Task<IGenericResult<IConnectionType>> ForConnection(Guid connectionId, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IConnectionType>> ForConnection(Guid connectionId, CancellationToken cancellationToken = default);
 }

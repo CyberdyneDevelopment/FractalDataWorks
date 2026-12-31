@@ -91,7 +91,7 @@ internal static partial class AskedPermissionScan
         file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
         || file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal);
 
-    private static bool OnCommentLine(string text, int index) => text.AsSpan(text.LastIndexOf('\n', index) + 1).TrimStart().StartsWith("//", StringComparison.Ordinal);
+    private static bool OnCommentLine(string text, int index) => text.AsSpan(text.AsSpan(0, index + 1).LastIndexOf('\n') + 1).TrimStart().StartsWith("//", StringComparison.Ordinal);
 
     private static int LineOf(string text, int index) => text.AsSpan(0, index).Count('\n') + 1;
 

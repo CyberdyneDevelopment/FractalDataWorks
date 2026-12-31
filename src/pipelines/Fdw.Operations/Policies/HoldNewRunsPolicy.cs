@@ -24,7 +24,9 @@ public sealed class HoldNewRunsPolicy : PolicyBase<HoldNewRunsPolicyConfiguratio
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult> Act(PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result> Act(PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default)
     {
         var kind = HoldKinds.ByName(Configuration.HoldKind);
         if (ReferenceEquals(kind, HoldKinds.NotFound))
@@ -35,15 +37,18 @@ public sealed class HoldNewRunsPolicy : PolicyBase<HoldNewRunsPolicyConfiguratio
         // WhileCriteriaHold keeps nothing: the gate that admits a run asks the rule each time.
         return kind.KeepsHold
             ? await Hold(firing, kind.Until(firing.Subject.At, Configuration.HoldMinutes, Logger), cancellationToken).ConfigureAwait(false)
-            : GenericResult.Success();
+            : Result.Succeeded();
     }
 
     // Keeps the hold or pause in ops.PolicyHold, from the time the rule fired until the kind's end.
-    private async Task<IGenericResult> Hold(PolicyFiring<IEvaluationSubject> firing, IGenericResult<DateTimeOffset?> until, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    [ReturnsCodesOfArgument(nameof(until))]
+    private async Task<Result> Hold(PolicyFiring<IEvaluationSubject> firing, Result<DateTimeOffset?> until, CancellationToken cancellationToken)
     {
-        if (until.IsFailure)
+        if (!until.HasSucceeded(out var untilValue))
         {
-            return until;
+            return until.PassUp();
         }
 
         if (_holds is null)
@@ -53,14 +58,15 @@ public sealed class HoldNewRunsPolicy : PolicyBase<HoldNewRunsPolicyConfiguratio
 
         var opened = await _holds.Open(
             new PolicyHoldRequest(
-                firing.Subject.TenantId, Configuration.Id, firing.Subject.Kind.Name, firing.Subject.SubjectId, firing.EvaluationName, firing.Subject.At, until.Value,
+                firing.Subject.TenantId, Configuration.Id, firing.Subject.Kind.Name, firing.Subject.SubjectId, firing.EvaluationName, firing.Subject.At, untilValue,
                 $"{Configuration.Name} ({firing.EvaluationName})"),
             cancellationToken).ConfigureAwait(false);
-        return opened.IsFailure ? opened : GenericResult.Success();
+        return opened.HasSucceeded(out _) ? Result.Succeeded() : opened.PassUp();
     }
 
-    private IGenericResult Invalid(PolicyFiring<IEvaluationSubject> firing, string reason)
-        => GenericResult.Failure(
+    [ReturnsResultCodes(20024)]
+    private Result Invalid(PolicyFiring<IEvaluationSubject> firing, string reason)
+        => Failure.From(
             OperationsResultCodes.ByName("PolicyConfigurationInvalid"),
             Logger,
             ResultDetails.Create().With("Policy", Configuration.Name).With("Evaluation", firing.EvaluationName).With("Reason", reason));

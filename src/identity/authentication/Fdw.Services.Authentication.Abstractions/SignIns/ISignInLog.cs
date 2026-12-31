@@ -23,6 +23,8 @@ namespace Fdw.Services.Authentication.Abstractions.SignIns;
 /// </para>
 /// </remarks>
 [Buffered]
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ISignInLog
 {
     /// <summary>Records that a person signed in; a row that cannot be written is logged by the log itself, and the sign-in stands.</summary>
@@ -44,7 +46,7 @@ public interface ISignInLog
     /// "never signed in" and not a missing answer.
     /// </returns>
     [Inline]
-    Task<IGenericResult<IReadOnlyDictionary<Guid, DateTimeOffset>>> LastSignIns(IReadOnlyList<Guid> userIds, CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyDictionary<Guid, DateTimeOffset>>> LastSignIns(IReadOnlyList<Guid> userIds, CancellationToken cancellationToken = default);
 
     /// <summary>Reads a page of one person's sign-ins, newest first.</summary>
     /// <param name="userId">The person.</param>
@@ -53,5 +55,5 @@ public interface ISignInLog
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The page, newest first; empty when the person has never signed in or the page is past the last one.</returns>
     [Inline]
-    Task<IGenericResult<IReadOnlyList<SignInRecord>>> SignIns(Guid userId, int skip, int take, CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<SignInRecord>>> SignIns(Guid userId, int skip, int take, CancellationToken cancellationToken = default);
 }

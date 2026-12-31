@@ -29,7 +29,9 @@ internal static class FieldMappingTransformations
     private static DataStoreTarget Target(string connectionName) => new(connectionName, PathName, ContainerName);
 
     /// <summary>The current attachments of one field mapping, in chain order.</summary>
-    internal static async Task<IGenericResult<IReadOnlyList<FieldMappingTransformationConfiguration>>> ForFieldMapping(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<IReadOnlyList<FieldMappingTransformationConfiguration>>> ForFieldMapping(
         IDataGateway gateway, string connectionName, Guid fieldMappingId, CancellationToken ct)
     {
         var result = await gateway
@@ -41,15 +43,16 @@ internal static class FieldMappingTransformations
                 },
                 Target(connectionName), ct)
             .ConfigureAwait(false);
-        if (result.IsFailure)
-            return result.ToNewResult<IReadOnlyList<FieldMappingTransformationConfiguration>>();
+        if (!result.HasSucceeded(out var resultValue))
+            return result.PassUp<IReadOnlyList<FieldMappingTransformationConfiguration>>();
 
-        return GenericResult<IReadOnlyList<FieldMappingTransformationConfiguration>>.Success(
-            [.. result.Value!.OrderBy(a => a.Ordinal)]);
+        return Result<IReadOnlyList<FieldMappingTransformationConfiguration>>.Succeeded([.. resultValue!.OrderBy(a => a.Ordinal)]);
     }
 
     /// <summary>The current attachments of one transformation, across every field mapping.</summary>
-    internal static async Task<IGenericResult<IReadOnlyList<FieldMappingTransformationConfiguration>>> ForTransformation(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<IReadOnlyList<FieldMappingTransformationConfiguration>>> ForTransformation(
         IDataGateway gateway, string connectionName, Guid transformationId, CancellationToken ct)
     {
         var result = await gateway
@@ -61,28 +64,32 @@ internal static class FieldMappingTransformations
                 },
                 Target(connectionName), ct)
             .ConfigureAwait(false);
-        if (result.IsFailure)
-            return result.ToNewResult<IReadOnlyList<FieldMappingTransformationConfiguration>>();
+        if (!result.HasSucceeded(out var resultValue))
+            return result.PassUp<IReadOnlyList<FieldMappingTransformationConfiguration>>();
 
-        return GenericResult<IReadOnlyList<FieldMappingTransformationConfiguration>>.Success([.. result.Value!]);
+        return Result<IReadOnlyList<FieldMappingTransformationConfiguration>>.Succeeded([.. resultValue!]);
     }
 
     /// <summary>Writes an attachment (new, or a new version of an existing one by its Id).</summary>
-    internal static async Task<IGenericResult> Save(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result> Save(
         IDataGateway gateway, string connectionName, FieldMappingTransformationConfiguration attachment, CancellationToken ct)
-        => await gateway
+        => (await gateway
             .Execute<ConfigurationWriteResult>(
                 new ConfigurationSaveCommand<FieldMappingTransformationConfiguration>(
                     attachment, replacesCurrent: true),
                 Target(connectionName), ct)
-            .ConfigureAwait(false);
+            .ConfigureAwait(false)).WithoutValue();
 
     /// <summary>Retires an attachment by its Id.</summary>
-    internal static async Task<IGenericResult> Retire(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result> Retire(
         IDataGateway gateway, string connectionName, Guid attachmentId, CancellationToken ct)
-        => await gateway
+        => (await gateway
             .Execute<ConfigurationWriteResult>(
                 new ConfigurationRetireCommand((KeyTypeBase)KeyTypes.ByName("Logical"), [attachmentId], markDeleted: true),
                 Target(connectionName), ct)
-            .ConfigureAwait(false);
+            .ConfigureAwait(false)).WithoutValue();
 }

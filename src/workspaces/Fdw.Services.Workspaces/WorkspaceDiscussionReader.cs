@@ -37,43 +37,48 @@ public sealed class WorkspaceDiscussionReader : IWorkspaceDiscussionReader
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<WorkspaceNoteAbout>>> About(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<WorkspaceNoteAbout>>> About(
         IWorkspaceImplementationConfiguration workspace, string subjectKind, Guid subjectId, CancellationToken cancellationToken = default)
     {
         var sources = await _sources.ViewableSources(workspace, subjectKind, subjectId, cancellationToken).ConfigureAwait(false);
-        if (sources.IsFailure) return sources.ToNewResult<IReadOnlyList<WorkspaceNoteAbout>>();
+        if (!sources.HasSucceeded(out var sourcesValue) || sourcesValue is null) return sources.PassUp<IReadOnlyList<WorkspaceNoteAbout>>();
 
         var current = await Current(workspace.Name, cancellationToken).ConfigureAwait(false);
-        if (current.IsFailure) return current.ToNewResult<IReadOnlyList<WorkspaceNoteAbout>>();
+        if (!current.HasSucceeded(out var currentValue) || currentValue is null) return current.PassUp<IReadOnlyList<WorkspaceNoteAbout>>();
 
         var names = new Dictionary<Guid, string> { [workspace.Id] = workspace.Name };
-        foreach (var source in sources.Value!)
+        foreach (var source in sourcesValue)
             names[source.Id] = source.Name;
 
-        var about = current.Value!.Where(n =>
+        var about = currentValue.Where(n =>
             n.WorkspaceId is { } raisedIn
             && names.ContainsKey(raisedIn)
             && n.SubjectId == subjectId
             && string.Equals(n.SubjectType, subjectKind, StringComparison.Ordinal));
 
         var found = Newest(about, names);
-        PromotionReadLog.DiscussionRead(_logger, subjectKind, subjectId.ToString("D", CultureInfo.InvariantCulture), found.Count, names.Count);
-        return GenericResult<IReadOnlyList<WorkspaceNoteAbout>>.Success(found);
+        PromotionReadLog<WorkspaceDiscussionReader>.DiscussionRead(_logger, subjectKind, subjectId.ToString("D", CultureInfo.InvariantCulture), found.Count, names.Count);
+        return Result<IReadOnlyList<WorkspaceNoteAbout>>.Succeeded(found);
     }
 
     // The current notes, read as the caller. A provider that answers success with no list is a fault of the provider, reported as the notes route reports it.
-    private async Task<IGenericResult<IReadOnlyList<INoteImplementationConfiguration>>> Current(string workspaceName, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<INoteImplementationConfiguration>>> Current(string workspaceName, CancellationToken cancellationToken)
     {
         var notes = await _notes.Get(cancellationToken).ConfigureAwait(false);
-        if (notes.IsFailure) return notes.ToNewResult<IReadOnlyList<INoteImplementationConfiguration>>();
+        if (!notes.HasSucceeded(out var notesValue)) return notes.PassUp<IReadOnlyList<INoteImplementationConfiguration>>();
 
-        if (notes.Value is null)
+        if (notesValue is null)
         {
-            return GenericResult<IReadOnlyList<INoteImplementationConfiguration>>.Failure(
+            return Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue"), _logger, ResultDetails.Create("name", workspaceName));
         }
 
-        return GenericResult<IReadOnlyList<INoteImplementationConfiguration>>.Success(notes.Value.Where(n => n.IsCurrent && !n.IsDeleted).ToList());
+        return Result<IReadOnlyList<INoteImplementationConfiguration>>.Succeeded(notesValue.Where(n => n.IsCurrent && !n.IsDeleted).ToList());
+
     }
 
     private static List<WorkspaceNoteAbout> Newest(IEnumerable<INoteImplementationConfiguration> notes, Dictionary<Guid, string> names)

@@ -24,7 +24,7 @@ public sealed class ODataInsertTranslatorGapTests
     {
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns([]);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns([]);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns([]);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns(name);
@@ -62,8 +62,8 @@ public sealed class ODataInsertTranslatorGapTests
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var body = await result.Value!.Content!.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var body = await resultValue!.Content!.ReadAsStringAsync(TestContext.Current.CancellationToken);
         body.ShouldContain("Acme Corp");
         body.ShouldContain("contact@acme.com");
         body.ShouldContain("true");
@@ -84,8 +84,8 @@ public sealed class ODataInsertTranslatorGapTests
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.RequestUri!.ToString().ShouldBe("/Products");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.RequestUri!.ToString().ShouldBe("/Products");
     }
 
     [Fact]
@@ -102,8 +102,8 @@ public sealed class ODataInsertTranslatorGapTests
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Method.ShouldBe(HttpMethod.Post);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Method.ShouldBe(HttpMethod.Post);
     }
 
     [Fact]
@@ -120,8 +120,8 @@ public sealed class ODataInsertTranslatorGapTests
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Content!.Headers.ContentType!.CharSet.ShouldBe("utf-8");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Content!.Headers.ContentType!.CharSet.ShouldBe("utf-8");
     }
 
     [Fact]
@@ -142,8 +142,8 @@ public sealed class ODataInsertTranslatorGapTests
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var body = await result.Value!.Content!.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var body = await resultValue!.Content!.ReadAsStringAsync(TestContext.Current.CancellationToken);
         body.ShouldContain("FromDict");
         body.ShouldContain("42");
     }

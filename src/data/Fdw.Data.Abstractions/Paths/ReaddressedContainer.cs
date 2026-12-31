@@ -45,7 +45,9 @@ public sealed class ReaddressedContainer : IDataContainer
     public IReadOnlyList<IDataNode> Nodes => _declared.Nodes;
 
     /// <inheritdoc />
-    public IGenericResult<IDataNode> Node(string name) => _declared.Node(name);
+    [ReturnsResultCodeRange(30000, 49999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<IDataNode> Node(string name) => _declared.Node(name);
 
     /// <inheritdoc />
     public IDataNodePath Parent => _declared.Parent;
@@ -54,7 +56,7 @@ public sealed class ReaddressedContainer : IDataContainer
     public IReadOnlyList<IContainerKey> Keys => _declared.Keys;
 
     /// <inheritdoc />
-    public IGenericResult<IReadOnlyList<ReferencingKeyBinding>> ReferencingKeys => _declared.ReferencingKeys;
+    public Result<IReadOnlyList<ReferencingKeyBinding>> ReferencingKeys => _declared.ReferencingKeys;
 
     /// <inheritdoc />
     public IContainerType ContainerType => _declared.ContainerType;

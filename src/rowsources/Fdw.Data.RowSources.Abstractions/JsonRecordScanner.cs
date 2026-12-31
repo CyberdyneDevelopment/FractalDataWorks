@@ -108,7 +108,7 @@ internal sealed class JsonRecordScanner
         }
         catch (JsonException ex)
         {
-            Failure = RowSourceLog.JsonRecordMalformed(NullLogger.Instance, Records + 1, ex.LineNumber, ex.BytePositionInLine, ex.Message);
+            Failure = RowSourceLog<JsonRecordScanner>.JsonRecordMalformed(NullLogger<JsonRecordScanner>.Instance, Records + 1, ex.LineNumber, ex.BytePositionInLine, ex.Message);
             _finished = true;
         }
 

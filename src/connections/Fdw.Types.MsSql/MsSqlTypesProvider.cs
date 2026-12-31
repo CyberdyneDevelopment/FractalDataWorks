@@ -31,7 +31,8 @@ public sealed class MsSqlTypesProvider : ITypesProvider
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyList<TypeCollectionMetadata>>> GetCollections(CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(61005, 71000, 91010)]
+    public async Task<Result<IReadOnlyList<TypeCollectionMetadata>>> GetCollections(CancellationToken cancellationToken = default)
     {
         try
         {
@@ -51,15 +52,15 @@ public sealed class MsSqlTypesProvider : ITypesProvider
             while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
                 var kind = KindOf(reader.GetString(1), reader.GetString(3));
-                if (kind.IsFailure)
-                    return kind.ToNewResult<IReadOnlyList<TypeCollectionMetadata>>();
+                if (!kind.HasSucceeded(out var kindValue))
+                    return kind.PassUp<IReadOnlyList<TypeCollectionMetadata>>();
 
                 var collection = new TypeCollectionMetadata
                 {
                     Id = reader.GetInt32(0),
                     Name = reader.GetString(1),
                     FullName = reader.GetString(2),
-                    CollectionKind = kind.Value!,
+                    CollectionKind = kindValue!,
                     ServiceCategory = await reader.IsDBNullAsync(4, cancellationToken).ConfigureAwait(false) ? null : reader.GetString(4),
                     AssemblyQualifiedName = await reader.IsDBNullAsync(5, cancellationToken).ConfigureAwait(false) ? null : reader.GetString(5)
                 };
@@ -67,17 +68,17 @@ public sealed class MsSqlTypesProvider : ITypesProvider
                 collections.Add(collection);
             }
 
-            return GenericResult<IReadOnlyList<TypeCollectionMetadata>>.Success(collections);
+            return Result<IReadOnlyList<TypeCollectionMetadata>>.Succeeded(collections);
         }
         catch (SqlException ex)
         {
-            return GenericResult<IReadOnlyList<TypeCollectionMetadata>>.Failure(
-                MsSqlTypesProviderLog.GetCollectionsFailed(_logger, ex, ex.Message));
+            return Failure.From(MsSqlTypesProviderLog<MsSqlTypesProvider>.GetCollectionsFailed(_logger, ex, ex.Message));
         }
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<TypeCollectionMetadata>> GetCollection(string name, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(30000, 61005, 71001, 91010)]
+    public async Task<Result<TypeCollectionMetadata>> GetCollection(string name, CancellationToken cancellationToken = default)
     {
         try
         {
@@ -96,45 +97,45 @@ public sealed class MsSqlTypesProvider : ITypesProvider
             if (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
                 var kind = KindOf(reader.GetString(1), reader.GetString(3));
-                if (kind.IsFailure)
-                    return kind.ToNewResult<TypeCollectionMetadata>();
+                if (!kind.HasSucceeded(out var kindValue))
+                    return kind.PassUp<TypeCollectionMetadata>();
 
                 var collection = new TypeCollectionMetadata
                 {
                     Id = reader.GetInt32(0),
                     Name = reader.GetString(1),
                     FullName = reader.GetString(2),
-                    CollectionKind = kind.Value!,
+                    CollectionKind = kindValue!,
                     ServiceCategory = await reader.IsDBNullAsync(4, cancellationToken).ConfigureAwait(false) ? null : reader.GetString(4),
                     AssemblyQualifiedName = await reader.IsDBNullAsync(5, cancellationToken).ConfigureAwait(false) ? null : reader.GetString(5)
                 };
 
-                return GenericResult<TypeCollectionMetadata>.Success(collection);
+                return Result<TypeCollectionMetadata>.Succeeded(collection);
             }
 
-            return GenericResult<TypeCollectionMetadata>.Failure(
-                MsSqlTypesResultCodes.ByName("CollectionNotFound"),
+            return Failure.From(MsSqlTypesResultCodes.ByName("CollectionNotFound"),
                 _logger);
         }
         catch (SqlException ex)
         {
-            return GenericResult<TypeCollectionMetadata>.Failure(
-                MsSqlTypesProviderLog.GetCollectionFailed(_logger, ex, ex.Message));
+            return Failure.From(MsSqlTypesProviderLog<MsSqlTypesProvider>.GetCollectionFailed(_logger, ex, ex.Message));
         }
     }
 
     // Why a failure: the stored kind names how the collection behaves, and a name the platform does not know is a row
     // written by something else, never a reason to treat the collection as Immutable (FDW-3580).
-    private IGenericResult<ICollectionKind> KindOf(string collectionName, string kindName)
+    [ReturnsResultCodes(61005)]
+    private Result<ICollectionKind> KindOf(string collectionName, string kindName)
     {
         var kind = CollectionKinds.ByName(kindName);
         return kind == CollectionKinds.NotFound
-            ? GenericResult<ICollectionKind>.Failure(MsSqlTypesProviderLog.UnknownCollectionKind(_logger, collectionName, kindName))
-            : GenericResult<ICollectionKind>.Success(kind);
+            ? Failure.From(MsSqlTypesProviderLog<MsSqlTypesProvider>.UnknownCollectionKind(_logger, collectionName, kindName))
+            : Result<ICollectionKind>.Succeeded(kind);
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyList<TypeOptionMetadata>>> GetOptions(int collectionId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(71002)]
+    public async Task<Result<IReadOnlyList<TypeOptionMetadata>>> GetOptions(int collectionId, CancellationToken cancellationToken = default)
     {
         try
         {
@@ -168,17 +169,17 @@ public sealed class MsSqlTypesProvider : ITypesProvider
                 options.Add(option);
             }
 
-            return GenericResult<IReadOnlyList<TypeOptionMetadata>>.Success(options);
+            return Result<IReadOnlyList<TypeOptionMetadata>>.Succeeded(options);
         }
         catch (SqlException ex)
         {
-            return GenericResult<IReadOnlyList<TypeOptionMetadata>>.Failure(
-                MsSqlTypesProviderLog.GetOptionsFailed(_logger, ex, collectionId, ex.Message));
+            return Failure.From(MsSqlTypesProviderLog<MsSqlTypesProvider>.GetOptionsFailed(_logger, ex, collectionId, ex.Message));
         }
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> SaveCollection(TypeCollectionMetadata collection, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(71003)]
+    public async Task<Result> SaveCollection(TypeCollectionMetadata collection, CancellationToken cancellationToken = default)
     {
         try
         {
@@ -211,17 +212,17 @@ public sealed class MsSqlTypesProvider : ITypesProvider
 
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
         catch (SqlException ex)
         {
-            return GenericResult.Failure(
-                MsSqlTypesProviderLog.SaveCollectionFailed(_logger, ex, collection.Name, ex.Message));
+            return Failure.From(MsSqlTypesProviderLog<MsSqlTypesProvider>.SaveCollectionFailed(_logger, ex, collection.Name, ex.Message));
         }
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> SaveOption(TypeOptionMetadata option, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(71004)]
+    public async Task<Result> SaveOption(TypeOptionMetadata option, CancellationToken cancellationToken = default)
     {
         try
         {
@@ -253,12 +254,11 @@ public sealed class MsSqlTypesProvider : ITypesProvider
 
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
         catch (SqlException ex)
         {
-            return GenericResult.Failure(
-                MsSqlTypesProviderLog.SaveOptionFailed(_logger, ex, option.Name, ex.Message));
+            return Failure.From(MsSqlTypesProviderLog<MsSqlTypesProvider>.SaveOptionFailed(_logger, ex, option.Name, ex.Message));
         }
     }
 }

@@ -32,15 +32,15 @@ public sealed class ComputeDataSetReaderTests
             {
                 asked = command;
                 target.DataSet.ShouldBe("Devices");
-                return Task.FromResult<IGenericResult<IRecordSource<DataRecord>>>(
-                    GenericResult<IRecordSource<DataRecord>>.Success(new CountingRecordSource([.. PagedSourceGateway.Rows(2500)], events)));
+                return Task.FromResult<Result<IRecordSource<DataRecord>>>(
+                    Result<IRecordSource<DataRecord>>.Succeeded(new CountingRecordSource([.. PagedSourceGateway.Rows(2500)], events)));
             });
 
-        var read = await ComputeDataSetReader.ReadAll(gateway.Object, "compute", "devices", "Devices", NullLogger.Instance, TestContext.Current.CancellationToken);
+        var read = await ComputeDataSetReader.ReadAll(gateway.Object, "compute", "devices", "Devices", NullLogger<ComputeTransformType>.Instance, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value!.Count.ShouldBe(2500);
-        read.Value[2499]["Id"].ShouldBe(2499);
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue!.Count.ShouldBe(2500);
+        readValue[2499]["Id"].ShouldBe(2499);
         asked.ShouldBeAssignableTo<IQueryCommand>().ShouldNotBeNull().Paging.ShouldBeNull();
         events.ShouldBe(["closed after 2500"]);
     }
@@ -53,14 +53,31 @@ public sealed class ComputeDataSetReaderTests
         var gateway = new Mock<IDataGateway>();
         gateway
             .Setup(g => g.OpenRecordSource(It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IRecordSource<DataRecord>>.Failure(new GenericMessage("declares no key")));
+            .ReturnsAsync(Failure.From(new GenericMessage("declares no key")));
 
-        var read = await ComputeDataSetReader.ReadAll(gateway.Object, "compute", "devices", "Devices", NullLogger.Instance, TestContext.Current.CancellationToken);
+        var read = await ComputeDataSetReader.ReadAll(gateway.Object, "compute", "devices", "Devices", NullLogger<ComputeTransformType>.Instance, TestContext.Current.CancellationToken);
 
         read.IsFailure.ShouldBeTrue();
         var message = read.CurrentMessage.ShouldNotBeNull();
         message.ShouldContain("compute");
         message.ShouldContain("Devices");
         message.ShouldContain("declares no key");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AnOpenThatSucceedsWithNoSourceIsUnreadable()
+    {
+        // FDW-7926: Unreadable passes up a cancel whole; an open that succeeded with no source is still the stage's refusal, never a success.
+        var gateway = new Mock<IDataGateway>();
+        gateway
+            .Setup(g => g.OpenRecordSource(It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<IRecordSource<DataRecord>>.NoValue());
+
+        var read = await ComputeDataSetReader.ReadAll(gateway.Object, "compute", "devices", "Devices", NullLogger<ComputeTransformType>.Instance, TestContext.Current.CancellationToken);
+
+        read.IsFailure.ShouldBeTrue();
+        read.CurrentMessage.ShouldNotBeNull().ShouldContain("Devices");
     }
 }

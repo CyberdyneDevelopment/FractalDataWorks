@@ -40,9 +40,11 @@ public abstract class ListDataOptionTypesEndpointBase : CrudListEndpointBase<Dat
     /// <summary>Loads every registered option type, in name order, with its options in the order they apply.</summary>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The option types, without the sentinel for a name that did not resolve.</returns>
-    protected override Task<IGenericResult<List<DataOptionTypePayload>>> LoadItems(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<List<DataOptionTypePayload>>> LoadItems(CancellationToken ct)
     {
-        DataOptionTypeEndpointLog.ListingDataOptionTypes(Logger);
+        DataOptionTypeEndpointLog<CrudListEndpointBase<DataOptionTypePayload>>.ListingDataOptionTypes(Logger);
 
         var items = DataOptions.All()
             .Where(t => !ReferenceEquals(t, DataOptions.NotFound))
@@ -54,7 +56,7 @@ public abstract class ListDataOptionTypesEndpointBase : CrudListEndpointBase<Dat
             })
             .ToList();
 
-        DataOptionTypeEndpointLog.ListedDataOptionTypes(Logger, items.Count);
-        return Task.FromResult(GenericResult<List<DataOptionTypePayload>>.Success(items));
+        DataOptionTypeEndpointLog<CrudListEndpointBase<DataOptionTypePayload>>.ListedDataOptionTypes(Logger, items.Count);
+        return Task.FromResult(Result<List<DataOptionTypePayload>>.Succeeded(items));
     }
 }

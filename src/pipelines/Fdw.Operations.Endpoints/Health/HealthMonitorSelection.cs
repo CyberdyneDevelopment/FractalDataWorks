@@ -32,7 +32,9 @@ internal static class HealthMonitorSelection
     /// the deny principal (event 11067) on every cold read. Only the reads are elevated: the monitor's checks elevate for themselves,
     /// and nothing read here is returned.
     /// </remarks>
-    internal static async Task<IGenericResult<IHealthMonitorService>> Reporting(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<IHealthMonitorService>> Reporting(
         IHealthMonitorProvider monitors,
         IHealthMonitorConfigurationProvider monitorConfigurations,
         IAuthenticationContextAccessor accessor,
@@ -41,30 +43,28 @@ internal static class HealthMonitorSelection
     {
         using var elevation = new SystemAuthenticationContextScope(accessor);
         var name = await SelectedName(monitorConfigurations, logger, ct).ConfigureAwait(false);
-        return name.IsFailure
-            ? name.ToNewResult<IHealthMonitorService>()
-            : await monitors.Get(name.Value!, ct).ConfigureAwait(false);
+        return !name.HasSucceeded(out var nameValue)
+            ? name.PassUp<IHealthMonitorService>()
+            : await monitors.Get(nameValue!, ct).ConfigureAwait(false);
     }
 
     // Which monitor this host reports to is the HealthMonitor domain row, the same way every other domain names its
     // implementation. Exactly one, refusing both zero and more than one: which monitor this host reports to is the decision
     // the row exists to record, so picking by order would make it depend on read order.
-    private static async Task<IGenericResult<string>> SelectedName(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<string>> SelectedName(
         IHealthMonitorConfigurationProvider monitorConfigurations,
         ILogger logger,
         CancellationToken ct)
     {
         var result = await monitorConfigurations.Get(ct).ConfigureAwait(false);
-        if (result.IsFailure)
+        if (!result.HasSucceeded(out var resultValue) || resultValue is null)
         {
-            return result.ToNewResult<string>();
+            // PassUp() first: it makes a failure of a missing value, which PassUp<T>() alone would hand on as a None.
+            return result.PassUp().PassUp<string>();
         }
 
-        if (result.Value is null)
-        {
-            return GenericResult<string>.Failure(result.NoValueReason());
-        }
-
-        return MonitorSelections.Of(result.Value.Count).Answer([.. result.Value.Select(configuration => configuration.Name)], logger);
+        return MonitorSelections.Of(resultValue.Count).Answer([.. resultValue.Select(configuration => configuration.Name)], logger);
     }
 }

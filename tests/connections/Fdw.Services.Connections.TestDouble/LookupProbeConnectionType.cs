@@ -29,7 +29,7 @@ public sealed class LookupProbeConnectionType
     public int Calls { get; private set; }
 
     /// <summary>Gets or sets what the next lookup answers; a test states it, none is assumed.</summary>
-    public Func<string, string, IGenericResult<IStorageContainer?>>? Answer { get; set; }
+    public Func<string, string, Result<IStorageContainer?>>? Answer { get; set; }
 
     /// <inheritdoc/>
     public override IReadOnlyList<ISchemaDiscoveryType> SupportedDiscoveryTypes =>
@@ -43,7 +43,7 @@ public sealed class LookupProbeConnectionType
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<IStorageContainer?>> DiscoverContainer(
+    public Task<Result<IStorageContainer?>> DiscoverContainer(
         IGenericConnection connection, ISchemaDiscoveryType discoveryType, string pathValue, string containerName, CancellationToken cancellationToken)
     {
         Calls++;
@@ -56,30 +56,27 @@ public sealed class LookupProbeConnectionType
         => Fdw.Services.Connections.Abstractions.Authentication.ConnectionAuthentication<LookupProbeConnectionConfiguration>.None;
 
     /// <inheritdoc/>
-    protected override IGenericResult<Fdw.Services.Abstractions.IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>> BuildImplementationProvider(
+    protected override Result<Fdw.Services.Abstractions.IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>> BuildImplementationProvider(
         ILookupProbeConnectionFactory factory, Fdw.Services.SecretManagers.Abstractions.ISecretManagerProvider secretManagers, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory)
-        => GenericResult<Fdw.Services.Abstractions.IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>>.Failure(
-            Fdw.Services.Connections.Results.ConnectionsResultCodes.ByName("ImplementationProviderNotOffered"),
-            ResultDetails.Create("connectionType", Name));
+        => Failure.From(Fdw.Services.Connections.Results.ConnectionsResultCodes.ByName("ImplementationProviderNotOffered"), ResultDetails.Create("connectionType", Name));
 
     /// <inheritdoc/>
-    protected override IGenericResult<bool> DecideHostIdentity(LookupProbeConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger) => GenericResult<bool>.Success(false);
+    protected override Result<bool> DecideHostIdentity(LookupProbeConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger) => Result<bool>.Succeeded(false);
 
     /// <inheritdoc/>
-    protected override IGenericResult<Fdw.Services.Connections.Abstractions.Authentication.ConnectionCredentialSlots> DescribeCredentials(LookupProbeConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
-        => GenericResult<Fdw.Services.Connections.Abstractions.Authentication.ConnectionCredentialSlots>.Success(
-            Fdw.Services.Connections.Abstractions.Authentication.ConnectionCredentialSlots.None);
+    protected override Result<Fdw.Services.Connections.Abstractions.Authentication.ConnectionCredentialSlots> DescribeCredentials(LookupProbeConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
+        => Result<Abstractions.Authentication.ConnectionCredentialSlots>.Succeeded(Fdw.Services.Connections.Abstractions.Authentication.ConnectionCredentialSlots.None);
 
     /// <inheritdoc/>
     /// <remarks>This kind calls no address that the platform administrator's list of allowed addresses governs: it opens what its configuration states (a server, a file, a path), not an http or https address.</remarks>
-    protected override IGenericResult<System.Collections.Generic.IReadOnlyList<System.Uri>> DecideAddressesCalled(LookupProbeConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
-        => GenericResult<System.Collections.Generic.IReadOnlyList<System.Uri>>.Success([]);
+    protected override Result<System.Collections.Generic.IReadOnlyList<System.Uri>> DecideAddressesCalled(LookupProbeConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
+        => Result<System.Collections.Generic.IReadOnlyList<System.Uri>>.Succeeded([]);
 
     /// <inheritdoc/>
-    protected override IGenericResult<bool> DecideReadsStoredSecret(LookupProbeConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger) => GenericResult<bool>.Success(false);
+    protected override Result<bool> DecideReadsStoredSecret(LookupProbeConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger) => Result<bool>.Succeeded(false);
 
     /// <inheritdoc/>
-    protected override IGenericResult BindCredentialReferences(
+    protected override Result BindCredentialReferences(
         LookupProbeConnectionConfiguration configuration, string secretManagerName, IReadOnlyDictionary<string, string> secretKeyByField, Microsoft.Extensions.Logging.ILogger logger)
-        => GenericResult.Success();
+        => Result.Succeeded();
 }

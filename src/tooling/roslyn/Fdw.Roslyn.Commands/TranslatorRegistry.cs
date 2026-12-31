@@ -43,7 +43,8 @@ public sealed class TranslatorRegistry : ITranslatorRegistry
     }
 
     /// <inheritdoc/>
-    public IGenericResult<IRoslynCommandTranslator<TCommand, TResult>> GetTranslator<TCommand, TResult>()
+    [ReturnsResultCodes(60002)]
+    public Result<IRoslynCommandTranslator<TCommand, TResult>> GetTranslator<TCommand, TResult>()
         where TCommand : IRoslynCommand
         where TResult : IRoslynCommandResult
     {
@@ -51,38 +52,32 @@ public sealed class TranslatorRegistry : ITranslatorRegistry
 
         if (!_translators.TryGetValue(commandType, out var translator))
         {
-            return GenericResult<IRoslynCommandTranslator<TCommand, TResult>>.Failure(
-                RoslynResultCodes.ByName("TranslatorNotFound"), _logger,
-                ResultDetails.Create().With("Message", $"No translator registered for command type '{commandType.Name}'"));
+            return Failure.From(RoslynResultCodes.ByName("TranslatorNotFound"), _logger, ResultDetails.Create().With("Message", $"No translator registered for command type '{commandType.Name}'"));
         }
 
         if (translator is not IRoslynCommandTranslator<TCommand, TResult> typedTranslator)
         {
-            return GenericResult<IRoslynCommandTranslator<TCommand, TResult>>.Failure(
-                RoslynResultCodes.ByName("TranslatorNotFound"), _logger,
-                ResultDetails.Create().With("Message", $"Translator for '{commandType.Name}' does not support result type '{typeof(TResult).Name}'"));
+            return Failure.From(RoslynResultCodes.ByName("TranslatorNotFound"), _logger, ResultDetails.Create().With("Message", $"Translator for '{commandType.Name}' does not support result type '{typeof(TResult).Name}'"));
         }
 
-        return GenericResult<IRoslynCommandTranslator<TCommand, TResult>>.Success(typedTranslator);
+        return Result<IRoslynCommandTranslator<TCommand, TResult>>.Succeeded(typedTranslator);
     }
 
     /// <inheritdoc/>
-    public IGenericResult<IRoslynCommandTranslator> GetTranslator(Type commandType)
+    [ReturnsResultCodes(21001, 60002)]
+    public Result<IRoslynCommandTranslator> GetTranslator(Type commandType)
     {
         if (commandType is null)
         {
-            return GenericResult<IRoslynCommandTranslator>.Failure(
-                RoslynResultCodes.ByName("CommandTypeCannotBeNull"), _logger);
+            return Failure.From(RoslynResultCodes.ByName("CommandTypeCannotBeNull"), _logger);
         }
 
         if (!_translators.TryGetValue(commandType, out var translator))
         {
-            return GenericResult<IRoslynCommandTranslator>.Failure(
-                RoslynResultCodes.ByName("TranslatorNotFound"), _logger,
-                ResultDetails.Create().With("Message", $"No translator registered for command type '{commandType.Name}'"));
+            return Failure.From(RoslynResultCodes.ByName("TranslatorNotFound"), _logger, ResultDetails.Create().With("Message", $"No translator registered for command type '{commandType.Name}'"));
         }
 
-        return GenericResult<IRoslynCommandTranslator>.Success(translator);
+        return Result<IRoslynCommandTranslator>.Succeeded(translator);
     }
 
     /// <inheritdoc/>
@@ -112,19 +107,19 @@ public sealed class TranslatorRegistry : ITranslatorRegistry
         }
         else
         {
-            TranslatorRegistryLog.TranslatorCannotReceiveLogger(_logger, translator.GetType().Name);
+            TranslatorRegistryLog<TranslatorRegistry>.TranslatorCannotReceiveLogger(_logger, translator.GetType().Name);
         }
 
         if (_translators.TryGetValue(commandType, out var displaced)
             && !ReferenceEquals(displaced, translator))
         {
-            TranslatorRegistryLog.TranslatorReplaced(
+            TranslatorRegistryLog<TranslatorRegistry>.TranslatorReplaced(
                 _logger, commandType.Name, displaced.GetType().Name, translator.GetType().Name);
         }
 
         _translators[commandType] = translator;
 
-        TranslatorRegistryLog.TranslatorRegistered(_logger, translator.GetType().Name, commandType.Name);
+        TranslatorRegistryLog<TranslatorRegistry>.TranslatorRegistered(_logger, translator.GetType().Name, commandType.Name);
     }
 
     /// <summary>

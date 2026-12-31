@@ -52,6 +52,7 @@ public sealed class CatalogDatabaseFixture : ScratchTablesFixture
                 new DataPathConfiguration
                 {
                     Name = Schema,
+                    PathValue = Schema,
                     Containers =
                     [
                         await Root("GlossaryTerm"),
@@ -70,7 +71,7 @@ public sealed class CatalogDatabaseFixture : ScratchTablesFixture
 
         var store = await builder.Build(TestContext.Current.CancellationToken);
         store.IsSuccess.ShouldBeTrue(store.CurrentMessage);
-        return store.Value.ShouldNotBeNull();
+        return store.ShouldHaveSucceeded().ShouldNotBeNull();
     }
 
     private Task<DataContainerConfiguration> Root(string table)

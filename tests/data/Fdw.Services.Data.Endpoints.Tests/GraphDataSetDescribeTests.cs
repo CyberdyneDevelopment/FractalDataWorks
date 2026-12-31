@@ -33,8 +33,8 @@ public sealed class GraphDataSetDescribeTests
     };
 
     private static DescribeContext Reading(params (string Name, string Type)[] fields) =>
-        new((name, token) => Task.FromResult<IGenericResult<IReadOnlyList<GraphField>>>(
-            GenericResult<IReadOnlyList<GraphField>>.Success([.. fields.Select(field => new GraphField(field.Name, field.Type))])));
+        new((name, token) => Task.FromResult<Result<IReadOnlyList<GraphField>>>(
+            Result<IReadOnlyList<GraphField>>.Succeeded([.. fields.Select(field => new GraphField(field.Name, field.Type))])));
 
     [Fact]
     public async Task AGraphWithNoDestinationDescribesTheFieldsAtTheSourcesOutput()
@@ -42,11 +42,11 @@ public sealed class GraphDataSetDescribeTests
         var graph = GraphPayloadReader.ReadDraft(OneSource(), Guid.Empty, [], NullLogger.Instance);
         var context = Reading(("Name", "String"), ("FoundedYear", "Int32"));
 
-        var described = await GraphDescriber.Describe(graph.Value!, context, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var described = await GraphDescriber.Describe(graph.ShouldHaveSucceeded()!, context, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         described.IsSuccess.ShouldBeTrue(described.CurrentMessage);
         context.Problems.ShouldBeEmpty();
-        var output = described.Value!.Select(GraphNodePayloads.Of).Single(node => node.Component == "src" && !node.IsInput && node.Node == "output");
+        var output = described.ShouldHaveSucceeded()!.Select(GraphNodePayloads.Of).Single(node => node.Component == "src" && !node.IsInput && node.Node == "output");
         output.Fields.ShouldNotBeNull().Select(field => (field.Name, field.Type)).ShouldBe([("Name", "String"), ("FoundedYear", "Int32")]);
     }
 

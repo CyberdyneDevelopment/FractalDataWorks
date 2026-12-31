@@ -21,9 +21,8 @@ namespace Fdw.Services.DataVault;
 /// Holds no implementation dependencies — it loads configuration and dispatches by
 /// Implementation exactly like every other domain provider (see <c>ConnectionProvider</c>).
 /// <see cref="Get(DataVaultRequest, CancellationToken)"/> only adds the empty-request validation the
-/// base <c>Get(string)</c>/<c>Get(Guid)</c> overloads don't have, then delegates to them; the base's
-/// <c>CreateFrom</c> already prefers a factory's <see cref="IAsyncServiceFactory{TService}"/> overload
-/// when present, which is how the registered vault factory resolves its own connection and pepper.
+/// base <c>Get(string)</c>/<c>Get(Guid)</c> overloads don't have, then delegates to them. The base dispatches to the vault's
+/// implementation provider, which resolves the vault's connection and pepper and hands them to its factory (FDW-8471).
 /// </remarks>
 public sealed class DataVaultProvider
     : DomainServiceProviderBase<
@@ -50,10 +49,12 @@ public sealed class DataVaultProvider
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IDataVault>> Get(DataVaultRequest request, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IDataVault>> Get(DataVaultRequest request, CancellationToken cancellationToken = default)
     {
         if (request is null || (request.Id is null && string.IsNullOrWhiteSpace(request.Name)))
-            return GenericResult<IDataVault>.Failure(DataVaultLog.EmptyVaultRequest(_logger));
+            return Failure.From(DataVaultLog<DataVaultProvider>.EmptyVaultRequest(_logger));
 
         return request.Id.HasValue
             ? await Get(request.Id.Value, cancellationToken).ConfigureAwait(false)

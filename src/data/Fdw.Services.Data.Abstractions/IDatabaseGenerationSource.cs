@@ -13,6 +13,8 @@ namespace Fdw.Services.Data.Abstractions;
 /// would then have to implement it, and a gateway that cannot tell is a normal case, answered with
 /// <see cref="DatabaseGenerationReading.CannotTell"/>.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IDatabaseGenerationSource
 {
     /// <summary>Gets the configuration connection this source reads.</summary>
@@ -24,5 +26,5 @@ public interface IDatabaseGenerationSource
     /// The reading (a generation, or that the connection cannot tell), or a failure when the database could not be
     /// reached.
     /// </returns>
-    Task<IGenericResult<DatabaseGenerationReading>> DatabaseGeneration(CancellationToken cancellationToken = default);
+    Task<Result<DatabaseGenerationReading>> DatabaseGeneration(CancellationToken cancellationToken = default);
 }

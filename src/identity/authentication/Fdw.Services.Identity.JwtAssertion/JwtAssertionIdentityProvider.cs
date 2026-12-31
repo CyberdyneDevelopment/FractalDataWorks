@@ -45,7 +45,9 @@ public sealed class JwtAssertionIdentityProvider
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IIdentityService>> Create(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Task<Result<IIdentityService>> Create(
         IIdentityServiceImplementationConfiguration configuration,
         CancellationToken cancellationToken = default)
         => Task.FromResult(_factory.Create(configuration));

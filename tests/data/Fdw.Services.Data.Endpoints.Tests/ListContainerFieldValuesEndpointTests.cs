@@ -53,7 +53,7 @@ public sealed class ListContainerFieldValuesEndpointTests
     {
         var found = await new Values(new RecordingValues(Page())).Find(Request(), TestContext.Current.CancellationToken);
 
-        var page = found.Value.ShouldNotBeNull();
+        var page = found.ShouldHaveSucceeded().ShouldNotBeNull();
         page.HasMore.ShouldBeTrue();
         page.Items.ShouldHaveSingleItem();
         (page.Items[0].Value, page.Items[0].Rows, page.Items[0].Chosen).ShouldBe(("Berlin", 5L, true));
@@ -64,7 +64,7 @@ public sealed class ListContainerFieldValuesEndpointTests
     [Trait("Category", "Api")]
     public async Task ARefusalIsAnsweredWithItsOwnCode()
     {
-        var refused = GenericResult<ColumnValuesPage>.Failure(DataServiceResultCodes.ByName("DataStoreNameRequired"));
+        var refused = Failure.From(DataServiceResultCodes.ByName("DataStoreNameRequired"));
 
         var found = await new Values(new RecordingValues(refused)).Find(Request(), TestContext.Current.CancellationToken);
 
@@ -75,8 +75,8 @@ public sealed class ListContainerFieldValuesEndpointTests
     private static ContainerFieldValuesRequest Request()
         => new() { Name = "Places", PathName = "dbo", ContainerName = "Visits", FieldName = "City" };
 
-    private static IGenericResult<ColumnValuesPage> Page()
-        => GenericResult<ColumnValuesPage>.Success(new ColumnValuesPage
+    private static Result<ColumnValuesPage> Page()
+        => Result<ColumnValuesPage>.Succeeded(new ColumnValuesPage
         {
             Items = [new ColumnValue { Value = "Berlin", Rows = 5, Chosen = true }],
             HasMore = true,
@@ -84,16 +84,16 @@ public sealed class ListContainerFieldValuesEndpointTests
 
     private sealed class RecordingValues : IContainerColumnValues
     {
-        private readonly IGenericResult<ColumnValuesPage> _answer;
+        private readonly Result<ColumnValuesPage> _answer;
 
-        public RecordingValues(IGenericResult<ColumnValuesPage> answer)
+        public RecordingValues(Result<ColumnValuesPage> answer)
         {
             _answer = answer;
         }
 
         public ColumnValuesQuery? Asked { get; private set; }
 
-        public Task<IGenericResult<ColumnValuesPage>> Search(ColumnValuesQuery query, CancellationToken cancellationToken = default)
+        public Task<Result<ColumnValuesPage>> Search(ColumnValuesQuery query, CancellationToken cancellationToken = default)
         {
             Asked = query;
             return Task.FromResult(_answer);
@@ -111,7 +111,7 @@ public sealed class ListContainerFieldValuesEndpointTests
 
         public string RegisteredPolicy => ReadPolicy;
 
-        public Task<IGenericResult<ContainerFieldValuesPayload?>> Find(ContainerFieldValuesRequest request, CancellationToken cancellationToken)
+        public Task<Result<ContainerFieldValuesPayload?>> Find(ContainerFieldValuesRequest request, CancellationToken cancellationToken)
             => FindByIdentifier(request, cancellationToken);
     }
 }

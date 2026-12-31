@@ -16,8 +16,8 @@ public sealed class TextTransformTests
         var result = await new TrimFieldTransformer().Transform(
             input, TransformTestContext.With(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(expected);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(expected);
     }
 
     [Fact]
@@ -26,8 +26,8 @@ public sealed class TextTransformTests
         var result = await new TrimFieldTransformer().Transform(
             "**value**", TransformTestContext.With(("chars", "*")), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe("value");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe("value");
     }
 
     [Fact]
@@ -36,8 +36,8 @@ public sealed class TextTransformTests
         var result = await new TrimStartFieldTransformer().Transform(
             "00123 ", TransformTestContext.With(("chars", "0")), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe("123 ");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe("123 ");
     }
 
     [Theory]
@@ -48,7 +48,7 @@ public sealed class TextTransformTests
         var result = await new ToLowerFieldTransformer().Transform(
             input, TransformTestContext.With(), TestContext.Current.CancellationToken);
 
-        result.Value.ShouldBe(expected);
+        result.ShouldHaveSucceeded().ShouldBe(expected);
     }
 
     [Theory]
@@ -59,7 +59,7 @@ public sealed class TextTransformTests
         var result = await new ToUpperFieldTransformer().Transform(
             input, TransformTestContext.With(), TestContext.Current.CancellationToken);
 
-        result.Value.ShouldBe(expected);
+        result.ShouldHaveSucceeded().ShouldBe(expected);
     }
 
     [Theory]
@@ -72,8 +72,8 @@ public sealed class TextTransformTests
             TransformTestContext.With(("delimiter", ","), ("index", index.ToString(System.Globalization.CultureInfo.InvariantCulture))),
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(expected);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(expected);
     }
 
     [Fact]
@@ -83,8 +83,8 @@ public sealed class TextTransformTests
             "a,b", TransformTestContext.With(("delimiter", ","), ("index", "9")),
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(string.Empty);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(string.Empty);
     }
 
     [Fact]
@@ -93,6 +93,6 @@ public sealed class TextTransformTests
         var result = await new SplitFieldTransformer().Transform(
             "a,b", TransformTestContext.With(), TestContext.Current.CancellationToken);
 
-        result.Value.ShouldBe("a,b");
+        result.ShouldHaveSucceeded().ShouldBe("a,b");
     }
 }

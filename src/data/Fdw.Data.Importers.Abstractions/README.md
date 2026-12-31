@@ -9,14 +9,14 @@ Implementations live in the sibling packages; this one holds the interfaces, bas
 | Type | Kind | Purpose |
 |---|---|---|
 | `ISchemaImporter` | interface | Base interface for schema importers that discover schema from external sources. Implementations… |
-| `ISchemaImporter<TConfiguration>` | interface | Generic schema importer interface with strongly-typed importer configuration. |
+| `ISchemaImporter<TConfiguration, TDataStore>` | interface | Schema importer with a strongly-typed importer configuration and data store configuration. |
 | `ISchemaImporterResultCode` | interface | Interface for Schema Importer result codes. |
 
 ## Base types (4)
 
 | Type | Kind | Purpose |
 |---|---|---|
-| `SchemaImporterBase<TConfig>` | class | Base class for schema importer implementations. |
+| `SchemaImporterBase<TConfig, TDataStore>` | class | Base class for schema importer implementations. |
 | `SchemaImporterResultCodeBase` | class | Base class for Schema Importer result codes. |
 | `SchemaImporterResultCodes` | class | TypeCollection for Schema Importer result codes. Codes use the categorized-number catalog scheme (Id ==… |
 | `SchemaImporters` | class | TypeCollection for schema importers. Implementations use [TypeOption(typeof(SchemaImporters), "name",… |
@@ -36,7 +36,7 @@ Implementations live in the sibling packages; this one holds the interfaces, bas
 ## Installation
 
 ```bash
-dotnet add package Fdw.Data.Importers.Abstractions --prerelease
+dotnet add package Fdw.Data.SchemaImporters.Abstractions --prerelease
 ```
 
 ## Dependencies

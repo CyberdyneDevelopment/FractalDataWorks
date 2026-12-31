@@ -45,7 +45,7 @@ public sealed class MsSqlUpdateTranslatorGapTests
         var dbPath = new DatabasePath("", "dbo", name);
         var containerSchema = new Mock<IContainerSchema>();
         containerSchema.Setup(s => s.Fields).Returns(fields ?? []);
-        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields ?? []);
+        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields ?? []);
 
         // A container states its primary key in Keys (FDW-6309).
         var metadata = new Dictionary<string, object>();
@@ -81,12 +81,12 @@ public sealed class MsSqlUpdateTranslatorGapTests
         command.As<IDataCommandWithInput>().Setup(c => c.InputData).Returns(entity);
 
         // Act
-        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger<MsSqlUpdateTranslator>.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("WHERE [Id] = @where_pk");
-        result.Value.Parameters["@where_pk"].Value.ShouldBe(42);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("WHERE [Id] = @where_pk");
+        resultValue.Parameters["@where_pk"].Value.ShouldBe(42);
     }
 
     [Fact]
@@ -111,7 +111,7 @@ public sealed class MsSqlUpdateTranslatorGapTests
         // depending on TypeCollection initialization order
         try
         {
-            var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+            var result = await _sut.Translate(command.Object, container.Object, NullLogger<MsSqlUpdateTranslator>.Instance, TestContext.Current.CancellationToken);
             result.IsSuccess.ShouldBeFalse();
         }
         catch (NullReferenceException)
@@ -151,7 +151,7 @@ public sealed class MsSqlUpdateTranslatorGapTests
         // depending on TypeCollection initialization order
         try
         {
-            var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+            var result = await _sut.Translate(command.Object, container.Object, NullLogger<MsSqlUpdateTranslator>.Instance, TestContext.Current.CancellationToken);
             result.IsSuccess.ShouldBeFalse();
         }
         catch (NullReferenceException)
@@ -184,12 +184,12 @@ public sealed class MsSqlUpdateTranslatorGapTests
         command.As<IDataCommandWithInput>().Setup(c => c.InputData).Returns(entity);
 
         // Act
-        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger<MsSqlUpdateTranslator>.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldNotContain("[FullName]");
-        result.Value.CommandText.ShouldContain("[Name] = @set_Name");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldNotContain("[FullName]");
+        resultValue.CommandText.ShouldContain("[Name] = @set_Name");
     }
 
     [Fact]
@@ -206,7 +206,7 @@ public sealed class MsSqlUpdateTranslatorGapTests
             CreateField("Value").Object
         };
         containerSchema.Setup(s => s.Fields).Returns(fields);
-        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields);
 
         var metadata = new Dictionary<string, object>();
         var container = new Mock<IStorageContainer>();
@@ -226,11 +226,11 @@ public sealed class MsSqlUpdateTranslatorGapTests
         command.As<IDataCommandWithInput>().Setup(c => c.InputData).Returns(entity);
 
         // Act
-        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger<MsSqlUpdateTranslator>.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("UPDATE [TestDb].[cfg].[Settings]");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("UPDATE [TestDb].[cfg].[Settings]");
     }
 
     [Fact]
@@ -253,11 +253,11 @@ public sealed class MsSqlUpdateTranslatorGapTests
         command.As<IDataCommandWithInput>().Setup(c => c.InputData).Returns(entity);
 
         // Act
-        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger<MsSqlUpdateTranslator>.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("WHERE [Id] = @where_pk");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("WHERE [Id] = @where_pk");
     }
 
     [Fact]
@@ -284,11 +284,11 @@ public sealed class MsSqlUpdateTranslatorGapTests
         command.As<IDataCommandWithInput>().Setup(c => c.InputData).Returns(entity);
 
         // Act
-        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger<MsSqlUpdateTranslator>.Instance, TestContext.Current.CancellationToken);
 
         // Assert - should still succeed, just skips the missing property parameter
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Parameters.Contains("@set_Name").ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Parameters.Contains("@set_Name").ShouldBeTrue();
     }
 
     [Fact]
@@ -323,11 +323,11 @@ public sealed class MsSqlUpdateTranslatorGapTests
         command.As<IDataCommandWithInput>().Setup(c => c.InputData).Returns(entity);
 
         // Act
-        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger<MsSqlUpdateTranslator>.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("WHERE ([Id] = @where_p0 AND [Status] = @where_p1)");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("WHERE ([Id] = @where_p0 AND [Status] = @where_p1)");
     }
 
     private static Mock<IFilterableCommand> CreateUpdateWithNoFilter(object record)
@@ -351,7 +351,7 @@ public sealed class MsSqlUpdateTranslatorGapTests
             primaryKeyFieldName: "CustomerKey");
 
         var result = await _sut.Translate(
-            CreateUpdateWithNoFilter(new { Name = "x" }).Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+            CreateUpdateWithNoFilter(new { Name = "x" }).Object, container.Object, NullLogger<MsSqlUpdateTranslator>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe("MissingPrimaryKeyValue");
@@ -371,7 +371,7 @@ public sealed class MsSqlUpdateTranslatorGapTests
         IDictionary<string, object?> record = new Dictionary<string, object?> { ["Name"] = "x" };
 
         var result = await _sut.Translate(
-            CreateUpdateWithNoFilter(record).Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+            CreateUpdateWithNoFilter(record).Object, container.Object, NullLogger<MsSqlUpdateTranslator>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe("MissingPrimaryKeyValue");
@@ -391,7 +391,7 @@ public sealed class MsSqlUpdateTranslatorGapTests
         IDictionary<string, object?> record = new Dictionary<string, object?> { ["CustomerKey"] = null, ["Name"] = "x" };
 
         var result = await _sut.Translate(
-            CreateUpdateWithNoFilter(record).Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+            CreateUpdateWithNoFilter(record).Object, container.Object, NullLogger<MsSqlUpdateTranslator>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe("NullPrimaryKeyValue");
@@ -409,9 +409,9 @@ public sealed class MsSqlUpdateTranslatorGapTests
         IDictionary<string, object?> record = new Dictionary<string, object?> { ["CustomerKey"] = 42, ["Name"] = "x" };
 
         var result = await _sut.Translate(
-            CreateUpdateWithNoFilter(record).Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+            CreateUpdateWithNoFilter(record).Object, container.Object, NullLogger<MsSqlUpdateTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("WHERE [CustomerKey] = @where_pk");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("WHERE [CustomerKey] = @where_pk");
     }
 }

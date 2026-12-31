@@ -18,7 +18,9 @@ public abstract class ServicePrincipalAzureAdModeBase : AzureAdModeBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult Apply(SqlConnectionStringBuilder builder, IReadOnlyDictionary<string, string?> values, string? resolvedPassword)
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result Apply(SqlConnectionStringBuilder builder, IReadOnlyDictionary<string, string?> values, string? resolvedPassword)
     {
         // Typed properties: the builder quotes each value, so neither the client id nor the secret can add a setting.
         var applied = base.Apply(builder, values, resolvedPassword);

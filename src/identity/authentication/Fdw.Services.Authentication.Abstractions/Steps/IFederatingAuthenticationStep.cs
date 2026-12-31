@@ -20,6 +20,8 @@ namespace Fdw.Services.Authentication.Abstractions.Steps;
 /// where to sign in reads it through this one.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IFederatingAuthenticationStep
 {
     /// <summary>Names the authority this step hands the caller to.</summary>
@@ -31,7 +33,7 @@ public interface IFederatingAuthenticationStep
     /// nobody can be held to, and the failure a caller needs to see is that the authority is
     /// unreadable, not that it is called "Unknown".
     /// </remarks>
-    Task<IGenericResult<string>> GetAuthorityName(CancellationToken cancellationToken = default);
+    Task<Result<string>> GetAuthorityName(CancellationToken cancellationToken = default);
 
     /// <summary>States the issuer a subject proved by this authority carries.</summary>
     /// <param name="cancellationToken">A token to cancel the read.</param>
@@ -45,5 +47,5 @@ public interface IFederatingAuthenticationStep
     /// authority a deployment trusts is a configuration row, and a caller needs to see that it is
     /// unreadable rather than receive a placeholder that would be written into a binding.
     /// </remarks>
-    Task<IGenericResult<string>> GetIssuer(CancellationToken cancellationToken = default);
+    Task<Result<string>> GetIssuer(CancellationToken cancellationToken = default);
 }

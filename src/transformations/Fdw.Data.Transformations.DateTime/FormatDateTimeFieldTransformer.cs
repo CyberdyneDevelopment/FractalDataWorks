@@ -35,14 +35,15 @@ public sealed class FormatDateTimeFieldTransformer : FieldTransformationBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<object?>> Transform(
+    [ReturnsResultCodes]
+    public override Task<Result<object?>> Transform(
         object? input,
         TransformationContext context,
         CancellationToken cancellationToken = default)
     {
         if (input is null)
         {
-            return Task.FromResult(GenericResult<object?>.Success(null));
+            return Task.FromResult(Result<object?>.NoValue());
         }
 
         if (!context.Parameters.TryGetValue("format", out var format) || string.IsNullOrEmpty(format))
@@ -56,6 +57,6 @@ public sealed class FormatDateTimeFieldTransformer : FieldTransformationBase
                 $"FormatDateTime expects a date or time input but received '{input.GetType().Name}'; parse a text value first.");
         }
 
-        return Task.FromResult(GenericResult<object?>.Success(((IFormattable)input).ToString(format, CultureInfo.InvariantCulture)));
+        return Task.FromResult(Result<object?>.Succeeded(((IFormattable)input).ToString(format, CultureInfo.InvariantCulture)));
     }
 }

@@ -73,7 +73,7 @@ internal sealed class InMemoryJoinSettingSteps
     private bool Answered()
     {
         var answer = _scenario.Answer.ShouldNotBeNull();
-        answer.IsSuccess.ShouldBeTrue(answer.CurrentMessage);
-        return answer.Value;
+        answer.HasSucceeded(out var answerValue).ShouldBeTrue(answer.CurrentMessage);
+        return answerValue;
     }
 }

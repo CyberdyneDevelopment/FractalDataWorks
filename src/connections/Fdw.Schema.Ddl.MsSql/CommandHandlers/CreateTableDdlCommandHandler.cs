@@ -19,7 +19,8 @@ public sealed class CreateTableDdlCommandHandler : MsSqlDdlCommandHandlerBase<Cr
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<string> Write(CreateTableCommand command, ILogger logger) =>
+    [ReturnsResultCodes(20001, 91010)]
+    protected override Result<string> Write(CreateTableCommand command, ILogger logger) =>
         MsSqlDdlGenerator.GenerateCreateTable(command, logger);
 
     /// <inheritdoc/>

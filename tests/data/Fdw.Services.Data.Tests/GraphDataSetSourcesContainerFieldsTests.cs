@@ -24,7 +24,7 @@ public sealed class GraphDataSetSourcesContainerFieldsTests
         var provider = new Mock<IDataStoreConfigurationProvider>();
         provider
             .Setup(p => p.Get("Crm", It.IsAny<int>(), It.IsAny<ChildNarrowing>(), It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(store.Object));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(store.Object));
         return provider;
     }
 
@@ -44,13 +44,14 @@ public sealed class GraphDataSetSourcesContainerFieldsTests
         var stores = Store(new DataPathConfiguration
         {
             Name = "dbo",
+            PathValue = "dbo",
             Containers = [Container("Customers", Field("Name", 2, "String"), Field("Id", 1, "Int32"), Field("Old", 3, "String", isDeleted: true), Field("Note", 4, null))],
         });
 
         var answer = await Over(stores).ContainerFields("src", "Crm", null, "customers", NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        answer.IsSuccess.ShouldBeTrue(answer.CurrentMessage);
-        var fields = answer.Value.ShouldNotBeNull();
+        answer.HasSucceeded(out var answerValue).ShouldBeTrue(answer.CurrentMessage);
+        var fields = answerValue.ShouldNotBeNull();
         fields.Select(field => field.Name).ShouldBe(["Id", "Name", "Note"]);
         fields.Select(field => field.TypeName).ShouldBe(["Int32", "String", null]);
         stores.Verify(
@@ -68,13 +69,13 @@ public sealed class GraphDataSetSourcesContainerFieldsTests
     public async Task AStatedPathPicksThePathOfAContainerNameTheStoreHoldsTwice()
     {
         var stores = Store(
-            new DataPathConfiguration { Name = "dbo", Containers = [Container("Customers", Field("Id", 1, "Int32"))] },
-            new DataPathConfiguration { Name = "archive", Containers = [Container("Customers", Field("ArchivedId", 1, "Int64"))] });
+            new DataPathConfiguration { Name = "dbo", PathValue = "dbo", Containers = [Container("Customers", Field("Id", 1, "Int32"))] },
+            new DataPathConfiguration { Name = "archive", PathValue = "archive", Containers = [Container("Customers", Field("ArchivedId", 1, "Int64"))] });
 
         var answer = await Over(stores).ContainerFields("src", "Crm", "ARCHIVE", "Customers", NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        answer.IsSuccess.ShouldBeTrue(answer.CurrentMessage);
-        answer.Value.ShouldNotBeNull().Select(field => field.Name).ShouldBe(["ArchivedId"]);
+        answer.HasSucceeded(out var answerValue).ShouldBeTrue(answer.CurrentMessage);
+        answerValue.ShouldNotBeNull().Select(field => field.Name).ShouldBe(["ArchivedId"]);
     }
 
     [Fact]
@@ -83,8 +84,8 @@ public sealed class GraphDataSetSourcesContainerFieldsTests
     public async Task ANameInTwoPathsWithNoPathStatedIsAFailureThatNamesBothPathsAndNoneIsPicked()
     {
         var stores = Store(
-            new DataPathConfiguration { Name = "dbo", Containers = [Container("Customers", Field("Id", 1, "Int32"))] },
-            new DataPathConfiguration { Name = "archive", Containers = [Container("Customers", Field("ArchivedId", 1, "Int64"))] });
+            new DataPathConfiguration { Name = "dbo", PathValue = "dbo", Containers = [Container("Customers", Field("Id", 1, "Int32"))] },
+            new DataPathConfiguration { Name = "archive", PathValue = "archive", Containers = [Container("Customers", Field("ArchivedId", 1, "Int64"))] });
 
         var answer = await Over(stores).ContainerFields("src", "Crm", null, "Customers", NullLogger.Instance, TestContext.Current.CancellationToken);
 
@@ -100,7 +101,7 @@ public sealed class GraphDataSetSourcesContainerFieldsTests
     [Trait("Category", "DataSets.FDW5523")]
     public async Task AContainerTheStoreDoesNotHoldIsAFailureThatSaysSo()
     {
-        var stores = Store(new DataPathConfiguration { Name = "dbo", Containers = [Container("Orders")] });
+        var stores = Store(new DataPathConfiguration { Name = "dbo", PathValue = "dbo", Containers = [Container("Orders")] });
 
         var answer = await Over(stores).ContainerFields("src", "Crm", null, "Customers", NullLogger.Instance, TestContext.Current.CancellationToken);
 
@@ -113,7 +114,7 @@ public sealed class GraphDataSetSourcesContainerFieldsTests
     [Trait("Category", "DataSets.FDW5523")]
     public async Task AContainerHeldOnlyInOtherPathsThanTheStatedOneIsAFailureThatNamesTheOnesItIsIn()
     {
-        var stores = Store(new DataPathConfiguration { Name = "dbo", Containers = [Container("Customers")] });
+        var stores = Store(new DataPathConfiguration { Name = "dbo", PathValue = "dbo", Containers = [Container("Customers")] });
 
         var answer = await Over(stores).ContainerFields("src", "Crm", "sales", "Customers", NullLogger.Instance, TestContext.Current.CancellationToken);
 
@@ -130,7 +131,7 @@ public sealed class GraphDataSetSourcesContainerFieldsTests
         var stores = new Mock<IDataStoreConfigurationProvider>();
         stores
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ChildNarrowing>(), It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(default!));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.NoValue());
 
         var answer = await Over(stores).ContainerFields("src", "Crm", null, "Customers", NullLogger.Instance, TestContext.Current.CancellationToken);
 
@@ -146,8 +147,7 @@ public sealed class GraphDataSetSourcesContainerFieldsTests
         var stores = new Mock<IDataStoreConfigurationProvider>();
         stores
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ChildNarrowing>(), It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Failure(
-                DataServiceResultCodes.ByName("GraphDataSetContainerNotFound"), NullLogger.Instance, ResultDetails.Create("component", "src", "dataSet", "Crm", "container", "Customers").With("dataStore", "Crm")));
+            .ReturnsAsync(Failure.From(DataServiceResultCodes.ByName("GraphDataSetContainerNotFound"), NullLogger.Instance, ResultDetails.Create("component", "src", "dataSet", "Crm", "container", "Customers").With("dataStore", "Crm")));
 
         var answer = await Over(stores).ContainerFields("src", "Crm", null, "Customers", NullLogger.Instance, TestContext.Current.CancellationToken);
 

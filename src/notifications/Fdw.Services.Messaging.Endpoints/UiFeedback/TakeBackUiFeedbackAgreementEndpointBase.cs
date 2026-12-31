@@ -17,7 +17,7 @@ public abstract class TakeBackUiFeedbackAgreementEndpointBase : Endpoint<UiFeedb
     /// </summary>
     /// <param name="feedback">The UI comment service.</param>
     /// <param name="logger">The logger of the concrete endpoint.</param>
-    protected TakeBackUiFeedbackAgreementEndpointBase(IUiFeedbackService feedback, ILogger logger)
+    protected TakeBackUiFeedbackAgreementEndpointBase(IUiFeedbackService feedback, ILogger<TakeBackUiFeedbackAgreementEndpointBase> logger)
     {
         Feedback = feedback;
         EndpointLogger = logger;
@@ -27,7 +27,7 @@ public abstract class TakeBackUiFeedbackAgreementEndpointBase : Endpoint<UiFeedb
     protected IUiFeedbackService Feedback { get; }
 
     /// <summary>Gets the logger of the concrete endpoint.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<TakeBackUiFeedbackAgreementEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -48,12 +48,12 @@ public abstract class TakeBackUiFeedbackAgreementEndpointBase : Endpoint<UiFeedb
     /// <inheritdoc/>
     public override async Task HandleAsync(UiFeedbackIdRequest req, CancellationToken ct)
     {
-        MessagingEndpointLog.TraceUiFeedbackEndpoint(EndpointLogger, "take back the agreement");
+        MessagingEndpointLog<TakeBackUiFeedbackAgreementEndpointBase>.TraceUiFeedbackEndpoint(EndpointLogger, "take back the agreement");
 
         var moved = await Feedback.TakeBackAgreement(req.Id, ct).ConfigureAwait(false);
-        if (!moved.IsSuccess || moved.Value is not { } comment)
+        if (!moved.HasSucceeded(out var movedValue) || movedValue is not { } comment)
         {
-            await Send.ResultAsync(MessagingFailures.Of(moved, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(MessagingFailures.Of(moved.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 

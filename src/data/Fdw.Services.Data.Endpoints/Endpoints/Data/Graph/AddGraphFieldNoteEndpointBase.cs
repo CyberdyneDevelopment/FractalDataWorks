@@ -40,10 +40,14 @@ public abstract class AddGraphFieldNoteEndpointBase : CrudCreateEndpointBase<Add
     protected override string GetResourceName(AddGraphFieldNoteRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<bool>> CheckExists(AddGraphFieldNoteRequest request, CancellationToken ct)
-        => Task.FromResult<IGenericResult<bool>>(GenericResult<bool>.Success(false)); // Each add is a new note: there is no duplicate to find.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<bool>> CheckExists(AddGraphFieldNoteRequest request, CancellationToken ct)
+        => Task.FromResult<Result<bool>>(Result<bool>.Succeeded(false)); // Each add is a new note: there is no duplicate to find.
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<GraphFieldNoteRequest>> Create(AddGraphFieldNoteRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<GraphFieldNoteRequest>> Create(AddGraphFieldNoteRequest request, CancellationToken ct)
         => GraphDataSetEdits.AddNote(_dataSetProvider, request, GraphDataSetStamp.Saving(User), Logger, ct);
 }

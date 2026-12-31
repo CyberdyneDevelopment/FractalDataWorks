@@ -53,10 +53,10 @@ public sealed class DataSetApiClientTests
 
         var result = await sut.GetDataSets(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Count.ShouldBe(1);
-        result.Value[0].Name.ShouldBe("set1");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Count.ShouldBe(1);
+        resultValue[0].Name.ShouldBe("set1");
     }
 
     [Fact]
@@ -78,8 +78,8 @@ public sealed class DataSetApiClientTests
 
         var result = await sut.GetDataSets(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Count.ShouldBe(3);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Count.ShouldBe(3);
     }
 
     [Fact]
@@ -150,10 +150,10 @@ public sealed class DataSetApiClientTests
 
         var result = await sut.GetDataSet("set1", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Name.ShouldBe("set1");
-        result.Value.Version.ShouldBe("2.0");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Name.ShouldBe("set1");
+        resultValue.Version.ShouldBe("2.0");
     }
 
     [Fact]
@@ -205,9 +205,9 @@ public sealed class DataSetApiClientTests
 
         var result = await sut.CreateDataSet(new CreateDataSetPayload { Name = "new" }, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Name.ShouldBe("new");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Name.ShouldBe("new");
     }
 
     [Fact]
@@ -273,9 +273,9 @@ public sealed class DataSetApiClientTests
 
         var result = await sut.UpdateDataSet("set1", new UpdateDataSetPayload(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Version.ShouldBe("3.0");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Version.ShouldBe("3.0");
     }
 
     [Fact]

@@ -11,5 +11,5 @@ public static class LoadFailureText
     /// <summary>Joins the messages of a failed result.</summary>
     /// <param name="result">The failed result.</param>
     /// <returns>The messages' text, separated by semicolons.</returns>
-    public static string Of(IGenericResult result) => string.Join("; ", result.Messages.Select(message => message.Message));
+    public static string Of(Result result) => string.Join("; ", result.Messages.Select(message => message.Message));
 }

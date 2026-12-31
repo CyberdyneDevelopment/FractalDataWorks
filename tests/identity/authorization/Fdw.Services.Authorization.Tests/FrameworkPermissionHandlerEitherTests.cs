@@ -55,7 +55,7 @@ public sealed class FrameworkPermissionHandlerEitherTests
     {
         _authorization
             .Setup(s => s.Authorize(It.IsAny<IAuthenticationContext>(), "ui-feedback", "read", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<bool>.Failure(Fdw.Services.Authorization.Logging.AuthorizationLog.AuthorizationContextNull(NullLogger.Instance)));
+            .ReturnsAsync(Failure.From(Fdw.Services.Authorization.Logging.AuthorizationLog<FrameworkPermissionHandlerEitherTests>.AuthorizationContextNull(NullLogger<FrameworkPermissionHandlerEitherTests>.Instance)));
         Answer("ui-feedback", "write", true);
         var context = Context();
 
@@ -69,7 +69,7 @@ public sealed class FrameworkPermissionHandlerEitherTests
     [Trait("Category", "Security")]
     public async Task AFailedCheckOfEveryPermissionDoesNotSucceed()
     {
-        var failure = GenericResult<bool>.Failure(Fdw.Services.Authorization.Logging.AuthorizationLog.AuthorizationContextNull(NullLogger.Instance));
+        var failure = Failure.From(Fdw.Services.Authorization.Logging.AuthorizationLog<FrameworkPermissionHandlerEitherTests>.AuthorizationContextNull(NullLogger<FrameworkPermissionHandlerEitherTests>.Instance));
         _authorization
             .Setup(s => s.Authorize(It.IsAny<IAuthenticationContext>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(failure);
@@ -91,7 +91,7 @@ public sealed class FrameworkPermissionHandlerEitherTests
     private void Answer(string resource, string action, bool held) =>
         _authorization
             .Setup(s => s.Authorize(It.IsAny<IAuthenticationContext>(), resource, action, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<bool>.Success(held));
+            .ReturnsAsync(Result<bool>.Succeeded(held));
 
     private FrameworkPermissionHandler Handler() => new(_authorization.Object, NullLogger<FrameworkPermissionHandler>.Instance);
 

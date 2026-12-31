@@ -22,10 +22,12 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
     /// store, with exactly one key that references the domain table (FDW-8168). A domain's registration calls it at Initialize, once its providers are registered.
     /// </summary>
     /// <returns>Success, or the coded failure that names the table and what it lacks.</returns>
-    public IGenericResult ImplementationSearchesDeclared()
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Result ImplementationSearchesDeclared()
     {
         var searches = ImplementationSearches();
-        return searches.IsFailure ? searches : GenericResult.Success();
+        return !searches.HasSucceeded(out _) ? searches.PassUp() : Result.Succeeded();
     }
 
     /// <summary>
@@ -34,25 +36,27 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
     /// </summary>
     /// <param name="conditions">The conditions on the implementation row's fields.</param>
     /// <returns>The filter, or the failure that names the table and what it lacks.</returns>
-    public IGenericResult<IFilterNode> ImplementationRows(IReadOnlyList<IFilterNode> conditions)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Result<IFilterNode> ImplementationRows(IReadOnlyList<IFilterNode> conditions)
     {
         var containers = StoreContainers();
-        if (containers.IsFailure || containers.Value is not { } declared)
-            return containers.ToNewResult<IFilterNode>();
+        if (!containers.HasSucceeded(out var declared) || declared is null)
+            return containers.PassUp<IFilterNode>();
 
         var nodes = new List<IFilterNode>();
         foreach (var name in _implementations.Values.Select(provider => provider.ContainerName).Distinct(StringComparer.Ordinal))
         {
             var table = Resolved(name, [], declared);
-            if (table.IsFailure || table.Value is not { } resolved)
-                return table.ToNewResult<IFilterNode>();
+            if (!table.HasSucceeded(out var tableValue) || tableValue is not { } resolved)
+                return table.PassUp<IFilterNode>();
 
             nodes.Add(CurrentRows(resolved, conditions));
         }
 
         return nodes.Count == 0
-            ? GenericResult<IFilterNode>.Failure(DefaultConfigurationProviderLog.NoImplementationProvider(_logger, typeof(TDomain).Name, LogPlaceholders.None))
-            : GenericResult<IFilterNode>.Success(nodes.Count == 1 ? nodes[0] : new FilterGroup { Operator = LogicalOperator.Or, Nodes = nodes });
+            ? Failure.From(DefaultConfigurationProviderLog<DomainConfigurationProviderBase<TImplementationConfiguration, TDomain>>.NoImplementationProvider(_logger, typeof(TDomain).Name, LogPlaceholders.None))
+            : Result<IFilterNode>.Succeeded(nodes.Count == 1 ? nodes[0] : new FilterGroup { Operator = LogicalOperator.Or, Nodes = nodes });
     }
 
     // A current row of the table, joined to the domain row, that meets every condition.
@@ -68,13 +72,15 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
     };
 
     // The containers of the domain's data store.
-    private IGenericResult<IReadOnlyList<IDataContainer>> StoreContainers()
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result<IReadOnlyList<IDataContainer>> StoreContainers()
     {
         var gateway = _gatewayProvider.Get(DataStoreName);
-        if (gateway.IsFailure || gateway.Value is not { } store)
-            return gateway.ToNewResult<IReadOnlyList<IDataContainer>>();
+        if (!gateway.HasSucceeded(out var store) || store is null)
+            return gateway.PassUp<IReadOnlyList<IDataContainer>>();
 
-        return GenericResult<IReadOnlyList<IDataContainer>>.Success(
+        return Result<IReadOnlyList<IDataContainer>>.Succeeded(
         [
             .. store.DataStores
                 .Where(dataStore => string.Equals(dataStore.Name, DataStoreName, StringComparison.Ordinal))
@@ -84,13 +90,15 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
     }
 
     // The conditions that find the searched text in the declared fields of each implementation table: a current row of that table, joined to the domain row.
-    private IGenericResult<IReadOnlyList<IFilterNode>> ImplementationSearchNodes(DomainSearch search)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result<IReadOnlyList<IFilterNode>> ImplementationSearchNodes(DomainSearch search)
     {
         var searches = ImplementationSearches();
-        if (searches.IsFailure || searches.Value is not { } tables)
-            return searches.ToNewResult<IReadOnlyList<IFilterNode>>();
+        if (!searches.HasSucceeded(out var searchesValue) || searchesValue is not { } tables)
+            return searches.PassUp<IReadOnlyList<IFilterNode>>();
 
-        return GenericResult<IReadOnlyList<IFilterNode>>.Success(
+        return Result<IReadOnlyList<IFilterNode>>.Succeeded(
         [
             .. tables.Where(table => table.Fields.Count > 0).Select(table => CurrentRows(table,
             [
@@ -104,37 +112,40 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
     }
 
     // The implementation tables the registered providers declare, each once, resolved against the domain's store.
-    private IGenericResult<IReadOnlyList<ConfigurationImplementationSearch>> ImplementationSearches()
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result<IReadOnlyList<ConfigurationImplementationSearch>> ImplementationSearches()
     {
         var declared = _implementations.Values.OfType<IImplementationListSearch>()
             .GroupBy(search => search.ContainerName, StringComparer.Ordinal)
             .Select(group => group.First())
             .ToList();
         if (declared.Count == 0)
-            return GenericResult<IReadOnlyList<ConfigurationImplementationSearch>>.Success([]);
+            return Result<IReadOnlyList<ConfigurationImplementationSearch>>.Succeeded([]);
 
         var containers = StoreContainers();
-        if (containers.IsFailure || containers.Value is not { } stored)
-            return containers.ToNewResult<IReadOnlyList<ConfigurationImplementationSearch>>();
+        if (!containers.HasSucceeded(out var stored) || stored is null)
+            return containers.PassUp<IReadOnlyList<ConfigurationImplementationSearch>>();
 
         var tables = new List<ConfigurationImplementationSearch>();
         foreach (var search in declared)
         {
             var table = Resolved(search.ContainerName, search.SearchedFields, stored);
-            if (table.IsFailure || table.Value is not { } resolved)
-                return table.ToNewResult<IReadOnlyList<ConfigurationImplementationSearch>>();
+            if (!table.HasSucceeded(out var tableValue) || tableValue is not { } resolved)
+                return table.PassUp<IReadOnlyList<ConfigurationImplementationSearch>>();
             tables.Add(resolved);
         }
 
-        return GenericResult<IReadOnlyList<ConfigurationImplementationSearch>>.Success(tables);
+        return Result<IReadOnlyList<ConfigurationImplementationSearch>>.Succeeded(tables);
     }
 
     // A related table is found by name in the store, so the name must be declared once; the join is the one key of that table that references the domain table.
-    private IGenericResult<ConfigurationImplementationSearch> Resolved(string containerName, IReadOnlyList<string> fields, IReadOnlyList<IDataContainer> containers)
+    [ReturnsResultCodeRange(61085, 61086)]
+    private Result<ConfigurationImplementationSearch> Resolved(string containerName, IReadOnlyList<string> fields, IReadOnlyList<IDataContainer> containers)
     {
         var named = containers.Where(container => string.Equals(container.Name, containerName, StringComparison.Ordinal)).ToList();
         if (named.Count != 1)
-            return GenericResult<ConfigurationImplementationSearch>.Failure(DefaultConfigurationProviderLog.ImplementationSearchContainerNotDeclared(
+            return Failure.From(DefaultConfigurationProviderLog<DomainConfigurationProviderBase<TImplementationConfiguration, TDomain>>.ImplementationSearchContainerNotDeclared(
                 _logger, typeof(TDomain).Name, containerName, DataStoreName, named.Count));
 
         var references = named[0].Keys
@@ -144,10 +155,10 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
                 && key.KeyFields.All(field => field.ReferencedField is not null))
             .ToList();
         if (references.Count != 1)
-            return GenericResult<ConfigurationImplementationSearch>.Failure(DefaultConfigurationProviderLog.ImplementationSearchKeyNotDeclared(
+            return Failure.From(DefaultConfigurationProviderLog<DomainConfigurationProviderBase<TImplementationConfiguration, TDomain>>.ImplementationSearchKeyNotDeclared(
                 _logger, typeof(TDomain).Name, containerName, _commands.TableName, references.Count));
 
-        return GenericResult<ConfigurationImplementationSearch>.Success(new ConfigurationImplementationSearch(
+        return Result<ConfigurationImplementationSearch>.Succeeded(new ConfigurationImplementationSearch(
             containerName,
             [.. references[0].KeyFields.Select(field => (field.ReferencedField!.Name, field.LocalField.Name))],
             fields));

@@ -21,24 +21,25 @@ public abstract class DataOptionRuleContractEndpointBase<TRequest, TResponse> : 
 {
     /// <summary>Initializes a new instance of the <see cref="DataOptionRuleContractEndpointBase{TRequest, TResponse}"/> class.</summary>
     /// <param name="logger">The logger of the concrete endpoint.</param>
-    protected DataOptionRuleContractEndpointBase(ILogger? logger)
+    protected DataOptionRuleContractEndpointBase(ILogger<DataOptionRuleContractEndpointBase<TRequest, TResponse>>? logger)
     {
-        EndpointLogger = logger ?? NullLogger.Instance;
+        EndpointLogger = logger ?? NullLogger<DataOptionRuleContractEndpointBase<TRequest, TResponse>>.Instance;
     }
 
     /// <summary>Gets the logger of the concrete endpoint.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<DataOptionRuleContractEndpointBase<TRequest, TResponse>> EndpointLogger { get; }
 
     /// <summary>Gets the route's name, as the not-built answer and the log name it.</summary>
     protected abstract string RouteName { get; }
 
     /// <inheritdoc />
     public override Task HandleAsync(TRequest req, CancellationToken ct)
-        => Send.ResultAsync(ResultHttpStatusMapper.Answer(NotBuilt(), HttpContext));
+        => Send.ResultAsync(ResultHttpStatusMapper.Answer(NotBuilt(), HttpContext)).WaitAsync(ct);
 
     /// <summary>The answer of a route stage 2 has not built: <c>RouteNotBuilt</c>, naming the route.</summary>
     /// <returns>The failed result.</returns>
-    protected IGenericResult NotBuilt() => GenericResult.Failure(DataOptionRulesEndpointLog.RouteNotBuilt(EndpointLogger, RouteName));
+    [ReturnsResultCodes(31700)]
+    protected Result NotBuilt() => Failure.From(DataOptionRulesEndpointLog<DataOptionRuleContractEndpointBase<TRequest, TResponse>>.RouteNotBuilt(EndpointLogger, RouteName));
 
     /// <summary>Lets a host's closure add its own configuration, such as its documentation tags.</summary>
     protected virtual void ConfigureEndpoint()

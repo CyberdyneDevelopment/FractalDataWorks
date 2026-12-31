@@ -16,5 +16,7 @@ public interface IPipelineRunHistory
     /// <param name="take">How many runs to read.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The runs, newest first; empty only when there are no more.</returns>
-    Task<IGenericResult<IReadOnlyList<PipelineRunOutcome>>> Page(Guid tenantId, string pipelineName, int skip, int take, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IReadOnlyList<PipelineRunOutcome>>> Page(Guid tenantId, string pipelineName, int skip, int take, CancellationToken cancellationToken = default);
 }

@@ -18,7 +18,7 @@ public abstract class ChangeDataOptionRuleEndpointBase : DataOptionRulePayloadEn
     /// <param name="logger">The logger of the concrete endpoint.</param>
     /// <param name="rules">The rule service.</param>
     /// <param name="names">The names directory.</param>
-    protected ChangeDataOptionRuleEndpointBase(ILogger? logger, IDataConfigurationRules rules, IDataConfigurationRuleNames names)
+    protected ChangeDataOptionRuleEndpointBase(ILogger<ChangeDataOptionRuleEndpointBase>? logger, IDataConfigurationRules rules, IDataConfigurationRuleNames names)
         : base(logger, rules, names)
     {
     }
@@ -27,10 +27,12 @@ public abstract class ChangeDataOptionRuleEndpointBase : DataOptionRulePayloadEn
     protected override string RouteName => "ChangeDataOptionRule";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<DataOptionRulePayload>> Run(ChangeDataOptionRuleRequest request, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<DataOptionRulePayload>> Run(ChangeDataOptionRuleRequest request, CancellationToken cancellationToken)
     {
         if (request.Change is not { } body)
-            return Refused(DataOptionRulesEndpointLog.RuleBodyMissing(EndpointLogger, RouteName, "change"));
+            return Refused(DataOptionRulesEndpointLog<DataOptionRuleContractEndpointBase<ChangeDataOptionRuleRequest, DataOptionRulePayload>>.RuleBodyMissing(EndpointLogger, RouteName, "change"));
 
         return await Payload(await Rules.Change(DataOptionRuleMapping.RuleChange(request, body), cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
     }

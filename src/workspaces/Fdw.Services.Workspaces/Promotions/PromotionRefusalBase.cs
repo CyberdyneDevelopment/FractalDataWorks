@@ -26,5 +26,7 @@ public abstract class PromotionRefusalBase : TypeOptionBase<PromotionRefusalBase
     public int Order { get; }
 
     /// <inheritdoc />
-    public abstract Task<IGenericResult<IReadOnlyList<IGenericResult>>> Judge(PromotionJudgement judgement, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<IReadOnlyList<Result>>> Judge(PromotionJudgement judgement, CancellationToken cancellationToken = default);
 }

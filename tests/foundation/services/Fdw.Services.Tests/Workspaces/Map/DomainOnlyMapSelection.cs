@@ -36,7 +36,7 @@ internal sealed class DomainOnlyMapSelection(
     public override IAsyncEnumerable<IDataStoreImplementationConfiguration> DataStores(MapSources sources, MapState state, CancellationToken ct)
         => throw new NotSupportedException("a data store was composed");
 
-    public override Task<IGenericResult<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>> VariationCounts(
+    public override Task<Result<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>> VariationCounts(
         MapSources sources, CancellationToken ct)
         => throw new NotSupportedException("the variations were read");
 }

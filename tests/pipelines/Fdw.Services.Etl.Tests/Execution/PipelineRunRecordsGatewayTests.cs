@@ -32,7 +32,7 @@ public sealed class PipelineRunRecordsGatewayTests
         gateway
             .Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback<IDataCommand, DataStoreTarget, CancellationToken>((_, target, _) => written.Add(target))
-            .ReturnsAsync(GenericResult<int>.Success(1));
+            .ReturnsAsync(Result<int>.Succeeded(1));
         var gateways = new Mock<IDataGatewayProvider>(MockBehavior.Strict);
         gateways.Setup(g => g.ByName(DataGatewayNames.HostServices)).Returns(gateway.Object);
         var records = new PipelineRunRecords(new RecordLedger().Tracker.Object, gateways.Object, new StatedPipelineRuns("OpsDb"));

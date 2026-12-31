@@ -44,9 +44,9 @@ public sealed class PostgreSqlDataField : IPostgreSqlDataField, IField
     public IReadOnlyList<IDataNode> Nodes => [];
 
     /// <inheritdoc />
-    public IGenericResult<IDataNode> Node(string name) =>
-        GenericResult<IDataNode>.Failure(
-            DataNodeTreeLog.LeafFieldHasNoChild(NullLogger.Instance, Name, name));
+    [ReturnsResultCodes(31040)]
+    public Result<IDataNode> Node(string name) =>
+        Failure.From(DataNodeTreeLog<PostgreSqlDataField>.LeafFieldHasNoChild(NullLogger<PostgreSqlDataField>.Instance, Name, name));
 
     /// <inheritdoc />
     public PostgreSqlNativeTypeBase NativeType { get; }

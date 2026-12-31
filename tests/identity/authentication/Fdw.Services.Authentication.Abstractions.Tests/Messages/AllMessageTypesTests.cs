@@ -138,7 +138,7 @@ public class AllMessageTypesTests
         var message = new TokenNullOrEmptyMessage();
 
         // Assert
-        message.Id.ShouldBe(2001);
+        message.Id.ShouldBe(2005);
         message.Name.ShouldBe("TokenNullOrEmpty");
         message.Severity.ShouldBe(MessageSeverity.Error);
         message.Message.ShouldBe("Token cannot be null or empty");
@@ -170,7 +170,7 @@ public class AllMessageTypesTests
         var message = new TokenRevocationFailedMessage("Network timeout");
 
         // Assert
-        message.Id.ShouldBe(2002);
+        message.Id.ShouldBe(2006);
         message.Name.ShouldBe("TokenRevocationFailed");
         message.Severity.ShouldBe(MessageSeverity.Error);
         message.Message.ShouldBe("Failed to revoke token: Network timeout");
@@ -250,7 +250,7 @@ public class AllMessageTypesTests
         var message = new CommandExecutionNotSupportedMessage();
 
         // Assert
-        message.Id.ShouldBe(2004);
+        message.Id.ShouldBe(2007);
         message.Name.ShouldBe("CommandExecutionNotSupported");
         message.Severity.ShouldBe(MessageSeverity.Error);
         message.Message.ShouldBe("Authentication service does not support command-based execution. Use direct methods instead.");

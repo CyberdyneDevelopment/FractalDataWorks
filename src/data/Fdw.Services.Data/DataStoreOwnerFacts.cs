@@ -12,8 +12,8 @@ namespace Fdw.Services.Data;
 /// <param name="ByOwnersRule">Success when the owning workspace's own rule lets the caller make the change; its refusal when not.</param>
 /// <param name="NonMemberWrite">What the setting in force for the owner's tenant does with a change by a non-member the rule admits.</param>
 internal sealed record DataStoreOwnerFacts(
-    Func<CancellationToken, Task<IGenericResult<bool>>> IsMember,
-    Func<CancellationToken, Task<IGenericResult<bool>>> HoldsOverride,
-    Func<CancellationToken, Task<IGenericResult>> CrossTenant,
-    Func<CancellationToken, Task<IGenericResult>> ByOwnersRule,
-    Func<CancellationToken, Task<IGenericResult<IDataStoreNonMemberWrite>>> NonMemberWrite);
+    Func<CancellationToken, Task<Result<bool>>> IsMember,
+    Func<CancellationToken, Task<Result<bool>>> HoldsOverride,
+    Func<CancellationToken, Task<Result>> CrossTenant,
+    Func<CancellationToken, Task<Result>> ByOwnersRule,
+    Func<CancellationToken, Task<Result<IDataStoreNonMemberWrite>>> NonMemberWrite);

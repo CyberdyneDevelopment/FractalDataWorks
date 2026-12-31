@@ -56,146 +56,162 @@ public sealed class DataOptionRowService : IDataOptionRows
     private IDataGateway Gateway => _gateways.ByName(DataGatewayNames.Main);
 
     /// <inheritdoc />
-    public async Task<IGenericResult<DataOptionRowsPage>> List(DataOptionRowsQuery query, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<DataOptionRowsPage>> List(DataOptionRowsQuery query, CancellationToken cancellationToken = default)
     {
         var table = await OptionsTable(cancellationToken).ConfigureAwait(false);
-        if (table.IsFailure || table.Value is null)
-            return table.ToNewResult<DataOptionRowsPage>();
+        if (!table.HasSucceeded(out var tableValue) || tableValue is null)
+            return table.PassUp<DataOptionRowsPage>();
 
-        DataOptionRowsLog.Listing(_logger, query.Target.Container, query.Target.DataStore, query.Column ?? string.Empty, query.Skip, query.Take);
+        DataOptionRowsLog<DataOptionRowService>.Listing(_logger, query.Target.Container, query.Target.DataStore, query.Column ?? string.Empty, query.Skip, query.Take);
 
         List<IFilterNode> conditions = [.. Owned(query.Target)];
         if (!string.IsNullOrEmpty(query.Column))
             conditions.Add(Equal(DataOptionRowFields.Column, query.Column));
 
-        var read = await Read(table.Value, conditions, new PagingExpression { Skip = query.Skip, Take = query.Take + 1 }, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is null)
-            return read.ToNewResult<DataOptionRowsPage>();
+        var read = await Read(tableValue, conditions, new PagingExpression { Skip = query.Skip, Take = query.Take + 1 }, cancellationToken).ConfigureAwait(false);
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
+            return read.PassUp<DataOptionRowsPage>();
 
-        var hasMore = read.Value.Count > query.Take;
-        DataOptionRowsLog.Listed(_logger, Math.Min(read.Value.Count, query.Take), query.Target.Container, hasMore);
-        return GenericResult<DataOptionRowsPage>.Success(new DataOptionRowsPage { Items = [.. read.Value.Take(query.Take)], HasMore = hasMore });
+        var hasMore = readValue.Count > query.Take;
+        DataOptionRowsLog<DataOptionRowService>.Listed(_logger, Math.Min(readValue.Count, query.Take), query.Target.Container, hasMore);
+        return Result<DataOptionRowsPage>.Succeeded(new DataOptionRowsPage { Items = [.. readValue.Take(query.Take)], HasMore = hasMore });
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<DataOptionRow?>> Get(DataOptionRowKey key, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<DataOptionRow?>> Get(DataOptionRowKey key, CancellationToken cancellationToken = default)
     {
         var table = await OptionsTable(cancellationToken).ConfigureAwait(false);
-        if (table.IsFailure || table.Value is null)
-            return table.ToNewResult<DataOptionRow?>();
+        if (!table.HasSucceeded(out var tableValue) || tableValue is null)
+            return table.PassUp<DataOptionRow?>();
 
-        var read = await Read(table.Value, [.. Owned(key.Target), Equal(DataOptionRowFields.Id, key.Id)], null, cancellationToken).ConfigureAwait(false);
-        return read.IsFailure || read.Value is null
-            ? read.ToNewResult<DataOptionRow?>()
-            : GenericResult<DataOptionRow?>.Success(read.Value.FirstOrDefault());
+        var read = await Read(tableValue, [.. Owned(key.Target), Equal(DataOptionRowFields.Id, key.Id)], null, cancellationToken).ConfigureAwait(false);
+        return !read.HasSucceeded(out var readValue) || readValue is null
+            ? read.PassUp<DataOptionRow?>()
+            : (readValue.FirstOrDefault()) is { } found ? Result<DataOptionRow?>.Succeeded(found) : Result<DataOptionRow?>.NoValue();
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<DataOptionRow>>> Add(DataOptionRowsAddition addition, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<DataOptionRow>>> Add(DataOptionRowsAddition addition, CancellationToken cancellationToken = default)
     {
         var table = await OptionsTable(cancellationToken).ConfigureAwait(false);
-        if (table.IsFailure || table.Value is null)
-            return table.ToNewResult<IReadOnlyList<DataOptionRow>>();
+        if (!table.HasSucceeded(out var tableValue) || tableValue is null)
+            return table.PassUp<IReadOnlyList<DataOptionRow>>();
 
         var target = addition.Target;
         if (addition.Rows.Count == 0)
-            return GenericResult<IReadOnlyList<DataOptionRow>>.Failure(DataOptionRowsLog.NoRowsToAdd(_logger, target.Container));
+            return Failure.From(DataOptionRowsLog<DataOptionRowService>.NoRowsToAdd(_logger, target.Container));
 
         var fields = await DiscoveredFields(target, cancellationToken).ConfigureAwait(false);
-        if (fields.IsFailure || fields.Value is null)
-            return fields.ToNewResult<IReadOnlyList<DataOptionRow>>();
+        if (!fields.HasSucceeded(out var fieldsValue) || fieldsValue is null)
+            return fields.PassUp<IReadOnlyList<DataOptionRow>>();
 
-        var stated = Stated(addition, fields.Value);
-        if (stated.IsFailure || stated.Value is null)
-            return stated.ToNewResult<IReadOnlyList<DataOptionRow>>();
+        var stated = Stated(addition, fieldsValue);
+        if (!stated.HasSucceeded(out var statedValue) || statedValue is null)
+            return stated.PassUp<IReadOnlyList<DataOptionRow>>();
 
-        var stored = await Duplicates(table.Value, target, stated.Value, cancellationToken).ConfigureAwait(false);
-        if (stored is not null)
-            return stored.ToNewResult<IReadOnlyList<DataOptionRow>>();
+        var stored = await Duplicates(tableValue, target, statedValue, cancellationToken).ConfigureAwait(false);
+        if (!stored.IsSuccess)
+            return stored.PassUp<IReadOnlyList<DataOptionRow>>();
 
         var written = await Gateway.Execute<int>(
-            new InsertCommand<Dictionary<string, object?>>(stated.Value.Select(Record).ToList()), table.Value, cancellationToken).ConfigureAwait(false);
-        if (written.IsFailure)
+            new InsertCommand<Dictionary<string, object?>>(statedValue.Select(Record).ToList()), tableValue, cancellationToken).ConfigureAwait(false);
+        if (!written.HasSucceeded(out _))
         {
-            DataOptionRowsLog.OptionsTableRefusedWrite(_logger, "add", table.Value.Container, table.Value.DataStore);
-            return written.ToNewResult<IReadOnlyList<DataOptionRow>>();
+            DataOptionRowsLog<DataOptionRowService>.OptionsTableRefusedWrite(_logger, "add", tableValue.Container, tableValue.DataStore);
+            return written.PassUp<IReadOnlyList<DataOptionRow>>();
         }
 
-        DataOptionRowsLog.Added(_logger, stated.Value.Count, target.Container, target.DataStore);
-        return GenericResult<IReadOnlyList<DataOptionRow>>.Success(stated.Value);
+        DataOptionRowsLog<DataOptionRowService>.Added(_logger, statedValue.Count, target.Container, target.DataStore);
+        return Result<IReadOnlyList<DataOptionRow>>.Succeeded(statedValue);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<DataOptionRow>> Change(DataOptionRowChange change, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<DataOptionRow>> Change(DataOptionRowChange change, CancellationToken cancellationToken = default)
     {
         var key = change.Key;
         if (ChangeRefusal(change) is { } refused)
-            return GenericResult<DataOptionRow>.Failure(refused);
+            return Failure.From(refused);
 
         var table = await OptionsTable(cancellationToken).ConfigureAwait(false);
-        if (table.IsFailure || table.Value is null)
-            return table.ToNewResult<DataOptionRow>();
+        if (!table.HasSucceeded(out var tableValue) || tableValue is null)
+            return table.PassUp<DataOptionRow>();
 
         var found = await Get(key, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure)
-            return found.ToNewResult<DataOptionRow>();
+        if (!found.HasSucceeded(out var foundValue))
+            return found.PassUp<DataOptionRow>();
 
-        if (found.Value is not { } existing)
-            return GenericResult<DataOptionRow>.Failure(DataOptionRowsLog.RowNotFound(_logger, key.Id, key.Target.Container));
+        if (foundValue is not { } existing)
+            return Failure.From(DataOptionRowsLog<DataOptionRowService>.RowNotFound(_logger, key.Id, key.Target.Container));
 
         var changed = Changed(existing, change);
-        if (changed.IsFailure || changed.Value is null)
+        if (!changed.HasSucceeded(out var changedValue) || changedValue is null)
             return changed;
 
-        if (change.Value is not null && !string.Equals(change.Value, existing.Value, StringComparison.Ordinal)
-            && await Duplicates(table.Value, key.Target, [changed.Value], cancellationToken).ConfigureAwait(false) is { } stored)
-            return stored.ToNewResult<DataOptionRow>();
+        if (change.Value is not null && !string.Equals(change.Value, existing.Value, StringComparison.Ordinal))
+        {
+            var stored = await Duplicates(tableValue, key.Target, [changedValue], cancellationToken).ConfigureAwait(false);
+            if (!stored.IsSuccess)
+                return stored.PassUp<DataOptionRow>();
+        }
 
-        return await Write(table.Value, change, changed.Value, cancellationToken).ConfigureAwait(false);
+        return await Write(tableValue, change, changedValue, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<int>> Remove(DataOptionRowsRemoval removal, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<int>> Remove(DataOptionRowsRemoval removal, CancellationToken cancellationToken = default)
     {
         var target = removal.Target;
         if (removal.Ids.Count == 0)
-            return GenericResult<int>.Failure(DataOptionRowsLog.NoIdsToRemove(_logger, target.Container));
+            return Failure.From(DataOptionRowsLog<DataOptionRowService>.NoIdsToRemove(_logger, target.Container));
 
         var table = await OptionsTable(cancellationToken).ConfigureAwait(false);
-        if (table.IsFailure || table.Value is null)
-            return table.ToNewResult<int>();
+        if (!table.HasSucceeded(out var tableValue) || tableValue is null)
+            return table.PassUp<int>();
 
         var ids = removal.Ids.Distinct().ToList();
         var idCondition = new FilterCondition { PropertyName = DataOptionRowFields.Id, Operator = FilterOperators.ByName("In"), Value = ids.Cast<object?>().ToList() };
-        var held = await Read(table.Value, [.. Owned(target), idCondition], null, cancellationToken).ConfigureAwait(false);
-        if (held.IsFailure || held.Value is null)
-            return held.ToNewResult<int>();
+        var held = await Read(tableValue, [.. Owned(target), idCondition], null, cancellationToken).ConfigureAwait(false);
+        if (!held.HasSucceeded(out var heldValue) || heldValue is null)
+            return held.PassUp<int>();
 
-        var missing = ids.Except(held.Value.Select(row => row.Id)).ToList();
+        var missing = ids.Except(heldValue.Select(row => row.Id)).ToList();
         if (missing.Count > 0)
-            return GenericResult<int>.Failure(DataOptionRowsLog.IdsNotInContainer(_logger, string.Join(", ", missing), target.Container));
+            return Failure.From(DataOptionRowsLog<DataOptionRowService>.IdsNotInContainer(_logger, string.Join(", ", missing), target.Container));
 
-        var removed = await Gateway.Execute<int>(new DeleteCommand { Filter = And([.. Owned(target), idCondition]) }, table.Value, cancellationToken).ConfigureAwait(false);
-        if (removed.IsFailure)
+        var removed = await Gateway.Execute<int>(new DeleteCommand { Filter = And([.. Owned(target), idCondition]) }, tableValue, cancellationToken).ConfigureAwait(false);
+        if (!removed.HasSucceeded(out var removedValue))
         {
-            DataOptionRowsLog.OptionsTableRefusedWrite(_logger, "remove", table.Value.Container, table.Value.DataStore);
+            DataOptionRowsLog<DataOptionRowService>.OptionsTableRefusedWrite(_logger, "remove", tableValue.Container, tableValue.DataStore);
             return removed;
         }
 
-        DataOptionRowsLog.Removed(_logger, removed.Value, target.Container);
+        DataOptionRowsLog<DataOptionRowService>.Removed(_logger, removedValue, target.Container);
         return removed;
     }
 
+    [ReturnsResultCodeRange(21673, 21674)]
     private IGenericMessage? ChangeRefusal(DataOptionRowChange change)
     {
         if (change.Option is null && change.Active is null && change.Value is null)
-            return DataOptionRowsLog.NothingToChange(_logger, change.Key.Id);
+            return DataOptionRowsLog<DataOptionRowService>.NothingToChange(_logger, change.Key.Id);
 
-        return change.Value is not null && string.IsNullOrWhiteSpace(change.Value) ? DataOptionRowsLog.NewValueEmpty(_logger, change.Key.Id) : null;
+        return change.Value is not null && string.IsNullOrWhiteSpace(change.Value) ? DataOptionRowsLog<DataOptionRowService>.NewValueEmpty(_logger, change.Key.Id) : null;
     }
 
     // One update of the fields the change states, of that row of that container; no row updated means it is not there now.
-    private async Task<IGenericResult<DataOptionRow>> Write(DataStoreTarget table, DataOptionRowChange change, DataOptionRow changed, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<DataOptionRow>> Write(DataStoreTarget table, DataOptionRowChange change, DataOptionRow changed, CancellationToken cancellationToken)
     {
         var key = change.Key;
         var stated = Stated(change, changed);
@@ -203,40 +219,44 @@ public sealed class DataOptionRowService : IDataOptionRows
             new UpdateCommand<Dictionary<string, object?>>(stated) { Filter = And([.. Owned(key.Target), Equal(DataOptionRowFields.Id, key.Id)]), Sets = [.. stated.Keys] },
             table,
             cancellationToken).ConfigureAwait(false);
-        if (updated.IsFailure)
+        if (!updated.HasSucceeded(out var updatedValue))
         {
-            DataOptionRowsLog.OptionsTableRefusedWrite(_logger, "change", table.Container, table.DataStore);
-            return updated.ToNewResult<DataOptionRow>();
+            DataOptionRowsLog<DataOptionRowService>.OptionsTableRefusedWrite(_logger, "change", table.Container, table.DataStore);
+            return updated.PassUp<DataOptionRow>();
         }
 
-        if (updated.Value == 0)
-            return GenericResult<DataOptionRow>.Failure(DataOptionRowsLog.RowNotFound(_logger, key.Id, key.Target.Container));
+        if (updatedValue == 0)
+            return Failure.From(DataOptionRowsLog<DataOptionRowService>.RowNotFound(_logger, key.Id, key.Target.Container));
 
-        DataOptionRowsLog.Changed(_logger, key.Id, key.Target.Container);
-        return GenericResult<DataOptionRow>.Success(changed);
+        DataOptionRowsLog<DataOptionRowService>.Changed(_logger, key.Id, key.Target.Container);
+        return Result<DataOptionRow>.Succeeded(changed);
     }
 
     // The options table the three settings name, as they resolve for the caller's tenant; the first one not set is the refusal.
-    private async Task<IGenericResult<DataStoreTarget>> OptionsTable(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<DataStoreTarget>> OptionsTable(CancellationToken cancellationToken)
     {
         string[] names = [SettingDefinitions.DataOptionsDataStore, SettingDefinitions.DataOptionsPath, SettingDefinitions.DataOptionsContainer];
         var values = new List<string>();
         foreach (var name in names)
         {
             var read = await _settings.Read<string>(name, _tenant.TenantId, null, cancellationToken).ConfigureAwait(false);
-            if (read.IsFailure || read.Value is not { } found)
-                return read.ToNewResult<DataStoreTarget>();
+            if (!read.HasSucceeded(out var readValue) || readValue is not { } found)
+                return read.PassUp<DataStoreTarget>();
 
             if (!found.TryGetValue(out var value) || string.IsNullOrWhiteSpace(value))
-                return GenericResult<DataStoreTarget>.Failure(DataOptionRowsLog.OptionsTableNotNamed(_logger, name));
+                return Failure.From(DataOptionRowsLog<DataOptionRowService>.OptionsTableNotNamed(_logger, name));
 
             values.Add(value);
         }
 
-        return GenericResult<DataStoreTarget>.Success(new DataStoreTarget(values[0], values[1], values[2]));
+        return Result<DataStoreTarget>.Succeeded(new DataStoreTarget(values[0], values[1], values[2]));
     }
 
-    private async Task<IGenericResult<List<DataOptionRow>>> Read(DataStoreTarget table, IReadOnlyList<IFilterNode> conditions, PagingExpression? paging, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<List<DataOptionRow>>> Read(DataStoreTarget table, IReadOnlyList<IFilterNode> conditions, PagingExpression? paging, CancellationToken cancellationToken)
     {
         var command = new QueryCommand<Dictionary<string, object?>>
         {
@@ -253,39 +273,43 @@ public sealed class DataOptionRowService : IDataOptionRows
         };
 
         var rows = await Gateway.Execute<IEnumerable<Dictionary<string, object?>>>(command, table, cancellationToken).ConfigureAwait(false);
-        if (rows.IsFailure || rows.Value is null)
+        if (!rows.HasSucceeded(out var rowsValue) || rowsValue is null)
         {
-            DataOptionRowsLog.OptionsTableUnreadable(_logger, table.Container, table.Path ?? string.Empty, table.DataStore);
-            return rows.ToNewResult<List<DataOptionRow>>();
+            DataOptionRowsLog<DataOptionRowService>.OptionsTableUnreadable(_logger, table.Container, table.Path ?? string.Empty, table.DataStore);
+            return rows.PassUp<List<DataOptionRow>>();
         }
 
         var read = new List<DataOptionRow>();
-        foreach (var row in rows.Value)
+        foreach (var row in rowsValue)
         {
             var parsed = StoredRow.Read(row, _logger);
-            if (parsed.IsFailure || parsed.Value is null)
-                return parsed.ToNewResult<List<DataOptionRow>>();
+            if (!parsed.HasSucceeded(out var parsedValue) || parsedValue is null)
+                return parsed.PassUp<List<DataOptionRow>>();
 
-            read.Add(parsed.Value);
+            read.Add(parsedValue);
         }
 
-        return GenericResult<List<DataOptionRow>>.Success(read);
+        return Result<List<DataOptionRow>>.Succeeded(read);
     }
 
-    private async Task<IGenericResult<HashSet<string>>> DiscoveredFields(DataOptionRowsContainer target, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<HashSet<string>>> DiscoveredFields(DataOptionRowsContainer target, CancellationToken cancellationToken)
     {
         var container = await _stores.Get(target.DataStore, target.Path, target.Container, cancellationToken).ConfigureAwait(false);
-        if (container.IsFailure || container.Value is null)
+        if (!container.HasSucceeded(out var containerValue) || containerValue is null)
         {
-            DataOptionRowsLog.ContainerUnreachable(_logger, target.Container, target.Path, target.DataStore);
-            return container.ToNewResult<HashSet<string>>();
+            DataOptionRowsLog<DataOptionRowService>.ContainerUnreachable(_logger, target.Container, target.Path, target.DataStore);
+            return container.PassUp<HashSet<string>>();
         }
 
-        return GenericResult<HashSet<string>>.Success(new HashSet<string>(container.Value.Schema.Fields.Select(field => field.Name), StringComparer.OrdinalIgnoreCase));
+        return Result<HashSet<string>>.Succeeded(new HashSet<string>(containerValue.Schema.Fields.Select(field => field.Name), StringComparer.OrdinalIgnoreCase));
     }
 
     // Each row as it will be stored, or the refusal of the first row that cannot be: positions count from 1, as a person reads them.
-    private IGenericResult<List<DataOptionRow>> Stated(DataOptionRowsAddition addition, HashSet<string> fields)
+    [ReturnsResultCodes(21677, 30000, 31000, 31670, 90002, 91010)]
+    [ReturnsResultCodeRange(21671, 21672)]
+    private Result<List<DataOptionRow>> Stated(DataOptionRowsAddition addition, HashSet<string> fields)
     {
         var target = addition.Target;
         var pairs = new HashSet<(string Column, string Value)>();
@@ -295,23 +319,23 @@ public sealed class DataOptionRowService : IDataOptionRows
             var row = addition.Rows[index];
             var position = index + 1;
             if (string.IsNullOrWhiteSpace(row.Value))
-                return GenericResult<List<DataOptionRow>>.Failure(DataOptionRowsLog.ValueEmpty(_logger, position));
+                return Failure.From(DataOptionRowsLog<DataOptionRowService>.ValueEmpty(_logger, position));
 
             if (row.Active is not { } active)
-                return GenericResult<List<DataOptionRow>>.Failure(DataOptionRowsLog.ActiveNotStated(_logger, position));
+                return Failure.From(DataOptionRowsLog<DataOptionRowService>.ActiveNotStated(_logger, position));
 
             if (!fields.Contains(row.Column))
-                return Refused<List<DataOptionRow>>(DataOptionRowsLog.ColumnNotDiscovered(_logger, row.Column, target.Container, target.DataStore), position);
+                return Refused<List<DataOptionRow>>(DataOptionRowsLog<DataOptionRowService>.ColumnNotDiscovered(_logger, row.Column, target.Container, target.DataStore), position);
 
             var resolved = Resolve(row.OptionType, row.Option);
-            if (resolved.IsFailure)
-                return Refused<List<DataOptionRow>>(resolved.Messages, position);
+            if (!resolved.HasSucceeded(out var resolvedValue))
+                return Refused<List<DataOptionRow>>(resolved.PassUp(), position);
 
-            var (optionType, option) = resolved.Value;
+            var (optionType, option) = resolvedValue;
 
             var column = fields.First(field => string.Equals(field, row.Column, StringComparison.OrdinalIgnoreCase));
             if (!pairs.Add((column.ToUpperInvariant(), row.Value)))
-                return GenericResult<List<DataOptionRow>>.Failure(DataOptionRowsLog.PairTwiceInAdd(_logger, position, column, row.Value));
+                return Failure.From(DataOptionRowsLog<DataOptionRowService>.PairTwiceInAdd(_logger, position, column, row.Value));
 
             rows.Add(new DataOptionRow
             {
@@ -326,24 +350,28 @@ public sealed class DataOptionRowService : IDataOptionRows
             });
         }
 
-        return GenericResult<List<DataOptionRow>>.Success(rows);
+        return Result<List<DataOptionRow>>.Succeeded(rows);
     }
 
     // The option type and option by their registered names, so a stored row names them as DataOptions does.
-    private IGenericResult<(string OptionType, string Option)> Resolve(string optionType, string option)
+    [ReturnsResultCodes(30000, 31000)]
+    private Result<(string OptionType, string Option)> Resolve(string optionType, string option)
     {
         var type = DataOptions.All().FirstOrDefault(candidate => !ReferenceEquals(candidate, DataOptions.NotFound) && string.Equals(candidate.Name, optionType, StringComparison.Ordinal));
         if (type is null)
-            return GenericResult<(string, string)>.Failure(DataOptionLog.OptionTypeNotFound(_logger, optionType));
+            return Failure.From(DataOptionLog<DataOptionRowService>.OptionTypeNotFound(_logger, optionType));
 
         var named = type.Options.FirstOrDefault(candidate => string.Equals(candidate.Name, option, StringComparison.Ordinal));
         return named is null
-            ? GenericResult<(string, string)>.Failure(DataOptionLog.OptionNotFound(_logger, optionType, option))
-            : GenericResult<(string, string)>.Success((type.Name, named.Name));
+            ? Failure.From(DataOptionLog<DataOptionRowService>.OptionNotFound(_logger, optionType, option))
+            : Result<(string, string)>.Succeeded((type.Name, named.Name));
     }
 
-    // One read of the stored rows that could clash: the request's columns and values in this container. The first clash is the refusal.
-    private async Task<IGenericResult?> Duplicates(DataStoreTarget table, DataOptionRowsContainer target, List<DataOptionRow> rows, CancellationToken cancellationToken)
+    // One read of the stored rows that could clash: the request's columns and values in this container (FDW-7071: the answer is a result). A success when nothing
+    // clashes; the first clash is the refusal; the read passed up whole when it did not succeed.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Duplicates(DataStoreTarget table, DataOptionRowsContainer target, List<DataOptionRow> rows, CancellationToken cancellationToken)
     {
         IFilterNode[] conditions =
         [
@@ -352,35 +380,36 @@ public sealed class DataOptionRowService : IDataOptionRows
             new FilterCondition { PropertyName = DataOptionRowFields.Value, Operator = FilterOperators.ByName("In"), Value = rows.Select(r => (object?)r.Value).Distinct().ToList() },
         ];
         var stored = await Read(table, conditions, null, cancellationToken).ConfigureAwait(false);
-        if (stored.IsFailure || stored.Value is null)
-            return stored;
+        if (!stored.HasSucceeded(out var storedValue) || storedValue is null)
+            return stored.PassUp<List<DataOptionRow>>().WithoutValue();
 
         for (var index = 0; index < rows.Count; index++)
         {
             var row = rows[index];
-            if (stored.Value.Any(held => held.Id != row.Id && string.Equals(held.Column, row.Column, StringComparison.OrdinalIgnoreCase) && string.Equals(held.Value, row.Value, StringComparison.Ordinal)))
+            if (storedValue.Any(held => held.Id != row.Id && string.Equals(held.Column, row.Column, StringComparison.OrdinalIgnoreCase) && string.Equals(held.Value, row.Value, StringComparison.Ordinal)))
             {
-                var clash = DataOptionRowsLog.PairAlreadyStored(_logger, row.Column, row.Value, target.Container);
-                return rows.Count == 1 ? GenericResult.Failure(clash) : GenericResult.Failure(clash, DataOptionRowsLog.RowRefused(_logger, index + 1));
+                var clash = DataOptionRowsLog<DataOptionRowService>.PairAlreadyStored(_logger, row.Column, row.Value, target.Container);
+                return rows.Count == 1 ? Failure.From(clash) : Failure.From([clash, DataOptionRowsLog<DataOptionRowService>.RowRefused(_logger, index + 1)]);
             }
         }
 
-        return null;
+        return Result.Succeeded();
     }
 
-    private IGenericResult<DataOptionRow> Changed(DataOptionRow existing, DataOptionRowChange change)
+    [ReturnsResultCodes(30000, 31000, 91010)]
+    private Result<DataOptionRow> Changed(DataOptionRow existing, DataOptionRowChange change)
     {
         var option = existing.Option;
         if (change.Option is not null)
         {
             var resolved = Resolve(existing.OptionType, change.Option);
-            if (resolved.IsFailure)
-                return resolved.ToNewResult<DataOptionRow>();
+            if (!resolved.HasSucceeded(out var resolvedValue))
+                return resolved.PassUp<DataOptionRow>();
 
-            option = resolved.Value.Option;
+            option = resolvedValue.Option;
         }
 
-        return GenericResult<DataOptionRow>.Success(new DataOptionRow
+        return Result<DataOptionRow>.Succeeded(new DataOptionRow
         {
             Id = existing.Id,
             DataStore = existing.DataStore,
@@ -421,11 +450,16 @@ public sealed class DataOptionRowService : IDataOptionRows
         [DataOptionRowFields.Active] = row.Active,
     };
 
-    private IGenericResult<T> Refused<T>(IGenericMessage reason, int position)
-        => GenericResult<T>.Failure(reason, DataOptionRowsLog.RowRefused(_logger, position));
+    [ReturnsResultCodes(91010)]
+    [ReturnsCodesOfArgument(nameof(reason))]
+    private Result<T> Refused<T>(IGenericMessage reason, int position)
+        => Failure.From([reason, DataOptionRowsLog<DataOptionRowService>.RowRefused(_logger, position)]);
 
-    private IGenericResult<T> Refused<T>(IEnumerable<IGenericMessage> reasons, int position)
-        => GenericResult<T>.Failure(reasons.Append(DataOptionRowsLog.RowRefused(_logger, position)).ToList());
+    // A refusal received from a check is carried whole, with the row it refuses after its messages.
+    [ReturnsResultCodes(91010)]
+    [ReturnsCodesOfArgument(nameof(refusal))]
+    private Result<T> Refused<T>(Result refusal, int position)
+        => refusal.Caused(DataOptionRowsLog<DataOptionRowService>.RowRefused(_logger, position)).PassUp<T>();
 
     private static IFilterNode[] Owned(DataOptionRowsContainer target) =>
     [

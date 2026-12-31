@@ -1,3 +1,4 @@
+using Fdw.Services.Pipelines.Abstractions.Content;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
@@ -34,13 +35,20 @@ public sealed class AnswerRequestsTests
     private readonly Mock<IPipelineRuns> _runs = new();
     private readonly List<PipelineStart> _starts = [];
     private readonly Clock _clock = new() { Now = Now };
+    private readonly Mock<IPipelineClosures> _closures = new();
 
     public AnswerRequestsTests()
     {
         _runs.Setup(r => r.Start(It.IsAny<PipelineStart>(), It.IsAny<CancellationToken>()))
             .Callback((PipelineStart start, CancellationToken _) => _starts.Add(start))
-            .ReturnsAsync(GenericResult<Guid>.Success(ContinuationRun));
+            .ReturnsAsync(Result<Guid>.Succeeded(ContinuationRun));
+        ContinuationHolds(AskedContent);
     }
+
+    private static RunContentEntry AskedContent => new(RunContentKinds.Pipeline, Continuation, "Send", new string('a', 64));
+
+    private void ContinuationHolds(params RunContentEntry[] content) =>
+        _closures.Setup(c => c.Of(Continuation, It.IsAny<CancellationToken>())).ReturnsAsync(Result<PipelineClosure>.Succeeded(new PipelineClosure(content, [])));
 
     private sealed class Clock : TimeProvider
     {
@@ -61,7 +69,7 @@ public sealed class AnswerRequestsTests
         context.SetupGet(c => c.Claims).Returns(new Dictionary<string, object>(StringComparer.Ordinal));
         var accessor = new Mock<IAuthenticationContextAccessor>();
         accessor.SetupGet(a => a.Current).Returns(context.Object);
-        return new AnswerRequests(gateways.Object, accessor.Object, _runs.Object, _claims, _clock, _pipelineRuns, RunReach.Of(accessor.Object), NullLogger<AnswerRequests>.Instance);
+        return new AnswerRequests(gateways.Object, accessor.Object, _runs.Object, _claims, _clock, _pipelineRuns, RunReach.Of(accessor.Object), _closures.Object, NullLogger<AnswerRequests>.Instance);
     }
 
     private static AnswerRequestAsk AskOf(string kind = "Question", int iteration = 0, int seconds = 3600, string answerParameter = "reply", params string[] options) => new()
@@ -86,13 +94,14 @@ public sealed class AnswerRequestsTests
         ],
         Arguments = [new KeyValuePair<string, string>("order", "42")],
         RunRoles = ["Operator"],
+        Content = [AskedContent],
     };
 
     private async Task<AnswerRequest> Kept(AnswerRequestAsk? ask = null)
     {
         var kept = await Sut().Ask(ask ?? AskOf(), TestContext.Current.CancellationToken);
-        kept.IsSuccess.ShouldBeTrue(kept.CurrentMessage);
-        return kept.Value.ShouldNotBeNull().Request;
+        kept.HasSucceeded(out var keptValue).ShouldBeTrue(kept.CurrentMessage);
+        return keptValue.ShouldNotBeNull().Request;
     }
 
     [Fact]
@@ -118,8 +127,8 @@ public sealed class AnswerRequestsTests
     {
         var kept = await Sut().Ask(AskOf(), TestContext.Current.CancellationToken);
 
-        kept.IsSuccess.ShouldBeTrue(kept.CurrentMessage);
-        var value = kept.Value.ShouldNotBeNull();
+        kept.HasSucceeded(out var keptValue).ShouldBeTrue(kept.CurrentMessage);
+        var value = keptValue.ShouldNotBeNull();
         value.IsNew.ShouldBeTrue();
         value.Request.State.Name.ShouldBe("Open");
         value.Request.PersonId.ShouldBe(Person);
@@ -139,9 +148,9 @@ public sealed class AnswerRequestsTests
 
         var again = await Sut().Ask(AskOf(), TestContext.Current.CancellationToken);
 
-        again.IsSuccess.ShouldBeTrue(again.CurrentMessage);
-        again.Value.ShouldNotBeNull().IsNew.ShouldBeFalse();
-        again.Value.Request.Id.ShouldBe(first.Id);
+        again.HasSucceeded(out var againValue).ShouldBeTrue(again.CurrentMessage);
+        againValue.ShouldNotBeNull().IsNew.ShouldBeFalse();
+        againValue.Request.Id.ShouldBe(first.Id);
         _store.Requests.Count.ShouldBe(1);
         _store.Shown.Count.ShouldBe(2);
     }
@@ -155,8 +164,8 @@ public sealed class AnswerRequestsTests
 
         var restarted = await Sut().List(TestContext.Current.CancellationToken);
 
-        restarted.IsSuccess.ShouldBeTrue(restarted.CurrentMessage);
-        restarted.Value.ShouldNotBeNull().ShouldHaveSingleItem().Id.ShouldBe(kept.Id);
+        restarted.HasSucceeded(out var restartedValue).ShouldBeTrue(restarted.CurrentMessage);
+        restartedValue.ShouldNotBeNull().ShouldHaveSingleItem().Id.ShouldBe(kept.Id);
     }
 
     [Fact]
@@ -170,14 +179,14 @@ public sealed class AnswerRequestsTests
             ContinuationPipelineId = Continuation, AnswerParameterName = "reply", StateName = "Keeping", AskedAt = Now, ExpiresAt = Now.AddHours(1),
         });
 
-        (await Sut().List(TestContext.Current.CancellationToken)).Value.ShouldNotBeNull().ShouldBeEmpty();
+        (await Sut().List(TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull().ShouldBeEmpty();
         (await Sut().Answer(_store.Requests[0].Id, "yes", TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
         _starts.ShouldBeEmpty();
 
         var finished = await Sut().Ask(AskOf(), TestContext.Current.CancellationToken);
 
-        finished.IsSuccess.ShouldBeTrue(finished.CurrentMessage);
-        finished.Value.ShouldNotBeNull().Request.State.Name.ShouldBe("Open");
+        finished.HasSucceeded(out var finishedValue).ShouldBeTrue(finished.CurrentMessage);
+        finishedValue.ShouldNotBeNull().Request.State.Name.ShouldBe("Open");
         _store.Requests.Count.ShouldBe(1);
         _store.Shown.Count.ShouldBe(2);
         _store.Roles.Count.ShouldBe(1);
@@ -247,8 +256,8 @@ public sealed class AnswerRequestsTests
 
         var answered = await Sut().Answer(kept.Id, "yes please", TestContext.Current.CancellationToken);
 
-        answered.IsSuccess.ShouldBeTrue(answered.CurrentMessage);
-        var value = answered.Value.ShouldNotBeNull();
+        answered.HasSucceeded(out var answeredValue).ShouldBeTrue(answered.CurrentMessage);
+        var value = answeredValue.ShouldNotBeNull();
         value.ContinuationExecutionId.ShouldBe(ContinuationRun);
         value.Request.State.Name.ShouldBe("Started");
         var start = _starts.ShouldHaveSingleItem();
@@ -288,7 +297,7 @@ public sealed class AnswerRequestsTests
 
         var results = await Task.WhenAll(Sut().Answer(kept.Id, "yes", TestContext.Current.CancellationToken), Sut().Answer(kept.Id, "yes", TestContext.Current.CancellationToken));
 
-        results.Count(result => result.IsSuccess).ShouldBe(1);
+        results.Count(result => result.HasSucceeded(out _)).ShouldBe(1);
         _starts.Count.ShouldBe(1);
         _claims.Made.Count.ShouldBe(1);
         _store.Requests.ShouldHaveSingleItem().StateName.ShouldBe("Started");
@@ -308,7 +317,7 @@ public sealed class AnswerRequestsTests
         late.CurrentMessage.ShouldNotBeNull().ShouldContain("ended at");
         _starts.ShouldBeEmpty();
         _store.Requests.ShouldHaveSingleItem().StateName.ShouldBe("Expired");
-        (await Sut().List(TestContext.Current.CancellationToken)).Value.ShouldNotBeNull().ShouldBeEmpty();
+        (await Sut().List(TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull().ShouldBeEmpty();
     }
 
     [Fact]
@@ -321,6 +330,33 @@ public sealed class AnswerRequestsTests
 
         (await Sut().Answer(kept.Id, "yes", TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
         _starts.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AContinuationThatChangedAfterTheQuestionLeavesItUnansweredAndStartsNothing()
+    {
+        var kept = await Kept();
+        ContinuationHolds(AskedContent with { Fingerprint = new string('b', 64) });
+
+        var answered = await Sut().Answer(kept.Id, "yes", TestContext.Current.CancellationToken);
+
+        answered.CurrentMessage.ShouldNotBeNull().ShouldContain("changed after the question was asked");
+        _starts.ShouldBeEmpty();
+        _store.Requests.ShouldHaveSingleItem().StateName.ShouldBe("Open");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task TheContinuationCarriesTheContentTheQuestionWasAskedWith()
+    {
+        var kept = await Kept();
+
+        (await Sut().Answer(kept.Id, "yes", TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+
+        _starts.ShouldHaveSingleItem().Content.ShouldNotBeNull().ShouldHaveSingleItem().Fingerprint.ShouldBe(AskedContent.Fingerprint);
     }
 
     [Fact]
@@ -357,7 +393,7 @@ public sealed class AnswerRequestsTests
     [Trait("Category", "Etl")]
     public async Task AStartThatFailedIsClaimedAsFailedAndNotMadeAgain()
     {
-        _runs.Setup(r => r.Start(It.IsAny<PipelineStart>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Failure(new GenericMessage("the pipeline is not startable")));
+        _runs.Setup(r => r.Start(It.IsAny<PipelineStart>(), It.IsAny<CancellationToken>())).ReturnsAsync(Failure.From(new GenericMessage("the pipeline is not startable")));
         var kept = await Kept();
 
         (await Sut().Answer(kept.Id, "yes", TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
@@ -386,7 +422,7 @@ public sealed class AnswerRequestsTests
 
         var finished = await Sut().Answer(kept.Id, "yes", TestContext.Current.CancellationToken);
 
-        finished.IsSuccess.ShouldBeTrue(finished.CurrentMessage);
+        finished.HasSucceeded(out _).ShouldBeTrue(finished.CurrentMessage);
         _starts.ShouldHaveSingleItem().Parameters.ShouldContain(new KeyValuePair<string, string>("reply", "yes"));
         _store.Requests.ShouldHaveSingleItem().StateName.ShouldBe("Started");
     }
@@ -436,6 +472,7 @@ public sealed class AnswerRequestsTests
         var refused = await Sut().Ask(AskOf(), TestContext.Current.CancellationToken);
 
         refused.IsFailure.ShouldBeTrue();
+        refused.Messages[0].Message.ShouldBe("the store is down");
         _store.Requests.ShouldBeEmpty();
     }
 

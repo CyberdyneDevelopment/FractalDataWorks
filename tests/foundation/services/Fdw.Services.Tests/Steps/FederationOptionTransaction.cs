@@ -26,25 +26,25 @@ internal sealed class FederationOptionTransaction : IDataGatewayTransaction
     public bool IsActive => !Committed && !RolledBack;
 
     /// <inheritdoc/>
-    public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+    public Task<Result<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
         => _gateway.Execute<T>(command, target, cancellationToken);
 
     /// <inheritdoc/>
-    public Task<IGenericResult> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+    public Task<Result> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
         => _gateway.Execute(command, target, cancellationToken);
 
     /// <inheritdoc/>
-    public Task<IGenericResult> Commit(CancellationToken cancellationToken = default)
+    public Task<Result> Commit(CancellationToken cancellationToken = default)
     {
         Committed = true;
-        return Task.FromResult(GenericResult.Success());
+        return Task.FromResult(Result.Succeeded());
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult> Rollback(CancellationToken cancellationToken = default)
+    public Task<Result> Rollback(CancellationToken cancellationToken = default)
     {
         RolledBack = true;
-        return Task.FromResult(GenericResult.Success());
+        return Task.FromResult(Result.Succeeded());
     }
 
     /// <inheritdoc/>

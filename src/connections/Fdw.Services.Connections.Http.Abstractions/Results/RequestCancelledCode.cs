@@ -16,7 +16,7 @@ public sealed class RequestCancelledCode : HttpResultCodeBase
     /// </summary>
     public RequestCancelledCode()
         : base(10010, "RequestCancelled",
-            ResultSeverities.ByName("Error"),
+            ResultSeverities.ByName("Warning"),
             "Request was cancelled",
             isRetryable: false)
     {

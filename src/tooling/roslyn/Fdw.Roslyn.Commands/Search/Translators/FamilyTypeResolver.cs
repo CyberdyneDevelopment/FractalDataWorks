@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -23,25 +24,28 @@ internal static class FamilyTypeResolver
     /// <param name="solution">The solution to search.</param>
     /// <param name="cancellationToken">Cancellation.</param>
     /// <param name="logger">Optional logger; defaults to <see cref="NullLogger.Instance"/> when not supplied.</param>
+    /// <returns>The type, or null when no compilation declares it.</returns>
+    /// <exception cref="OperationCanceledException">The caller cancelled; RoslynCommandHandler returns it as a cancelled result, never as a type that
+    /// was not found (FDW-6066).</exception>
     public static async Task<INamedTypeSymbol?> Resolve(
         string typeName,
         Solution solution,
         CancellationToken cancellationToken,
-        ILogger? logger = null)
+        ILogger<Abstractions.RoslynCommandTranslatorBase>? logger = null)
     {
-        var log = logger ?? NullLogger.Instance;
-        FamilyTypeResolverLog.ResolveStart(log, typeName);
+        var log = logger ?? NullLogger<Abstractions.RoslynCommandTranslatorBase>.Instance;
+        FamilyTypeResolverLog<Abstractions.RoslynCommandTranslatorBase>.ResolveStart(log, typeName);
 
         // 1) fully-qualified attempt
         foreach (var project in solution.Projects)
         {
             if (cancellationToken.IsCancellationRequested)
             {
-                FamilyTypeResolverLog.Cancelled(log, typeName);
-                return null;
+                FamilyTypeResolverLog<Abstractions.RoslynCommandTranslatorBase>.Cancelled(log, typeName);
+                throw new OperationCanceledException(cancellationToken);
             }
 
-            FamilyTypeResolverLog.FqnAttempt(log, project.Name, typeName);
+            FamilyTypeResolverLog<Abstractions.RoslynCommandTranslatorBase>.FqnAttempt(log, project.Name, typeName);
 
             var compilation = await project.GetCompilationAsync(cancellationToken).ConfigureAwait(false);
             if (compilation is null)
@@ -50,24 +54,24 @@ internal static class FamilyTypeResolver
             var direct = compilation.GetTypeByMetadataName(typeName);
             if (direct is not null)
             {
-                FamilyTypeResolverLog.FqnHit(log, project.Name, typeName);
+                FamilyTypeResolverLog<Abstractions.RoslynCommandTranslatorBase>.FqnHit(log, project.Name, typeName);
                 return direct;
             }
         }
 
         // 2) simple-name fallback
-        var simpleName = typeName.Contains('.', System.StringComparison.Ordinal) ? typeName.Substring(typeName.LastIndexOf('.') + 1) : typeName;
-        FamilyTypeResolverLog.SimpleNameFallback(log, simpleName);
+        var simpleName = typeName.Contains('.', System.StringComparison.Ordinal) ? typeName.Substring(typeName.AsSpan().LastIndexOf('.') + 1) : typeName;
+        FamilyTypeResolverLog<Abstractions.RoslynCommandTranslatorBase>.SimpleNameFallback(log, simpleName);
 
         foreach (var project in solution.Projects)
         {
             if (cancellationToken.IsCancellationRequested)
             {
-                FamilyTypeResolverLog.Cancelled(log, typeName);
-                return null;
+                FamilyTypeResolverLog<Abstractions.RoslynCommandTranslatorBase>.Cancelled(log, typeName);
+                throw new OperationCanceledException(cancellationToken);
             }
 
-            FamilyTypeResolverLog.SimpleNameAttempt(log, project.Name, simpleName);
+            FamilyTypeResolverLog<Abstractions.RoslynCommandTranslatorBase>.SimpleNameAttempt(log, project.Name, simpleName);
 
             var declarations = await SymbolFinder.FindDeclarationsAsync(
                 project, simpleName, ignoreCase: false, SymbolFilter.Type, cancellationToken).ConfigureAwait(false);
@@ -75,12 +79,12 @@ internal static class FamilyTypeResolver
             var match = declarations.OfType<INamedTypeSymbol>().FirstOrDefault();
             if (match is not null)
             {
-                FamilyTypeResolverLog.SimpleNameHit(log, project.Name, match.ToDisplayString());
+                FamilyTypeResolverLog<Abstractions.RoslynCommandTranslatorBase>.SimpleNameHit(log, project.Name, match.ToDisplayString());
                 return match;
             }
         }
 
-        FamilyTypeResolverLog.NotFound(log, typeName);
+        FamilyTypeResolverLog<Abstractions.RoslynCommandTranslatorBase>.NotFound(log, typeName);
         return null;
     }
 }

@@ -15,10 +15,12 @@ namespace Fdw.Services.Etl.Execution.Claims;
 internal sealed class ScheduledPipelineRunClaims(IPipelineRunClaimService claims, PipelineRunScheduler scheduler) : IPipelineRunClaimService
 {
     /// <inheritdoc />
-    public async Task<IGenericResult<PipelineRunClaimOutcome>> Claim(PipelineRunClaimRequest request, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<PipelineRunClaimOutcome>> Claim(PipelineRunClaimRequest request, CancellationToken cancellationToken = default)
     {
         var claimed = await claims.Claim(request, cancellationToken).ConfigureAwait(false);
-        if (claimed.IsSuccess && claimed.Value is { } outcome)
+        if (claimed.HasSucceeded(out var claimedValue) && claimedValue is { } outcome)
         {
             scheduler.ClaimStands(request.ExecutionId, outcome.State);
         }
@@ -27,14 +29,18 @@ internal sealed class ScheduledPipelineRunClaims(IPipelineRunClaimService claims
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<PipelineRunRenewed>> Renew(IReadOnlyList<Guid> executionIds, string executingHost, string? executingSlot, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<PipelineRunRenewed>> Renew(IReadOnlyList<Guid> executionIds, string executingHost, string? executingSlot, CancellationToken cancellationToken = default)
         => claims.Renew(executionIds, executingHost, executingSlot, cancellationToken);
 
     /// <inheritdoc />
-    public async Task<IGenericResult<PipelineRunReleased>> Release(Guid executionId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<PipelineRunReleased>> Release(Guid executionId, CancellationToken cancellationToken = default)
     {
         var released = await claims.Release(executionId, cancellationToken).ConfigureAwait(false);
-        if (released.IsSuccess)
+        if (released.HasSucceeded(out _))
         {
             scheduler.ClaimStands(executionId, null);
         }

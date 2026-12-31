@@ -54,7 +54,7 @@ public abstract class SecretManagerCommandBase : ISecretManagerCommand
     {
         if (string.IsNullOrWhiteSpace(commandType))
         {
-            SecretManagerCommandBaseLog.RequiredValueMissing(
+            SecretManagerCommandBaseLog<SecretManagerCommandBase>.RequiredValueMissing(
                 logger ?? NullLogger<SecretManagerCommandBase>.Instance, nameof(commandType));
             throw new ArgumentException("ManagementCommand type cannot be null or empty.", nameof(commandType));
         }
@@ -70,7 +70,7 @@ public abstract class SecretManagerCommandBase : ISecretManagerCommand
         SecretKey = secretKey;
         if (expectedResultType is null)
         {
-            SecretManagerCommandBaseLog.RequiredValueMissing(
+            SecretManagerCommandBaseLog<SecretManagerCommandBase>.RequiredValueMissing(
                 logger ?? NullLogger<SecretManagerCommandBase>.Instance, nameof(expectedResultType));
             throw new ArgumentNullException(nameof(expectedResultType));
         }
@@ -154,9 +154,11 @@ public abstract class SecretManagerCommandBase : ISecretManagerCommand
 
     /// <summary>Checks the command before it runs: a command type, a secret key and a container where the operation needs them, and usable parameters for an operation that changes a secret.</summary>
     /// <returns>Success, or a failure naming every problem found.</returns>
-    public virtual IGenericResult Validate()
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public virtual Result Validate()
     {
-        SecretManagerCommandBaseLog.Validating(_logger, CommandType);
+        SecretManagerCommandBaseLog<SecretManagerCommandBase>.Validating(_logger, CommandType);
 
         var errors = new List<ValidationFailure>();
 
@@ -187,12 +189,12 @@ public abstract class SecretManagerCommandBase : ISecretManagerCommand
         var validationResult = new ValidationResult(errors);
         if (validationResult.IsValid)
         {
-            SecretManagerCommandBaseLog.ValidationPassed(_logger, CommandType);
-            return GenericResult.Success();
+            SecretManagerCommandBaseLog<SecretManagerCommandBase>.ValidationPassed(_logger, CommandType);
+            return Result.Succeeded();
         }
 
         var errorMessage = string.Join("; ", errors.Select(e => e.ErrorMessage));
-        return GenericResult.Failure(SecretManagerLogger.ValidationFailed(_logger, errorMessage));
+        return Failure.From(SecretManagerLogger<SecretManagerCommandBase>.ValidationFailed(_logger, errorMessage));
     }
 
     /// <inheritdoc/>

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Threading;
 using System.Threading.Tasks;
 using Fdw.TUI.Management.Navigation;
 using Fdw.TUI.Management.Services;
@@ -42,7 +43,7 @@ public sealed class DashboardScreen : ScreenBase
     }
 
     /// <inheritdoc />
-    public override Task<NavigationResult> Show()
+    public override Task<NavigationResult> Show(CancellationToken cancellationToken = default)
     {
         // Build the dashboard model with mock data (would come from API in real implementation)
         var dashboard = BuildDashboardModel();

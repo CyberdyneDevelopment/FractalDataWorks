@@ -10,6 +10,8 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Pipelines.Endpoints;
 
 /// <summary>How a setting of one kind is read out of the JSON a graph request states, into the component it belongs to.</summary>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface ISettingReader : ITypeOption<int, SettingReaderBase>
 {
     /// <summary>Gets the kind of setting this reader reads (what the setting's <c>Kind</c> says).</summary>
@@ -22,5 +24,5 @@ public interface ISettingReader : ITypeOption<int, SettingReaderBase>
     /// <param name="transformationIds">The ids of the transformations the graph names, by name.</param>
     /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>Success, or the refusal that says what is wrong with the value.</returns>
-    IGenericResult Read(PipelineComponentConfiguration component, StageMember setting, JsonElement value, IReadOnlyDictionary<string, Guid> transformationIds, ILogger logger);
+    Result Read(PipelineComponentConfiguration component, StageMember setting, JsonElement value, IReadOnlyDictionary<string, Guid> transformationIds, ILogger logger);
 }

@@ -12,12 +12,20 @@ public static class EvaluatedFailures
     public const string FindingsKey = "evaluationFindings";
 
     /// <summary>Adds what the evaluations came to onto a run's failure.</summary>
-    /// <typeparam name="T">The type of value the <c>Evaluate</c> answers when it succeeds.</typeparam>
-    /// <param name="failure">The failed result of the run.</param>
+    /// <param name="failure">The run's failure.</param>
     /// <param name="findings">What its evaluations came to.</param>
     /// <returns>The failure with its Code, messages and chain unchanged and the findings in its details.</returns>
-    public static IGenericResult<T> Carrying<T>(IGenericResult failure, EvaluationFindings findings) =>
-        GenericResult<T>.WithDetails(failure, ResultDetails.Create(FindingsKey, findings));
+    [ReturnsResultCodes]
+    [ReturnsCodesOfArgument(nameof(failure))]
+    public static Failure Carrying(Failure failure, EvaluationFindings findings) => failure.WithDetails(ResultDetails.Create(FindingsKey, findings));
+
+    /// <summary>Adds what the evaluations came to onto a run's cancel.</summary>
+    /// <param name="cancelled">The run's cancel.</param>
+    /// <param name="findings">What its evaluations came to.</param>
+    /// <returns>The cancel with its messages and chain unchanged and the findings in its details.</returns>
+    [ReturnsResultCodes]
+    [ReturnsCodesOfArgument(nameof(cancelled))]
+    public static Cancelled Carrying(Cancelled cancelled, EvaluationFindings findings) => cancelled.WithDetails(ResultDetails.Create(FindingsKey, findings));
 
     /// <summary>Reads what the evaluations came to from the failure of an <c>Evaluate</c>.</summary>
     /// <param name="failure">The failed result.</param>
@@ -26,12 +34,11 @@ public static class EvaluatedFailures
     /// figure was judged and no rule matched, or there was no figure to judge, as for a pipeline refused before it ran. Null means the failure carries no
     /// findings at all: it is not an <c>Evaluate</c>'s failure, or it is a component's <c>Evaluate</c> that its caller cancelled, which answers without them.
     /// </returns>
-    public static EvaluationFindings? FindingsOf(IGenericResult failure)
+    public static EvaluationFindings? FindingsOf(Result failure)
     {
-        for (var link = failure; link is not null; link = link.InnerResult)
+        foreach (var details in failure.DetailsChain)
         {
-            if (link.Details is { } details
-                && details.Data.TryGetValue(FindingsKey, out var carried)
+            if (details.Data.TryGetValue(FindingsKey, out var carried)
                 && carried is EvaluationFindings findings)
             {
                 return findings;

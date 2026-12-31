@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Microsoft.Extensions.Logging;
 
@@ -21,5 +22,6 @@ public sealed class SeveralMonitorSelection : MonitorSelectionBase
     public override bool Matches(int count) => count > 1;
 
     /// <inheritdoc />
-    public override IGenericResult<string> Answer(IReadOnlyList<string> names, ILogger logger) => GenericResult<string>.Failure(OperationsEndpointLog.HealthMonitorSeveralSelected(logger, names.Count));
+    [ReturnsResultCodes(60002)]
+    public override Result<string> Answer(IReadOnlyList<string> names, ILogger logger) => Failure.From(OperationsEndpointLog<SeveralMonitorSelection>.HealthMonitorSeveralSelected(logger.ForOwner<SeveralMonitorSelection>(), names.Count));
 }

@@ -256,7 +256,7 @@ public class WorkspaceAccessPolicyTests
         accessor.SetupGet(a => a.Current).Returns(caller.Object);
         var roles = new Mock<IRoleConfigurationProvider>();
         roles.Setup(r => r.Get(It.IsAny<int>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IRoleImplementationConfiguration>>.Success(null!));
+            .ReturnsAsync(Result<IReadOnlyList<IRoleImplementationConfiguration>>.NoValue());
         var policy = new WorkspaceAccessPolicy(accessor.Object, roles.Object, new Mock<IDataSetConfigurationProvider>().Object);
 
         var view = await policy.MayView(Workspace(visibility: "Open"), TestContext.Current.CancellationToken);
@@ -264,6 +264,28 @@ public class WorkspaceAccessPolicyTests
         view.IsFailure.ShouldBeTrue();
         WorkspaceAccessRefusals.IsUndetermined(view).ShouldBeTrue();
         WorkspaceAccessRefusals.Hides(view).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ACancelledRoleReadPassesUpAsCancelledNotAsAnUndeterminedDecision()
+    {
+        // FDW-6830: a cancel is neither an outage nor a refusal; the decision passes it up whole.
+        var accessor = new Mock<IAuthenticationContextAccessor>();
+        var caller = new Mock<IAuthenticationContext>();
+        caller.SetupGet(c => c.UserId).Returns(CallerId.ToString());
+        caller.SetupGet(c => c.Roles).Returns(Array.Empty<string>());
+        caller.SetupGet(c => c.Permissions).Returns(Array.Empty<string>());
+        accessor.SetupGet(a => a.Current).Returns(caller.Object);
+        var roles = new Mock<IRoleConfigurationProvider>();
+        roles.Setup(r => r.Get(It.IsAny<int>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult<IReadOnlyList<IRoleImplementationConfiguration>>());
+        var policy = new WorkspaceAccessPolicy(accessor.Object, roles.Object, new Mock<IDataSetConfigurationProvider>().Object);
+
+        var view = await policy.MayView(Workspace(visibility: "Open"), TestContext.Current.CancellationToken);
+
+        view.IsFailure.ShouldBeFalse();
+        view.ResultCode().ShouldBe(CancelledResult.ResultCode);
+        WorkspaceAccessRefusals.IsRefusal(view).ShouldBeFalse();
     }
 
     [Fact]
@@ -347,7 +369,7 @@ public class WorkspaceAccessPolicyTests
         workspace.SetupGet(d => d.Members).Returns([.. role is "Steward" or "Contributor" ? new[] { Member("User", CallerId, role, "Active") } : []]);
         var open = workspace.WithDataContents().Object;
 
-        var access = (await policy.ItemAccess(open, ct)).Value!;
+        var access = (await policy.ItemAccess(open, ct)).ShouldHaveSucceeded();
 
         (access.MayChangeWorkspace, access.MayManageMembers, access.MayManageRoles).ShouldBe((changes, managesMembers, managesRoles));
         (await policy.MayWrite(open, ct)).IsSuccess.ShouldBe(changes);
@@ -392,7 +414,7 @@ public class WorkspaceAccessPolicyTests
 
         var roles = new Mock<IRoleConfigurationProvider>();
         roles.Setup(r => r.Get(It.IsAny<int>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IRoleImplementationConfiguration>>.Success([analysts.Object]));
+            .ReturnsAsync(Result<IReadOnlyList<IRoleImplementationConfiguration>>.Succeeded([analysts.Object]));
 
         var sales = new Mock<IDataSetImplementationConfiguration>();
         sales.SetupGet(s => s.Id).Returns(VisibleSetId);
@@ -402,9 +424,9 @@ public class WorkspaceAccessPolicyTests
         // no value, exactly like one that does not exist.
         var dataSets = new Mock<IDataSetConfigurationProvider>();
         dataSets.Setup(d => d.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(null!));
+            .ReturnsAsync(Result<IDataSetImplementationConfiguration>.NoValue());
         dataSets.Setup(d => d.Get(VisibleSetId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(sales.Object));
+            .ReturnsAsync(Result<IDataSetImplementationConfiguration>.Succeeded(sales.Object));
 
         return new WorkspaceAccessPolicy(accessor.Object, roles.Object, dataSets.Object);
     }

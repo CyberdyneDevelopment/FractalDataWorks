@@ -14,8 +14,11 @@ namespace Fdw.Services.Pipelines.Tests;
 /// FDW-6244: pipelines are one domain, <see cref="PipelineTypes"/>. An option that closes an abstract generic base (as GraphPipelineType closes
 /// GraphPipelineTypeBase) and declares <c>[Implementation(typeof(PipelineTypes), ...)]</c> in another assembly is collected, found by the name a pipeline's
 /// domain row gives as its implementation, and registered once; the domain itself registers the pipe.Pipeline configuration provider.
+/// The pipeline options, Echo among them, are singletons whose once-guard and registration count are process-wide, and this class registers them, so it runs in
+/// the PipelineTypes.Registration collection with the other classes that do and never beside them (FDW-7541): a registration landing between another class's
+/// read and assert broke TheOptionsRegistrationRunsOnceHoweverOftenTheDomainRegisters in r302.
 /// </summary>
-[Collection(nameof(PipelineOperationalConnectionCollection))]
+[Collection("PipelineTypes.Registration")]
 public sealed class PipelineTypesTests
 {
     private const bool Force = true;

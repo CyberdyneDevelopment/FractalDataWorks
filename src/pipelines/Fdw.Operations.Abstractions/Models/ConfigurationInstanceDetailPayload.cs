@@ -18,8 +18,8 @@ public sealed class ConfigurationInstanceDetailPayload
     public string Category { get; set; } = string.Empty;
     /// <summary>Gets or sets the configuration values.</summary>
     public IReadOnlyDictionary<string, object?> Values { get; set; } = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
-    /// <summary>Gets or sets the creation timestamp.</summary>
-    public DateTime CreatedAt { get; set; }
+    /// <summary>Gets or sets the creation timestamp, or null when none is stored.</summary>
+    public DateTime? CreatedAt { get; set; }
     /// <summary>Gets or sets the last modification timestamp.</summary>
     public DateTime? ModifiedAt { get; set; }
 }

@@ -1167,6 +1167,41 @@ internal static class CodeGeneration
     }
 
     /// <summary>
+    /// Gets the base or interface type a collection declares, and reports TC018 when it cannot be found: a collection
+    /// generated without it would have no stubs for the type's abstract members (FDW-3499).
+    /// </summary>
+    public static ITypeSymbol? ResolveDeclaredType(
+        SourceProductionContext context,
+        Compilation compilation,
+        string collectionName,
+        string typeName)
+    {
+        var symbol = GetTypeByFullName(compilation, typeName);
+        if (symbol == null)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(
+                TypeCollectionGeneratorDiagnostics.CollectionTypeUnresolved, Location.None, collectionName, typeName));
+        }
+
+        return symbol;
+    }
+
+    /// <summary>
+    /// Gets a type by its metadata name, reading trailing dots as nesting where the name is not found as written.
+    /// </summary>
+    private static INamedTypeSymbol? GetNamedType(Compilation compilation, string name)
+    {
+        var symbol = compilation.GetTypeByMetadataName(name);
+        for (var dot = name.LastIndexOf('.'); symbol == null && dot > 0; dot = name.LastIndexOf('.'))
+        {
+            name = name.Substring(0, dot) + "+" + name.Substring(dot + 1);
+            symbol = compilation.GetTypeByMetadataName(name);
+        }
+
+        return symbol;
+    }
+
+    /// <summary>
     /// Gets a type symbol from a full type name, constructing closed generic types when needed.
     /// </summary>
     public static ITypeSymbol? GetTypeByFullName(Compilation compilation, string fullName)
@@ -1175,7 +1210,7 @@ internal static class CodeGeneration
         var genericStart = fullName.IndexOf('<');
         if (genericStart < 0)
         {
-            return compilation.GetTypeByMetadataName(fullName);
+            return GetNamedType(compilation, fullName);
         }
 
         // For generic types, construct the closed generic type
@@ -1187,7 +1222,7 @@ internal static class CodeGeneration
         var argsString = (argsEnd > argsStart) ? fullName.Substring(argsStart, argsEnd - argsStart) : string.Empty;
         var arity = CountTopLevelArguments(argsString);
 
-        var openType = compilation.GetTypeByMetadataName($"{baseName}`{arity}");
+        var openType = GetNamedType(compilation, $"{baseName}`{arity}");
 
         if (openType == null)
             return null;

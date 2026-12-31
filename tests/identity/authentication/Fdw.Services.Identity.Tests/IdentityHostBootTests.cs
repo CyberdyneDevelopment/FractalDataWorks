@@ -57,7 +57,7 @@ public sealed class IdentityHostBootTests
 
         // The query parts the identity list searches with (FDW-8145): Initialize asks them whether the store that holds identities declares the descriptions.
         var queries = new Mock<IDescriptionQueries>(MockBehavior.Strict);
-        queries.Setup(q => q.DeclaredBeside(IdentityServiceTypes.ConfigurationConnection, "Identity")).Returns(GenericResult.Success());
+        queries.Setup(q => q.DeclaredBeside(IdentityServiceTypes.ConfigurationConnection, "Identity")).Returns(Result.Succeeded());
         builder.Services.AddSingleton(queries.Object);
 
         return builder;
@@ -111,10 +111,10 @@ public sealed class IdentityHostBootTests
         var loggerFactory = NullLoggerFactory.Instance;
 
         var configured = IdentityServiceTypes.Configure(builder, loggerFactory, Force);
-        configured.IsSuccess.ShouldBeTrue(configured.CurrentMessage);
+        configured.HasSucceeded(out _).ShouldBeTrue(configured.CurrentMessage);
 
         var registered = IdentityServiceTypes.Register(builder, loggerFactory, Force);
-        registered.IsSuccess.ShouldBeTrue(registered.CurrentMessage);
+        registered.HasSucceeded(out _).ShouldBeTrue(registered.CurrentMessage);
     }
 
     [Fact]
@@ -194,6 +194,6 @@ public sealed class IdentityHostBootTests
         using var host = builder.Build();
 
         var initialized = IdentityServiceTypes.Initialize(host, NullLoggerFactory.Instance, Force);
-        initialized.IsSuccess.ShouldBeTrue(initialized.CurrentMessage);
+        initialized.HasSucceeded(out _).ShouldBeTrue(initialized.CurrentMessage);
     }
 }

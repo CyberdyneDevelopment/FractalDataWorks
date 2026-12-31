@@ -33,8 +33,7 @@ public sealed class SystemContextSchedulerTests
     {
         var read = await Schedulers(holder).Get(Name, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldNotBeNull().Id.ShouldBe(Scheduler);
+        read.ShouldHaveSucceeded().ShouldNotBeNull().Id.ShouldBe(Scheduler);
     }
 
     [Fact]
@@ -43,8 +42,7 @@ public sealed class SystemContextSchedulerTests
     {
         var read = await Schedulers(Beta).Get(Name, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldBeNull();
+        read.ShouldHaveSucceeded().ShouldBeNull();
     }
 
     private static SchedulerConfigurationProvider Schedulers(Guid holder)
@@ -59,7 +57,7 @@ public sealed class SystemContextSchedulerTests
                 var scheduler = new Mock<ISchedulerImplementationConfiguration>();
                 scheduler.SetupAllProperties();
                 scheduler.Object.Id = id;
-                return GenericResult<ISchedulerImplementationConfiguration>.Success(scheduler.Object);
+                return Result<ISchedulerImplementationConfiguration>.Succeeded(scheduler.Object);
             });
 
         var provider = new SchedulerConfigurationProvider(

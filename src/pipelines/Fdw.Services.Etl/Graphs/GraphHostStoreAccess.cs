@@ -36,11 +36,14 @@ public sealed class GraphHostStoreAccess
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">Cancels the reads.</param>
     /// <returns>Success, a Forbidden failure with the steps and the store, or the failure of a read.</returns>
-    public async Task<IGenericResult> Check(GraphPipelineConfiguration graph, ILogger logger, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(100002)]
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Check(GraphPipelineConfiguration graph, ILogger logger, CancellationToken cancellationToken = default)
     {
         if (HostStoreMaintenance.May(_caller))
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         var maintained = graph.Components
@@ -49,15 +52,20 @@ public sealed class GraphHostStoreAccess
         foreach (var steps in maintained)
         {
             var store = await _dataStores.GetReference(steps.Key, cancellationToken).ConfigureAwait(false);
+            if (store.IsCancelled)
+            {
+                return store.PassUp();
+            }
+
             if (store.IsFailure && !FailureCategory.IsMissing(store))
             {
-                return store;
+                return store.PassUp();
             }
 
             // A store that is not found is not the host's.
-            if (store.IsSuccess && store.Value is { DeclaredByHost: true })
+            if (store.HasSucceeded(out var reference) && reference is { DeclaredByHost: true })
             {
-                return GenericResult.Failure(
+                return Failure.From(
                     EtlResultCodes.ByName("HostStoreMaintenanceNotPermitted"),
                     logger,
                     ResultDetails.Create(
@@ -66,6 +74,6 @@ public sealed class GraphHostStoreAccess
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

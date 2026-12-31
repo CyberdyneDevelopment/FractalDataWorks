@@ -10,8 +10,9 @@ namespace Fdw.Validation;
 public static class ValidationResultExtensions
 {
     /// <summary>
-    /// Converts a FluentValidation <see cref="ValidationResult"/> to an <see cref="IGenericResult"/>.
+    /// Converts a FluentValidation <see cref="ValidationResult"/> to a <see cref="Result"/>.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="result">The FluentValidation result.</param>
     /// <param name="logger">The logger the refusal is logged to.</param>
     /// <returns>
@@ -19,16 +20,18 @@ public static class ValidationResultExtensions
     /// and one message naming the other rules, as <c>property: message</c> joined by <c>; </c>. The failure carries Validation-band numbers and client
     /// messages, so a host answers it with 400 and the reason (FDW-3539, FDW-4738).
     /// </returns>
-    public static IGenericResult ToGenericResult(this ValidationResult result, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    public static Result ToResult<TOwner>(this ValidationResult result, ILogger<TOwner> logger)
         => result.IsValid
-            ? GenericResult.Success()
-            : GenericResult.Failure(ValidationFailureMessages.From(result, details => ValidationLog.InputRejected(logger, details)));
+            ? Result.Succeeded()
+            : Failure.From(ValidationFailureMessages.From(result, details => ValidationLog<TOwner>.InputRejected(logger, details)));
 
     /// <summary>
-    /// Converts a FluentValidation <see cref="ValidationResult"/> to an <see cref="IGenericResult{T}"/>.
+    /// Converts a FluentValidation <see cref="ValidationResult"/> to a <see cref="Result{T}"/>.
     /// Returns the provided value on success.
     /// </summary>
     /// <typeparam name="T">The result value type.</typeparam>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="result">The FluentValidation result.</param>
     /// <param name="value">The value to return on success.</param>
     /// <param name="logger">The logger the refusal is logged to.</param>
@@ -37,8 +40,9 @@ public static class ValidationResultExtensions
     /// message naming the other rules, as <c>property: message</c> joined by <c>; </c>. The failure carries Validation-band numbers and client
     /// messages, so a host answers it with 400 and the reason.
     /// </returns>
-    public static IGenericResult<T> ToGenericResult<T>(this ValidationResult result, T value, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    public static Result<T> ToResult<T, TOwner>(this ValidationResult result, T value, ILogger<TOwner> logger)
         => result.IsValid
-            ? GenericResult<T>.Success(value)
-            : GenericResult<T>.Failure(ValidationFailureMessages.From(result, details => ValidationLog.InputRejected(logger, details)));
+            ? value is null ? Result<T>.NoValue() : Result<T>.Succeeded(value)
+            : Failure.From(ValidationFailureMessages.From(result, details => ValidationLog<TOwner>.InputRejected(logger, details)));
 }

@@ -16,8 +16,9 @@ public sealed class CycleErrorLogFlowStepBuilder : MaintenanceFlowStepBuilderBas
     }
 
     /// <inheritdoc />
-    protected override IGenericResult<IMaintenanceCommand> Make(
-        PipelineComponentConfiguration component, string? destination, MaintenanceTimeout timeout, ILogger logger) =>
-        GenericResult<IMaintenanceCommand>.Success(
+    [ReturnsResultCodes]
+    protected override Result<IMaintenanceCommand> Make(
+        PipelineComponentConfiguration component, string? destination, MaintenanceTimeout timeout, ILogger<FlowBuildContext> logger) =>
+        Result<IMaintenanceCommand>.Succeeded(
             new CycleErrorLogCommand(component.ProcedureName is { } procedure ? ObjectOf(procedure) : null, timeout));
 }

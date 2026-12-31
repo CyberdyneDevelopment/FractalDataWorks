@@ -29,6 +29,12 @@ public sealed class RuleNotification
     /// <summary>Gets the workflow the notification is about, matched against the rule's workflow scope; null when none.</summary>
     public Guid? WorkflowId { get; init; }
 
+    /// <summary>
+    /// Gets the tenant whose run the notification is about. The rule is then that tenant's own or the platform's, and a rule of another tenant declines; null when the notification is
+    /// about no run, and the rule's tenant is then not asked.
+    /// </summary>
+    public Guid? TenantId { get; init; }
+
     /// <summary>Gets the metadata the channel carries with the notification.</summary>
     public required IReadOnlyDictionary<string, object?> Metadata { get; init; }
 

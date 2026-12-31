@@ -19,7 +19,9 @@ public interface IRoslynCommandTranslator : IDevelopmentCommandTranslator
     /// <param name="solution">The Roslyn solution.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The result of the command execution.</returns>
-    Task<IGenericResult<IRoslynCommandResult>> Execute(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IRoslynCommandResult>> Execute(
         IRoslynCommand command,
         Solution solution,
         CancellationToken cancellationToken = default);
@@ -41,7 +43,9 @@ public interface IRoslynCommandTranslator<in TCommand, TResult> : IRoslynCommand
     /// <param name="solution">The Roslyn solution.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The strongly-typed result.</returns>
-    Task<IGenericResult<TResult>> Translate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<TResult>> Translate(
         TCommand command,
         Solution solution,
         CancellationToken cancellationToken = default);

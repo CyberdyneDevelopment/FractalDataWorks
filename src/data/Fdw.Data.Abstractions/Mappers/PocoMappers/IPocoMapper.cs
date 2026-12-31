@@ -14,6 +14,9 @@ namespace Fdw.Data.Abstractions.Mappers.PocoMappers;
 /// Part of the PocoMappers TypeCollection for compile-time discovery.
 /// Key is the fully-qualified type name.
 /// </summary>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(60000, 69999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IPocoMapper : ITypeOption<string, PocoMapperBase>
 {
     /// <summary>
@@ -28,7 +31,7 @@ public interface IPocoMapper : ITypeOption<string, PocoMapperBase>
     /// <param name="container">Container metadata with schema information.</param>
     /// <param name="logger">The logger the mapping's failure is written to under its own code.</param>
     /// <returns>Result containing the mapped POCO or failure information.</returns>
-    IGenericResult<object> MapFromReader(DbDataReader reader, IStorageContainer container, ILogger logger);
+    Result<object> MapFromReader(DbDataReader reader, IStorageContainer container, ILogger logger);
 
     /// <summary>
     /// Maps a dictionary to a POCO instance.
@@ -37,7 +40,7 @@ public interface IPocoMapper : ITypeOption<string, PocoMapperBase>
     /// <param name="data">Dictionary of field values.</param>
     /// <param name="logger">The logger the mapping's failure is written to under its own code.</param>
     /// <returns>Result containing the mapped POCO or failure information.</returns>
-    IGenericResult<object> MapFromDictionary(IDictionary<string, object?> data, ILogger logger);
+    Result<object> MapFromDictionary(IDictionary<string, object?> data, ILogger logger);
 
     /// <summary>
     /// Gets the names of all mapped properties (columns) for this type.
@@ -66,7 +69,7 @@ public interface IPocoMapper : ITypeOption<string, PocoMapperBase>
     /// Success when the property was set, and for a column the type does not map; a failure when the column is a mapped init-only property, which can only be set in an
     /// object initializer, so nothing was set (FDW-8590). The value is never skipped silently.
     /// </returns>
-    IGenericResult SetValue(object instance, string columnName, object? value);
+    Result SetValue(object instance, string columnName, object? value);
 
     /// <summary>
     /// Gets the names of the mapped properties <see cref="SetValue"/> cannot set because they are init-only (FDW-8590), so a start check can refuse a type that a read or a

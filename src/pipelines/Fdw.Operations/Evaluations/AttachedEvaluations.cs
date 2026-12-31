@@ -45,33 +45,35 @@ internal sealed class AttachedEvaluations
     /// <param name="subjectId">The Id of the subject.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The evaluations as stored, in the order of their links; a failure when a link or an evaluation cannot be read.</returns>
-    public async Task<IGenericResult<IReadOnlyList<IEvaluationImplementationConfiguration>>> Read(IEvaluationSubjectKind kind, Guid subjectId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<IEvaluationImplementationConfiguration>>> Read(IEvaluationSubjectKind kind, Guid subjectId, CancellationToken cancellationToken = default)
     {
         var links = await Links(kind, subjectId, cancellationToken).ConfigureAwait(false);
-        if (links.IsFailure || links.Value is null)
+        if (!links.HasSucceeded(out var linksValue) || linksValue is null)
         {
-            return links.ToNewResult<IReadOnlyList<IEvaluationImplementationConfiguration>>();
+            return links.PassUp<IReadOnlyList<IEvaluationImplementationConfiguration>>();
         }
 
         var stored = new List<IEvaluationImplementationConfiguration>();
-        foreach (var link in links.Value)
+        foreach (var link in linksValue)
         {
             var read = await _evaluations.Get(link.EvaluationId, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken)
                 .ConfigureAwait(false);
-            if (read.IsFailure)
+            if (!read.HasSucceeded(out var readValue))
             {
-                return read.ToNewResult<IReadOnlyList<IEvaluationImplementationConfiguration>>();
+                return read.PassUp<IReadOnlyList<IEvaluationImplementationConfiguration>>();
             }
 
-            if (read.Value is not { } evaluation)
+            if (readValue is not { } evaluation)
             {
-                return EvaluationRuleFailures.NotFound(link.EvaluationId.ToString(), _logger).ToNewResult<IReadOnlyList<IEvaluationImplementationConfiguration>>();
+                return EvaluationRuleFailures.NotFound(link.EvaluationId.ToString(), _logger).PassUp<IReadOnlyList<IEvaluationImplementationConfiguration>>();
             }
 
             stored.Add(evaluation);
         }
 
-        return GenericResult<IReadOnlyList<IEvaluationImplementationConfiguration>>.Success(stored);
+        return Result<IReadOnlyList<IEvaluationImplementationConfiguration>>.Succeeded(stored);
     }
 
     /// <summary>Reads which subjects have an evaluation attached.</summary>
@@ -79,29 +81,35 @@ internal sealed class AttachedEvaluations
     /// <param name="subjectIds">The subjects.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The subjects with a link; a failure when the links cannot be read.</returns>
-    public async Task<IGenericResult<IReadOnlyCollection<Guid>>> Among(IEvaluationSubjectKind kind, IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyCollection<Guid>>> Among(IEvaluationSubjectKind kind, IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default)
     {
         if (subjectIds.Count == 0)
         {
-            return GenericResult<IReadOnlyCollection<Guid>>.Success([]);
+            return Result<IReadOnlyCollection<Guid>>.Succeeded([]);
         }
 
         var links = await Links(kind, FilterOperators.ByName("In"), subjectIds.Cast<object?>().ToList(), cancellationToken).ConfigureAwait(false);
-        return links.IsFailure || links.Value is null
-            ? links.ToNewResult<IReadOnlyCollection<Guid>>()
-            : GenericResult<IReadOnlyCollection<Guid>>.Success(links.Value.Select(link => link.SubjectId).ToHashSet());
+        return links.HasSucceeded(out var linksValue) && linksValue is not null
+            ? Result<IReadOnlyCollection<Guid>>.Succeeded(linksValue.Select(link => link.SubjectId).ToHashSet())
+            : links.PassUp<IReadOnlyCollection<Guid>>();
     }
 
-    private Task<IGenericResult<IReadOnlyList<EvaluationLinkConfiguration>>> Links(IEvaluationSubjectKind kind, Guid subjectId, CancellationToken cancellationToken) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result<IReadOnlyList<EvaluationLinkConfiguration>>> Links(IEvaluationSubjectKind kind, Guid subjectId, CancellationToken cancellationToken) =>
         Links(kind, FilterOperators.ByName("Equal"), subjectId, cancellationToken);
 
-    private async Task<IGenericResult<IReadOnlyList<EvaluationLinkConfiguration>>> Links(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<EvaluationLinkConfiguration>>> Links(
         IEvaluationSubjectKind kind, IFilterOperator comparison, object subjects, CancellationToken cancellationToken)
     {
         var gateway = _gateways.Get(_dataStoreName);
-        if (gateway.IsFailure || gateway.Value is not { } connection)
+        if (!gateway.HasSucceeded(out var gatewayValue) || gatewayValue is not { } connection)
         {
-            return gateway.ToNewResult<IReadOnlyList<EvaluationLinkConfiguration>>();
+            return gateway.PassUp<IReadOnlyList<EvaluationLinkConfiguration>>();
         }
 
         var command = new QueryCommandBuilder<EvaluationLinkConfiguration>(_dataStoreName, kind.PathName, kind.ContainerName)
@@ -111,8 +119,8 @@ internal sealed class AttachedEvaluations
             .Build().Command;
         var rows = await connection.Execute<IEnumerable<EvaluationLinkConfiguration>>(command, new DataStoreTarget(_dataStoreName, kind.PathName, kind.ContainerName), cancellationToken)
             .ConfigureAwait(false);
-        return rows.IsSuccess
-            ? GenericResult<IReadOnlyList<EvaluationLinkConfiguration>>.Success([.. rows.Value ?? []])
-            : rows.ToNewResult<IReadOnlyList<EvaluationLinkConfiguration>>();
+        return rows.HasSucceeded(out var rowsValue) && rowsValue is not null
+            ? Result<IReadOnlyList<EvaluationLinkConfiguration>>.Succeeded([.. rowsValue])
+            : rows.PassUp<IReadOnlyList<EvaluationLinkConfiguration>>();
     }
 }

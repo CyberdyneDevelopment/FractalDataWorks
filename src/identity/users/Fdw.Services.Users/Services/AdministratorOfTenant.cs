@@ -21,7 +21,7 @@ public sealed class AdministratorOfTenant : ICreatedWith<NewTenant>
     private readonly IUserTenantConfigurationProvider _memberships;
     private readonly IGrantRule _grantRule;
     private readonly IUserRoleAssignment _roles;
-    private readonly ILogger _logger;
+    private readonly ILogger<AdministratorOfTenant> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="AdministratorOfTenant"/> class.</summary>
     /// <param name="users">Answers whether the person has an account.</param>
@@ -47,59 +47,68 @@ public sealed class AdministratorOfTenant : ICreatedWith<NewTenant>
     public int Order => 20;
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> Check(NewTenant request, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Check(NewTenant request, CancellationToken cancellationToken = default)
     {
         if (request.Administrator is not { } administrator || string.IsNullOrWhiteSpace(administrator.RoleName))
-            return GenericResult.Failure(TenantAdministratorLog.FounderRoleNameRequired(_logger));
+            return Failure.From(TenantAdministratorLog<AdministratorOfTenant>.FounderRoleNameRequired(_logger));
 
         // A read that failed is passed up with its own failure, never read as "no account" (FDW-5271).
         var person = await _users.Get(administrator.UserId, cancellationToken).ConfigureAwait(false);
-        if (person.IsFailure)
-            return person;
-        if (person.Value is null)
-            return GenericResult.Failure(TenantAdministratorLog.AdministratorNotFound(_logger, administrator.UserId));
+        if (!person.HasSucceeded(out var personValue))
+            return person.PassUp();
+        if (personValue is null)
+            return Failure.From(TenantAdministratorLog<AdministratorOfTenant>.AdministratorNotFound(_logger, administrator.UserId));
 
         return await _grantRule.CanGiveInNewTenant([administrator.RoleName], cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> Make(NewTenant request, Guid createdId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Make(NewTenant request, Guid createdId, CancellationToken cancellationToken = default)
     {
         if (request.Administrator is not { } administrator)
-            return GenericResult.Failure(TenantAdministratorLog.FounderRoleNameRequired(_logger));
+            return Failure.From(TenantAdministratorLog<AdministratorOfTenant>.FounderRoleNameRequired(_logger));
 
         var name = MembershipOf(administrator.UserId, createdId);
         var member = await _memberships.Save(
             new UserTenantImplementationConfiguration { Name = name, UserId = administrator.UserId, TenantId = createdId, IsDefault = false },
             UserTenantsDomain, UserTenantsDomain, name, cancellationToken).ConfigureAwait(false);
-        if (member.IsFailure)
+        if (!member.IsSuccess)
         {
-            TenantAdministratorLog.MembershipNotSaved(_logger, administrator.UserId, createdId, member.FailureReason().Message);
+            TenantAdministratorLog<AdministratorOfTenant>.MembershipNotSaved(_logger, administrator.UserId, createdId, member.CurrentMessage);
             return member;
         }
 
         var given = await _roles.Assign(administrator.UserId, administrator.RoleName, createdId, cancellationToken).ConfigureAwait(false);
-        if (given.IsFailure)
+        if (!given.IsSuccess)
         {
-            TenantAdministratorLog.RoleNotGiven(_logger, administrator.UserId, administrator.RoleName, createdId, given.FailureReason().Message);
+            TenantAdministratorLog<AdministratorOfTenant>.RoleNotGiven(_logger, administrator.UserId, administrator.RoleName, createdId, given.CurrentMessage);
             return given;
         }
 
-        TenantAdministratorLog.Set(_logger, createdId, administrator.UserId, administrator.RoleName);
-        return GenericResult.Success();
+        TenantAdministratorLog<AdministratorOfTenant>.Set(_logger, createdId, administrator.UserId, administrator.RoleName);
+        return Result.Succeeded();
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> Remove(NewTenant request, Guid createdId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Remove(NewTenant request, Guid createdId, CancellationToken cancellationToken = default)
     {
         if (request.Administrator is not { } administrator)
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         var name = MembershipOf(administrator.UserId, createdId);
         var found = await _memberships.Get(name, cancellationToken).ConfigureAwait(false);
-        return found.IsFailure || found.Value is null
-            ? found
-            : await _memberships.Delete(name, cancellationToken).ConfigureAwait(false);
+        // A membership that is not there is what is asked for.
+        if (found.IsNone) return Result.Succeeded();
+
+        return found.IsSuccess
+            ? await _memberships.Delete(name, cancellationToken).ConfigureAwait(false)
+            : found.PassUp();
     }
 
     private static string MembershipOf(Guid userId, Guid tenantId) => $"{userId}:{tenantId}";

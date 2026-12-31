@@ -34,7 +34,8 @@ public sealed class PasswordPostgreSqlAuthentication : PostgreSqlAuthenticationC
     }
 
     /// <inheritdoc/>
-    public override IGenericResult Validate(IReadOnlyDictionary<string, string?> values, ILogger logger)
+    [ReturnsResultCodes(21037)]
+    public override Result Validate(IReadOnlyDictionary<string, string?> values, ILogger logger)
     {
         var errors = new List<string>();
         values.TryGetValue("Username", out var username);
@@ -46,17 +47,19 @@ public sealed class PasswordPostgreSqlAuthentication : PostgreSqlAuthenticationC
 
         return errors.Count == 0
             ? ValidateNames(values, logger)
-            : GenericResult.Failure(
+            : Failure.From(
                 PostgreSqlResultCodes.ByName("AuthenticationValidationFailed"), logger,
                 ResultDetails.Create("ValidationErrors", string.Join("; ", errors)));
     }
 
     /// <inheritdoc/>
-    public override IGenericResult ValidateNames(IReadOnlyDictionary<string, string?> values, ILogger logger)
+    [ReturnsResultCodes(21037)]
+    public override Result ValidateNames(IReadOnlyDictionary<string, string?> values, ILogger logger)
         => ConnectionValueSyntax.RefuseUnlessPlainName(values, "Username", PostgreSqlResultCodes.ByName("AuthenticationValidationFailed"), logger);
 
     /// <inheritdoc/>
-    public override IGenericResult ApplyAuthentication(NpgsqlConnectionStringBuilder builder, IReadOnlyDictionary<string, string?> values, string? resolvedPassword, ILogger logger)
+    [ReturnsResultCodes(21037)]
+    public override Result ApplyAuthentication(NpgsqlConnectionStringBuilder builder, IReadOnlyDictionary<string, string?> values, string? resolvedPassword, ILogger logger)
     {
         // Only the name is checked here: the key that names the password is set by the server after a save, so a connection asked about before then
         // has none yet, and the factory validates the whole set before it builds.
@@ -70,7 +73,7 @@ public sealed class PasswordPostgreSqlAuthentication : PostgreSqlAuthenticationC
         if (!string.IsNullOrEmpty(resolvedPassword))
             builder.Password = resolvedPassword;
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
 
@@ -81,23 +84,24 @@ public sealed class PasswordPostgreSqlAuthentication : PostgreSqlAuthenticationC
     /// the key belongs here. Naming the manager rather than accepting one is what makes a silent
     /// credential substitution impossible: the provider reads the store this connection declared.
     /// </remarks>
-    public override IGenericResult<SecretRequirement> RequiredSecret(IReadOnlyDictionary<string, string?> values, ILogger logger)
+    [ReturnsResultCodes(21037, 61004, 91010)]
+    public override Result<SecretRequirement> RequiredSecret(IReadOnlyDictionary<string, string?> values, ILogger logger)
     {
         var validation = Validate(values, logger);
         if (!validation.IsSuccess)
-            return validation.ToNewResult<SecretRequirement>();
+            return validation.PassUp<SecretRequirement>();
 
         values.TryGetValue("SecretKeyName", out var secretKeyName);
         if (string.IsNullOrEmpty(secretKeyName))
-            return GenericResult<SecretRequirement>.Success(SecretRequirement.None);
+            return Result<SecretRequirement>.Succeeded(SecretRequirement.None);
 
         // A declared key with no store to read it from is a configuration defect, not "no secret".
         values.TryGetValue("SecretManagerName", out var managerName);
         return string.IsNullOrEmpty(managerName)
-            ? GenericResult<SecretRequirement>.Failure(
+            ? Failure.From(
                 PostgreSqlResultCodes.ByName("SecretManagerNameMissing"), logger,
                 ResultDetails.Create("AuthenticationType", Name))
-            : GenericResult<SecretRequirement>.Success(new SecretRequirement(managerName!, secretKeyName!));
+            : Result<SecretRequirement>.Succeeded(new SecretRequirement(managerName!, secretKeyName!));
     }
 
     /// <inheritdoc />

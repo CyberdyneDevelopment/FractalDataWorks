@@ -39,7 +39,7 @@ internal sealed class MemberPageStore
     {
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways.SetupGet(provider => provider.KeyChunkSize).Returns(100);
-        gateways.Setup(provider => provider.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(Gateway()));
+        gateways.Setup(provider => provider.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(Gateway()));
         Provider = leavesOutUnattached
             ? new TolerantPagedMemberConfigurationProvider(gateways.Object, Descriptions())
             : new PagedMemberConfigurationProvider(gateways.Object, Descriptions());
@@ -69,12 +69,11 @@ internal sealed class MemberPageStore
         gateway
             .Setup(g => g.Execute<IEnumerable<DomainConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) =>
-                GenericResult<IEnumerable<DomainConfiguration>>.Success(Paged(command).Select(held => held.Row(held.Unattached ? UnattachedImplementationName : ImplementationName)).ToList()));
+                Result<IEnumerable<DomainConfiguration>>.Succeeded(Paged(command).Select(held => held.Row(held.Unattached ? UnattachedImplementationName : ImplementationName)).ToList()));
         gateway
             .Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) =>
-                GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(
-                    command is IQueryCommand { Aggregation: not null }
+                Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(command is IQueryCommand { Aggregation: not null }
                         ? [new Dictionary<string, object?>(StringComparer.Ordinal) { [ConfigurationCommandBase<DomainConfiguration>.CountColumn] = Matching(command).Count }]
                         : Paged(command).Select(Joined).ToList()));
         return gateway.Object;
@@ -138,7 +137,7 @@ internal sealed class MemberPageStore
 
                 // A delete that lands between the read of the page's rows and the read of their implementations.
                 _held.RemoveAll(held => held.DeletedAfterRead);
-                return GenericResult<IReadOnlyDictionary<Guid, IPagedMemberConfiguration>>.Success(found);
+                return Result<IReadOnlyDictionary<Guid, IPagedMemberConfiguration>>.Succeeded(found);
             });
         return implementations.Object;
     }
@@ -148,14 +147,14 @@ internal sealed class MemberPageStore
         var queries = new Mock<IDescriptionQueries>();
         queries
             .Setup(q => q.Matching(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<DomainSearch>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IFilterNode>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<IFilterNode>>.Succeeded([]));
         // A read of members by their ids joins no description to the rows, so it reads each one's own text in a query of its own (FDW-8360).
         queries
             .Setup(q => q.OwnTexts(It.IsAny<string>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, string>>.Success(new Dictionary<Guid, string>()));
+            .ReturnsAsync(Result<IReadOnlyDictionary<Guid, string>>.Succeeded(new Dictionary<Guid, string>()));
         queries
             .Setup(q => q.OwnText(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IJoinExpression>.Success(new JoinExpression
+            .ReturnsAsync(Result<IJoinExpression>.Succeeded(new JoinExpression
             {
                 TargetContainerName = "Description",
                 JoinType = "Left",
@@ -166,10 +165,10 @@ internal sealed class MemberPageStore
             .ReturnsAsync((IReadOnlyDictionary<string, object?> row, IJoinExpression _, string _, Guid _, Action<string> take, CancellationToken _) =>
             {
                 if (row[BrokenColumn] is true)
-                    return GenericResult.Failure(new GenericMessage($"broken parts of {row[nameof(DomainConfiguration.Name)]}"));
+                    return Failure.From(new GenericMessage($"broken parts of {row[nameof(DomainConfiguration.Name)]}"));
                 if (row[TextColumn] is string text)
                     take(text);
-                return GenericResult.Success();
+                return Result.Succeeded();
             });
         return queries.Object;
     }
@@ -186,10 +185,10 @@ internal sealed class MemberPageStore
         container.SetupGet(c => c.Name).Returns(TableName);
         container.SetupGet(c => c.Keys).Returns([key.Object]);
         var path = new Mock<IDataNodePath>();
-        path.Setup(p => p.Container(TableName)).Returns(GenericResult<IDataContainer>.Success(container.Object));
+        path.Setup(p => p.Container(TableName)).Returns(Result<IDataContainer>.Succeeded(container.Object));
         var store = new Mock<IDataStore>();
         store.SetupGet(s => s.Name).Returns(StoreName);
-        store.Setup(s => s.Path(SchemaName)).Returns(GenericResult<IDataNodePath>.Success(path.Object));
+        store.Setup(s => s.Path(SchemaName)).Returns(Result<IDataNodePath>.Succeeded(path.Object));
         return store.Object;
     }
 

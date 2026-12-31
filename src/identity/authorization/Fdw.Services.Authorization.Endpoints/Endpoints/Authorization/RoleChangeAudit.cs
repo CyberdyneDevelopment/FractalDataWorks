@@ -1,6 +1,6 @@
+using Fdw.Abstractions;
 using System;
 using System.Security.Claims;
-using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Claims.Abstractions;
 using Fdw.Operations.Abstractions.Audit;
@@ -26,14 +26,16 @@ internal static class RoleChangeAudit
     /// <param name="roleName">The role.</param>
     /// <param name="oldValue">The role the person held before, or null when they did not hold it.</param>
     /// <param name="newValue">The role the person holds after, or null when they no longer hold it.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The result of recording.</returns>
-    internal static Task<IGenericResult> RecordUserRole(IAdministrativeAudit audit, ClaimsPrincipal caller, string changeKind,
-        Guid userId, string roleName, string? oldValue, string? newValue, CancellationToken cancellationToken)
-        => audit.Record(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    [AnswersNoCancel]
+    [RunsToCompletion("The change is committed; a stop would leave it without its audit record.")]
+    internal static Task<Result> RecordUserRole(IAdministrativeAudit audit, ClaimsPrincipal caller, string changeKind,
+        Guid userId, string roleName, string? oldValue, string? newValue)
+        => audit.RecordCommitted(
             new AdministrativeChangeEntry(changeKind, UserRoleItemKind, $"{userId}:{roleName}", LevelOf(caller), null,
-                oldValue, newValue, null),
-            cancellationToken);
+                oldValue, newValue, null));
 
     /// <summary>
     /// Records that a role itself was created, changed, given other permissions or deleted.
@@ -44,13 +46,15 @@ internal static class RoleChangeAudit
     /// <param name="roleName">The role.</param>
     /// <param name="oldValue">How the role was before, or null when it did not exist.</param>
     /// <param name="newValue">How the role is after, or null when it no longer exists.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The result of recording.</returns>
-    internal static Task<IGenericResult> RecordRole(IAdministrativeAudit audit, ClaimsPrincipal caller, string changeKind,
-        string roleName, string? oldValue, string? newValue, CancellationToken cancellationToken)
-        => audit.Record(
-            new AdministrativeChangeEntry(changeKind, RoleItemKind, roleName, LevelOf(caller), null, oldValue, newValue, null),
-            cancellationToken);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    [AnswersNoCancel]
+    [RunsToCompletion("The change is committed; a stop would leave it without its audit record.")]
+    internal static Task<Result> RecordRole(IAdministrativeAudit audit, ClaimsPrincipal caller, string changeKind,
+        string roleName, string? oldValue, string? newValue)
+        => audit.RecordCommitted(
+            new AdministrativeChangeEntry(changeKind, RoleItemKind, roleName, LevelOf(caller), null, oldValue, newValue, null));
 
     /// <summary>
     /// Says how a role reads, for the before and after of an entry.

@@ -38,8 +38,10 @@ public sealed class RateLimitAllowanceMiddleware
     /// <param name="policy">The policy the request is counted under.</param>
     /// <returns>The allowance, or the refusal that stopped it being read.</returns>
     /// <exception cref="InvalidOperationException">The step that reads it did not run for this request.</exception>
-    internal static IGenericResult<RateLimitAllowance> Of(HttpContext httpContext, IRateLimitPolicy policy)
-        => httpContext.Items.TryGetValue(ItemPrefix + policy.Name, out var read) && read is IGenericResult<RateLimitAllowance> allowance
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static Result<RateLimitAllowance> Of(HttpContext httpContext, IRateLimitPolicy policy)
+        => httpContext.Items.TryGetValue(ItemPrefix + policy.Name, out var read) && read is Result<RateLimitAllowance> allowance
             ? allowance
             : throw new InvalidOperationException(
                 $"The allowance of rate limit policy '{policy.Name}' was not read for this request: the pipeline must call UseFrameworkRateLimiter, which reads it just before the rate limiter runs.");

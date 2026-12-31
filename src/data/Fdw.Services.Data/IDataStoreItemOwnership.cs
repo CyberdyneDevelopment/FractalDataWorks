@@ -18,13 +18,15 @@ namespace Fdw.Services.Data;
 /// setting for writes by non-members. An unowned one is decided by the store's rule as before: the <c>datastores:write</c> permission and the
 /// cross-tenant check.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IDataStoreItemOwnership
 {
     /// <summary>Reads who owns each path and container of one store.</summary>
     /// <param name="storeId">The data store's durable Id.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The owners; a failure when they cannot be read, an item has two owners, or an owning workspace cannot be read.</returns>
-    Task<IGenericResult<DataStoreItemOwners>> Owners(Guid storeId, CancellationToken cancellationToken = default);
+    Task<Result<DataStoreItemOwners>> Owners(Guid storeId, CancellationToken cancellationToken = default);
 
     /// <summary>Decides whether the caller may change one path or container, at its owner's scope or, when it has none, the store's.</summary>
     /// <remarks>
@@ -39,7 +41,7 @@ public interface IDataStoreItemOwnership
     /// <param name="owner">The owner whose scope decides (<see cref="DataStoreItemOwners.Of(Fdw.Services.Connections.DataPathConfiguration, Fdw.Services.Connections.DataContainerConfiguration?)"/>); null when the item is the store's.</param>
     /// <param name="cancellationToken">Cancels the decision.</param>
     /// <returns>The permit when the caller may write it; the refusal, naming the owner or the store's permission, when not.</returns>
-    Task<IGenericResult<DataStoreWritePermit>> MayWrite(Guid storeId, DataStoreItemAddress item, DataStoreItemOwner? owner, CancellationToken cancellationToken = default);
+    Task<Result<DataStoreWritePermit>> MayWrite(Guid storeId, DataStoreItemAddress item, DataStoreItemOwner? owner, CancellationToken cancellationToken = default);
 
     /// <summary>Decides whether the caller, a pipeline run's identity, may write rows into one path or container (FDW-8482), at its owner's scope or the store's.</summary>
     /// <remarks>
@@ -52,7 +54,7 @@ public interface IDataStoreItemOwnership
     /// <param name="owner">The owner whose scope decides; null when the item is the store's.</param>
     /// <param name="cancellationToken">Cancels the decision.</param>
     /// <returns>The permit when the run may write it; the refusal, naming the owner and the setting, when not.</returns>
-    Task<IGenericResult<DataStoreWritePermit>> MayWriteAsRun(Guid storeId, DataStoreItemAddress item, DataStoreItemOwner? owner, CancellationToken cancellationToken = default);
+    Task<Result<DataStoreWritePermit>> MayWriteAsRun(Guid storeId, DataStoreItemAddress item, DataStoreItemOwner? owner, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Decides whether the caller may give someone standing in a workspace that owns paths or containers (FDW-8121): add a member, raise a member's
@@ -66,7 +68,7 @@ public interface IDataStoreItemOwnership
     /// <param name="workspace">The workspace as stored, before the change: the caller's standing is read from it.</param>
     /// <param name="cancellationToken">Cancels the decision.</param>
     /// <returns>The permit; the refusal when the setting refuses; a failure when it cannot be decided.</returns>
-    Task<IGenericResult<DataStoreStandingPermit>> MayGiveStanding(
+    Task<Result<DataStoreStandingPermit>> MayGiveStanding(
         IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -84,7 +86,7 @@ public interface IDataStoreItemOwnership
     /// <c>CallerRightsNotDecided</c>, when a read the decision needs fails, the setting's among them, or the setting states a value that is none
     /// of its choices; a canceled read is answered as canceled.
     /// </returns>
-    Task<IGenericResult<IReadOnlyList<DataStoreItemStanding>>> Standings(
+    Task<Result<IReadOnlyList<DataStoreItemStanding>>> Standings(
         IReadOnlyList<DataStoreItemReference> items, CancellationToken cancellationToken = default);
 
     /// <summary>Makes a workspace the owner of one path or container.</summary>
@@ -93,14 +95,14 @@ public interface IDataStoreItemOwnership
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>The owner; a refusal when the item or workspace is not there, another workspace owns the item, the workspace is of another tenant,
     /// or the caller may not change the item or the workspace; a failure when a write past an owner cannot be recorded.</returns>
-    Task<IGenericResult<DataStoreItemOwner>> Assign(DataStoreItemAddress item, string workspaceName, CancellationToken cancellationToken = default);
+    Task<Result<DataStoreItemOwner>> Assign(DataStoreItemAddress item, string workspaceName, CancellationToken cancellationToken = default);
 
     /// <summary>Gives one path or container back to its store.</summary>
     /// <param name="item">The path or container.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>Success; a refusal when the item is not there, has no owner of its own, or the caller may not change it at its owner's scope or by
     /// the override; a failure when a write past an owner cannot be recorded.</returns>
-    Task<IGenericResult> Release(DataStoreItemAddress item, CancellationToken cancellationToken = default);
+    Task<Result> Release(DataStoreItemAddress item, CancellationToken cancellationToken = default);
 
     /// <summary>Records, as <see cref="Assign"/> does before it writes, that the caller lends an item to a workspace past its owner's scope (FDW-8983).</summary>
     /// <remarks>
@@ -116,7 +118,7 @@ public interface IDataStoreItemOwnership
     /// <param name="permit">What allowed the change of the item, from <see cref="MayWrite"/>.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>Success, also when nothing needed recording; a failure when the record cannot be written.</returns>
-    Task<IGenericResult> RecordLend(
+    Task<Result> RecordLend(
         Guid storeId, DataStoreItemAddress item, DataPathConfiguration path, DataContainerConfiguration? container,
         IWorkspaceImplementationConfiguration workspace, DataStoreWritePermit permit, CancellationToken cancellationToken = default);
 }

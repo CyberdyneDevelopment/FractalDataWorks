@@ -19,6 +19,7 @@ public sealed class PipelineRunDatabaseFixture : ScratchTablesFixture
         "OpsDb/etl/etl.sql", "OpsDb/etl/Tables/etl.PipelineTriggerKey.sql", "OpsDb/etl/Tables/etl.PipelineExecution.sql", "OpsDb/etl/Tables/etl.PipelineRunRequest.sql",
         "OpsDb/etl/Tables/etl.PipelineWatermark.sql",
         "OpsDb/ops/ops.sql", "OpsDb/ops/Tables/ops.ExecutionItem.sql", "OpsDb/ops/Tables/ops.ExecutionEvent.sql",
+        "ConfigurationDb/sched/sched.sql", "ConfigurationDb/sched/Tables/sched.ScheduleHistory.sql",
     ];
 
     /// <inheritdoc />
@@ -48,19 +49,20 @@ public sealed class PipelineRunDatabaseFixture : ScratchTablesFixture
                 new DataPathConfiguration
                 {
                     Name = "etl",
+                    PathValue = "etl",
                     Containers =
                     [
                         await Table("etl", "PipelineTriggerKey"), await Table("etl", "PipelineExecution"), await Table("etl", "PipelineRunRequest"), await Table("etl", "PipelineWatermark"),
                     ],
                 },
-                new DataPathConfiguration { Name = "ops", Containers = [await Table("ops", "ExecutionItem"), await Table("ops", "ExecutionEvent")] },
+                new DataPathConfiguration { Name = "ops", PathValue = "ops", Containers = [await Table("ops", "ExecutionItem"), await Table("ops", "ExecutionEvent")] },
             ],
         });
         configured.IsSuccess.ShouldBeTrue(configured.CurrentMessage);
 
         var store = await builder.Build(TestContext.Current.CancellationToken);
         store.IsSuccess.ShouldBeTrue(store.CurrentMessage);
-        return store.Value.ShouldNotBeNull();
+        return store.ShouldHaveSucceeded().ShouldNotBeNull();
     }
 
     private Task<DataContainerConfiguration> Table(string schema, string table)

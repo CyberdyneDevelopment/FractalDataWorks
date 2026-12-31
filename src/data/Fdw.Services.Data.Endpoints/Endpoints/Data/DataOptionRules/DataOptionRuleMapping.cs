@@ -29,7 +29,9 @@ internal static class DataOptionRuleMapping
     public static DataConfigurationRuleKey Key(DataOptionRuleKeyRequest request) => new() { Target = Target(request), RuleId = request.RuleId };
 
     /// <summary>A body field that names a target must be the route's; a body that leaves it out takes the route's.</summary>
-    public static IGenericResult Matches(ILogger logger, NewDataOptionRuleBody body, DataOptionContainerRequest route)
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
+    [ReturnsResultCodes(21701)]
+    public static Result Matches<TOwner>(ILogger<TOwner> logger, NewDataOptionRuleBody body, DataOptionContainerRequest route)
     {
         (string Field, string? Body, string Route)[] fields =
         [
@@ -40,10 +42,10 @@ internal static class DataOptionRuleMapping
         foreach (var (field, bodyValue, routeValue) in fields)
         {
             if (bodyValue is not null && !string.Equals(bodyValue, routeValue, StringComparison.OrdinalIgnoreCase))
-                return GenericResult.Failure(DataOptionRulesEndpointLog.RuleBodyTargetDiffers(logger, field, bodyValue, routeValue));
+                return Failure.From(DataOptionRulesEndpointLog<TOwner>.RuleBodyTargetDiffers(logger, field, bodyValue, routeValue));
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>The rule to add.</summary>
@@ -100,34 +102,38 @@ internal static class DataOptionRuleMapping
     };
 
     /// <summary>The payload of each rule, with the names of its owner, custodian and changer, read once for the whole page.</summary>
-    public static async Task<IGenericResult<IReadOnlyList<DataOptionRulePayload>>> Payloads(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<IReadOnlyList<DataOptionRulePayload>>> Payloads(
         IReadOnlyList<DataConfigurationRule> rules, IDataConfigurationRuleNames names, CancellationToken cancellationToken)
     {
         var userIds = rules.Select(rule => rule.CustodianUserId).Concat(rules.Where(rule => rule.ChangedByUserId is not null).Select(rule => rule.ChangedByUserId!.Value)).Distinct().ToList();
         var users = await names.Users(userIds, cancellationToken).ConfigureAwait(false);
-        if (!users.IsSuccess || users.Value is null)
-            return users.ToNewResult<IReadOnlyList<DataOptionRulePayload>>();
+        if (!users.HasSucceeded(out var usersValue) || usersValue is null)
+            return users.PassUp<IReadOnlyList<DataOptionRulePayload>>();
 
         var owners = new Dictionary<string, IReadOnlyDictionary<Guid, string>>(StringComparer.Ordinal);
         foreach (var kind in rules.Select(rule => rule.OwnerKind).Distinct(StringComparer.Ordinal))
         {
             var named = await names.Owners(kind, rules.Where(rule => string.Equals(rule.OwnerKind, kind, StringComparison.Ordinal)).Select(rule => rule.OwnerId), cancellationToken).ConfigureAwait(false);
-            if (!named.IsSuccess || named.Value is null)
-                return named.ToNewResult<IReadOnlyList<DataOptionRulePayload>>();
+            if (!named.HasSucceeded(out var namedValue) || namedValue is null)
+                return named.PassUp<IReadOnlyList<DataOptionRulePayload>>();
 
-            owners[kind] = named.Value;
+            owners[kind] = namedValue;
         }
 
-        return GenericResult<IReadOnlyList<DataOptionRulePayload>>.Success([.. rules.Select(rule => Payload(rule, users.Value, owners[rule.OwnerKind]))]);
+        return Result<IReadOnlyList<DataOptionRulePayload>>.Succeeded([.. rules.Select(rule => Payload(rule, usersValue, owners[rule.OwnerKind]))]);
     }
 
     /// <summary>The payload of one rule.</summary>
-    public static async Task<IGenericResult<DataOptionRulePayload>> Payload(DataConfigurationRule rule, IDataConfigurationRuleNames names, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<DataOptionRulePayload>> Payload(DataConfigurationRule rule, IDataConfigurationRuleNames names, CancellationToken cancellationToken)
     {
         var payloads = await Payloads([rule], names, cancellationToken).ConfigureAwait(false);
-        return payloads.IsSuccess && payloads.Value is { Count: 1 } one
-            ? GenericResult<DataOptionRulePayload>.Success(one[0])
-            : payloads.ToNewResult<DataOptionRulePayload>();
+        return payloads.HasSucceeded(out var payloadsValue) && payloadsValue is { Count: 1 } one
+            ? Result<DataOptionRulePayload>.Succeeded(one[0])
+            : payloads.PassUp<DataOptionRulePayload>();
     }
 
     private static DataOptionRulePayload Payload(DataConfigurationRule rule, IReadOnlyDictionary<Guid, string> users, IReadOnlyDictionary<Guid, string> owners) => new()

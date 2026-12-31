@@ -19,5 +19,5 @@ internal sealed class SameNamedContainersState
     public IDataStore? Store { get; set; }
 
     /// <summary>Gets or sets what the build answered.</summary>
-    public IGenericResult<IDataStore>? Answer { get; set; }
+    public Result<IDataStore>? Answer { get; set; }
 }

@@ -48,7 +48,8 @@ public abstract class RelativeTimeNodeBase : CalculationNodeBase
     protected virtual bool ModeIsOptional => false;
 
     /// <inheritdoc />
-    public sealed override IGenericResult Check(CalculationNode node, ICalculationScope scope)
+    [ReturnsResultCodes(22012)]
+    public sealed override Result Check(CalculationNode node, ICalculationScope scope)
     {
         if (node.Name is not { } zoneId || string.IsNullOrWhiteSpace(zoneId))
         {
@@ -63,12 +64,12 @@ public abstract class RelativeTimeNodeBase : CalculationNodeBase
         if (node.Mode is null)
         {
             return ModeIsOptional
-                ? GenericResult.Success()
+                ? Result.Succeeded()
                 : Invalid(node, scope, $"a {node.Op} needs {ModeWord} in 'mode', one of {string.Join(", ", ModeNames)}; none is assumed");
         }
 
         return ModeNames.Contains(node.Mode, StringComparer.Ordinal)
-            ? GenericResult.Success()
+            ? Result.Succeeded()
             : Invalid(node, scope, $"'{node.Mode}' is not {ModeWord}; use one of {string.Join(", ", ModeNames)}");
     }
 

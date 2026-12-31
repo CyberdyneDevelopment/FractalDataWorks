@@ -36,7 +36,7 @@ public sealed class PolicyConfigurationProvider
     private readonly IDescriptionReader _reader;
     private readonly IDescriptionQueries _queries;
     private readonly DataStoreTarget _target;
-    private readonly ILogger _logger;
+    private readonly ILogger<PolicyConfigurationProvider> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PolicyConfigurationProvider"/> class.</summary>
     /// <param name="logger">The logger.</param>
@@ -79,13 +79,15 @@ public sealed class PolicyConfigurationProvider
 
     /// <inheritdoc/>
     /// <remarks>An Alert policy with a level whose channel the policy's tenant cannot use is refused, and the unit rolls back.</remarks>
-    public async Task<IGenericResult> Written(IPolicyImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Written(IPolicyImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
         if (record is IAlertPolicyConfiguration alert)
         {
             var usable = await NotificationChannelChoice.Check(
                 unit, _target, record.Id, [.. alert.Levels.Select(level => level.NotificationChannel)], _logger, cancellationToken).ConfigureAwait(false);
-            if (usable.IsFailure)
+            if (!usable.IsSuccess)
             {
                 return usable;
             }
@@ -95,10 +97,14 @@ public sealed class PolicyConfigurationProvider
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult> Read(IReadOnlyList<IPolicyImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Read(IReadOnlyList<IPolicyImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)
         => _reader.Fill(DescriptionType, DescriptionSubType, records, member => member.Id, (member, text) => member.Description = text, cancellationToken);
 
     /// <inheritdoc/>
-    public Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => _writer.DeleteAbout(DescriptionType, memberId, unit, cancellationToken);
 }

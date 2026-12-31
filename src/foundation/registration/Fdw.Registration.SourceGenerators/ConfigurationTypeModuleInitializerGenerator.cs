@@ -44,7 +44,7 @@ public sealed class ConfigurationTypeModuleInitializerGenerator : IIncrementalGe
         var (typesFromReferences, diagnosticInfo) = DiscoverConfigurationTypesInReferencedAssemblies(compilation);
 
         // Always generate a diagnostic file for debugging
-        var diagCode = GenerateDiagnosticFile(compilation.AssemblyName ?? "Unknown", diagnosticInfo, typesFromReferences.Count);
+        var diagCode = GenerateDiagnosticFile(compilation.AssemblyName ?? string.Empty, diagnosticInfo, typesFromReferences.Count);
         context.AddSource("ConfigurationTypeModuleInitializer.Diagnostics.g.cs", SourceText.From(diagCode, Encoding.UTF8));
 
         if (typesFromReferences.Count == 0)
@@ -54,7 +54,7 @@ public sealed class ConfigurationTypeModuleInitializerGenerator : IIncrementalGe
         if (configurationTypesSymbol is null)
             return;
 
-        var safeAssemblyName = (compilation.AssemblyName ?? "Unknown").Replace(".", "_").Replace("-", "_");
+        var safeAssemblyName = (compilation.AssemblyName ?? string.Empty).Replace(".", "_").Replace("-", "_");
         var code = GenerateModuleInitializer(typesFromReferences, safeAssemblyName);
         context.AddSource("ConfigurationTypeModuleInitializer.g.cs", SourceText.From(code, Encoding.UTF8));
     }

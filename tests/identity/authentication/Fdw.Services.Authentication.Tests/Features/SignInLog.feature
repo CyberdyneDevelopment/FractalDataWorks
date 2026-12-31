@@ -37,6 +37,12 @@ Feature: The log of sign-ins
     When the last sign-ins of the person and the other are read
     Then the read of the last sign-ins is a failure
 
+  @FDW-7125
+  Scenario: A read that was cancelled is reported as cancelled and not as a failure or as never signed in
+    Given the read of the view is cancelled
+    When the last sign-ins of the person and the other are read
+    Then the read of the last sign-ins is cancelled
+
   @P2
   Scenario: A sign-in records who was calling and names their browser and system
     Given the request in hand comes from "203.0.113.9" with the user agent "Edge on Windows"
@@ -71,6 +77,12 @@ Feature: The log of sign-ins
     Given the table cannot be read
     When the person's sign-ins are read from 0, at most 10
     Then the read of the page is a failure
+
+  @P2 @FDW-7125
+  Scenario: A list whose read was cancelled is reported as cancelled and not as a failure or as an empty list
+    Given the read of the table is cancelled
+    When the person's sign-ins are read from 0, at most 10
+    Then the read of the page is cancelled
 
   Scenario: The log says who is calling as the request in hand says it, for the sign-in its caller records
     Given the request in hand comes from "203.0.113.9" with the user agent "curl/8.5.0"

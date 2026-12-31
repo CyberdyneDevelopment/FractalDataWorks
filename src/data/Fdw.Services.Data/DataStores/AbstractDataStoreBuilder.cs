@@ -26,7 +26,8 @@ internal sealed class AbstractDataStoreBuilder : IDataStoreBuilder
     internal AbstractDataStoreBuilder(ILogger? logger) => _logger = logger ?? NullLogger.Instance;
 
     /// <inheritdoc />
-    public IGenericResult Configure(IGenericConfiguration storeConfig)
+    [ReturnsResultCodes(21451)]
+    public Result Configure(IGenericConfiguration storeConfig)
     {
         if (storeConfig is IDataStoreImplementationConfiguration store)
             _name = store.Name;
@@ -45,9 +46,11 @@ internal sealed class AbstractDataStoreBuilder : IDataStoreBuilder
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IDataStore>> Build(CancellationToken cancellationToken = default)
-        => Task.FromResult(NotConnected().ToNewResult<IDataStore>());
+    [ReturnsResultCodes(21451, 91010)]
+    public Task<Result<IDataStore>> Build(CancellationToken cancellationToken = default)
+        => Task.FromResult(NotConnected().PassUp<IDataStore>());
 
-    private IGenericResult NotConnected()
-        => GenericResult.Failure(DataServiceResultCodes.ByName("DataStoreNotConnected"), _logger, ResultDetails.Create("dataStore", _name ?? string.Empty));
+    [ReturnsResultCodes(21451)]
+    private Result NotConnected()
+        => Failure.From(DataServiceResultCodes.ByName("DataStoreNotConnected"), _logger, ResultDetails.Create("dataStore", _name ?? string.Empty));
 }

@@ -30,33 +30,30 @@ public sealed class FindImplementationsTranslator : RoslynCommandTranslatorBase<
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<IReadOnlyList<ImplementationInfo>>>> Translate(
+    [ReturnsResultCodes(21004, 31001, 31011, 91003, 91009)]
+    public override async Task<Result<QueryResult<IReadOnlyList<ImplementationInfo>>>> Translate(
         FindImplementationsCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrEmpty(command.FilePath))
         {
-            return GenericResult<QueryResult<IReadOnlyList<ImplementationInfo>>>.Failure(
-                RoslynResultCodes.ByName("FilePathRequired"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FilePathRequired"), Logger);
         }
 
-        FindImplementationsTranslatorLog.Finding(Logger, command.FilePath, command.Position);
+        FindImplementationsTranslatorLog<RoslynCommandTranslatorBase>.Finding(Logger, command.FilePath, command.Position);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            return GenericResult<QueryResult<IReadOnlyList<ImplementationInfo>>>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
-                Logger,
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"), Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            return GenericResult<QueryResult<IReadOnlyList<ImplementationInfo>>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -64,8 +61,7 @@ public sealed class FindImplementationsTranslator : RoslynCommandTranslatorBase<
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            return GenericResult<QueryResult<IReadOnlyList<ImplementationInfo>>>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var token = syntaxRoot.FindToken(command.Position);
@@ -73,9 +69,7 @@ public sealed class FindImplementationsTranslator : RoslynCommandTranslatorBase<
 
         if (symbol is null)
         {
-            return GenericResult<QueryResult<IReadOnlyList<ImplementationInfo>>>.Failure(
-                RoslynResultCodes.ByName("NoSymbolFoundAtOffset"),
-                Logger,
+            return Failure.From(RoslynResultCodes.ByName("NoSymbolFoundAtOffset"), Logger,
                 ResultDetails.Create().With("Position", command.Position));
         }
 
@@ -125,8 +119,8 @@ public sealed class FindImplementationsTranslator : RoslynCommandTranslatorBase<
         var summary = $"Found {implementations.Count} implementations of '{symbol.Name}'";
         var result = new QueryResult<IReadOnlyList<ImplementationInfo>>(summary, implementations);
 
-        FindImplementationsTranslatorLog.Found(Logger, symbol.Name, implementations.Count);
+        FindImplementationsTranslatorLog<RoslynCommandTranslatorBase>.Found(Logger, symbol.Name, implementations.Count);
 
-        return GenericResult<QueryResult<IReadOnlyList<ImplementationInfo>>>.Success(result, summary);
+        return Result<QueryResult<IReadOnlyList<ImplementationInfo>>>.Succeeded(result);
     }
 }

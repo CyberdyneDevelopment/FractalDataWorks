@@ -37,10 +37,10 @@ internal static class SqliteStoreJoin
         {
             Joins = [new JoinExpression { TargetContainerName = "rights", JoinType = "Inner", JoinConditions = [("LeftKey", "RightKey")] }],
         };
-        var translated = await new SqliteQueryTranslator().Translate(join, Lefts(), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var translated = await new SqliteQueryTranslator().Translate(join, Lefts(), NullLogger<SqliteQueryTranslator>.Instance, TestContext.Current.CancellationToken);
         translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
 
-        await using var command = translated.Value.ShouldNotBeNull();
+        await using var command = translated.ShouldHaveSucceeded();
         command.Connection = connection;
         await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
         var rows = 0;
@@ -64,14 +64,14 @@ internal static class SqliteStoreJoin
         field.Setup(f => f.Name).Returns("LeftKey");
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns([field.Object]);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns([field.Object]);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns([field.Object]);
 
         var container = new Mock<IDataContainer>();
         container.Setup(c => c.Name).Returns("lefts");
         container.Setup(c => c.Schema).Returns(schema.Object);
         container.Setup(c => c.Metadata).Returns(new Dictionary<string, object>(StringComparer.Ordinal));
         container.Setup(c => c.Keys).Returns(new List<IContainerKey>());
-        container.Setup(c => c.ReferencingKeys).Returns(GenericResult<IReadOnlyList<ReferencingKeyBinding>>.Success([]));
+        container.Setup(c => c.ReferencingKeys).Returns(Result<IReadOnlyList<ReferencingKeyBinding>>.Succeeded([]));
         var storage = container.As<IStorageContainer>();
         storage.Setup(c => c.Name).Returns("lefts");
         storage.Setup(c => c.Path).Returns(new SqliteDatabasePath("lefts"));

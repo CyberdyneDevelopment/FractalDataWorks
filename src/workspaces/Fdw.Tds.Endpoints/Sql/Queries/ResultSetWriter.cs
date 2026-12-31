@@ -25,37 +25,39 @@ public static class ResultSetWriter
     /// <param name="line">The line of the statement that produced it.</param>
     /// <param name="cancellationToken">A token the client's attention signal cancels.</param>
     /// <returns>The rows written, or the refusal.</returns>
-    public static async Task<IGenericResult<long>> Write(SqlExecutionContext context, SqlSelectOutput output, int line, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(20001, 70000, 91010, 90002)]
+    public static async Task<Result<long>> Write(SqlExecutionContext context, SqlSelectOutput output, int line, CancellationToken cancellationToken = default)
     {
         var columns = Columns(context, output, line);
-        if (columns.IsFailure)
-            return columns.ToNewResult<long>();
+        if (!columns.HasSucceeded(out var columnsValue))
+            return columns.PassUp<long>();
 
         var payload = context.Response.Payload;
-        TdsTokenWriter.ColumnMetadata(payload, columns.Value!, context.Server.Collation);
+        TdsTokenWriter.ColumnMetadata(payload, columnsValue!, context.Server.Collation);
 
         long written = 0;
         foreach (var row in output.Rows)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var mark = payload.Mark();
-            if (!TdsTokenWriter.TryRow(payload, columns.Value!, row, out var failed))
+            if (!TdsTokenWriter.TryRow(payload, columnsValue!, row, out var failed))
             {
                 payload.TruncateTo(mark);
                 return SqlRefusal.Refuse<long>(new SqlServerMessage(245, 3, 16,
-                    $"Conversion failed when writing a value of column '{columns.Value![failed].Name}' as {columns.Value[failed].Type}.", line), context.Logger);
+                    $"Conversion failed when writing a value of column '{columnsValue![failed].Name}' as {columnsValue[failed].Type}.", line), context.Logger);
             }
 
             written++;
-            var flushed = await context.Response.Flush().ConfigureAwait(false);
-            if (flushed.IsFailure)
-                return flushed.ToNewResult<long>();
+            var flushed = await context.Response.Flush(context.Response.ConnectionToken).ConfigureAwait(false);
+            if (!flushed.IsSuccess)
+                return flushed.PassUp<long>();
         }
 
-        return GenericResult<long>.Success(written);
+        return Result<long>.Succeeded(written);
     }
 
-    private static IGenericResult<IReadOnlyList<TdsColumn>> Columns(SqlExecutionContext context, SqlSelectOutput output, int line)
+    [ReturnsResultCodes(20001, 91010)]
+    private static Result<IReadOnlyList<TdsColumn>> Columns(SqlExecutionContext context, SqlSelectOutput output, int line)
     {
         var columns = new List<TdsColumn>(output.Columns.Count);
         for (var i = 0; i < output.Columns.Count; i++)
@@ -69,12 +71,12 @@ public static class ResultSetWriter
 
             var index = i;
             var type = SqlColumnTyping.Settle(column, output.Rows.Select(r => r[index]), context.Logger);
-            if (type.IsFailure)
-                return type.ToNewResult<IReadOnlyList<TdsColumn>>();
+            if (!type.HasSucceeded(out var typeValue))
+                return type.PassUp<IReadOnlyList<TdsColumn>>();
 
-            columns.Add(new TdsColumn(column.Name, type.Value!, column.IsNullable));
+            columns.Add(new TdsColumn(column.Name, typeValue!, column.IsNullable));
         }
 
-        return GenericResult<IReadOnlyList<TdsColumn>>.Success(columns);
+        return Result<IReadOnlyList<TdsColumn>>.Succeeded(columns);
     }
 }

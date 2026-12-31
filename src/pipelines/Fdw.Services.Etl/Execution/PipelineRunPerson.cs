@@ -46,12 +46,13 @@ internal static class PipelineRunPerson
     /// </summary>
     /// <remarks>
     /// Only a host that runs pipelines is asked, the test the run services use (its PipelineRuns row names its operational store, <see cref="IHostPipelineRuns.HostsAtOnceRuns"/>): the scheduler and the API start runs on the
-    /// ETL host and never judge a person here. The per-run <see cref="RunPersonLog.RunPersonCannotBeJudged"/> remains the backstop for a host that skips the check.
+    /// ETL host and never judge a person here. The per-run <see cref="RunPersonLog{T}.RunPersonCannotBeJudged"/> remains the backstop for a host that skips the check.
     /// </remarks>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="services">The host's services.</param>
     /// <param name="logger">The logger the messages are recorded with.</param>
     /// <returns>One message per service not registered; none for a host that does not run pipelines.</returns>
-    public static IEnumerable<Fdw.Messages.IGenericMessage> JudgeServiceGaps(IServiceProvider services, ILogger logger)
+    public static IEnumerable<Fdw.Messages.IGenericMessage> JudgeServiceGaps<TOwner>(IServiceProvider services, ILogger<TOwner> logger)
     {
         if (services.GetService<IHostPipelineRuns>() is not { HostsAtOnceRuns: true })
             return [];
@@ -59,7 +60,7 @@ internal static class PipelineRunPerson
         var registered = services.GetRequiredService<IServiceProviderIsService>();
         return [.. new[] { typeof(IIssuanceEligibility), typeof(ITenantProvider), typeof(ITenantAccess), typeof(IUserPermissions), typeof(IRoleGrants) }
             .Where(service => !registered.IsService(service))
-            .Select(service => RunPersonLog.JudgeServiceNotRegistered(logger, service.Name))];
+            .Select(service => RunPersonLog<TOwner>.JudgeServiceNotRegistered(logger, service.Name))];
     }
 
     /// <summary>Builds the person's context for a run.</summary>
@@ -70,28 +71,39 @@ internal static class PipelineRunPerson
     /// <param name="logger">The logger.</param>
     /// <param name="cancellationToken">Cancels the reads.</param>
     /// <returns>The person's context, or the refusal naming why the person may not act.</returns>
-    public static async Task<IGenericResult<IAuthenticationContext>> Resolve(
-        IServiceProvider services, PipelineExecutionRequest request, Guid personId, Guid tenantId, ILogger logger, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<IAuthenticationContext>> Resolve(
+        IServiceProvider services, PipelineExecutionRequest request, Guid personId, Guid tenantId, ILogger<PipelineRequestProcessor> logger, CancellationToken cancellationToken)
     {
         var carried = await Judge(services, new RunPersonSubject(request.ExecutionId, request.PipelineName, request.RunRoles), personId, tenantId, logger, cancellationToken).ConfigureAwait(false);
-        if (carried.IsFailure || carried.Value is not { } permissions)
-            return carried.ToNewResult<IAuthenticationContext>();
+        if (!carried.HasSucceeded(out var carriedValue) || carriedValue is not { } permissions)
+            return carried.PassUp<IAuthenticationContext>();
 
         var tenant = await services.GetRequiredService<ITenantProvider>().Get(tenantId, cancellationToken).ConfigureAwait(false);
-        if (tenant.IsFailure || tenant.Value is not { } read)
+        if (tenant.IsCancelled)
         {
-            return GenericResult<IAuthenticationContext>.Failure(RunPersonLog.RunPersonTenantUnreadable(
-                logger, request.ExecutionId, request.PipelineName, personId, tenantId, tenant.CurrentMessage));
+            return tenant.PassUp<IAuthenticationContext>();
         }
 
-        RunPersonLog.RunActsAsPerson(logger, request.ExecutionId, request.PipelineName, personId, tenantId, string.Join(", ", request.RunRoles));
-        return GenericResult<IAuthenticationContext>.Success(PipelineRunContexts.OfPerson(personId, tenantId, read.IsGlobal, request.RunRoles, permissions));
+        if (!tenant.HasSucceeded(out var tenantValue) || tenantValue is not { } read)
+        {
+            return Failure.Combine([
+                Failure.From(RunPersonLog<PipelineRequestProcessor>.RunPersonTenantUnreadable(
+                    logger, request.ExecutionId, request.PipelineName, personId, tenantId, tenant.CurrentMessage)),
+                tenant.PassUp(),
+            ]);
+        }
+
+        RunPersonLog<PipelineRequestProcessor>.RunActsAsPerson(logger, request.ExecutionId, request.PipelineName, personId, tenantId, string.Join(", ", request.RunRoles));
+        return Result<IAuthenticationContext>.Succeeded(PipelineRunContexts.OfPerson(personId, tenantId, read.IsGlobal, request.RunRoles, permissions));
     }
 
     /// <summary>
     /// Judges whether a person may still act, now: their account is one a token may be issued to in the tenant, and they hold every permission the run's roles carry (FDW-6137).
     /// The one judgment a run that starts and a schedule's fire (FDW-6144) share, so a person is never judged by two rules.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="services">The services: the eligibility check, the tenant provider, the person's permissions and the role grants.</param>
     /// <param name="subject">What the judgment is for: the run, the pipeline and the roles it acts with, as the refusals name them.</param>
     /// <param name="personId">The person.</param>
@@ -99,42 +111,55 @@ internal static class PipelineRunPerson
     /// <param name="logger">The logger.</param>
     /// <param name="cancellationToken">Cancels the reads.</param>
     /// <returns>The permissions the roles carry, every one of which the person holds; or the refusal naming why the person may not act.</returns>
-    public static async Task<IGenericResult<IReadOnlyCollection<string>>> Judge(
-        IServiceProvider services, RunPersonSubject subject, Guid personId, Guid tenantId, ILogger logger, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<IReadOnlyCollection<string>>> Judge<TOwner>(
+        IServiceProvider services, RunPersonSubject subject, Guid personId, Guid tenantId, ILogger<TOwner> logger, CancellationToken cancellationToken)
     {
         if (services.GetService<IIssuanceEligibility>() is not { } eligibility || services.GetService<ITenantAccess>() is not { } access)
         {
-            return GenericResult<IReadOnlyCollection<string>>.Failure(
-                RunPersonLog.RunPersonCannotBeJudged(logger, subject.ExecutionId, subject.PipelineName, personId));
+            return Failure.From(RunPersonLog<TOwner>.RunPersonCannotBeJudged(logger, subject.ExecutionId, subject.PipelineName, personId));
         }
 
         var eligible = await Eligible(eligibility, access, subject, personId, tenantId, logger, cancellationToken).ConfigureAwait(false);
-        return eligible.IsFailure
-            ? eligible.ToNewResult<IReadOnlyCollection<string>>()
+        return !eligible.IsSuccess
+            ? eligible.PassUp<IReadOnlyCollection<string>>()
             : await Carried(services, access, subject, personId, tenantId, logger, cancellationToken).ConfigureAwait(false);
     }
 
     // The sign-in check: the account still exists, is active, is not locked out and is a member of the run's tenant. A deny is a refusal naming its reason
     // (RunPersonIneligible); a check that cannot be read is a refusal of its own (RunPersonEligibilityUnreadable).
-    private static async Task<IGenericResult> Eligible(
-        IIssuanceEligibility eligibility, ITenantAccess access, RunPersonSubject subject, Guid personId, Guid tenantId, ILogger logger,
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result> Eligible<TOwner>(
+        IIssuanceEligibility eligibility, ITenantAccess access, RunPersonSubject subject, Guid personId, Guid tenantId, ILogger<TOwner> logger,
         CancellationToken cancellationToken)
     {
         var decision = await eligibility.MayBeIssued(new Principal { Id = personId, TenantId = tenantId }, access, cancellationToken).ConfigureAwait(false);
-        if (decision.IsFailure || decision.Value is not { } judged)
+        if (decision.IsCancelled)
         {
-            return GenericResult.Failure(RunPersonLog.RunPersonEligibilityUnreadable(
-                logger, subject.ExecutionId, subject.PipelineName, personId, tenantId, decision.CurrentMessage));
+            return decision.WithoutValue();
+        }
+
+        if (!decision.HasSucceeded(out var decisionValue) || decisionValue is not { } judged)
+        {
+            return Failure.Combine([
+                Failure.From(RunPersonLog<TOwner>.RunPersonEligibilityUnreadable(
+                    logger, subject.ExecutionId, subject.PipelineName, personId, tenantId, decision.CurrentMessage)),
+                decision.PassUp(),
+            ]);
         }
 
         return judged.Permitted
-            ? GenericResult.Success()
-            : GenericResult.Failure(RunPersonLog.RunPersonIneligible(logger, subject.ExecutionId, subject.PipelineName, personId, tenantId, judged.Reason));
+            ? Result.Succeeded()
+            : Failure.From(RunPersonLog<TOwner>.RunPersonIneligible(logger, subject.ExecutionId, subject.PipelineName, personId, tenantId, judged.Reason));
     }
 
     // What the person's own session in the tenant would hold now. Read as the system, as the sign-in reads it: the start of a run is judged in the session of whoever starts it, and the row
     // policy of the tenants hides the global tenant from a session in another tenant.
-    private static async Task<IGenericResult<EffectiveAuthorization>> Held(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<EffectiveAuthorization>> Held(
         IServiceProvider services, ITenantAccess access, Guid personId, Guid tenantId, CancellationToken cancellationToken)
     {
         using var system = services.GetService<IAuthenticationContextAccessor>() is { } accessor ? new SystemAuthenticationContextScope(accessor) : null;
@@ -144,34 +169,46 @@ internal static class PipelineRunPerson
     }
 
     // The permissions the run's roles carry, each of which the person must hold now.
-    private static async Task<IGenericResult<IReadOnlyCollection<string>>> Carried(
-        IServiceProvider services, ITenantAccess access, RunPersonSubject subject, Guid personId, Guid tenantId, ILogger logger, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<IReadOnlyCollection<string>>> Carried<TOwner>(
+        IServiceProvider services, ITenantAccess access, RunPersonSubject subject, Guid personId, Guid tenantId, ILogger<TOwner> logger, CancellationToken cancellationToken)
     {
         var held = await Held(services, access, personId, tenantId, cancellationToken).ConfigureAwait(false);
-        if (held.IsFailure || held.Value is not { } authorization)
+        if (held.IsCancelled)
+        {
+            return held.PassUp<IReadOnlyCollection<string>>();
+        }
+
+        if (!held.HasSucceeded(out var heldValue) || heldValue is not { } authorization)
         {
             // Why the read's own failure is kept under the refusal (as UpstreamFailure does, FDW-8484): its category says whether the read failed for an outage, which a new try
             // can pass, or refused the person. The run is refused either way.
-            var refused = RunPersonLog.RunPersonNotPermitted(logger, subject.ExecutionId, subject.PipelineName, personId, tenantId, held.CurrentMessage);
+            var refused = RunPersonLog<TOwner>.RunPersonNotPermitted(logger, subject.ExecutionId, subject.PipelineName, personId, tenantId, held.CurrentMessage);
             return held.IsFailure
-                ? GenericResult.Caused(held, refused).ToNewResult<IReadOnlyCollection<string>>()
-                : GenericResult<IReadOnlyCollection<string>>.Failure(refused);
+                ? held.Caused(refused).PassUp<IReadOnlyCollection<string>>()
+                : Failure.From(refused);
         }
 
         var granted = await services.GetRequiredService<IRoleGrants>().Get(subject.RunRoles, cancellationToken).ConfigureAwait(false);
-        if (granted.IsFailure || granted.Value is not { } carried)
+        if (granted.IsCancelled)
         {
-            var notResolved = EtlLog.ExecutionRefusedRunRoles(logger, subject.ExecutionId, subject.PipelineName, granted.CurrentMessage);
+            return granted.PassUp<IReadOnlyCollection<string>>();
+        }
+
+        if (!granted.HasSucceeded(out var grantedValue) || grantedValue is not { } carried)
+        {
+            var notResolved = EtlLog<TOwner>.ExecutionRefusedRunRoles(logger, subject.ExecutionId, subject.PipelineName, granted.CurrentMessage);
             return granted.IsFailure
-                ? GenericResult.Caused(granted, notResolved).ToNewResult<IReadOnlyCollection<string>>()
-                : GenericResult<IReadOnlyCollection<string>>.Failure(notResolved);
+                ? granted.Caused(notResolved).PassUp<IReadOnlyCollection<string>>()
+                : Failure.From(notResolved);
         }
 
         var personPermissions = authorization.Permissions.ToList();
         var notHeld = carried.Where(permission => !PermissionCoverage.Covers(personPermissions, permission)).Distinct(StringComparer.Ordinal).ToList();
         return notHeld.Count == 0
-            ? GenericResult<IReadOnlyCollection<string>>.Success(carried)
-            : GenericResult<IReadOnlyCollection<string>>.Failure(RunPersonLog.RunPersonRolesNotHeld(
+            ? Result<IReadOnlyCollection<string>>.Succeeded(carried)
+            : Failure.From(RunPersonLog<TOwner>.RunPersonRolesNotHeld(
                 logger, subject.ExecutionId, subject.PipelineName, personId, string.Join(", ", notHeld)));
     }
 }

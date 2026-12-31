@@ -1,3 +1,4 @@
+using System;
 using System.Globalization;
 using Fdw.Commands.Data.Logging;
 using Fdw.Messages;
@@ -17,11 +18,11 @@ public sealed class MessageCodeStatusTests
     private static int StatusOf(IGenericMessage message)
     {
         var code = message.Code.ShouldNotBeNull();
-        return ResultCategories.ById(int.Parse(code[(code.LastIndexOf('-') + 1)..], NumberStyles.None, CultureInfo.InvariantCulture) / 10000).HttpStatus;
+        return ResultCategories.ById(int.Parse(code[(code.AsSpan().LastIndexOf('-') + 1)..], NumberStyles.None, CultureInfo.InvariantCulture) / 10000).HttpStatus;
     }
 
     [Fact]
     [Trait("Priority", "P1")]
     public void ASaveWithoutAKeyValueAnswersBadRequest()
-        => StatusOf(ConfigurationWriteLog.LogicalKeyValueMissing(NullLogger.Instance, "Connection", "Logical", "Name")).ShouldBe(400);
+        => StatusOf(ConfigurationWriteLog<MessageCodeStatusTests>.LogicalKeyValueMissing(NullLogger<MessageCodeStatusTests>.Instance, "Connection", "Logical", "Name")).ShouldBe(400);
 }

@@ -66,59 +66,60 @@ public abstract class ListConnectionsEndpointBase
     /// <c>?tag=</c> keeps the connections that carry every tag named (FDW-3816), as a condition of the one query that pages the list (FDW-8294). The list shows
     /// no description, so it reads none.
     /// </remarks>
-    protected override async Task<IGenericResult<ConfigurationPage<ConnectionListing>>> LoadPage(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<ConfigurationPage<ConnectionListing>>> LoadPage(
         PaginatedListRequest paging, CancellationToken ct)
     {
         var selection = await TagSelection.Read(TaggedWith, _tags, "Connection", Logger, ct).ConfigureAwait(false);
-        if (selection.IsFailure || selection.Value is null)
-            return selection.ToNewResult<ConfigurationPage<ConnectionListing>>();
+        if (!selection.HasSucceeded(out var selectionValue) || selectionValue is null)
+            return selection.PassUp<ConfigurationPage<ConnectionListing>>();
 
         // The tag selection is a condition of the one query, so only the page's connections are composed (FDW-8294); a tagged list carries its total.
-        var tagged = selection.Value;
+        var tagged = selectionValue;
         var kept = await Scope.Narrow(
             tagged.Narrow(Search.IdFilter(nameof(DomainConfiguration.Id)), nameof(DomainConfiguration.Id)), "Connection", HttpContext.RequestServices, ct).ConfigureAwait(false);
-        if (kept.IsFailure)
-            return kept.ToNewResult<ConfigurationPage<ConnectionListing>>();
+        if (!kept.HasSucceeded(out var keptValue))
+            return kept.PassUp<ConfigurationPage<ConnectionListing>>();
 
         var page = await _connections.Get(
             new DomainQuery(
-                kept.Value,
+                keptValue,
                 null, paging.Skip, paging.Take, Search.IncludeTotal || tagged.Applies, Search.Search),
             ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
-        if (page.IsFailure || page.Value is null)
-            return page.ToNewResult<ConfigurationPage<ConnectionListing>>();
+        if (!page.HasSucceeded(out var pageValue) || pageValue is null)
+            return page.PassUp<ConfigurationPage<ConnectionListing>>();
 
-        var read = page.Value;
-        return GenericResult<ConfigurationPage<ConnectionListing>>.Success(
-            new ConfigurationPage<ConnectionListing>(read.Skip, read.Take, read.HasMore, fail => Listings(read, fail, ct), read.Total));
+        var read = pageValue;
+        return Result<ConfigurationPage<ConnectionListing>>.Succeeded(new ConfigurationPage<ConnectionListing>(read.Skip, read.Take, read.HasMore, fail => Listings(read, fail, ct), read.Total));
     }
 
     // The page holds at most Take records, so they are read first and their states are asked for together; a page whose records or states
     // cannot be read ends with that failure and no row is shown as enabled for want of an answer (FDW-4290).
     private async IAsyncEnumerable<ConnectionListing> Listings(
         ConfigurationPage<IConnectionImplementationConfiguration> page,
-        Action<IGenericResult> fail,
+        Action<Result> fail,
         [EnumeratorCancellation] CancellationToken ct = default)
     {
         var connections = new List<IConnectionImplementationConfiguration>();
         await foreach (var connection in page.Items.WithCancellation(ct).ConfigureAwait(false))
             connections.Add(connection);
 
-        if (page.Outcome.IsFailure)
+        if (!page.Outcome.IsSuccess)
         {
             fail(page.Outcome);
             yield break;
         }
 
         var states = await _states.ReadMany([.. connections.Select(connection => connection.Id)], ct).ConfigureAwait(false);
-        if (states.IsFailure || states.Value is null)
+        if (!states.HasSucceeded(out var statesValue) || statesValue is null)
         {
-            fail(states);
+            fail(states.PassUp());
             yield break;
         }
 
         foreach (var connection in connections)
-            yield return new ConnectionListing(connection, states.Value.TryGetValue(connection.Id, out var disabled) ? disabled : null);
+            yield return new ConnectionListing(connection, statesValue.TryGetValue(connection.Id, out var disabled) ? disabled : null);
     }
 
     /// <summary>Leaves out connections with no name or implementation, and rows naming the domain as their implementation.</summary>
@@ -131,11 +132,13 @@ public abstract class ListConnectionsEndpointBase
             && !string.Equals(item.Connection.Implementation, "Connection", StringComparison.OrdinalIgnoreCase));
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<ConnectionSummaryDto>> ToSummary(ConnectionListing item, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<ConnectionSummaryDto>> ToSummary(ConnectionListing item, CancellationToken ct)
     {
         var summary = MapToSummary(item.Connection);
         summary.Disabled = item.Disabled is { } disabled ? ConnectionDisabledDto.Of(disabled) : null;
-        return Task.FromResult(GenericResult<ConnectionSummaryDto>.Success(summary));
+        return Task.FromResult(Result<ConnectionSummaryDto>.Succeeded(summary));
     }
 
     /// <summary>Maps a connection to its summary.</summary>

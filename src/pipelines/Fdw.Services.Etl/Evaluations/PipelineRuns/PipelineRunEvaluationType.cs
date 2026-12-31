@@ -46,7 +46,10 @@ public sealed class PipelineRunEvaluationType
 
     /// <inheritdoc/>
     /// <remarks>Outcomes is stated as the names of the outcomes (FDW-9546), each a child row of its own; every other member is read as the base reads it.</remarks>
-    protected override IGenericResult ReadMember(PipelineRunEvaluationConfiguration configuration, EvaluationConfigurationField field, JsonElement value, string evaluation, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected override Result ReadMember(PipelineRunEvaluationConfiguration configuration, EvaluationConfigurationField field, JsonElement value, string evaluation, ILogger logger)
     {
         if (!string.Equals(field.Name, nameof(PipelineRunEvaluationConfiguration.Outcomes), StringComparison.Ordinal))
         {
@@ -54,19 +57,22 @@ public sealed class PipelineRunEvaluationType
         }
 
         var outcomes = ReadTexts(field, value, evaluation, logger);
-        if (outcomes.IsFailure || outcomes.Value is not { } names)
+        if (!outcomes.HasSucceeded(out var outcomesValue) || outcomesValue is not { } names)
         {
-            return outcomes;
+            return outcomes.PassUp();
         }
 
         configuration.Outcomes = [.. names.Select(outcome => new PipelineRunEvaluationOutcomeConfiguration { Id = Guid.CreateVersion7(), Outcome = outcome })];
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <inheritdoc/>
     /// <remarks>Outcomes is written as the names of the outcomes, as a request states them.</remarks>
-    protected override IGenericResult<JsonNode?> WriteMember(PipelineRunEvaluationConfiguration configuration, EvaluationConfigurationField field, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected override Result<JsonNode?> WriteMember(PipelineRunEvaluationConfiguration configuration, EvaluationConfigurationField field, ILogger logger)
         => string.Equals(field.Name, nameof(PipelineRunEvaluationConfiguration.Outcomes), StringComparison.Ordinal)
-            ? GenericResult<JsonNode?>.Success(new JsonArray([.. configuration.Outcomes.Select(outcome => JsonValue.Create(outcome.Outcome))]))
+            ? Result<JsonNode?>.Succeeded(new JsonArray([.. configuration.Outcomes.Select(outcome => JsonValue.Create(outcome.Outcome))]))
             : base.WriteMember(configuration, field, logger);
 }

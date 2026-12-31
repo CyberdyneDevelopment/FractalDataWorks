@@ -1,4 +1,5 @@
 using Fdw.Collections;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Testing.DataTests.Abstractions.Logging;
 using Microsoft.Extensions.Logging;
@@ -22,10 +23,14 @@ public abstract class DataTestParameterDataTypeBase : TypeOptionBase<DataTestPar
     public abstract bool CanCapture(string candidate);
 
     /// <inheritdoc />
-    public abstract IGenericResult<object> ReadText(string parameter, string text, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result<object> ReadText(string parameter, string text, ILogger logger);
 
     /// <inheritdoc />
     /// <remarks>A type that reads text refuses a table: the phrase that handed it one is declared wrong.</remarks>
-    public virtual IGenericResult<object> ReadTable(string parameter, DataTestTable table, ILogger logger)
-        => GenericResult<object>.Failure(DataTestGrammarLog.TableNotRead(logger, parameter, Name));
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public virtual Result<object> ReadTable(string parameter, DataTestTable table, ILogger logger)
+        => Failure.From(DataTestGrammarLog<DataTestParameterDataTypeBase>.TableNotRead(logger.ForOwner<DataTestParameterDataTypeBase>(), parameter, Name));
 }

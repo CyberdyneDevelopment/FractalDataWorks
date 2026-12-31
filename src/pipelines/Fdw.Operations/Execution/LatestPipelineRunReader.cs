@@ -32,14 +32,14 @@ internal sealed class LatestPipelineRunReader
     private readonly IDataGateway _gateway;
     private readonly string _dataStoreName;
     private readonly int _chunkSize;
-    private readonly ILogger _logger;
+    private readonly ILogger<ExecutionTrackingService> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="LatestPipelineRunReader"/> class.</summary>
     /// <param name="gateway">The data gateway the run rows are read through.</param>
     /// <param name="dataStoreName">The operational store the run rows live in.</param>
     /// <param name="chunkSize">How many names are read in one piece; at least 1.</param>
     /// <param name="logger">The logger.</param>
-    public LatestPipelineRunReader(IDataGateway gateway, string dataStoreName, int chunkSize, ILogger logger)
+    public LatestPipelineRunReader(IDataGateway gateway, string dataStoreName, int chunkSize, ILogger<ExecutionTrackingService> logger)
     {
         _gateway = gateway;
         _dataStoreName = dataStoreName;
@@ -52,31 +52,35 @@ internal sealed class LatestPipelineRunReader
     /// <param name="scope">The tenants the caller reaches.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The run id by pipeline name, compared without regard to case; a name with no run is absent.</returns>
-    public async Task<IGenericResult<IReadOnlyDictionary<string, Guid>>> LatestIds(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyDictionary<string, Guid>>> LatestIds(
         IReadOnlyList<string> names, ExecutionTenantScope scope, CancellationToken cancellationToken = default)
     {
         var ids = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
         foreach (var piece in names.Chunk(_chunkSize))
         {
             var newest = await NewestPerName(piece, scope, cancellationToken).ConfigureAwait(false);
-            if (newest.IsFailure)
-                return newest.ToNewResult<IReadOnlyDictionary<string, Guid>>();
-            if (newest.Value!.Count == 0)
+            if (!newest.HasSucceeded(out var newestValue))
+                return newest.PassUp<IReadOnlyDictionary<string, Guid>>();
+            if (newestValue!.Count == 0)
                 continue;
 
-            var rows = await RowsAtThoseTimes(newest.Value, scope, cancellationToken).ConfigureAwait(false);
-            if (rows.IsFailure)
-                return rows.ToNewResult<IReadOnlyDictionary<string, Guid>>();
+            var rows = await RowsAtThoseTimes(newestValue, scope, cancellationToken).ConfigureAwait(false);
+            if (!rows.HasSucceeded(out var rowsValue))
+                return rows.PassUp<IReadOnlyDictionary<string, Guid>>();
 
-            foreach (var (name, id) in rows.Value!)
+            foreach (var (name, id) in rowsValue!)
                 ids[name] = id;
         }
 
-        return GenericResult<IReadOnlyDictionary<string, Guid>>.Success(ids);
+        return Result<IReadOnlyDictionary<string, Guid>>.Succeeded(ids);
     }
 
     // The newest CreateDate of each name of the piece, by name.
-    private async Task<IGenericResult<IReadOnlyDictionary<string, DateTimeOffset>>> NewestPerName(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyDictionary<string, DateTimeOffset>>> NewestPerName(
         string[] piece, ExecutionTenantScope scope, CancellationToken cancellationToken)
     {
         var command = new QueryCommand<Dictionary<string, object?>>
@@ -89,29 +93,30 @@ internal sealed class LatestPipelineRunReader
             },
         };
         var read = await _gateway.Execute<IEnumerable<Dictionary<string, object?>>>(command, Target(), cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
-            return read.ToNewResult<IReadOnlyDictionary<string, DateTimeOffset>>();
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
+            return read.PassUp<IReadOnlyDictionary<string, DateTimeOffset>>();
 
         var newest = new Dictionary<string, DateTimeOffset>(StringComparer.OrdinalIgnoreCase);
-        foreach (var row in read.Value ?? [])
+        foreach (var row in readValue)
         {
             // CreateDate is a datetimeoffset column, and MAX of it is read as the DateTimeOffset it is; any other type is not the column's, and is refused, not read as "no time".
             var name = row.GetValueOrDefault("PipelineName") as string ?? string.Empty;
             var value = row.GetValueOrDefault(NewestColumn);
             if (value is not DateTimeOffset stamp)
             {
-                return GenericResult<IReadOnlyDictionary<string, DateTimeOffset>>.Failure(
-                    OperationsLog.LatestRunTimeUnreadable(_logger, name, TypeNameOf(value)));
+                return Failure.From(OperationsLog<ExecutionTrackingService>.LatestRunTimeUnreadable(_logger, name, TypeNameOf(value)));
             }
 
             newest[name] = stamp;
         }
 
-        return GenericResult<IReadOnlyDictionary<string, DateTimeOffset>>.Success(newest);
+        return Result<IReadOnlyDictionary<string, DateTimeOffset>>.Succeeded(newest);
     }
 
     // The rows of those names written at those times; each name keeps the row written at its own newest time.
-    private async Task<IGenericResult<IReadOnlyDictionary<string, Guid>>> RowsAtThoseTimes(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyDictionary<string, Guid>>> RowsAtThoseTimes(
         IReadOnlyDictionary<string, DateTimeOffset> newest, ExecutionTenantScope scope, CancellationToken cancellationToken)
     {
         // CreateDate is a Metadata field, which a read leaves out unless it names it (FDW-988); this read matches each row on it, so it names the
@@ -128,26 +133,24 @@ internal sealed class LatestPipelineRunReader
             },
         };
         var read = await _gateway.Execute<IEnumerable<Dictionary<string, object?>>>(command, Target(), cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
-            return read.ToNewResult<IReadOnlyDictionary<string, Guid>>();
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
+            return read.PassUp<IReadOnlyDictionary<string, Guid>>();
 
         var ids = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
-        foreach (var row in read.Value ?? [])
+        foreach (var row in readValue)
         {
             // Id is a uniqueidentifier and CreateDate a datetimeoffset: each is read as the type it is, and a value of any other type is refused naming it.
             var name = row.GetValueOrDefault("PipelineName") as string ?? string.Empty;
             var created = row.GetValueOrDefault("CreateDate");
             if (created is not DateTimeOffset createdAt)
             {
-                return GenericResult<IReadOnlyDictionary<string, Guid>>.Failure(
-                    OperationsLog.LatestRunTimeUnreadable(_logger, name, TypeNameOf(created)));
+                return Failure.From(OperationsLog<ExecutionTrackingService>.LatestRunTimeUnreadable(_logger, name, TypeNameOf(created)));
             }
 
             var id = row.GetValueOrDefault("Id");
             if (id is not Guid runId)
             {
-                return GenericResult<IReadOnlyDictionary<string, Guid>>.Failure(
-                    OperationsLog.LatestRunIdUnreadable(_logger, name, TypeNameOf(id)));
+                return Failure.From(OperationsLog<ExecutionTrackingService>.LatestRunIdUnreadable(_logger, name, TypeNameOf(id)));
             }
 
             if (!newest.TryGetValue(name, out var at) || createdAt != at)
@@ -158,7 +161,7 @@ internal sealed class LatestPipelineRunReader
                 ids[name] = runId;
         }
 
-        return GenericResult<IReadOnlyDictionary<string, Guid>>.Success(ids);
+        return Result<IReadOnlyDictionary<string, Guid>>.Succeeded(ids);
     }
 
     // The name of a value's type for a refusal; a value that is absent is a null from the store.

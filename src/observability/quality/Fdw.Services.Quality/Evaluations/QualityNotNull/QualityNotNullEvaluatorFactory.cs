@@ -1,5 +1,7 @@
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Microsoft.Extensions.Logging;
+using Fdw.Results;
 
 namespace Fdw.Services.Quality.Evaluations.QualityNotNull;
 
@@ -14,8 +16,9 @@ public sealed class QualityNotNullEvaluatorFactory : QualityEvaluatorFactoryBase
     }
 
     /// <inheritdoc/>
+    [ReturnsResultCodes(22002)]
     protected override IGenericMessage? Refusal(QualityNotNullEvaluationConfiguration configuration) => FieldRefusal(configuration, configuration.FieldName);
 
     /// <inheritdoc/>
-    protected override QualityNotNullEvaluator Build(QualityNotNullEvaluationConfiguration configuration) => new(configuration, Logger);
+    protected override QualityNotNullEvaluator Build(QualityNotNullEvaluationConfiguration configuration) => new(configuration, Logger.ForOwner<QualityNotNullEvaluator>());
 }

@@ -24,7 +24,9 @@ public static class PipelineFailureHistory
     /// <param name="countTimedOut">Whether a run that timed out counts as a failure (FDW-4278).</param>
     /// <param name="cancellationToken">Cancels the reads.</param>
     /// <returns>The count; the failure when the history cannot be read.</returns>
-    public static async Task<IGenericResult<PipelineFailureCount>> Count(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<PipelineFailureCount>> Count(
         IPipelineRunHistory history, Guid tenantId, string pipelineName, DateTimeOffset? notBefore, bool countFailed, bool countTimedOut, CancellationToken cancellationToken = default)
     {
         var runs = new List<PipelineRunOutcome>();
@@ -32,16 +34,16 @@ public static class PipelineFailureHistory
         while (true)
         {
             var page = await history.Page(tenantId, pipelineName, skip, PageSize, cancellationToken).ConfigureAwait(false);
-            if (page.IsFailure || page.Value is null)
+            if (!page.HasSucceeded(out var pageValue) || pageValue is null)
             {
-                return page.ToNewResult<PipelineFailureCount>();
+                return page.PassUp<PipelineFailureCount>();
             }
 
-            runs.AddRange(page.Value);
+            runs.AddRange(pageValue);
             var count = PipelineFailureCounter.Count(runs, notBefore, countFailed, countTimedOut);
-            if (count.Ended || page.Value.Count == 0)
+            if (count.Ended || pageValue.Count == 0)
             {
-                return GenericResult<PipelineFailureCount>.Success(count);
+                return Result<PipelineFailureCount>.Succeeded(count);
             }
 
             skip += PageSize;

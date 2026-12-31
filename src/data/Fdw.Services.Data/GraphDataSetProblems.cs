@@ -25,6 +25,13 @@ public static class GraphDataSetProblems
     /// <param name="failure">The failure.</param>
     /// <param name="path">Where the problem is, as separate segments.</param>
     /// <returns>The problem.</returns>
-    public static GraphDataSetProblem Of(IGenericResult failure, params string[] path) =>
+    public static GraphDataSetProblem Of(Result failure, params string[] path) =>
         new(failure.Code is { } code ? code.Code : string.Empty, failure.CurrentMessage ?? string.Empty, path);
+
+    /// <summary>The same for a step that answers a value (FDW-8212): the failure is read without its value.</summary>
+    /// <typeparam name="T">The type of the step's value.</typeparam>
+    /// <param name="failure">The failure.</param>
+    /// <param name="path">Where the problem is, as separate segments.</param>
+    /// <returns>The problem.</returns>
+    public static GraphDataSetProblem Of<T>(Result<T> failure, params string[] path) => Of(failure.WithoutValue(), path);
 }

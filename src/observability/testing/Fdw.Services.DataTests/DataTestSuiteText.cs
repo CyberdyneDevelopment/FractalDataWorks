@@ -12,20 +12,24 @@ namespace Fdw.Services.DataTests;
 public static class DataTestSuiteText
 {
     /// <summary>Reads the text of <paramref name="suite"/>.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="suite">The suite.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The document, with the steps no keyword reads listed on it; a failure when the suite states no text or language, or Gherkin cannot parse the text.</returns>
-    public static IGenericResult<DataTestDocument> Read(IDataTestSuiteImplementationConfiguration suite, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<DataTestDocument> Read<TOwner>(IDataTestSuiteImplementationConfiguration suite, ILogger<TOwner> logger)
     {
         if (string.IsNullOrWhiteSpace(suite.FeatureText))
-            return GenericResult<DataTestDocument>.Failure(DataTestSuiteLog.FeatureTextMissing(logger, suite.Name));
+            return Failure.From(DataTestSuiteLog<TOwner>.FeatureTextMissing(logger, suite.Name));
         if (string.IsNullOrWhiteSpace(suite.Language))
-            return GenericResult<DataTestDocument>.Failure(DataTestSuiteLog.LanguageMissing(logger, suite.Name));
+            return Failure.From(DataTestSuiteLog<TOwner>.LanguageMissing(logger, suite.Name));
 
         var vocabulary = DataTestVocabulary.FromKeywords(logger);
-        return vocabulary.IsFailure
-            ? vocabulary.ToNewResult<DataTestDocument>()
-            : DataTestFeatureReader.Read(vocabulary.Value!, new DataTestSource(suite.Name, suite.FeatureText, suite.Language), logger);
+        return !vocabulary.HasSucceeded(out var vocabularyValue) || vocabularyValue is not { } keywords
+            ? vocabulary.PassUp<DataTestDocument>()
+            : DataTestFeatureReader.Read(keywords, new DataTestSource(suite.Name, suite.FeatureText, suite.Language), logger);
     }
 
     /// <summary>Makes the cases of a read text: one for each scenario and each Examples row, in the order the text gives them.</summary>

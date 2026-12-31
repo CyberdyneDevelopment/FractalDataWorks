@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
+using Fdw.Abstractions;
 using Fdw.Collections.Attributes;
 
 namespace Fdw.Data.Abstractions.Mappers.PocoMappers;
@@ -22,5 +23,5 @@ public sealed class FractionalReaderValueKind : ReaderValueKindBase
     public override bool ToBoolean(object value) => (double)value != 0;
 
     /// <inheritdoc />
-    public override decimal ToDecimal(object value) => (decimal)(double)value;
+    public override decimal ToDecimal(object value) => DecimalValues.FromDouble((double)value);
 }

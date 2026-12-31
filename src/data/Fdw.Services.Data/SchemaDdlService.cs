@@ -45,41 +45,46 @@ public sealed class SchemaDdlService : ISchemaDdlService
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> Execute(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Execute(
         string connectionName,
         IReadOnlyList<IDdlCommand> commands,
         CancellationToken cancellationToken = default)
     {
         // A failed read is passed up with its own code; only a connection that is not there answers ConnectionConfigNotFound (FDW-8952).
         var configured = (await _configProvider.Get(connectionName, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false))
-            .WhenAbsent(() => GenericResult<IConnectionImplementationConfiguration>.Failure(SchemaInformationLog.ConnectionConfigNotFound(_logger, connectionName)));
-        if (configured.IsFailure)
-            return configured;
+            .WhenAbsent(() => Failure.From(SchemaInformationLog<SchemaDdlService>.ConnectionConfigNotFound(_logger, connectionName)));
+        if (!configured.HasSucceeded(out var configuredValue))
+            return configured.PassUp();
 
-        var connection = configured.Value!;
+        var connection = configuredValue!;
 
         var connectionType = ConnectionTypes.ByName(connection.Implementation);
         if (ReferenceEquals(connectionType, ConnectionTypes.NotFound))
-            return GenericResult.Failure(SchemaInformationLog.ConnectionTypeUnknown(_logger, connection.Name, connection.Implementation));
+            return Failure.From(SchemaInformationLog<SchemaDdlService>.ConnectionTypeUnknown(_logger, connection.Name, connection.Implementation));
 
         if (connectionType is not IDdlExecution execution)
         {
-            return GenericResult.Failure(
+            return Failure.From(
                 ConnectionsResultCodes.ByName("DdlExecutionNotOffered"),
                 _logger,
                 ResultDetails.Create("connectionType", connection.Implementation));
         }
 
         var live = await _connectionProvider.Get(connection.Name, cancellationToken).ConfigureAwait(false);
-        if (!live.IsSuccess || live.Value is null)
+        if (live.IsCancelled)
+            return live.WithoutValue();
+
+        if (!live.HasSucceeded(out var liveValue) || liveValue is null)
         {
             return ConnectionFailures.Caused<bool>(
-                live,
+                live.WithoutValue(),
                 live.CurrentMessage is { } buildError
-                    ? SchemaInformationLog.ConnectionBuildFailed(_logger, connection.Name, buildError)
-                    : SchemaInformationLog.ConnectionBuildFailedNoDetails(_logger, connection.Name));
+                    ? SchemaInformationLog<SchemaDdlService>.ConnectionBuildFailed(_logger, connection.Name, buildError)
+                    : SchemaInformationLog<SchemaDdlService>.ConnectionBuildFailedNoDetails(_logger, connection.Name)).WithoutValue();
         }
 
-        return await execution.ExecuteDdl(live.Value, commands, cancellationToken).ConfigureAwait(false);
+        return await execution.ExecuteDdl(liveValue, commands, cancellationToken).ConfigureAwait(false);
     }
 }

@@ -262,4 +262,23 @@ public sealed class UpdateScheduleChangesTests
         schedule.PipelineId.ShouldBe(OtherPipeline);
         schedule.PipelineName.ShouldBe("Other");
     }
+
+    // The stored expression has six fields, as a schedule saved before FDW-11155 may (the create rule refused none).
+    [Theory]
+    [InlineData("""{ "isEnabled": false }""", true)]
+    [InlineData("""{ "cronExpression": "0 0 2 * * *" }""", true)]
+    [InlineData("""{ "timeZoneId": "America/Chicago" }""", true)]
+    [InlineData("""{ "cronExpression": "0 3 * * *" }""", true)]
+    [InlineData("""{ "cronExpression": "0 0 3 * * *" }""", false)]
+    [InlineData("""{ "cronExpression": "" }""", false)]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Api")]
+    public void ACronExpressionIsCheckedOnlyWhenItChanges(string body, bool accepted)
+    {
+        var schedule = Stored();
+        schedule.CronExpression = "0 0 2 * * *";
+        schedule.TimeZoneId = "UTC";
+
+        UpdateScheduleChanges.CheckCron(Body(body), schedule, NullLogger.Instance).IsSuccess.ShouldBe(accepted);
+    }
 }

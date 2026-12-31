@@ -47,6 +47,7 @@ public static class RecordQueryEvaluator
     /// starts. A query whose joins hold such a pair is then refused; every other query runs.
     /// </para>
     /// </remarks>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="rows">The primary container's decoded rows.</param>
     /// <param name="primaryContainer">The primary container — the source of its declared field schema.</param>
     /// <param name="filter">The command's filter expression, if any.</param>
@@ -57,33 +58,35 @@ public static class RecordQueryEvaluator
     /// <param name="cancellationToken">Cancellation token for the join-rows load.</param>
     /// <param name="ordering">The command's ordering, if any. Applied here because a file cannot.</param>
     /// <param name="paging">The command's page, if any. Applied after ordering, as SQL would.</param>
-    public static async Task<IGenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>> Evaluate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<IReadOnlyList<IReadOnlyDictionary<string, object?>>>> Evaluate<TOwner>(
         IReadOnlyList<IReadOnlyDictionary<string, object?>> rows,
         IDataContainer primaryContainer,
         IFilterExpression? filter,
         IReadOnlyList<IJoinExpression> joins,
         JoinedRowsLoader loadJoinedRows,
         IInMemoryJoinPolicy? joinPolicy,
-        ILogger logger,
+        ILogger<TOwner> logger,
         IOrderingExpression? ordering = null,
         IPagingExpression? paging = null,
         CancellationToken cancellationToken = default)
     {
-        RecordQueryLog.EvaluatingQuery(logger, rows.Count, filter?.Root is not null, joins.Count);
+        RecordQueryLog<TOwner>.EvaluatingQuery(logger, rows.Count, filter?.Root is not null, joins.Count);
 
         var shapeResult = RecordQueryValidator.ValidateShape(filter?.Root, joins, logger);
         if (!shapeResult.IsSuccess)
-            return shapeResult.ToNewResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>();
+            return shapeResult.PassUp<IReadOnlyList<IReadOnlyDictionary<string, object?>>>();
 
         var primaryRowsValid = RecordRowValidator.Validate(rows, primaryContainer, logger);
         if (!primaryRowsValid.IsSuccess)
-            return primaryRowsValid.ToNewResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>();
+            return primaryRowsValid.PassUp<IReadOnlyList<IReadOnlyDictionary<string, object?>>>();
 
         var joinResult = await ResolveJoins(joins, primaryContainer, loadJoinedRows, logger, cancellationToken).ConfigureAwait(false);
-        if (!joinResult.IsSuccess)
-            return joinResult.ToNewResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>();
+        if (!joinResult.HasSucceeded(out var joinResultValue))
+            return joinResult.PassUp<IReadOnlyList<IReadOnlyDictionary<string, object?>>>();
 
-        var resolved = joinResult.Value!;
+        var resolved = joinResultValue!;
         var joinedContainers = new Dictionary<string, IDataContainer>(StringComparer.Ordinal);
         foreach (var join in resolved)
             joinedContainers[join.ParentContainerName] = join.Container;
@@ -91,30 +94,32 @@ public static class RecordQueryEvaluator
         var filterColumnsValid = RecordColumnValidator.ValidateFilterColumns(
             filter?.Root, primaryContainer, joinedContainers, logger);
         if (!filterColumnsValid.IsSuccess)
-            return filterColumnsValid.ToNewResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>();
+            return filterColumnsValid.PassUp<IReadOnlyList<IReadOnlyDictionary<string, object?>>>();
 
         var joinText = await JoinText(rows, resolved, joinPolicy, primaryContainer.Name, logger, cancellationToken).ConfigureAwait(false);
-        if (!joinText.IsSuccess)
-            return joinText.ToNewResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>();
+        if (!joinText.HasSucceeded(out var joinTextValue))
+            return joinText.PassUp<IReadOnlyList<IReadOnlyDictionary<string, object?>>>();
 
         var offsetsValid = ValidateOffsets(rows, resolved, filter, primaryContainer.Name, logger);
         if (!offsetsValid.IsSuccess)
-            return offsetsValid.ToNewResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>();
+            return offsetsValid.PassUp<IReadOnlyList<IReadOnlyDictionary<string, object?>>>();
 
-        var matched = MatchRows(rows, resolved, filter, primaryContainer.Name, joinText.Value);
+        var matched = MatchRows(rows, resolved, filter, primaryContainer.Name, joinTextValue);
 
         var ordered = ApplyOrdering(matched, ordering);
         var paged = ApplyPaging(ordered, paging);
 
-        RecordQueryLog.QueryEvaluated(logger, paged.Count, rows.Count);
-        return GenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Success(paged);
+        RecordQueryLog<TOwner>.QueryEvaluated(logger, paged.Count, rows.Count);
+        return Result<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Succeeded(paged);
     }
 
-    private static async Task<IGenericResult<List<JoinResolution>>> ResolveJoins(
+    [ReturnsResultCodes(21014, 21016, 21021, 91010)]
+    [ReturnsCodesOfArgument(nameof(loadJoinedRows))]
+    private static async Task<Result<List<JoinResolution>>> ResolveJoins<TOwner>(
         IReadOnlyList<IJoinExpression> joins,
         IDataContainer primaryContainer,
         JoinedRowsLoader loadJoinedRows,
-        ILogger logger,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken)
     {
         var resolved = new List<JoinResolution>(joins.Count);
@@ -122,19 +127,19 @@ public static class RecordQueryEvaluator
         {
             // The loader reads the join target by name in the path it reads, which is the queried container's; a join that states another path is refused, never read from this one (FDW-8945).
             if (join.TargetPathName is { } pathName && !string.Equals(pathName, primaryContainer.Parent.Name, StringComparison.Ordinal))
-                return GenericResult<List<JoinResolution>>.Failure(RecordQueryLog.JoinTargetPathNotRead(logger, join.TargetContainerName, pathName, primaryContainer.Parent.Name));
+                return Failure.From(RecordQueryLog<TOwner>.JoinTargetPathNotRead(logger, join.TargetContainerName, pathName, primaryContainer.Parent.Name));
 
             var joinedResult = await loadJoinedRows(join.TargetContainerName, cancellationToken).ConfigureAwait(false);
-            if (!joinedResult.IsSuccess)
-                return joinedResult.ToNewResult<List<JoinResolution>>();
+            if (!joinedResult.HasSucceeded(out var joined))
+                return joinedResult.PassUp<List<JoinResolution>>();
 
-            var joinedContainer = joinedResult.Value!.Container;
-            var parentRows = joinedResult.Value!.Rows;
-            RecordQueryLog.JoinTargetResolved(logger, joinedContainer.Name, parentRows.Count);
+            var joinedContainer = joined!.Container;
+            var parentRows = joined!.Rows;
+            RecordQueryLog<TOwner>.JoinTargetResolved(logger, joinedContainer.Name, parentRows.Count);
 
             var joinedRowsValid = RecordRowValidator.Validate(parentRows, joinedContainer, logger);
             if (!joinedRowsValid.IsSuccess)
-                return joinedRowsValid.ToNewResult<List<JoinResolution>>();
+                return joinedRowsValid.PassUp<List<JoinResolution>>();
 
             // The left column belongs to the container the join starts from: the queried container,
             // or an earlier join's target (RecordQueryValidator has checked it is one of those).
@@ -144,32 +149,34 @@ public static class RecordQueryEvaluator
 
             var joinColumnsValid = ValidateConditions(join, sourceContainer, joinedContainer, logger);
             if (!joinColumnsValid.IsSuccess)
-                return joinColumnsValid.ToNewResult<List<JoinResolution>>();
+                return joinColumnsValid.PassUp<List<JoinResolution>>();
 
             resolved.Add(new JoinResolution(joinedContainer, parentRows, join.JoinConditions, join.TargetContainerName, join.SourceContainerName));
         }
 
-        return GenericResult<List<JoinResolution>>.Success(resolved);
+        return Result<List<JoinResolution>>.Succeeded(resolved);
     }
 
     // Every condition's two columns are declared, each on its own side's container.
-    private static IGenericResult ValidateConditions(IJoinExpression join, IDataContainer sourceContainer, IDataContainer joinedContainer, ILogger logger)
+    [ReturnsResultCodes(21016)]
+    private static Result ValidateConditions<TOwner>(IJoinExpression join, IDataContainer sourceContainer, IDataContainer joinedContainer, ILogger<TOwner> logger)
     {
         foreach (var (leftField, rightField) in join.JoinConditions)
         {
             if (join.SourceContainerName is { } source)
-                RecordQueryLog.JoinContinuesFrom(logger, join.TargetContainerName, source, leftField, rightField);
+                RecordQueryLog<TOwner>.JoinContinuesFrom(logger, join.TargetContainerName, source, leftField, rightField);
 
             var declared = RecordColumnValidator.ValidateJoinColumns(leftField, rightField, sourceContainer, joinedContainer, logger);
             if (!declared.IsSuccess)
                 return declared;
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // No filter condition and no join key compares a date with a time zone offset and one without (FDW-10361).
-    private static IGenericResult ValidateOffsets(
+    [ReturnsResultCodes(21005)]
+    private static Result ValidateOffsets(
         IReadOnlyList<IReadOnlyDictionary<string, object?>> rows,
         IReadOnlyList<JoinResolution> joins,
         IFilterExpression? filter,
@@ -194,25 +201,27 @@ public static class RecordQueryEvaluator
     // How the joins compare text. The server is asked only where its answer changes the result: two key texts of one condition that differ in
     // case alone. Where no two do, both rules keep the same rows and nothing is read, so a configuration read that joins its own rows by key
     // asks no setting. That matters where the configuration is kept in files: the read of the setting goes through a reader like this one.
-    private static async Task<IGenericResult<StringComparison>> JoinText(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<StringComparison>> JoinText<TOwner>(
         IReadOnlyList<IReadOnlyDictionary<string, object?>> rows,
         IReadOnlyList<JoinResolution> joins,
         IInMemoryJoinPolicy? joinPolicy,
         string containerName,
-        ILogger logger,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken)
     {
         if (!joins.Any(join => join.Conditions.Any(condition => DiffersOnlyInCase(
                 Texts(SourceRows(rows, joins, join), condition.LeftField), Texts(join.Rows, condition.RightField)))))
-            return GenericResult<StringComparison>.Success(StringComparison.Ordinal);
+            return Result<StringComparison>.Succeeded(StringComparison.Ordinal);
 
         if (joinPolicy is null)
-            return GenericResult<StringComparison>.Failure(RecordQueryLog.JoinPolicyMissing(logger, containerName));
+            return Failure.From(RecordQueryLog<TOwner>.JoinPolicyMissing(logger, containerName));
 
         var ignoresCase = await joinPolicy.IgnoresCase(cancellationToken).ConfigureAwait(false);
-        return ignoresCase.IsSuccess
-            ? GenericResult<StringComparison>.Success(ignoresCase.Value ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
-            : ignoresCase.ToNewResult<StringComparison>();
+        return ignoresCase.HasSucceeded(out var ignoresCaseValue)
+            ? Result<StringComparison>.Succeeded(ignoresCaseValue ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
+            : ignoresCase.PassUp<StringComparison>();
     }
 
     // The rows a join starts from: the queried rows, or those of the earlier join it continues from.

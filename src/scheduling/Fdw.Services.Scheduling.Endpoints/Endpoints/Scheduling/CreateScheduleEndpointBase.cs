@@ -60,109 +60,127 @@ public abstract class CreateScheduleEndpointBase<TConfig> : CrudCreateEndpointBa
     protected override string GetResourceName(CreateScheduleRequest request) => request.Name;
 
     /// <summary>Checks whether a schedule with the requested name already exists.</summary>
-    protected override async Task<IGenericResult<bool>> CheckExists(CreateScheduleRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExists(CreateScheduleRequest request, CancellationToken ct)
     {
         var existingResult = await _provider.Get(request.Name, ct).ConfigureAwait(false);
 
         // A read that fails is passed up with its own code, never read as the name being free (FDW-8360).
-        return existingResult.IsFailure
-            ? existingResult.ToNewResult<bool>()
-            : GenericResult<bool>.Success(existingResult.Value != null);
+        return !existingResult.HasSucceeded(out var existing)
+            ? existingResult.PassUp<bool>()
+            : Result<bool>.Succeeded(existing != null);
     }
 
     /// <summary>Creates the schedule configuration and persists it via the DataGateway.</summary>
-    protected override async Task<IGenericResult<ScheduleDetailDto>> Create(CreateScheduleRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<ScheduleDetailDto>> Create(CreateScheduleRequest request, CancellationToken ct)
     {
         // The zone the schedule is evaluated in must be stated and one the server can resolve (FDW-1170, FDW-2059); a missing or bad one is refused before anything is stored.
         var zone = ScheduleTimeZone.Require(request.TimeZoneId, Logger);
-        if (zone.IsFailure)
+        if (!zone.IsSuccess)
         {
-            return zone.ToNewResult<ScheduleDetailDto>();
+            return zone.PassUp<ScheduleDetailDto>();
+        }
+
+        // A cron schedule that would never run as stated is refused before anything is stored (FDW-11155).
+        if (string.Equals(request.SchedulerType, "Cron", StringComparison.OrdinalIgnoreCase))
+        {
+            var timetable = CronTimetable.Parse(request.CronExpression, request.TimeZoneId, Logger);
+            if (!timetable.IsSuccess)
+            {
+                return timetable.PassUp<ScheduleDetailDto>();
+            }
         }
 
         // The roles every fire acts with are the creator's choice (FDW-1161), and only roles the creator holds.
         var caller = new ClaimsPrincipalAuthenticationContext(User);
         var roles = await _runRoles.Authorize(caller, request.PipelineName, request.RunRoles, Logger, ct).ConfigureAwait(false);
-        if (roles.IsFailure)
+        if (!roles.HasSucceeded(out var rolesValue))
         {
-            return roles.ToNewResult<ScheduleDetailDto>();
+            return roles.PassUp<ScheduleDetailDto>();
         }
 
         // A person who states that the runs act as them gives the grant they act under (FDW-6144); the grant is the person's, so the schedule stores only its id.
-        var grant = await IssueRunAs(request, caller, roles.Value!, ct).ConfigureAwait(false);
-        if (grant.IsFailure)
+        var grant = await IssueRunAs(request, caller, rolesValue!, ct).ConfigureAwait(false);
+        if (!grant.HasSucceeded(out var grantValue))
         {
-            return grant.ToNewResult<ScheduleDetailDto>();
+            return grant.PassUp<ScheduleDetailDto>();
         }
 
         var scheduleId = Guid.CreateVersion7();
-        var config = CreateConfiguration(request, scheduleId, roles.Value!);
-        config.RunGrantId = grant.Value?.Id;
+        var config = CreateConfiguration(request, scheduleId, rolesValue!);
+        config.RunGrantId = grantValue?.Id;
         var defaults = await ApplyDefaults(config, request, caller.ActiveTenantId, ct).ConfigureAwait(false);
-        if (defaults.IsFailure)
+        if (!defaults.IsSuccess)
         {
             await _runAs.Revoke(config.RunGrantId, ct).ConfigureAwait(false);
-            return defaults.ToNewResult<ScheduleDetailDto>();
+            return defaults.PassUp<ScheduleDetailDto>();
         }
 
         var saveResult = await _provider.Create(config, "Schedule", config.Implementation, config.Name, ct).ConfigureAwait(false);
-        if (saveResult.IsFailure)
+        if (!saveResult.IsSuccess)
         {
             await _runAs.Revoke(config.RunGrantId, ct).ConfigureAwait(false);
-            return saveResult.ToNewResult<ScheduleDetailDto>();
+            return saveResult.PassUp<ScheduleDetailDto>();
         }
 
-        return GenericResult<ScheduleDetailDto>.Success(MapToDetail(config, request, scheduleId));
+        return Result<ScheduleDetailDto>.Succeeded(MapToDetail(config, request, scheduleId));
     }
 
     // The grant the request states, or none when it states none. A new schedule has no grant to remove.
-    private async Task<IGenericResult<RunGrant?>> IssueRunAs(CreateScheduleRequest request, IAuthenticationContext caller, IReadOnlyList<string> roles, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<RunGrant?>> IssueRunAs(CreateScheduleRequest request, IAuthenticationContext caller, IReadOnlyList<string> roles, CancellationToken ct)
     {
         if (request.RunAs is not { } runAs)
         {
-            return GenericResult<RunGrant?>.Success(null);
+            return Result<RunGrant?>.NoValue();
         }
 
         if (runAs.Remove)
         {
-            return GenericResult<RunGrant?>.Failure(ScheduleEndpointLog.RunAsNothingToRemove(Logger, request.Name));
+            return Failure.From(ScheduleEndpointLog<CrudCreateEndpointBase<CreateScheduleRequest, ScheduleDetailDto>>.RunAsNothingToRemove(Logger, request.Name));
         }
 
         var issued = await _runAs.Issue(caller, request.Name, runAs, roles, Logger, ct).ConfigureAwait(false);
-        return issued.IsFailure || issued.Value is not { } grant
-            ? issued.ToNewResult<RunGrant?>()
-            : GenericResult<RunGrant?>.Success(grant);
+        return !issued.HasSucceeded(out var issuedValue) || issuedValue is not { } grant
+            ? issued.PassUp<RunGrant?>()
+            : Result<RunGrant?>.Succeeded(grant);
     }
 
     // What a create request leaves out takes the caller's tenant's setting (FDW-3580): whether the schedule runs, and how often and how long
     // apart it retries a failed run, which no request names.
-    private async Task<IGenericResult> ApplyDefaults(TConfig config, CreateScheduleRequest request, Guid? tenantId, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> ApplyDefaults(TConfig config, CreateScheduleRequest request, Guid? tenantId, CancellationToken ct)
     {
         var enabled = await InstanceDefault.Resolve(
             request.IsEnabled, _settings, DefaultValueSettings.DefaultScheduleIsEnabled, tenantId, "schedule", request.Name, "IsEnabled", Logger, ct).ConfigureAwait(false);
-        if (enabled.IsFailure)
+        if (!enabled.HasSucceeded(out var enabledValue))
         {
-            return enabled;
+            return enabled.PassUp();
         }
 
-        var retries = await InstanceDefault.Resolve<int>(
+        var retries = await InstanceDefault.Resolve<int, CrudCreateEndpointBase<CreateScheduleRequest, ScheduleDetailDto>>(
             null, _settings, DefaultValueSettings.DefaultScheduleMaxRetries, tenantId, "schedule", request.Name, "MaxRetries", Logger, ct).ConfigureAwait(false);
-        if (retries.IsFailure)
+        if (!retries.HasSucceeded(out var retriesValue))
         {
-            return retries;
+            return retries.PassUp();
         }
 
-        var delay = await InstanceDefault.Resolve<int>(
+        var delay = await InstanceDefault.Resolve<int, CrudCreateEndpointBase<CreateScheduleRequest, ScheduleDetailDto>>(
             null, _settings, DefaultValueSettings.DefaultScheduleRetryDelaySeconds, tenantId, "schedule", request.Name, "RetryDelaySeconds", Logger, ct).ConfigureAwait(false);
-        if (delay.IsFailure)
+        if (!delay.HasSucceeded(out var delayValue))
         {
-            return delay;
+            return delay.PassUp();
         }
 
-        config.IsEnabled = enabled.Value;
-        config.MaxRetries = retries.Value;
-        config.RetryDelaySeconds = delay.Value;
-        return GenericResult.Success();
+        config.IsEnabled = enabledValue;
+        config.MaxRetries = retriesValue;
+        config.RetryDelaySeconds = delayValue;
+        return Result.Succeeded();
     }
 
     /// <summary>Builds a concrete schedule configuration from the create request. Override for type-specific fields.</summary>

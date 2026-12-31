@@ -26,6 +26,7 @@ namespace Fdw.Services.Data.Endpoints;
 public static class StatedAddressGate
 {
     /// <summary>Admits or refuses saving <paramref name="stated"/> on the store or set that is reached through <paramref name="connectionId"/>.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="connections">Reads the connection.</param>
     /// <param name="connectionId">The connection the store is reached through; null for an abstract store, which calls no address.</param>
     /// <param name="ownerName">The data store the addresses belong to, named when its connection cannot be read.</param>
@@ -37,32 +38,34 @@ public static class StatedAddressGate
     /// Success when none is an absolute address or every one is on the connection's own origin and listed; <c>RequestLeavesConnectionAddress</c> for one on
     /// another host; <c>OutboundAddressNotAllowed</c> for one the list does not allow.
     /// </returns>
-    public static async Task<IGenericResult> Admit(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result> Admit<TOwner>(
         IConnectionConfigurationProvider connections,
         Guid? connectionId,
         string ownerName,
         IEnumerable<string?> stated,
         Func<IOutboundAddressPolicy> policy,
-        ILogger logger,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken = default)
     {
         var addresses = stated.Select(Absolute).OfType<Uri>().ToList();
         if (addresses.Count == 0 || connectionId is not { } id)
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         var connection = await connections.Get(id, cancellationToken).ConfigureAwait(false);
-        if (connection.IsFailure)
-            return connection;
-        if (connection.Value is not { } found)
-            return GenericResult.Failure(DataStoreEndpointLog.ConnectionNameUnresolved(logger, id, ownerName));
+        if (connection.IsFailure || connection.IsCancelled)
+            return connection.WithoutValue();
+        if (!connection.HasSucceeded(out var connectionValue) || connectionValue is not { } found)
+            return Failure.From(DataStoreEndpointLog<TOwner>.ConnectionNameUnresolved(logger, id, ownerName));
 
         var called = ConnectionTypes.ByName(found.Implementation).AddressesCalled(found, logger);
-        if (called.IsFailure)
-            return called;
+        if (called.IsFailure || called.IsCancelled)
+            return called.WithoutValue();
 
         // A connection that calls no address (a database, a folder) has nothing an absolute address could replace.
-        if (called.Value is not { Count: > 0 } own)
-            return GenericResult.Success();
+        if (!called.HasSucceeded(out var calledValue) || calledValue is not { Count: > 0 } own)
+            return Result.Succeeded();
 
         var list = policy();
         foreach (var address in addresses)
@@ -72,14 +75,15 @@ public static class StatedAddressGate
                 return checks[0];
 
             var allowed = await list.Check(address, cancellationToken).ConfigureAwait(false);
-            if (allowed.IsFailure)
+            if (!allowed.IsSuccess)
                 return allowed;
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>Admits or refuses saving a data set whose sources state <paramref name="sources"/>' paths, container names and endpoints.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="stores">Reads the data store each source is read from, whose connection the addresses are judged against.</param>
     /// <param name="connections">Gets the reader of connections; asked only when an address is stated.</param>
     /// <param name="sources">The sources the request states.</param>
@@ -87,12 +91,14 @@ public static class StatedAddressGate
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">Ends the reads.</param>
     /// <returns>Success, or the first refusal of <see cref="Admit"/>; a source whose store cannot be found is left to the checks that name it.</returns>
-    public static async Task<IGenericResult> AdmitSources(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result> AdmitSources<TOwner>(
         IDataStoreConfigurationProvider stores,
         Func<IConnectionConfigurationProvider> connections,
         IEnumerable<CreateDataSetSourceRequest> sources,
         Func<IOutboundAddressPolicy> policy,
-        ILogger logger,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken = default)
     {
         foreach (var source in sources.Where(source => !string.IsNullOrWhiteSpace(source.DataStoreName)))
@@ -102,17 +108,17 @@ public static class StatedAddressGate
                 continue;
 
             var store = await stores.Get(source.DataStoreName!, cancellationToken).ConfigureAwait(false);
-            if (store.IsFailure)
-                return store;
-            if (store.Value is not { } found)
+            if (store.IsFailure || store.IsCancelled)
+                return store.WithoutValue();
+            if (!store.HasSucceeded(out var storeValue) || storeValue is not { } found)
                 continue;
 
             var admitted = await Admit(connections(), found.ConnectionId, found.Name, stated, policy, logger, cancellationToken).ConfigureAwait(false);
-            if (admitted.IsFailure)
+            if (!admitted.IsSuccess)
                 return admitted;
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // The address a value states when it is an absolute http or https address; null for a relative path, a file path or a name.

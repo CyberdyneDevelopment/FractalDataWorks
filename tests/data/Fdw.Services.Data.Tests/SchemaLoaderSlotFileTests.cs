@@ -52,13 +52,13 @@ public sealed class SchemaLoaderSlotFileTests : IDisposable
 
     private string SlotFileWith(string json) => Write("slot-a.json", json);
 
-    private static string? Platform(IGenericResult<ConfigurationSchema> result) => result.Value?.ConnectionRoles?.Platform;
+    private static string? Platform(Result<ConfigurationSchema> result) => (result.HasSucceeded(out var schema) ? schema : null)?.ConnectionRoles?.Platform;
 
-    private static string? Server(IGenericResult<ConfigurationSchema> result) => result.Value?.ConnectionRoles?.Server;
+    private static string? Server(Result<ConfigurationSchema> result) => (result.HasSucceeded(out var schema) ? schema : null)?.ConnectionRoles?.Server;
 
-    private static string Codes(IGenericResult result) => string.Join(" ", result.Messages.Select(message => message.Code));
+    private static string Codes(Result result) => string.Join(" ", result.Messages.Select(message => message.Code));
 
-    private static string Text(IGenericResult result) => string.Join(" | ", result.Messages.Select(message => message.Message));
+    private static string Text(Result result) => string.Join(" | ", result.Messages.Select(message => message.Message));
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -67,7 +67,7 @@ public sealed class SchemaLoaderSlotFileTests : IDisposable
     {
         Environment.SetEnvironmentVariable("SLOTTEST_PLATFORM", "FromEnvironment");
 
-        var result = ConfigurationSchemaLoader.Load(Schema(), NullLogger.Instance);
+        var result = ConfigurationSchemaLoader.Load(Schema(), NullLogger<SchemaLoaderSlotFileTests>.Instance);
 
         result.IsSuccess.ShouldBeTrue();
         Platform(result).ShouldBe("FromEnvironment");
@@ -78,11 +78,11 @@ public sealed class SchemaLoaderSlotFileTests : IDisposable
     [Trait("Category", "Configuration")]
     public void WithNoSlotFileAnUnsetVariableIsRefusedNamingIt()
     {
-        var result = ConfigurationSchemaLoader.Load(Schema(), NullLogger.Instance);
+        var result = ConfigurationSchemaLoader.Load(Schema(), NullLogger<SchemaLoaderSlotFileTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
-        Codes(result).ShouldContain("DATA-61115");
-        Text(result).ShouldContain("SLOTTEST_PLATFORM");
+        Codes(result.WithoutValue()).ShouldContain("DATA-61115");
+        Text(result.WithoutValue()).ShouldContain("SLOTTEST_PLATFORM");
     }
 
     [Fact]
@@ -92,7 +92,7 @@ public sealed class SchemaLoaderSlotFileTests : IDisposable
     {
         Environment.SetEnvironmentVariable(SlotFile.EnvironmentVariableName, SlotFileWith("""{ "databases": { "x": "y" }, "SLOTTEST_PLATFORM": "FromFile" }"""));
 
-        var result = ConfigurationSchemaLoader.Load(Schema(), NullLogger.Instance);
+        var result = ConfigurationSchemaLoader.Load(Schema(), NullLogger<SchemaLoaderSlotFileTests>.Instance);
 
         result.IsSuccess.ShouldBeTrue();
         Platform(result).ShouldBe("FromFile");
@@ -106,7 +106,7 @@ public sealed class SchemaLoaderSlotFileTests : IDisposable
         Environment.SetEnvironmentVariable(SlotFile.EnvironmentVariableName, SlotFileWith("""{ "SLOTTEST": { "PLATFORM": "Nested" } }"""));
         var path = Write("nested.json", SchemaText.Replace("SLOTTEST_PLATFORM", "SLOTTEST__PLATFORM", StringComparison.Ordinal));
 
-        var result = ConfigurationSchemaLoader.Load(path, NullLogger.Instance);
+        var result = ConfigurationSchemaLoader.Load(path, NullLogger<SchemaLoaderSlotFileTests>.Instance);
 
         result.IsSuccess.ShouldBeTrue();
         Platform(result).ShouldBe("Nested");
@@ -121,12 +121,12 @@ public sealed class SchemaLoaderSlotFileTests : IDisposable
         Environment.SetEnvironmentVariable(SlotFile.EnvironmentVariableName, slot);
         Environment.SetEnvironmentVariable("SLOTTEST_PLATFORM", "FromEnvironment");
 
-        var result = ConfigurationSchemaLoader.Load(Schema(), NullLogger.Instance);
+        var result = ConfigurationSchemaLoader.Load(Schema(), NullLogger<SchemaLoaderSlotFileTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
-        Codes(result).ShouldContain("DATA-61113");
-        Text(result).ShouldContain("SLOTTEST_PLATFORM");
-        Text(result).ShouldContain(slot);
+        Codes(result.WithoutValue()).ShouldContain("DATA-61113");
+        Text(result.WithoutValue()).ShouldContain("SLOTTEST_PLATFORM");
+        Text(result.WithoutValue()).ShouldContain(slot);
     }
 
     [Fact]
@@ -137,12 +137,12 @@ public sealed class SchemaLoaderSlotFileTests : IDisposable
         var slot = SlotFileWith("""{ "other": "value" }""");
         Environment.SetEnvironmentVariable(SlotFile.EnvironmentVariableName, slot);
 
-        var result = ConfigurationSchemaLoader.Load(Schema(), NullLogger.Instance);
+        var result = ConfigurationSchemaLoader.Load(Schema(), NullLogger<SchemaLoaderSlotFileTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
-        Codes(result).ShouldContain("DATA-61114");
-        Text(result).ShouldContain("SLOTTEST_PLATFORM");
-        Text(result).ShouldContain(slot);
+        Codes(result.WithoutValue()).ShouldContain("DATA-61114");
+        Text(result.WithoutValue()).ShouldContain("SLOTTEST_PLATFORM");
+        Text(result.WithoutValue()).ShouldContain(slot);
     }
 
     [Fact]
@@ -152,10 +152,10 @@ public sealed class SchemaLoaderSlotFileTests : IDisposable
     {
         Environment.SetEnvironmentVariable(SlotFile.EnvironmentVariableName, SlotFileWith("""{ "SLOTTEST_PLATFORM": "", "other": null }"""));
 
-        var result = ConfigurationSchemaLoader.Load(Schema(), NullLogger.Instance);
+        var result = ConfigurationSchemaLoader.Load(Schema(), NullLogger<SchemaLoaderSlotFileTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
-        Codes(result).ShouldContain("DATA-61114");
+        Codes(result.WithoutValue()).ShouldContain("DATA-61114");
     }
 
     [Fact]
@@ -166,11 +166,11 @@ public sealed class SchemaLoaderSlotFileTests : IDisposable
         var missing = Path.Combine(_directory, "nothing-here.json");
         Environment.SetEnvironmentVariable(SlotFile.EnvironmentVariableName, missing);
 
-        var result = ConfigurationSchemaLoader.Load(Schema(), NullLogger.Instance);
+        var result = ConfigurationSchemaLoader.Load(Schema(), NullLogger<SchemaLoaderSlotFileTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
-        Codes(result).ShouldContain("DATA-61110");
-        Text(result).ShouldContain(missing);
+        Codes(result.WithoutValue()).ShouldContain("DATA-61110");
+        Text(result.WithoutValue()).ShouldContain(missing);
     }
 
     [Fact]
@@ -181,11 +181,11 @@ public sealed class SchemaLoaderSlotFileTests : IDisposable
         var slot = SlotFileWith("not json at all");
         Environment.SetEnvironmentVariable(SlotFile.EnvironmentVariableName, slot);
 
-        var result = ConfigurationSchemaLoader.Load(Schema(), NullLogger.Instance);
+        var result = ConfigurationSchemaLoader.Load(Schema(), NullLogger<SchemaLoaderSlotFileTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
-        Codes(result).ShouldContain("DATA-61111");
-        Text(result).ShouldContain(slot);
+        Codes(result.WithoutValue()).ShouldContain("DATA-61111");
+        Text(result.WithoutValue()).ShouldContain(slot);
     }
 
     [Fact]
@@ -195,10 +195,10 @@ public sealed class SchemaLoaderSlotFileTests : IDisposable
     {
         Environment.SetEnvironmentVariable(SlotFile.EnvironmentVariableName, SlotFileWith("""["a", "b"]"""));
 
-        var result = ConfigurationSchemaLoader.Load(Schema(), NullLogger.Instance);
+        var result = ConfigurationSchemaLoader.Load(Schema(), NullLogger<SchemaLoaderSlotFileTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
-        Codes(result).ShouldContain("DATA-61111");
+        Codes(result.WithoutValue()).ShouldContain("DATA-61111");
     }
 
     [Fact]
@@ -208,11 +208,11 @@ public sealed class SchemaLoaderSlotFileTests : IDisposable
     {
         Environment.SetEnvironmentVariable(SlotFile.EnvironmentVariableName, SlotFileWith("""{ "a": { "b": "x" }, "a__b": "y" }"""));
 
-        var result = ConfigurationSchemaLoader.Load(Schema(), NullLogger.Instance);
+        var result = ConfigurationSchemaLoader.Load(Schema(), NullLogger<SchemaLoaderSlotFileTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
-        Codes(result).ShouldContain("DATA-61112");
-        Text(result).ShouldContain("a__b");
+        Codes(result.WithoutValue()).ShouldContain("DATA-61112");
+        Text(result.WithoutValue()).ShouldContain("a__b");
     }
 
     [Fact]
@@ -222,7 +222,7 @@ public sealed class SchemaLoaderSlotFileTests : IDisposable
     {
         Environment.SetEnvironmentVariable(SlotFile.EnvironmentVariableName, SlotFileWith("""{ "SLOTTEST_PLATFORM": "a\"b\\c" }"""));
 
-        var result = ConfigurationSchemaLoader.Load(Schema(), NullLogger.Instance);
+        var result = ConfigurationSchemaLoader.Load(Schema(), NullLogger<SchemaLoaderSlotFileTests>.Instance);
 
         result.IsSuccess.ShouldBeTrue();
         Platform(result).ShouldBe("a\"b\\c");
@@ -235,10 +235,10 @@ public sealed class SchemaLoaderSlotFileTests : IDisposable
     {
         var slot = SlotFile.Read(
             SlotFileWith("""{ "ports": { "web": 5060, "tds": 1433 }, "ok": true, "hostnames": { "live": ["a.example", "b.example"] } }"""),
-            NullLogger.Instance);
+            NullLogger<SchemaLoaderSlotFileTests>.Instance);
 
-        slot.IsSuccess.ShouldBeTrue();
-        var values = slot.Value?.Values;
+        slot.HasSucceeded(out var slotValue).ShouldBeTrue();
+        var values = slotValue?.Values;
         values.ShouldNotBeNull();
         values["ports__tds"].ShouldBe("1433");
         values["ok"].ShouldBe("true");
@@ -258,7 +258,7 @@ public sealed class SchemaLoaderSlotFileTests : IDisposable
     {
         Environment.SetEnvironmentVariable(SlotFile.EnvironmentVariableName, SlotFileWith(file));
 
-        var result = ConfigurationSchemaLoader.Load(Write("techcom.json", TechComSchemaText), NullLogger.Instance);
+        var result = ConfigurationSchemaLoader.Load(Write("techcom.json", TechComSchemaText), NullLogger<SchemaLoaderSlotFileTests>.Instance);
 
         result.IsSuccess.ShouldBeTrue();
         Platform(result).ShouldBe(configuration);
@@ -278,12 +278,12 @@ public sealed class SchemaLoaderSlotFileTests : IDisposable
         var slot = SlotFileWith(file);
         Environment.SetEnvironmentVariable(SlotFile.EnvironmentVariableName, slot);
 
-        var result = ConfigurationSchemaLoader.Load(Write("techcom.json", TechComSchemaText), NullLogger.Instance);
+        var result = ConfigurationSchemaLoader.Load(Write("techcom.json", TechComSchemaText), NullLogger<SchemaLoaderSlotFileTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
-        Codes(result).ShouldContain("DATA-61114");
-        Text(result).ShouldContain(key);
-        Text(result).ShouldContain(slot);
+        Codes(result.WithoutValue()).ShouldContain("DATA-61114");
+        Text(result.WithoutValue()).ShouldContain(key);
+        Text(result.WithoutValue()).ShouldContain(slot);
     }
 
     [Fact]
@@ -294,7 +294,7 @@ public sealed class SchemaLoaderSlotFileTests : IDisposable
         Environment.SetEnvironmentVariable(SlotFile.EnvironmentVariableName, SlotFileWith("""{ "databases": { "x": "y" } }"""));
         var path = Write("plain.json", """{ "ConfigurationSchema": { "Connections": [], "ConnectionRoles": { "Platform": "P", "Server": "S" } } }""");
 
-        var result = ConfigurationSchemaLoader.Load(path, NullLogger.Instance);
+        var result = ConfigurationSchemaLoader.Load(path, NullLogger<SchemaLoaderSlotFileTests>.Instance);
 
         result.IsSuccess.ShouldBeTrue();
         Platform(result).ShouldBe("P");
@@ -310,11 +310,11 @@ public sealed class SchemaLoaderSlotFileTests : IDisposable
             "unbound.json",
             """{ "ConfigurationSchema": { "Connections": [], "ConnectionRoles": { "Platform": "${SLOTTEST_PLATFORM}", "Server": "S", "NoClassBindsThis": "x" } } }""");
 
-        var result = ConfigurationSchemaLoader.Load(path, NullLogger.Instance);
+        var result = ConfigurationSchemaLoader.Load(path, NullLogger<SchemaLoaderSlotFileTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
-        Codes(result).ShouldContain("DATA-61147");
-        Text(result).ShouldContain("NoClassBindsThis");
+        Codes(result.WithoutValue()).ShouldContain("DATA-61147");
+        Text(result.WithoutValue()).ShouldContain("NoClassBindsThis");
     }
 
     [Fact]

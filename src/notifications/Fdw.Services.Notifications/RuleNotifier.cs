@@ -1,4 +1,5 @@
 using Fdw.Services.Abstractions;
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
@@ -38,48 +39,71 @@ public sealed class RuleNotifier : IRuleNotifier
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> Exists(string ruleName, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Exists(string ruleName, Guid? tenantId, CancellationToken cancellationToken = default)
     {
-        var found = await Find(ruleName, cancellationToken).ConfigureAwait(false);
-        return found.IsFailure ? found : GenericResult.Success();
+        var found = await Find(ruleName, tenantId, cancellationToken).ConfigureAwait(false);
+        return found.IsSuccess ? Result.Succeeded() : found.PassUp();
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> Notify(RuleNotification notification, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Notify(RuleNotification notification, CancellationToken cancellationToken = default)
     {
-        var found = await Find(notification.RuleName, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure)
+        var found = await Find(notification.RuleName, notification.TenantId, cancellationToken).ConfigureAwait(false);
+        if (!found.HasSucceeded(out var foundValue))
         {
-            return found;
+            return found.PassUp();
         }
 
-        var rule = found.Value!;
+        var rule = foundValue!;
         if (!rule.IsEnabled)
         {
-            RuleNotificationLog.RuleDeclined(_logger, rule.Name, "the rule is disabled");
-            return GenericResult.Success();
+            RuleNotificationLog<RuleNotifier>.RuleDeclined(_logger, rule.Name, "the rule is disabled");
+            return Result.Succeeded();
         }
 
         if (!NotificationRuleScope.Covers(rule, notification.WorkflowId, notification.PipelineId, notification.ScheduleId))
         {
-            RuleNotificationLog.RuleDeclined(_logger, rule.Name, "the rule's scope does not cover this notification");
-            return GenericResult.Success();
+            RuleNotificationLog<RuleNotifier>.RuleDeclined(_logger, rule.Name, "the rule's scope does not cover this notification");
+            return Result.Succeeded();
+        }
+
+        if (notification.TenantId is { } tenantId)
+        {
+            var hears = await NotificationRuleTenancy.Hears(_rules, rule, tenantId, _logger, cancellationToken).ConfigureAwait(false);
+            if (!hears.HasSucceeded(out var told))
+            {
+                return hears.PassUp();
+            }
+
+            if (!told)
+            {
+                return Result.Succeeded();
+            }
         }
 
         return await NotificationRuleDelivery.Deliver(_services, _rules, rule, notification, _logger, cancellationToken).ConfigureAwait(false);
     }
 
     // A failed read is passed up with its own code; only a rule that is not there answers RuleNotFound (FDW-8952).
-    private async Task<IGenericResult<INotificationRuleImplementationConfiguration>> Find(string ruleName, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<INotificationRuleImplementationConfiguration>> Find(string ruleName, Guid? tenantId, CancellationToken cancellationToken)
     {
-        var found = (await _rules.Get(ruleName, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false)).WhenAbsent(
-            () => GenericResult<INotificationRuleImplementationConfiguration>.Failure(
+        var read = tenantId is { } tenant
+            ? await _rules.GetHeard(tenant, ruleName, cancellationToken).ConfigureAwait(false)
+            : await _rules.Get(ruleName, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
+        var found = read.WhenAbsent(
+            () => Failure.From(
                 NotificationResultCodes.ByName("RuleNotFound"),
                 _logger,
                 ResultDetails.Create().With("RuleName", ruleName)));
         if (found.IsFailure)
         {
-            RuleNotificationLog.RuleReadFailed(_logger, ruleName, found.CurrentMessage);
+            RuleNotificationLog<RuleNotifier>.RuleReadFailed(_logger, ruleName, found.CurrentMessage);
         }
 
         return found;

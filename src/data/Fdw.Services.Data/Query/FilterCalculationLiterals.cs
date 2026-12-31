@@ -18,13 +18,15 @@ internal static class FilterCalculationLiterals
     /// <param name="calculation">The calculation's name, for a refusal.</param>
     /// <param name="refusals">Builds the refusal.</param>
     /// <returns>A decimal for a number, a bool for a flag, a DateOnly for a text of the form yyyy-MM-dd, or the refusal.</returns>
-    public static IGenericResult<object?> Input(JsonElement value, string input, string calculation, IQueryRefusals refusals)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<object?> Input(JsonElement value, string input, string calculation, IQueryRefusals refusals)
     {
         var kind = JsonInputKinds.ByValueKind(value.ValueKind);
         var read = ReferenceEquals(kind, JsonInputKinds.NotFound) ? null : kind.Read(value);
         return read is null
             ? refusals.Invalid<object?>($"input '{input}' of calculation '{calculation}' must be a number, true or false, or a date written yyyy-MM-dd")
-            : GenericResult<object?>.Success(read);
+            : Result<object?>.Succeeded(read);
     }
 
     /// <summary>Checks a calculation's result against the type of the field it is compared with.</summary>
@@ -33,22 +35,24 @@ internal static class FilterCalculationLiterals
     /// <param name="field">The field the condition is on.</param>
     /// <param name="refusals">Builds the refusal.</param>
     /// <returns>Success, or the refusal that names the field, the calculation and both types.</returns>
-    public static IGenericResult Check(FilterCalculationValue value, string calculation, QueryableField field, IQueryRefusals refusals)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result Check(FilterCalculationValue value, string calculation, QueryableField field, IQueryRefusals refusals)
     {
         if (field.ValueType is not { } fieldType)
         {
-            return refusals.Invalid<bool>($"'{field.Name}' declares no type, so the result of calculation '{calculation}' cannot be checked against it");
+            return refusals.Invalid<bool>($"'{field.Name}' declares no type, so the result of calculation '{calculation}' cannot be checked against it").WithoutValue();
         }
 
         var kind = FilterCalculationResultKinds.ByValueType(value.ValueType);
         if (ReferenceEquals(kind, FilterCalculationResultKinds.NotFound))
         {
-            return refusals.Invalid<bool>($"calculation '{calculation}' yields a {value.ValueType.Name}, which a filter cannot compare");
+            return refusals.Invalid<bool>($"calculation '{calculation}' yields a {value.ValueType.Name}, which a filter cannot compare").WithoutValue();
         }
 
         return kind.FieldTypes.Contains(fieldType)
-            ? GenericResult.Success()
-            : refusals.Invalid<bool>($"calculation '{calculation}' yields {kind.Word}, and '{field.Name}' holds a {fieldType.Name}");
+            ? Result.Succeeded()
+            : refusals.Invalid<bool>($"calculation '{calculation}' yields {kind.Word}, and '{field.Name}' holds a {fieldType.Name}").WithoutValue();
     }
 
     /// <summary>Writes a calculation's result as the literal a filter holds.</summary>

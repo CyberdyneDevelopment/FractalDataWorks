@@ -280,7 +280,7 @@ public class Program
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "SourceGen")]
-    public void GeneratorRequiresParameterlessConstructor()
+    public void AnImplementationWithoutAParameterlessConstructorIsReportedAndNotRegistered()
     {
         var librarySource = @"
 using Fdw.Collections;
@@ -326,7 +326,9 @@ public class Program
             consumingSource,
             new[] { libraryReference });
 
-        diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+        var error = diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ShouldHaveSingleItem();
+        error.Id.ShouldBe("FDWRG001");
+        error.GetMessage(System.Globalization.CultureInfo.InvariantCulture).ShouldContain("Library.NoParameterlessService");
 
         var generated = CompilationHelper.GetGeneratedOutput(compilation, "ImplementationModuleInitializer.g.cs");
         generated.ShouldNotBeNull();

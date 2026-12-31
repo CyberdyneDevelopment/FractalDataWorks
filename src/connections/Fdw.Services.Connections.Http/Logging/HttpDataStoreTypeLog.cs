@@ -8,8 +8,9 @@ namespace Fdw.Services.Connections.Http.Logging;
 /// MessageLogging for the HTTP data-store type registration.
 /// EventId range: 9630-9639
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("HTTP")]
-public static partial class HttpDataStoreTypeLog
+public static partial class HttpDataStoreTypeLog<T>
 {
     /// <summary>
     /// Logs that the HTTP data-store type registration completed.
@@ -21,5 +22,5 @@ public static partial class HttpDataStoreTypeLog
         EventId = 11012,
         Level = LogLevel.Information,
         Message = "HTTP data-store type '{dataStoreTypeName}' registered (body-less header; generic builder)")]
-    public static partial IGenericMessage RegistrationCompleted(ILogger logger, string dataStoreTypeName);
+    public static partial IGenericMessage RegistrationCompleted(ILogger<T> logger, string dataStoreTypeName);
 }

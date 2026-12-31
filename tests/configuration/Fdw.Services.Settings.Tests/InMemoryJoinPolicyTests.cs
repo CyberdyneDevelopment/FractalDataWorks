@@ -27,19 +27,19 @@ public sealed class InMemoryJoinPolicyTests
     {
         var settings = new Mock<IServerSettingConfigurationProvider>(MockBehavior.Strict);
         var policy = Policy(settings);
-        IGenericResult<bool>? nested = null;
+        Result<bool>? nested = null;
         settings.Setup(s => s.Get(ServerSettingStore.AskingForTheSetting(), It.IsAny<CancellationToken>()))
             .Returns(async () =>
             {
                 nested = await policy.IgnoresCase(TestContext.Current.CancellationToken);
-                return GenericResult<ConfigurationPage<DomainConfiguration>>.Failure(ServerSettingStore.Refusal());
+                return Failure.From(ServerSettingStore.Refusal());
             });
 
         var outer = await policy.IgnoresCase(TestContext.Current.CancellationToken);
 
         outer.IsFailure.ShouldBeTrue();
         nested.ShouldNotBeNull().IsFailure.ShouldBeTrue();
-        nested.Messages.Select(message => message.Code).ShouldContain("INMEMORYJOIN-22955");
+        nested.ShouldNotBeNull().Messages.Select(message => message.Code).ShouldContain("INMEMORYJOIN-22955");
         settings.Verify(s => s.Get(ServerSettingStore.AskingForTheSetting(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -48,7 +48,7 @@ public sealed class InMemoryJoinPolicyTests
     [Trait("Category", "DataSets.FDW8053")]
     public async Task AJoinThatAsksWhileAnotherFlowIsReadingTheSettingIsAnswered()
     {
-        var held = new TaskCompletionSource<IGenericResult<ConfigurationPage<DomainConfiguration>>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var held = new TaskCompletionSource<Result<ConfigurationPage<DomainConfiguration>>>(TaskCreationOptions.RunContinuationsAsynchronously);
         var settings = ServerSettingStore.Holding(ServerSettingStore.Row("false"));
         settings.SetupSequence(s => s.Get(ServerSettingStore.AskingForTheSetting(), It.IsAny<CancellationToken>()))
             .Returns(held.Task)
@@ -59,12 +59,12 @@ public sealed class InMemoryJoinPolicyTests
         var second = await policy.IgnoresCase(TestContext.Current.CancellationToken);
 
         first.IsCompleted.ShouldBeFalse();
-        second.IsSuccess.ShouldBeTrue(second.CurrentMessage);
-        second.Value.ShouldBeFalse();
+        second.HasSucceeded(out var secondValue).ShouldBeTrue(second.CurrentMessage);
+        secondValue.ShouldBeFalse();
         held.SetResult(ServerSettingStore.Records(ServerSettingStore.Record()));
         var answered = await first;
-        answered.IsSuccess.ShouldBeTrue(answered.CurrentMessage);
-        answered.Value.ShouldBeFalse();
+        answered.HasSucceeded(out var answeredValue).ShouldBeTrue(answered.CurrentMessage);
+        answeredValue.ShouldBeFalse();
     }
 
     // The flag ends with the read: a refused or failed read leaves the next ask in the same flow free to read.
@@ -90,10 +90,10 @@ public sealed class InMemoryJoinPolicyTests
     {
         var settings = new Mock<IServerSettingConfigurationProvider>(MockBehavior.Strict);
         settings.Setup(s => s.Get(ServerSettingStore.AskingForTheSetting(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConfigurationPage<DomainConfiguration>>.Success(new ConfigurationPage<DomainConfiguration>(
+            .ReturnsAsync(Result<ConfigurationPage<DomainConfiguration>>.Succeeded(new ConfigurationPage<DomainConfiguration>(
                 0, 1, false, fail =>
                 {
-                    fail(GenericResult.Failure(ServerSettingStore.Refusal()));
+                    fail(Failure.From(ServerSettingStore.Refusal()));
                     return Array.Empty<DomainConfiguration>().ToAsyncEnumerable();
                 })));
 

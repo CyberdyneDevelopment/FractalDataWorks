@@ -14,34 +14,37 @@ namespace Fdw.Services.Etl.Evaluations;
 public static class WaitEvaluationValidator
 {
     /// <summary>Checks a level.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="ownerKind">Whether the owner is the server, a pipeline or a schedule.</param>
     /// <param name="level">The level as the API states it.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>Success, or a refusal naming the member and what is wrong with it.</returns>
-    public static IGenericResult Check(string ownerKind, WaitEvaluationLevelPayload level, ILogger logger)
+    [ReturnsResultCodes(21800, 22157, 90002, 91010)]
+    public static Result Check<TOwner>(string ownerKind, WaitEvaluationLevelPayload level, ILogger<TOwner> logger)
     {
         if (string.IsNullOrWhiteSpace(ownerKind))
-            return GenericResult.Failure(WaitEvaluationLog.OwnerKindRequired(logger));
+            return Failure.From(WaitEvaluationLog<TOwner>.OwnerKindRequired(logger));
 
         var mode = ModeOf(ownerKind, level, logger);
-        return mode.IsFailure ? mode : GenericResult.Success();
+        return !mode.HasSucceeded(out _) ? mode.PassUp() : Result.Succeeded();
     }
 
-    private static IGenericResult<IWaitEvaluationMode> ModeOf(string ownerKind, WaitEvaluationLevelPayload level, ILogger logger)
+    [ReturnsResultCodes(22157)]
+    private static Result<IWaitEvaluationMode> ModeOf<TOwner>(string ownerKind, WaitEvaluationLevelPayload level, ILogger<TOwner> logger)
     {
         if (string.IsNullOrWhiteSpace(level.Mode))
         {
-            return GenericResult<IWaitEvaluationMode>.Failure(WaitEvaluationLog.Refused(logger, "mode", "the level does not state its mode"));
+            return Failure.From(WaitEvaluationLog<TOwner>.Refused(logger, "mode", "the level does not state its mode"));
         }
 
         var mode = WaitEvaluationModes.ByName(level.Mode);
         if (ReferenceEquals(mode, WaitEvaluationModes.NotFound))
         {
-            return GenericResult<IWaitEvaluationMode>.Failure(WaitEvaluationLog.Refused(logger, "mode", $"'{level.Mode}' is not one of {nameof(WaitEvaluationModes)}"));
+            return Failure.From(WaitEvaluationLog<TOwner>.Refused(logger, "mode", $"'{level.Mode}' is not one of {nameof(WaitEvaluationModes)}"));
         }
 
         return mode.Levels.Contains(ownerKind, StringComparer.Ordinal)
-            ? GenericResult<IWaitEvaluationMode>.Success(mode)
-            : GenericResult<IWaitEvaluationMode>.Failure(WaitEvaluationLog.Refused(logger, "mode", $"the mode '{mode.Name}' cannot be stated by a {ownerKind}"));
+            ? Result<IWaitEvaluationMode>.Succeeded(mode)
+            : Failure.From(WaitEvaluationLog<TOwner>.Refused(logger, "mode", $"the mode '{mode.Name}' cannot be stated by a {ownerKind}"));
     }
 }

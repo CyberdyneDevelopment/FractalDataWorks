@@ -95,7 +95,7 @@ public abstract class MsSqlDataCommandTranslatorBase : SqlDataCommandTranslatorB
         // collection. Serialized to JSON it reached a binary column as nvarchar, SQL 257 (FDW-889).
         if (value is IEnumerable enumerable && value is not string && value is not byte[])
         {
-            MsSqlDataCommandTranslatorBaseLog.SerializingEnumerableParameter(
+            MsSqlDataCommandTranslatorBaseLog<MsSqlDataCommandTranslatorBase>.SerializingEnumerableParameter(
                 NullLogger<MsSqlDataCommandTranslatorBase>.Instance, name);
             materialized = JsonSerializer.Serialize(enumerable);
         }
@@ -123,7 +123,7 @@ public abstract class MsSqlDataCommandTranslatorBase : SqlDataCommandTranslatorB
     {
         if (value is null && declaredType == typeof(byte[]))
         {
-            MsSqlDataCommandTranslatorBaseLog.BindingNullBinaryParameter(
+            MsSqlDataCommandTranslatorBaseLog<MsSqlDataCommandTranslatorBase>.BindingNullBinaryParameter(
                 NullLogger<MsSqlDataCommandTranslatorBase>.Instance, name);
             AddParameter(command, name, null, SqlDbType.VarBinary);
             return;

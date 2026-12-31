@@ -151,10 +151,10 @@ public async Task GetByNameComposesTheHeaderAndTypedBodyThroughTheFileSystemConn
 
     var result = await secretManagerProvider.Get("EnvSecrets", TestContext.Current.CancellationToken);
 
-    result.IsSuccess.ShouldBeTrue(result.CurrentMessage?.ToString());
-    result.Value!.Name.ShouldBe("EnvSecrets");
-    result.Value!.Configuration.ShouldBeOfType<EnvironmentVariableConfiguration>();
-    ((EnvironmentVariableConfiguration)result.Value!.Configuration!).Prefix.ShouldBe("FDW_SECRET_");
+    result.HasSucceeded(out var manager).ShouldBeTrue(result.CurrentMessage);
+    manager.Name.ShouldBe("EnvSecrets");
+    manager.Configuration.ShouldBeOfType<EnvironmentVariableConfiguration>();
+    ((EnvironmentVariableConfiguration)manager.Configuration!).Prefix.ShouldBe("FDW_SECRET_");
 }
 ```
 

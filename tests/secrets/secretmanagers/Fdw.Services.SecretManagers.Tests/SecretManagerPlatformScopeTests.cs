@@ -50,7 +50,7 @@ public sealed class SecretManagerPlatformScopeTests
         var provider = new Mock<ISecretManagerConfigurationProvider>();
         provider.Setup(p => p.Get("MsSqlSecrets", It.IsAny<CancellationToken>()))
             .Callback(() => asked.Add(accessor.Current?.IsSystemContext == true))
-            .ReturnsAsync(GenericResult<ISecretManagerImplementationConfiguration>.Success(null!));
+            .ReturnsAsync(Result<ISecretManagerImplementationConfiguration>.NoValue());
         return provider;
     }
 

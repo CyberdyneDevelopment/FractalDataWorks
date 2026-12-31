@@ -1,5 +1,6 @@
 using System;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Identity.Logging;
 using Microsoft.Extensions.Logging;
@@ -19,8 +20,9 @@ public sealed class EnvironmentVariableAssertionSource : FederatedAssertionSourc
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<string> Read(string configurationName, string location, ILogger logger)
+    [ReturnsResultCodes(61003)]
+    public override Result<string> Read(string configurationName, string location, ILogger logger)
         => string.IsNullOrWhiteSpace(location) || Environment.GetEnvironmentVariable(location) is not { Length: > 0 } assertion
-            ? GenericResult<string>.Failure(IdentityLog.AssertionNotAvailable(logger, configurationName, Name, location))
-            : GenericResult<string>.Success(assertion);
+            ? Failure.From(IdentityLog<EnvironmentVariableAssertionSource>.AssertionNotAvailable(logger.ForOwner<EnvironmentVariableAssertionSource>(), configurationName, Name, location))
+            : Result<string>.Succeeded(assertion);
 }

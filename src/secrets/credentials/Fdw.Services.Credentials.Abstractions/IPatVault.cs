@@ -18,6 +18,8 @@ namespace Fdw.Services.Credentials.Abstractions;
 /// vault-only); it is never stored in the clear, logged, or returned. The edge supplies the per-user
 /// limit value (policy); the vault enforces it atomically with the insert (mechanism).
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IPatVault : IDataVault
 {
     /// <summary>
@@ -35,7 +37,7 @@ public interface IPatVault : IDataVault
     /// of details is missing is refused, never read as stating none.
     /// </param>
     /// <param name="cancellationToken">Propagated cancellation token.</param>
-    Task<IGenericResult<Guid>> Create(Guid userId, string rawToken, string prefix, string label, DateTime? expiresAt, int maxActiveTokens, bool statesAuthorizationDetails, CancellationToken cancellationToken = default);
+    Task<Result<Guid>> Create(Guid userId, string rawToken, string prefix, string label, DateTime? expiresAt, int maxActiveTokens, bool statesAuthorizationDetails, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Peppers the candidate raw token and looks it up; on a live, non-revoked, non-expired match
@@ -43,14 +45,14 @@ public interface IPatVault : IDataVault
     /// </summary>
     /// <param name="rawToken">The raw token from the Authorization header.</param>
     /// <param name="cancellationToken">Propagated cancellation token.</param>
-    Task<IGenericResult<PersonalAccessTokenValidationResult>> Validate(string rawToken, CancellationToken cancellationToken = default);
+    Task<Result<PersonalAccessTokenValidationResult>> Validate(string rawToken, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Returns metadata summaries for a user's non-revoked tokens — never a hash or raw token.
     /// </summary>
     /// <param name="userId">The user whose tokens to list.</param>
     /// <param name="cancellationToken">Propagated cancellation token.</param>
-    Task<IGenericResult<IReadOnlyList<PersonalAccessTokenSummary>>> List(Guid userId, CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<PersonalAccessTokenSummary>>> List(Guid userId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Revokes a single token by id, verifying ownership.
@@ -58,12 +60,12 @@ public interface IPatVault : IDataVault
     /// <param name="userId">The owning user.</param>
     /// <param name="tokenId">The token to revoke.</param>
     /// <param name="cancellationToken">Propagated cancellation token.</param>
-    Task<IGenericResult> Revoke(Guid userId, Guid tokenId, CancellationToken cancellationToken = default);
+    Task<Result> Revoke(Guid userId, Guid tokenId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Revokes all tokens for a user (e.g. on password change or account lock).
     /// </summary>
     /// <param name="userId">The user whose tokens to revoke.</param>
     /// <param name="cancellationToken">Propagated cancellation token.</param>
-    Task<IGenericResult> RevokeAll(Guid userId, CancellationToken cancellationToken = default);
+    Task<Result> RevokeAll(Guid userId, CancellationToken cancellationToken = default);
 }

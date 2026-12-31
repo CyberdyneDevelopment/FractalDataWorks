@@ -31,7 +31,8 @@ public sealed class FieldNode : CalculationNodeBase
     public override Type ResultType(CalculationNode node, Type expected, IReadOnlyList<Type> operandTypes) => SlotType(expected);
 
     /// <inheritdoc />
-    public override IGenericResult Check(CalculationNode node, ICalculationScope scope)
+    [ReturnsResultCodes(22012)]
+    public override Result Check(CalculationNode node, ICalculationScope scope)
     {
         if (node.Name is null || string.IsNullOrWhiteSpace(node.Name))
         {
@@ -39,7 +40,7 @@ public sealed class FieldNode : CalculationNodeBase
         }
 
         scope.Reads(node.Name);
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // The parent decides how the field is read: a condition reads a flag, a date reads a date, anything else a possibly empty number.

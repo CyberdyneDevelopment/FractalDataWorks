@@ -88,7 +88,7 @@ Fdw.Services.Identity.Abstractions   (netstandard2.0)
 ├── IIdentityServiceType
 └── IIdentityTokenCache              expiry-aware, keyed by identity id and audience
 
-Fdw.Services.Identity                (net10.0)
+Fdw.Services.Identity                (net11.0)
 ├── IdentityServiceConfiguration     [ManagedConfiguration] parent header (sec.Identity)
 ├── IdentityServiceTypes             [ServiceTypeCollection] ServiceCategory = "Identity"
 ├── IdentityServiceTypeBase          CRTP base for options
@@ -97,13 +97,13 @@ Fdw.Services.Identity                (net10.0)
 ├── ManagedIdentityAccessTokenProvider   → IAccessTokenProvider  (the outbound seam)
 └── Logging/IdentityLog              [MessageLoggingTypeCode("IDENTITY")]
 
-Fdw.Services.Identity.ClientCredentials  (net10.0)
+Fdw.Services.Identity.ClientCredentials  (net11.0)
 ├── ClientCredentialsConfiguration        typed body (sec.ClientCredentialsIdentity)
 ├── ClientCredentialsIdentityType         [Implementation(…, "ClientCredentials")]
 ├── ClientCredentialsIdentityFactory
 └── ClientCredentialsIdentityService      RFC 6749 §4.4 token-endpoint client
 
-Fdw.Services.Identity.JwtAssertion       (net10.0)
+Fdw.Services.Identity.JwtAssertion       (net11.0)
 ├── JwtAssertionConfiguration             typed body (sec.JwtAssertionIdentity)
 ├── JwtAssertionIdentityType              [Implementation(…, "JwtAssertion")]
 ├── JwtAssertionIdentityFactory
@@ -177,15 +177,12 @@ must not.** It applies where there is no user in the loop: scheduled dispatches,
 CI-initiated calls, service-initiated reconciliation. Replacing a user-token forward with a service
 identity would widen authority, not narrow it.
 
-### Note on the seam's current signature
+### When there is no token
 
-`IAccessTokenProvider.GetAccessToken` returns `Task<string?>`. A null return cannot say *why* — no
-configuration, provider unreachable, credential rejected, all collapse to the same value — which is
-the failure mode the always-`IGenericResult` rule exists to prevent. `IIdentityService.Acquire`
-returns `IGenericResult<IssuedIdentityToken>` and the bridge logs the distinction on the way out, so
-the reason survives into the log even where the seam's own shape cannot carry it. Reshaping the seam
-itself is deliberately out of scope here: it is shared with the in-flight ServiceTypeBase work and
-belongs in its own change.
+`IAccessTokenProvider.GetAccessToken` returns `Task<Result<string>>` (FDW-10743). An identity that is not
+configured, cannot be read or gets no token is a failure: the outbound request is not sent, and the
+caller of the API client gets that failure with its own code and status. A None means that no token is
+configured or there is no caller, and the request is sent without one; this provider never answers it.
 
 ---
 

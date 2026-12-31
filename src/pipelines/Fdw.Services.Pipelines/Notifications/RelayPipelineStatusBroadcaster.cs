@@ -21,7 +21,7 @@ namespace Fdw.Services.Pipelines.Notifications;
 public sealed class RelayPipelineStatusBroadcaster : IPipelineStatusBroadcaster
 {
     private readonly IPipelineEventClient _client;
-    private readonly ILogger _logger;
+    private readonly ILogger<RelayPipelineStatusBroadcaster> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="RelayPipelineStatusBroadcaster"/> class.</summary>
     public RelayPipelineStatusBroadcaster(IPipelineEventClient client, ILogger<RelayPipelineStatusBroadcaster>? logger = null)
@@ -100,7 +100,8 @@ public sealed class RelayPipelineStatusBroadcaster : IPipelineStatusBroadcaster
             var result = await _client.Relay(request, cancellationToken).ConfigureAwait(false);
             if (result.IsFailure)
             {
-                PipelineEventRelayLog.RelayFailed(_logger, request.Kind);
+                // An event that is not delivered never fails the run it is about.
+                result.LogAndEnd(reason => PipelineEventRelayLog<RelayPipelineStatusBroadcaster>.RelayFailed(_logger, request.Kind, reason.Message));
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -109,7 +110,7 @@ public sealed class RelayPipelineStatusBroadcaster : IPipelineStatusBroadcaster
         }
         catch (Exception exception)
         {
-            PipelineEventRelayLog.RelayException(_logger, exception, request.Kind);
+            PipelineEventRelayLog<RelayPipelineStatusBroadcaster>.RelayException(_logger, exception, request.Kind);
         }
     }
 }

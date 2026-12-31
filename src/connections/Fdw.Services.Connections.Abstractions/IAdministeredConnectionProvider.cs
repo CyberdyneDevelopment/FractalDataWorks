@@ -17,17 +17,23 @@ public interface IAdministeredConnectionProvider
     /// <param name="name">The connection's name.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The connection, or the failure.</returns>
-    Task<IGenericResult<IGenericConnection>> Get(string name, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IGenericConnection>> Get(string name, CancellationToken cancellationToken = default);
 
     /// <summary>Gets a connection by identity.</summary>
     /// <param name="id">The connection's identity.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The connection, or the failure.</returns>
-    Task<IGenericResult<IGenericConnection>> Get(Guid id, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IGenericConnection>> Get(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>Builds a connection from a configuration that is not stored, or not stored yet.</summary>
     /// <param name="configuration">The connection's configuration.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The connection, or the failure.</returns>
-    Task<IGenericResult<IGenericConnection>> Get(IGenericConfiguration configuration, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IGenericConnection>> Get(IGenericConfiguration configuration, CancellationToken cancellationToken = default);
 }

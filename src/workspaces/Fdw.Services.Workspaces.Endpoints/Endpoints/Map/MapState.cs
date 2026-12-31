@@ -39,7 +39,7 @@ internal sealed class MapState
     public int Unresolved { get; private set; }
 
     /// <summary>Gets how the stream ended: success, or the first failure that cut it short.</summary>
-    public IGenericResult Outcome { get; private set; } = GenericResult.Success();
+    public Result Outcome { get; private set; } = Result.Succeeded();
 
     /// <summary>Records a node as sent.</summary>
     /// <param name="id">The node's id.</param>
@@ -60,7 +60,7 @@ internal sealed class MapState
 
     /// <summary>Records the failure that cut the stream short. The first one stands.</summary>
     /// <param name="failure">The failed result.</param>
-    public void Fail(IGenericResult failure)
+    public void Fail(Result failure)
     {
         if (Outcome.IsSuccess) Outcome = failure;
     }

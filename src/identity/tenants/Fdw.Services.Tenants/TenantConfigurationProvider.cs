@@ -39,15 +39,21 @@ public sealed class TenantConfigurationProvider
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<ITenantImplementationConfiguration>> Change(
-        Guid id, Func<ITenantImplementationConfiguration, IGenericResult> change, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<ITenantImplementationConfiguration>> Change(
+        Guid id, Func<ITenantImplementationConfiguration, Result> change, CancellationToken cancellationToken = default)
         => ChangeStored(id, change, cancellationToken);
 
     /// <inheritdoc/>
-    public Task<IGenericResult<IReadOnlyList<ITenantImplementationConfiguration>>> GetDeleted(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<ITenantImplementationConfiguration>>> GetDeleted(CancellationToken cancellationToken = default)
         => GetStoredDeleted(cancellationToken);
 
     /// <inheritdoc/>
-    public Task<IGenericResult<ITenantImplementationConfiguration>> Restore(Guid id, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<ITenantImplementationConfiguration>> Restore(Guid id, CancellationToken cancellationToken = default)
         => RestoreStored(id, cancellationToken);
 }

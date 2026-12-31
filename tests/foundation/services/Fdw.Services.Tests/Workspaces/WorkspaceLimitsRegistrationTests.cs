@@ -21,7 +21,7 @@ public sealed class WorkspaceLimitsRegistrationTests
 {
     private const string Section = "Workspaces:Default";
 
-    private static (HostApplicationBuilder Builder, IGenericResult<IHostApplicationBuilder> Registered) Register(params (string Key, string Value)[] stated)
+    private static (HostApplicationBuilder Builder, Result<IHostApplicationBuilder> Registered) Register(params (string Key, string Value)[] stated)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         foreach (var (key, value) in stated)
@@ -47,7 +47,7 @@ public sealed class WorkspaceLimitsRegistrationTests
     {
         var (builder, registered) = Register();
 
-        registered.IsSuccess.ShouldBeTrue(registered.CurrentMessage);
+        registered.HasSucceeded(out _).ShouldBeTrue(registered.CurrentMessage);
         var limits = Registered(builder);
         limits.LineageMaxNodes.ShouldBe(Declared(nameof(WorkspaceLimits.LineageMaxNodes)));
         limits.LineageMaxDepth.ShouldBe(Declared(nameof(WorkspaceLimits.LineageMaxDepth)));
@@ -69,7 +69,7 @@ public sealed class WorkspaceLimitsRegistrationTests
             (nameof(WorkspaceLimits.LineageSearchMaxTake), "250"),
             (nameof(WorkspaceLimits.NoteMaxBodyLength), "12000"));
 
-        registered.IsSuccess.ShouldBeTrue(registered.CurrentMessage);
+        registered.HasSucceeded(out _).ShouldBeTrue(registered.CurrentMessage);
         var limits = Registered(builder);
         (limits.LineageMaxNodes, limits.LineageMaxDepth, limits.LineageMaxPathDepth).ShouldBe((900, 7, 11));
         (limits.LineageSearchDefaultTake, limits.LineageSearchMaxTake, limits.NoteMaxBodyLength).ShouldBe((30, 250, 12000));
@@ -84,7 +84,7 @@ public sealed class WorkspaceLimitsRegistrationTests
             ServiceTypeDefaults.Override(new DefaultWorkspaceServiceType(), nameof(WorkspaceLimits.LineageMaxNodes), 1234);
             var (builder, registered) = Register();
 
-            registered.IsSuccess.ShouldBeTrue(registered.CurrentMessage);
+            registered.HasSucceeded(out _).ShouldBeTrue(registered.CurrentMessage);
             Registered(builder).LineageMaxNodes.ShouldBe(1234);
         }
         finally
@@ -103,7 +103,7 @@ public sealed class WorkspaceLimitsRegistrationTests
             ServiceTypeDefaults.Override(new DefaultWorkspaceServiceType(), nameof(WorkspaceLimits.LineageMaxDepth), 3);
             var (builder, registered) = Register((nameof(WorkspaceLimits.NoteMaxBodyLength), "9000"));
 
-            registered.IsSuccess.ShouldBeTrue(registered.CurrentMessage);
+            registered.HasSucceeded(out _).ShouldBeTrue(registered.CurrentMessage);
             var limits = Registered(builder);
             limits.NoteMaxBodyLength.ShouldBe(9000);
             limits.LineageMaxDepth.ShouldBe(3);
@@ -126,7 +126,7 @@ public sealed class WorkspaceLimitsRegistrationTests
     {
         var (builder, registered) = Register((key, value));
 
-        registered.IsSuccess.ShouldBeFalse();
+        registered.HasSucceeded(out _).ShouldBeFalse();
         registered.Messages.ShouldContain(m => m.Code == code);
         registered.CurrentMessage!.ShouldContain($"{Section}:{key}");
         builder.Services.ShouldNotContain(descriptor => descriptor.ServiceType == typeof(WorkspaceLimits));

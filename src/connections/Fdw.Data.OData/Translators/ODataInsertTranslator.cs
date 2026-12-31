@@ -8,6 +8,7 @@ using Fdw.Commands.Data.Abstractions;
 using Fdw.Data.Abstractions;
 using Fdw.Data.OData.Logging;
 using Fdw.Data.OData.Results;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -50,7 +51,8 @@ public sealed class ODataInsertTranslator : ODataCommandTranslatorBase
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result containing the HttpRequestMessage.</returns>
-    public override Task<IGenericResult<HttpRequestMessage>> Translate(
+    [ReturnsResultCodes(20000, 21001, 91001)]
+    public override Task<Result<HttpRequestMessage>> Translate(
         IDataCommand command,
         IStorageContainer container,
         ILogger logger,
@@ -60,25 +62,23 @@ public sealed class ODataInsertTranslator : ODataCommandTranslatorBase
         {
             if (container == null)
             {
-                return Task.FromResult<IGenericResult<HttpRequestMessage>>(
-                    GenericResult<HttpRequestMessage>.Failure(
-                        ODataResultCodes.ByName("ContainerNull"), logger));
+                return Task.FromResult<Result<HttpRequestMessage>>(
+                    Failure.From(ODataResultCodes.ByName("ContainerNull"), logger));
             }
 
-            ODataInsertTranslatorLog.Translating(logger, container.Name);
+            ODataInsertTranslatorLog<ODataInsertTranslator>.Translating(logger.ForOwner<ODataInsertTranslator>(), container.Name);
 
             // Get entity data from metadata
             if (command.Metadata == null || !command.Metadata.TryGetValue("Data", out var dataObj) || dataObj == null)
             {
-                ODataInsertTranslatorLog.InsertDataRequired(
-                    logger, container.Name);
-                return Task.FromResult<IGenericResult<HttpRequestMessage>>(
-                    GenericResult<HttpRequestMessage>.Failure(
-                        ODataResultCodes.ByName("InsertDataRequired"), logger));
+                ODataInsertTranslatorLog<ODataInsertTranslator>.InsertDataRequired(
+                    logger.ForOwner<ODataInsertTranslator>(), container.Name);
+                return Task.FromResult<Result<HttpRequestMessage>>(
+                    Failure.From(ODataResultCodes.ByName("InsertDataRequired"), logger));
             }
 
             // Build relative path from container name
-            var relativePath = container.Name.StartsWith('/')
+            var relativePath = container.Name.AsSpan().StartsWith('/')
                 ? container.Name
                 : $"/{container.Name}";
 
@@ -91,19 +91,17 @@ public sealed class ODataInsertTranslator : ODataCommandTranslatorBase
                 Content = new StringContent(jsonBody, Encoding.UTF8, "application/json")
             };
 
-            ODataInsertTranslatorLog.Translated(logger, container.Name);
+            ODataInsertTranslatorLog<ODataInsertTranslator>.Translated(logger.ForOwner<ODataInsertTranslator>(), container.Name);
 
-            return Task.FromResult<IGenericResult<HttpRequestMessage>>(
-                GenericResult<HttpRequestMessage>.Success(request));
+            return Task.FromResult<Result<HttpRequestMessage>>(
+                Result<HttpRequestMessage>.Succeeded(request));
         }
         catch (Exception ex)
         {
-            ODataInsertTranslatorLog.InsertTranslationFailed(
-                logger, ex, container.Name, ex.Message);
-            return Task.FromResult<IGenericResult<HttpRequestMessage>>(
-                GenericResult<HttpRequestMessage>.Failure(
-                    ODataResultCodes.ByName("InsertTranslationFailed"), logger,
-                    ResultDetails.Create().With("ErrorMessage", ex.Message)));
+            ODataInsertTranslatorLog<ODataInsertTranslator>.InsertTranslationFailed(
+                logger.ForOwner<ODataInsertTranslator>(), ex, container.Name, ex.Message);
+            return Task.FromResult<Result<HttpRequestMessage>>(
+                Failure.From(ODataResultCodes.ByName("InsertTranslationFailed"), logger, ResultDetails.Create().With("ErrorMessage", ex.Message)));
         }
     }
 }

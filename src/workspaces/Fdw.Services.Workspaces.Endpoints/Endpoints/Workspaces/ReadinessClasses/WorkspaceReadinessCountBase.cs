@@ -21,7 +21,9 @@ public abstract class WorkspaceReadinessCountBase : TypeOptionBase<WorkspaceRead
     }
 
     /// <inheritdoc />
-    public abstract Task<IGenericResult> Count(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result> Count(
         IWorkspaceImplementationConfiguration workspace, WorkspaceReadinessResponse response, IServiceProvider services, ILogger logger,
         CancellationToken cancellationToken = default);
 }

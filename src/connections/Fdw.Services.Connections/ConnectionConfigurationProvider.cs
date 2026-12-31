@@ -114,27 +114,35 @@ public sealed class ConnectionConfigurationProvider
 
     /// <inheritdoc />
     /// <remarks>A connection saved with no text removes the one it had; nothing invents one.</remarks>
-    public Task<IGenericResult> Written(IConnectionImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Written(IConnectionImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => _writer.Describe(DescriptionType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken);
 
     /// <inheritdoc />
     /// <remarks>A connection's descriptions name it, so they go with it, in every language, before it is retired.</remarks>
-    public Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => _writer.DeleteAbout(DescriptionType, memberId, unit, cancellationToken);
 
     /// <inheritdoc />
     /// <remarks>A grant holds the connection's name, so a connection that serves a purpose keeps it.</remarks>
-    public Task<IGenericResult> AdmitsRename(Guid id, string storedName, string newName, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> AdmitsRename(Guid id, string storedName, string newName, CancellationToken cancellationToken = default)
         => _purposes.Value.AdmitRename(storedName, newName, cancellationToken);
 
     /// <inheritdoc />
     /// <remarks>A grant holds a name and no Id, so no connection takes a name a current grant holds.</remarks>
     // FDW-11019: the connection that comes back under its old Id (record.Id) is the one to admit here.
-    public Task<IGenericResult> AdmitsName(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> AdmitsName(
         IConnectionImplementationConfiguration record, string name, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => _purposes.Value is IConnectionNameGate names
             ? names.AdmitName(name, cancellationToken)
-            : Task.FromResult(GenericResult.Failure(ConnectionPurposeLog.NamesNotChecked(_logger, name, _purposes.Value.GetType().Name)));
+            : Task.FromResult<Result>(Failure.From(ConnectionPurposeLog<ConnectionConfigurationProvider>.NamesNotChecked(_logger, name, _purposes.Value.GetType().Name)));
 
     /// <inheritdoc/>
     public bool GiveTo(IConnectionImplementationConfiguration record, Guid organizationId)

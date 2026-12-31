@@ -21,17 +21,19 @@ namespace Fdw.Services.Configuration;
 /// that names no rule.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IConfigurationWriteGate<in TImplementationConfiguration>
     where TImplementationConfiguration : IImplementationConfiguration
 {
     /// <summary>Says whether the caller may write <paramref name="record"/>.</summary>
     /// <param name="record">The member about to be written.</param>
     /// <returns>Success to go on; otherwise the refusal that is the write's result.</returns>
-    IGenericResult Admits(TImplementationConfiguration record);
+    Result Admits(TImplementationConfiguration record);
 
     /// <summary>Says whether the caller may remove the member with the durable id <paramref name="id"/>, whose stored name is <paramref name="name"/>.</summary>
     /// <param name="id">The member's durable id.</param>
     /// <param name="name">The name of the stored member the id names, read by the base before this is asked; a rule keyed by name judges this and never the id.</param>
     /// <returns>Success to go on; otherwise the refusal that is the removal's result.</returns>
-    IGenericResult AdmitsRemoval(Guid id, string name);
+    Result AdmitsRemoval(Guid id, string name);
 }

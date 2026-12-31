@@ -20,7 +20,7 @@ public sealed class TestServiceType : ServiceTypeBase<ITestService, TestServiceF
     {
         Registration((builder, loggerFactory) =>
         {
-        return GenericResult<IHostApplicationBuilder>.Success(builder);
+        return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
     }

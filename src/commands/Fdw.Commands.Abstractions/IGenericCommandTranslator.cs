@@ -13,8 +13,10 @@ namespace Fdw.Commands.Abstractions;
 /// <remarks>
 /// Translators are responsible for converting commands from one format to another,
 /// such as translating LINQ expressions to SQL queries or HTTP requests.
-/// All translators must return IGenericResult with appropriate messages on failure.
+/// All translators must return Result with appropriate messages on failure.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IGenericCommandTranslator
 {
     /// <summary>
@@ -27,7 +29,7 @@ public interface IGenericCommandTranslator
     /// </summary>
     /// <param name="expression">The expression to validate.</param>
     /// <returns>A result indicating whether the expression can be translated.</returns>
-    IGenericResult<bool> CanTranslate(Expression expression);
+    Result<bool> CanTranslate(Expression expression);
 
     /// <summary>
     /// Translates an expression into a command.
@@ -35,7 +37,7 @@ public interface IGenericCommandTranslator
     /// <param name="expression">The expression to translate.</param>
     /// <param name="context">Optional translation context with metadata.</param>
     /// <returns>A result containing the translated command or failure message.</returns>
-    IGenericResult<IGenericCommand> Translate(Expression expression, ITranslationContext? context = null);
+    Result<IGenericCommand> Translate(Expression expression, ITranslationContext? context = null);
 
     /// <summary>
     /// Translates a command from one format to another.
@@ -43,7 +45,7 @@ public interface IGenericCommandTranslator
     /// <param name="command">The command to translate.</param>
     /// <param name="targetFormat">The desired output format.</param>
     /// <returns>A result containing the translated command or failure message.</returns>
-    IGenericResult<IGenericCommand> TranslateCommand(IGenericCommand command, IDataFormat targetFormat);
+    Result<IGenericCommand> TranslateCommand(IGenericCommand command, IDataFormat targetFormat);
 
     /// <summary>
     /// Optimizes a translated command for better performance.
@@ -51,12 +53,12 @@ public interface IGenericCommandTranslator
     /// <param name="command">The command to optimize.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>A result containing the optimized command or the original if optimization isn't possible.</returns>
-    Task<IGenericResult<IGenericCommand>> Optimize(IGenericCommand command, CancellationToken cancellationToken = default);
+    Task<Result<IGenericCommand>> Optimize(IGenericCommand command, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Estimates the cost of executing a translated command.
     /// </summary>
     /// <param name="command">The command to analyze.</param>
     /// <returns>A result containing cost estimation metrics.</returns>
-    IGenericResult<CommandCostEstimate> EstimateCost(IGenericCommand command);
+    Result<CommandCostEstimate> EstimateCost(IGenericCommand command);
 }

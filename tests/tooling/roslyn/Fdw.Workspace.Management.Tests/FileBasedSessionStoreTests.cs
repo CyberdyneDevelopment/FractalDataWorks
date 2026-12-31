@@ -53,11 +53,11 @@ public class FileBasedSessionStoreTests : IDisposable
         var result = await _store.Load(session.Id, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Id.ShouldBe(session.Id);
-        result.Value.Name.ShouldBe("TestSolution");
-        result.Value.SolutionPath.ShouldBe(@"C:\Projects\Test.sln");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Id.ShouldBe(session.Id);
+        resultValue.Name.ShouldBe("TestSolution");
+        resultValue.SolutionPath.ShouldBe(@"C:\Projects\Test.sln");
     }
 
     [Fact]
@@ -81,10 +81,10 @@ public class FileBasedSessionStoreTests : IDisposable
         var result = await _store.Load(session.Id, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Snapshots.Count.ShouldBe(1);
-        result.Value.Snapshots[0].Name.ShouldBe("Initial");
-        result.Value.Snapshots[0].DocumentChanges["Program.cs"].ShouldBe("// modified");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Snapshots.Count.ShouldBe(1);
+        resultValue.Snapshots[0].Name.ShouldBe("Initial");
+        resultValue.Snapshots[0].DocumentChanges["Program.cs"].ShouldBe("// modified");
     }
 
     [Fact]

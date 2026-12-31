@@ -13,7 +13,7 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Etl.Graphs.Building;
 
 /// <summary>The base of the builders of the maintenance steps (FDW-10373): each makes one maintenance command from its component's settings.</summary>
-/// <remarks>A save asks <see cref="FirstProblem"/>, which makes the same command a run makes, so a step that saves can be built.</remarks>
+/// <remarks>A save asks <see cref="Check"/>, which makes the same command a run makes, so a step that saves can be built.</remarks>
 public abstract class MaintenanceFlowStepBuilderBase : FlowStepBuilderBase
 {
     /// <summary>Initializes a new instance of the <see cref="MaintenanceFlowStepBuilderBase"/> class.</summary>
@@ -28,20 +28,25 @@ public abstract class MaintenanceFlowStepBuilderBase : FlowStepBuilderBase
     /// <summary>Finds what is wrong with the settings of a stored step together.</summary>
     /// <param name="component">The stored step, whose settings each agree with its kind.</param>
     /// <param name="logger">The logger the problem is written to.</param>
-    /// <returns>The first problem; null when there is none, or when a run supplies a setting, which is judged when that run builds the step.</returns>
-    public IGenericMessage? FirstProblem(PipelineComponentConfiguration component, ILogger logger)
+    /// <returns>The refusal of the settings; a success when nothing is wrong, or when a run supplies a setting, which is judged when that run builds the step.</returns>
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result Check(PipelineComponentConfiguration component, ILogger<FlowBuildContext> logger)
     {
         if (component.SettingBindings.Count > 0)
         {
-            return null;
+            return Result.Succeeded();
         }
 
-        var made = Sound(component, component.BackupDestination, logger);
-        return made.IsFailure ? made.Messages[0] : null;
+        return Sound(component, component.BackupDestination, logger).WithoutValue();
     }
 
     /// <inheritdoc />
-    public override IGenericResult<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context)
     {
         if (component.DataStoreName is not { } dataStore)
         {
@@ -50,14 +55,14 @@ public abstract class MaintenanceFlowStepBuilderBase : FlowStepBuilderBase
 
         if (context.EtlGateway is not { } gateway)
         {
-            return GenericResult<IFlowStep>.Failure(GraphLog.RunDependencyMissing(context.Logger, context.PipelineName, "the ETL gateway"));
+            return Failure.From(GraphLog<FlowBuildContext>.RunDependencyMissing(context.Logger, context.PipelineName, "the ETL gateway"));
         }
 
         // Made once here so what is wrong is found before any step runs, and again when the step runs, from the variables and the time as they are then.
         var sound = Sound(component, component.BackupDestination, context.Logger);
-        return sound.IsFailure
-            ? sound.ToNewResult<IFlowStep>()
-            : GenericResult<IFlowStep>.Success(new FlowMaintenance(
+        return !sound.IsSuccess
+            ? sound.PassUp<IFlowStep>()
+            : Result<IFlowStep>.Succeeded(new FlowMaintenance(
                 component.Name, gateway, dataStore, variables => AtRun(component, variables, context.Logger), component.ResultVariable, context.Logger));
     }
 
@@ -67,22 +72,27 @@ public abstract class MaintenanceFlowStepBuilderBase : FlowStepBuilderBase
     /// <param name="timeout">The timeout of each statement.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The command, or what is wrong with the settings.</returns>
-    protected abstract IGenericResult<IMaintenanceCommand> Make(
-        PipelineComponentConfiguration component, string? destination, MaintenanceTimeout timeout, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected abstract Result<IMaintenanceCommand> Make(
+        PipelineComponentConfiguration component, string? destination, MaintenanceTimeout timeout, ILogger<FlowBuildContext> logger);
 
     /// <summary>Fails a step for a reason.</summary>
     /// <param name="component">The stored step.</param>
     /// <param name="reason">What is wrong, in words.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The failure.</returns>
-    protected static IGenericResult<IMaintenanceCommand> Invalid(PipelineComponentConfiguration component, string reason, ILogger logger) =>
-        GenericResult<IMaintenanceCommand>.Failure(GraphLog.StepInvalid(logger, component.Name, component.ComponentType, reason));
+    [ReturnsResultCodes(20954)]
+    protected static Result<IMaintenanceCommand> Invalid(PipelineComponentConfiguration component, string reason, ILogger<FlowBuildContext> logger) =>
+        Failure.From(GraphLog<FlowBuildContext>.StepInvalid(logger, component.Name, component.ComponentType, reason));
 
     /// <summary>Fails a step that lacks a setting its kind requires.</summary>
     /// <param name="component">The stored step.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The failure.</returns>
-    protected static IGenericResult<IMaintenanceCommand> NotStated(PipelineComponentConfiguration component, ILogger logger) =>
+    [ReturnsResultCodes(20954)]
+    protected static Result<IMaintenanceCommand> NotStated(PipelineComponentConfiguration component, ILogger<FlowBuildContext> logger) =>
         Invalid(component, "a setting its kind requires is not stated", logger);
 
     /// <summary>Reads a tuning value: the step's own, else the host's or the kind's default.</summary>
@@ -91,16 +101,17 @@ public abstract class MaintenanceFlowStepBuilderBase : FlowStepBuilderBase
     /// <param name="field">The default's name.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The value, or the refusal when neither gives a whole number.</returns>
-    protected static IGenericResult<int> Tuning(PipelineComponentConfiguration component, int? stated, string field, ILogger logger)
+    [ReturnsResultCodes(61100)]
+    protected static Result<int> Tuning(PipelineComponentConfiguration component, int? stated, string field, ILogger<FlowBuildContext> logger)
     {
         if (stated is { } own)
         {
-            return GenericResult<int>.Success(own);
+            return Result<int>.Succeeded(own);
         }
 
         return ServiceTypeDefaults.TryResolve(ComponentTypes.ByName(component.ComponentType), field, out var carried) && carried is int declared
-            ? GenericResult<int>.Success(declared)
-            : GenericResult<int>.Failure(FlowMaintenanceLog.DefaultNotDeclared(logger, component.Name, component.ComponentType, field));
+            ? Result<int>.Succeeded(declared)
+            : Failure.From(FlowMaintenanceLog<FlowBuildContext>.DefaultNotDeclared(logger, component.Name, component.ComponentType, field));
     }
 
     /// <summary>Reads the tables a step lists, one on each line.</summary>
@@ -120,7 +131,11 @@ public abstract class MaintenanceFlowStepBuilderBase : FlowStepBuilderBase
         return dot < 0 ? new MaintainedObject(string.Empty, text.Trim()) : new MaintainedObject(text[..dot].Trim(), text[(dot + 1)..].Trim());
     }
 
-    private IGenericResult<IMaintenanceCommand> AtRun(PipelineComponentConfiguration component, FlowVariables variables, ILogger logger)
+    [ReturnsResultCodes(30370)]
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<IMaintenanceCommand> AtRun(PipelineComponentConfiguration component, FlowVariables variables, ILogger<FlowBuildContext> logger)
     {
         if (component.BackupDestination is not { } destination)
         {
@@ -133,23 +148,26 @@ public abstract class MaintenanceFlowStepBuilderBase : FlowStepBuilderBase
         }
         catch (InvalidOperationException exception)
         {
-            return GenericResult<IMaintenanceCommand>.Failure(
-                GraphLog.ComponentSettingVariableMissing(logger, exception, component.Name, "destination", destination, exception.Message));
+            return Failure.From(
+                GraphLog<FlowBuildContext>.ComponentSettingVariableMissing(logger, exception, component.Name, "destination", destination, exception.Message));
         }
     }
 
     // The command with its timeout, refused when the command itself finds a problem.
-    private IGenericResult<IMaintenanceCommand> Sound(PipelineComponentConfiguration component, string? destination, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<IMaintenanceCommand> Sound(PipelineComponentConfiguration component, string? destination, ILogger<FlowBuildContext> logger)
     {
         var seconds = Tuning(component, component.TimeoutSeconds, MaintenanceComponentTypeBase.TimeoutSecondsDefault, logger);
-        if (seconds.IsFailure)
+        if (!seconds.HasSucceeded(out var secondsValue))
         {
-            return seconds.ToNewResult<IMaintenanceCommand>();
+            return seconds.PassUp<IMaintenanceCommand>();
         }
 
         var owner = component.TimeoutSeconds is null ? $"the default of {component.ComponentType} steps" : $"step '{component.Name}'";
-        var made = Make(component, destination, new MaintenanceTimeout(TimeSpan.FromSeconds((double)seconds.Value), owner), logger);
-        if (made.IsFailure || made.Value is not { } command)
+        var made = Make(component, destination, new MaintenanceTimeout(TimeSpan.FromSeconds((double)secondsValue), owner), logger);
+        if (!made.HasSucceeded(out var command) || command is null)
         {
             return made;
         }

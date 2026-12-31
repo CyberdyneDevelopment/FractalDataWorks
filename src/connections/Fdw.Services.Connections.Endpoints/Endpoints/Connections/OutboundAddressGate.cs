@@ -28,7 +28,9 @@ public static class OutboundAddressGate
     /// Success when every address the connection would call is listed; <c>OutboundAddressNotAllowed</c> for the first that is not or when none is
     /// listed; or the type's <c>CalledAddressesUndetermined</c> failure when it cannot say.
     /// </returns>
-    public static async Task<IGenericResult> Admit(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result> Admit(
         IConnectionType connectionType,
         IConnectionImplementationConfiguration connection,
         IOutboundAddressPolicy policy,
@@ -36,16 +38,17 @@ public static class OutboundAddressGate
         CancellationToken cancellationToken = default)
     {
         var called = connectionType.AddressesCalled(connection, logger);
-        if (called.IsFailure)
-            return called;
+        if (called.IsNone) return Result.Succeeded();
+        if (!called.HasSucceeded(out var calledValue))
+            return called.PassUp();
 
-        foreach (var address in called.Value ?? [])
+        foreach (var address in calledValue ?? [])
         {
             var allowed = await policy.Check(address, cancellationToken).ConfigureAwait(false);
-            if (allowed.IsFailure)
+            if (!allowed.IsSuccess)
                 return allowed;
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

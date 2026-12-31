@@ -40,9 +40,9 @@ public sealed class HostDeclaredStoreConnectionTests
 
         var built = await builder.Build(TestContext.Current.CancellationToken);
 
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
-        built.Value.ShouldNotBeNull().DeclaredByHost.ShouldBeTrue();
-        built.Value.ConnectionId.ShouldBeNull();
+        built.HasSucceeded(out var dataStore).ShouldBeTrue(built.CurrentMessage);
+        dataStore.ShouldNotBeNull().DeclaredByHost.ShouldBeTrue();
+        dataStore.ConnectionId.ShouldBeNull();
     }
 
     [Fact]
@@ -67,7 +67,7 @@ public sealed class HostDeclaredStoreConnectionTests
 
         var built = await Configured(store).Build(TestContext.Current.CancellationToken);
 
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
-        built.Value.ShouldNotBeNull().ConnectionId.ShouldBe(connectionId);
+        built.HasSucceeded(out var dataStore).ShouldBeTrue(built.CurrentMessage);
+        dataStore.ShouldNotBeNull().ConnectionId.ShouldBe(connectionId);
     }
 }

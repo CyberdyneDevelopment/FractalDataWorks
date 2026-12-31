@@ -16,6 +16,6 @@ public static class AuthenticationFlowFailure
     /// <summary>Gets whether the failure is "no such flow".</summary>
     /// <param name="result">The failed result.</param>
     /// <returns>True when the route should answer 404.</returns>
-    public static bool IsNotFound(IGenericResult result)
+    public static bool IsNotFound(Result result)
         => result.CodeChain.Contains(AuthenticationResultCodes.ByName("FlowNotFound"));
 }

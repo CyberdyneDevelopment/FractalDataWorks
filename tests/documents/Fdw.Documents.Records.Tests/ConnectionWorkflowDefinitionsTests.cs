@@ -30,17 +30,17 @@ public sealed class ConnectionWorkflowDefinitionsTests
     {
         var connection = new Mock<IDocumentRecordConnection>();
         connection.Setup(c => c.Execute(It.IsAny<IDocumentRecordCommand<IReadOnlyList<IWorkflowDefinition>>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IWorkflowDefinition>>.Success([new Workflow("Lease flow")]));
+            .ReturnsAsync(Result<IReadOnlyList<IWorkflowDefinition>>.Succeeded([new Workflow("Lease flow")]));
         connection.Setup(c => c.Execute(It.IsAny<IDocumentRecordCommand<IReadOnlyList<IDocumentTypeDefinition>>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IDocumentTypeDefinition>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<IDocumentTypeDefinition>>.Succeeded([]));
         connection.Setup(c => c.Execute(It.IsAny<IDocumentRecordCommand<IReadOnlyList<IAttributeDefinition>>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IAttributeDefinition>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<IAttributeDefinition>>.Succeeded([]));
         connection.Setup(c => c.Execute(It.IsAny<IDocumentRecordCommand<IReadOnlyList<IRequirementRuleDefinition>>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IRequirementRuleDefinition>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<IRequirementRuleDefinition>>.Succeeded([]));
         connection.Setup(c => c.Execute(It.IsAny<IDocumentRecordCommand<IReadOnlyList<IWorkflowStageDefinition>>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IWorkflowStageDefinition>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<IWorkflowStageDefinition>>.Succeeded([]));
         connection.Setup(c => c.Execute(It.IsAny<IDocumentRecordCommand<IReadOnlyList<IReminderRuleDefinition>>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IReminderRuleDefinition>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<IReminderRuleDefinition>>.Succeeded([]));
         return (new ConnectionDocumentRecordStore(connection.Object, Finance, Rayburn, [], NullLogger<ConnectionDocumentRecordStore>.Instance), connection);
     }
 
@@ -53,8 +53,8 @@ public sealed class ConnectionWorkflowDefinitionsTests
 
         var result = await store.Workflows.Rows(Rayburn, Finance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldNotBeNull().Single().Code.ShouldBe("Lease flow");
+        result.HasSucceeded(out var workflows).ShouldBeTrue(result.CurrentMessage);
+        workflows.ShouldNotBeNull().Single().Code.ShouldBe("Lease flow");
         connection.Verify(
             c => c.Execute(It.Is<ReadWorkflowDefinitionsCommand>(command => command.TenantId == Rayburn && command.OrganizationId == Finance), It.IsAny<CancellationToken>()),
             Times.Once);

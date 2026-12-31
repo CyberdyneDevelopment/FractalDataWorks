@@ -31,7 +31,7 @@ public sealed class BufferedHostDrain : IHostedService
     /// <inheritdoc />
     public async Task StopAsync(CancellationToken cancellationToken)
     {
-        BufferedWriterLog.HostWritersDraining(_logger, _writers.Count);
+        BufferedWriterLog<BufferedHostDrain>.HostWritersDraining(_logger, _writers.Count);
         _ = await _writers.Drain(cancellationToken).ConfigureAwait(false);
     }
 }

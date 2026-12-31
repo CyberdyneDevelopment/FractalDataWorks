@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions.Sets;
 using Fdw.Services.Data.Clients.Models;
@@ -23,8 +24,9 @@ public sealed class CopyOutputColumnMapper : OutputColumnMapperBase
         OnlyTakes("a source", column.LiteralType, column.LiteralValue, column.Formula);
 
     /// <inheritdoc />
-    public override IGenericResult<OutputColumnDefinition> Make(string output, OutputColumnPayload column, int maxDepth, ILogger logger) =>
+    [ReturnsResultCodes(21572)]
+    public override Result<OutputColumnDefinition> Make(string output, OutputColumnPayload column, int maxDepth, ILogger logger) =>
         string.IsNullOrWhiteSpace(column.Source)
-            ? Refused(output, column, "a Copy column states its source", logger)
-            : GenericResult<OutputColumnDefinition>.Success(new CopyColumn(column.Name, column.Source));
+            ? Refused(output, column, "a Copy column states its source", logger.ForOwner<CopyOutputColumnMapper>())
+            : Result<OutputColumnDefinition>.Succeeded(new CopyColumn(column.Name, column.Source));
 }

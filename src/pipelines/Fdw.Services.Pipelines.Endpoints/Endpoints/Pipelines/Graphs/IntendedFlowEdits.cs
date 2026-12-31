@@ -21,18 +21,20 @@ namespace Fdw.Services.Pipelines.Endpoints;
 internal static class IntendedFlowEdits
 {
     /// <summary>Reads the graph pipeline the route names, whole.</summary>
-    internal static async Task<IGenericResult<GraphPipelineConfiguration>> Read(IPipelineConfigurationProvider provider, string name, ILogger logger, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<GraphPipelineConfiguration>> Read(IPipelineConfigurationProvider provider, string name, ILogger logger, CancellationToken ct)
     {
         var read = await provider.Get(name, ct).ConfigureAwait(false);
-        if (read.IsFailure)
+        if (!read.HasSucceeded(out var readValue))
         {
-            return read.ToNewResult<GraphPipelineConfiguration>();
+            return read.PassUp<GraphPipelineConfiguration>();
         }
 
-        return read.Value switch
+        return readValue switch
         {
-            null => GenericResult<GraphPipelineConfiguration>.Failure(ServicesResultCodes.ByName("ConfigurationNotFound"), logger),
-            GraphPipelineConfiguration graph => GenericResult<GraphPipelineConfiguration>.Success(graph),
+            null => Failure.From(ServicesResultCodes.ByName("ConfigurationNotFound"), logger),
+            GraphPipelineConfiguration graph => Result<GraphPipelineConfiguration>.Succeeded(graph),
             var other => GraphRefusal.Of<GraphPipelineConfiguration>($"the pipeline '{name}' is a {other.Implementation} pipeline, not a graph", logger),
         };
     }
@@ -47,8 +49,11 @@ internal static class IntendedFlowEdits
         && string.Equals(stated.ContainerName, flow.ContainerName, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Saves the graph through the judgment of every graph save, which keeps the pipeline's id.</summary>
-    internal static Task<IGenericResult<GraphPayload>> Save(
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static Task<Result<GraphPayload>> Save<TOwner>(
         IPipelineConfigurationProvider provider, GraphPipelineConfiguration graph, IDataSetConfigurationProvider dataSets, IDataStoreConfigurationProvider dataStores,
-        HttpContext http, ILogger logger, CancellationToken ct) =>
+        HttpContext http, ILogger<TOwner> logger, CancellationToken ct) =>
         GraphSave.Update(provider, graph, dataSets, dataStores, GraphScriptPermission.For(http), GraphHostStorePermission.For(http), logger, ct);
 }

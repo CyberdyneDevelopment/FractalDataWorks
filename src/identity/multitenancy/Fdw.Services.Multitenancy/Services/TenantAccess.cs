@@ -25,7 +25,7 @@ public sealed class TenantAccess : ITenantAccess
     private readonly IOrganizationConfigurationProvider _organizations;
     private readonly IOrgAccessProvider? _organizationAccess;
     private readonly TenantRows _rows;
-    private readonly ILogger _logger;
+    private readonly ILogger<TenantAccess> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="TenantAccess"/> class.</summary>
     /// <param name="tenants">Supplies the configured tenants.</param>
@@ -45,51 +45,55 @@ public sealed class TenantAccess : ITenantAccess
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<bool>> ValidateTenantAccess(Guid tenantId, string userId, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<bool>> ValidateTenantAccess(Guid tenantId, string userId, CancellationToken ct = default)
     {
         if (!Guid.TryParse(userId, out var person))
-            return GenericResult<bool>.Failure(TenantLookupLog.UserIdNotAnId(_logger, userId));
+            return Failure.From(TenantLookupLog<TenantAccess>.UserIdNotAnId(_logger, userId));
 
         var facts = await _rows.Facts(ct).ConfigureAwait(false);
-        if (!facts.IsSuccess || facts.Value is not { } tenants)
-            return facts.ToNewResult<bool>();
+        if (!facts.HasSucceeded(out var factsValue) || factsValue is not { } tenants)
+            return facts.PassUp<bool>();
 
         // A tenant that does not exist or is not active is refused before the memberships are read: nobody may act in it.
         if (!TenantAccessRule.Allows(tenantId, tenants, [tenantId]))
-            return GenericResult<bool>.Success(false);
+            return Result<bool>.Succeeded(false);
 
         // Read now and never kept: a membership removed after a run was queued is a revoked one, and the run is judged on what the store says when it is judged.
         var memberships = await _rows.Read<UserTenantRow>(
             tables => tables.Memberships,
             query => query.Where("UserId", person).Where("IsCurrent", true).Where("IsDeleted", false),
-            (_, reason) => TenantLookupLog.MembershipReadFailed(_logger, userId, reason),
+            (_, reason) => TenantLookupLog<TenantAccess>.MembershipReadFailed(_logger, userId, reason),
             ct).ConfigureAwait(false);
-        return memberships.IsSuccess && memberships.Value is { } rows
-            ? GenericResult<bool>.Success(TenantAccessRule.Allows(tenantId, tenants, rows.Select(row => row.TenantId).ToHashSet()))
-            : memberships.ToNewResult<bool>();
+        return memberships.HasSucceeded(out var membershipsValue) && membershipsValue is { } rows
+            ? Result<bool>.Succeeded(TenantAccessRule.Allows(tenantId, tenants, rows.Select(row => row.TenantId).ToHashSet()))
+            : memberships.PassUp<bool>();
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<bool>> ValidateOrganizationAccess(Guid tenantId, Guid organizationId, string userId, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<bool>> ValidateOrganizationAccess(Guid tenantId, Guid organizationId, string userId, CancellationToken ct = default)
     {
         if (!Guid.TryParse(userId, out var person))
-            return GenericResult<bool>.Failure(TenantLookupLog.UserIdNotAnId(_logger, userId));
+            return Failure.From(TenantLookupLog<TenantAccess>.UserIdNotAnId(_logger, userId));
 
         if (_organizationAccess is null)
-            return GenericResult<bool>.Failure(TenantLookupLog.OperationNotAnswered(_logger, nameof(ValidateOrganizationAccess)));
+            return Failure.From(TenantLookupLog<TenantAccess>.OperationNotAnswered(_logger, nameof(ValidateOrganizationAccess)));
 
         // The organization must exist, be this tenant's and be active; only then are the person's access rows asked for (FDW-1802).
         var organization = (await _organizations.Get(organizationId, ct).ConfigureAwait(false)).WhenAbsent(
-            () => GenericResult<IOrganizationImplementationConfiguration>.Failure(OrganizationLookupLog.OrganizationNotFound(_logger, organizationId)));
-        if (organization.IsFailure)
-            return organization.ToNewResult<bool>();
+            () => Failure.From(OrganizationLookupLog<TenantAccess>.OrganizationNotFound(_logger, organizationId)));
+        if (!organization.HasSucceeded(out var organizationValue))
+            return organization.PassUp<bool>();
 
-        if (organization.Value is not { IsActive: true } found || found.TenantId != tenantId)
-            return GenericResult<bool>.Success(false);
+        if (organizationValue is not { IsActive: true } found || found.TenantId != tenantId)
+            return Result<bool>.Succeeded(false);
 
         var access = await _organizationAccess.Get(person, tenantId, organizationId, ct).ConfigureAwait(false);
-        return access.IsFailure
-            ? access.ToNewResult<bool>()
-            : GenericResult<bool>.Success(access.Value is { Count: > 0 });
+        return !access.HasSucceeded(out var accessValue)
+            ? access.PassUp<bool>()
+            : Result<bool>.Succeeded(accessValue is { Count: > 0 });
     }
 }

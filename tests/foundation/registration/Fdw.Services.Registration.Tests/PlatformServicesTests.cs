@@ -3,10 +3,12 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Fdw.ServiceTypes;
+using Fdw.ServiceTypes.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Shouldly;
 using Xunit;
 using Fdw.Results;
+using Fdw.Services.Registration.Tests.TestDoubles;
 
 namespace Fdw.Services.Registration.Tests;
 
@@ -34,9 +36,9 @@ public sealed class PlatformServicesTests : IDisposable
         public ServiceTypeCollectionDescriptor Descriptor(string category, Type collectionType) => new(
             category,
             collectionType,
-            (builder, _, _, _) => { ConfigureCalls++; return GenericResult<IHostApplicationBuilder>.Success(builder); },
-            (builder, _, _, _) => { RegisterCalls++; return GenericResult<IHostApplicationBuilder>.Success(builder); },
-            (host, _, _, _) => { InitializeCalls++; return GenericResult<IHost>.Success(host); });
+            (builder, _, _, _) => { ConfigureCalls++; return Result<IHostApplicationBuilder>.Succeeded(builder); },
+            (builder, _, _, _) => { RegisterCalls++; return Result<IHostApplicationBuilder>.Succeeded(builder); },
+            (host, _, _, _) => { InitializeCalls++; return Result<IHost>.Succeeded(host); });
     }
 
     [Fact]
@@ -247,7 +249,7 @@ public sealed class PlatformServicesTests : IDisposable
         var counter = new CallCounter();
         var entry = PlatformServices.Add("Widget", counter.Descriptor("Widget", typeof(string)));
         var replacementRan = 0;
-        entry.Registration((builder, _) => { replacementRan++; return GenericResult<IHostApplicationBuilder>.Success(builder); });
+        entry.Registration((builder, _) => { replacementRan++; return Result<IHostApplicationBuilder>.Succeeded(builder); });
 
         entry.Register(Host.CreateApplicationBuilder());
 
@@ -268,7 +270,7 @@ public sealed class PlatformServicesTests : IDisposable
         entry.Initialization((h, _) =>
         {
             systemDuringInitialize = accessor.Current?.IsSystemContext;
-            return GenericResult<IHost>.Success(h);
+            return Result<IHost>.Succeeded(h);
         });
 
         entry.Initialize(host);
@@ -295,7 +297,7 @@ public sealed class PlatformServicesTests : IDisposable
         var counter = new CallCounter();
         var entry = PlatformServices.Add("Widget", counter.Descriptor("Widget", typeof(string)));
         var replacementRan = 0;
-        entry.Initialization((host, _) => { replacementRan++; return GenericResult<IHost>.Success(host); });
+        entry.Initialization((host, _) => { replacementRan++; return Result<IHost>.Succeeded(host); });
 
         entry.Initialize(EmptyHost());
 
@@ -310,7 +312,7 @@ public sealed class PlatformServicesTests : IDisposable
         var counter = new CallCounter();
         var entry = PlatformServices.Add("Widget", counter.Descriptor("Widget", typeof(string)));
         var replacementRan = 0;
-        entry.Configuration((builder, _) => { replacementRan++; return GenericResult<IHostApplicationBuilder>.Success(builder); });
+        entry.Configuration((builder, _) => { replacementRan++; return Result<IHostApplicationBuilder>.Succeeded(builder); });
 
         entry.Configure(EmptyHostApplicationBuilder());
 
@@ -340,7 +342,7 @@ public sealed class PlatformServicesTests : IDisposable
         var entry = PlatformServices.Add("Widget", counter.Descriptor("Widget", typeof(string)));
         entry.Register(Host.CreateApplicationBuilder());
 
-        Should.Throw<InvalidOperationException>(() => entry.Registration((builder, _) => GenericResult<IHostApplicationBuilder>.Success(builder)));
+        Should.Throw<InvalidOperationException>(() => entry.Registration((builder, _) => Result<IHostApplicationBuilder>.Succeeded(builder)));
     }
 
     [Fact]
@@ -350,7 +352,7 @@ public sealed class PlatformServicesTests : IDisposable
         var entry = PlatformServices.Add("Widget", counter.Descriptor("Widget", typeof(string)));
         entry.Initialize(EmptyHost());
 
-        Should.Throw<InvalidOperationException>(() => entry.Initialization((host, _) => GenericResult<IHost>.Success(host)));
+        Should.Throw<InvalidOperationException>(() => entry.Initialization((host, _) => Result<IHost>.Succeeded(host)));
     }
 
     [Fact]
@@ -360,7 +362,7 @@ public sealed class PlatformServicesTests : IDisposable
         var entry = PlatformServices.Add("Widget", counter.Descriptor("Widget", typeof(string)));
         entry.Configure(EmptyHostApplicationBuilder());
 
-        Should.Throw<InvalidOperationException>(() => entry.Configuration((b, _) => GenericResult<IHostApplicationBuilder>.Success(b)));
+        Should.Throw<InvalidOperationException>(() => entry.Configuration((b, _) => Result<IHostApplicationBuilder>.Succeeded(b)));
     }
 
     [Fact]
@@ -369,7 +371,7 @@ public sealed class PlatformServicesTests : IDisposable
         var counter = new CallCounter();
         var entry = PlatformServices.Add("Widget", counter.Descriptor("Widget", typeof(string)));
         var replacementRan = 0;
-        entry.Registration((builder, _) => { replacementRan++; return GenericResult<IHostApplicationBuilder>.Success(builder); });
+        entry.Registration((builder, _) => { replacementRan++; return Result<IHostApplicationBuilder>.Succeeded(builder); });
 
         PlatformServices.Register(Host.CreateApplicationBuilder());
 
@@ -383,7 +385,7 @@ public sealed class PlatformServicesTests : IDisposable
         var counter = new CallCounter();
         var entry = PlatformServices.Add("Widget", counter.Descriptor("Widget", typeof(string)));
         var replacementRan = 0;
-        entry.Configuration((builder, _) => { replacementRan++; return GenericResult<IHostApplicationBuilder>.Success(builder); });
+        entry.Configuration((builder, _) => { replacementRan++; return Result<IHostApplicationBuilder>.Succeeded(builder); });
 
         PlatformServices.Configure(Host.CreateApplicationBuilder());
 
@@ -397,7 +399,7 @@ public sealed class PlatformServicesTests : IDisposable
         var counter = new CallCounter();
         var entry = PlatformServices.Add("Widget", counter.Descriptor("Widget", typeof(string)));
         var replacementRan = 0;
-        entry.Initialization((host, _) => { replacementRan++; return GenericResult<IHost>.Success(host); });
+        entry.Initialization((host, _) => { replacementRan++; return Result<IHost>.Succeeded(host); });
 
         PlatformServices.Initialize(EmptyHost());
 
@@ -411,8 +413,81 @@ public sealed class PlatformServicesTests : IDisposable
         var counter = new CallCounter();
         var entry = PlatformServices.Add("Widget", counter.Descriptor("Widget", typeof(string)));
 
-        entry.Registration((builder, _) => GenericResult<IHostApplicationBuilder>.Success(builder)).ShouldBeSameAs(entry);
+        entry.Registration((builder, _) => Result<IHostApplicationBuilder>.Succeeded(builder)).ShouldBeSameAs(entry);
     }
+
+    // ── A cancelled domain (FDW-6067: a cancel is not a failure) ─────────────────────────────────────────
+
+    [Fact]
+    public void RegisterAnswersACancelledDomainsCancelAndDoesNotCountItAFailure()
+    {
+        var counter = new CallCounter();
+        PlatformServices.Add("Cancelling", Cancelling("Cancelling", typeof(int)));
+        PlatformServices.Add("Widget", counter.Descriptor("Widget", typeof(string)));
+        using var logs = new CapturingLoggerProvider();
+        using var factory = LoggerFactory.Create(logging => logging.AddProvider(logs));
+
+        var phase = PlatformServices.Register(Host.CreateApplicationBuilder(), factory);
+
+        phase.HasSucceeded(out _).ShouldBeFalse();
+        phase.IsFailure.ShouldBeFalse();
+        phase.Code.ShouldNotBeNull().Id.ShouldBe(10010);
+        counter.RegisterCalls.ShouldBe(1);
+        logs.Messages.ShouldContain(line => line.Contains("Register was cancelled at domain 'Cancelling'", StringComparison.Ordinal));
+        logs.Messages.ShouldNotContain(line => line.Contains("FAILED at domain", StringComparison.Ordinal));
+        logs.Messages.ShouldNotContain(line => line.Contains("domain(s) failing", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ConfigureAnswersACancelledDomainsCancelAndDoesNotCountItAFailure()
+    {
+        var counter = new CallCounter();
+        PlatformServices.Add("Cancelling", Cancelling("Cancelling", typeof(int)));
+        PlatformServices.Add("Widget", counter.Descriptor("Widget", typeof(string)));
+        using var logs = new CapturingLoggerProvider();
+        using var factory = LoggerFactory.Create(logging => logging.AddProvider(logs));
+
+        var phase = PlatformServices.Configure(EmptyHostApplicationBuilder(), factory);
+
+        phase.HasSucceeded(out _).ShouldBeFalse();
+        phase.IsFailure.ShouldBeFalse();
+        phase.Code.ShouldNotBeNull().Id.ShouldBe(10010);
+        counter.ConfigureCalls.ShouldBe(1);
+        logs.Messages.ShouldContain(line => line.Contains("Configure was cancelled at domain 'Cancelling'", StringComparison.Ordinal));
+        logs.Messages.ShouldNotContain(line => line.Contains("FAILED at domain", StringComparison.Ordinal));
+        logs.Messages.ShouldNotContain(line => line.Contains("domain(s) failing", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void RegisterAnswersAFailureThatFollowsACancelNotTheCancel()
+    {
+        PlatformServices.Add("Cancelling", Cancelling("Cancelling", typeof(int)));
+        PlatformServices.Add("Failing", new ServiceTypeCollectionDescriptor(
+            "Failing",
+            typeof(long),
+            (builder, _, _, _) => Result<IHostApplicationBuilder>.Succeeded(builder),
+            (_, _, _, _) => Failure.From(ServiceTypeResultCodes.ByName("CollectionPhaseFailed")),
+            (host, _, _, _) => Result<IHost>.Succeeded(host)));
+        using var logs = new CapturingLoggerProvider();
+        using var factory = LoggerFactory.Create(logging => logging.AddProvider(logs));
+
+        var phase = PlatformServices.Register(Host.CreateApplicationBuilder(), factory);
+
+        phase.HasSucceeded(out _).ShouldBeFalse();
+        phase.IsFailure.ShouldBeTrue();
+        phase.Code.ShouldNotBeNull().Id.ShouldBe(61011);
+        logs.Messages.ShouldContain(line => line.Contains("Register was cancelled at domain 'Cancelling'", StringComparison.Ordinal));
+        logs.Messages.ShouldContain(line => line.Contains("FAILED at domain 'Failing'", StringComparison.Ordinal));
+        logs.Messages.ShouldNotContain(line => line.Contains("FAILED at domain 'Cancelling'", StringComparison.Ordinal));
+    }
+
+    // A domain whose Configure and Register answer cancelled, as a domain does when the host's token is cancelled mid-phase.
+    private static ServiceTypeCollectionDescriptor Cancelling(string category, Type collectionType) => new(
+        category,
+        collectionType,
+        (_, _, _, _) => Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult<IHostApplicationBuilder>(),
+        (_, _, _, _) => Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult<IHostApplicationBuilder>(),
+        (host, _, _, _) => Result<IHost>.Succeeded(host));
 
     // A host as the platform's Register phase leaves it: every such host carries the
     // authentication-context accessor, which Initialize elevates through, and the marker Configure leaves so that Initialize knows the lifetimes were validated.

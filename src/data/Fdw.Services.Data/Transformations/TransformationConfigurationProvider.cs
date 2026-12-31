@@ -8,6 +8,7 @@ using Fdw.Data.DataSets;
 using Fdw.Data.Transformations.Configuration;
 using Fdw.Results;
 using Fdw.Services.Configuration;
+using Fdw.Services.Pipelines.Abstractions.Content;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Logging;
 using Fdw.Services.Descriptions;
@@ -30,7 +31,8 @@ public sealed class TransformationConfigurationProvider
       IConfigurationWriteObserver<ITransformationImplementationConfiguration>,
       IConfigurationOwnText<ITransformationImplementationConfiguration>,
       IReferencedConfigurationProvider<ITransformationImplementationConfiguration>,
-      IConfigurationTableCarriesTenant
+      IConfigurationTableCarriesTenant,
+      IConfigurationChangeAdmission<ITransformationImplementationConfiguration>
 {
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;
 
@@ -38,6 +40,7 @@ public sealed class TransformationConfigurationProvider
 
     private readonly IDescriptionWriter _writer;
     private readonly IDescriptionQueries _queries;
+    private readonly IRunContentSaveGate _saveGate;
     private readonly ILogger<TransformationConfigurationProvider> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="TransformationConfigurationProvider"/> class.</summary>
@@ -48,6 +51,7 @@ public sealed class TransformationConfigurationProvider
     /// <param name="containerName">The container its rows live in -- passed by its registration.</param>
     /// <param name="writer">Writes each transformation's description in the unit of the transformation's save (FDW-6208).</param>
     /// <param name="queries">Lets a list search the descriptions of the transformations and read each one's own with its row (FDW-8146).</param>
+    /// <param name="saveGate">Judges whose rights a change would be run with.</param>
     public TransformationConfigurationProvider(
         ILogger<TransformationConfigurationProvider> logger,
         IConfigurationGatewayProvider gatewayProvider,
@@ -55,11 +59,13 @@ public sealed class TransformationConfigurationProvider
         string pathName,
         string containerName,
         IDescriptionWriter writer,
-        IDescriptionQueries queries)
+        IDescriptionQueries queries,
+        IRunContentSaveGate saveGate)
         : base(logger, gatewayProvider, dataStoreName, pathName, containerName)
     {
         _writer = writer;
         _queries = queries;
+        _saveGate = saveGate;
         _logger = logger ?? NullLogger<TransformationConfigurationProvider>.Instance;
     }
 
@@ -83,13 +89,15 @@ public sealed class TransformationConfigurationProvider
     /// An attachment (<c>transform.FieldMappingTransformation</c>) is a row of this domain that refers to a field mapping by its Id, so the domain
     /// whose field mappings go asks here, and writes no table of this domain itself.
     /// </remarks>
-    public async Task<IGenericResult> Detach(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Detach(
         IReadOnlyCollection<Guid> fieldMappingIds, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
         var declared = unit.Container(PathName, AttachmentContainer);
-        if (declared.IsFailure) return declared;
+        if (!declared.HasSucceeded(out _)) return declared.PassUp();
 
-        FieldMappingAttachmentLog.Closing(_logger, fieldMappingIds.Count);
+        FieldMappingAttachmentLog<TransformationConfigurationProvider>.Closing(_logger, fieldMappingIds.Count);
         var attachments = new DataStoreTarget(DataStoreName, PathName, AttachmentContainer);
         foreach (var fieldMappingId in fieldMappingIds)
         {
@@ -99,19 +107,54 @@ public sealed class TransformationConfigurationProvider
                     markDeleted: true),
                 attachments,
                 cancellationToken).ConfigureAwait(false);
-            if (closed.IsFailure) return closed;
+            if (!closed.HasSucceeded(out _)) return closed.PassUp();
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <inheritdoc />
     /// <remarks>A transformation saved with no text removes the one it had; nothing invents one.</remarks>
-    public Task<IGenericResult> Written(ITransformationImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Written(ITransformationImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => _writer.Describe(DescriptionType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken);
 
     /// <inheritdoc />
     /// <remarks>A transformation's descriptions name it, so they go with it, in every language, before it is retired.</remarks>
-    public Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => _writer.DeleteAbout(DescriptionType, memberId, unit, cancellationToken);
+
+    /// <inheritdoc />
+    /// <remarks>A transformation is found by Id, so a new one changes nothing a run does.</remarks>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> AdmitsNew(
+        ITransformationImplementationConfiguration record, bool placeStated, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+        => Task.FromResult(Result.Succeeded());
+
+    /// <inheritdoc />
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> AdmitsChange(
+        ConfigurationStoredMember stored, ITransformationImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    {
+        var before = await ReadStoredUnfilled(stored.Id, unit, cancellationToken).ConfigureAwait(false);
+        return !before.HasSucceeded(out var beforeValue) || beforeValue is null
+            ? before.PassUp()
+            : await _saveGate.Admits(new RunContentChange(RunContentKinds.Transformation, stored.Id, beforeValue, record), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> AdmitsDelete(ConfigurationStoredMember stored, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    {
+        var before = await ReadStoredUnfilled(stored.Id, unit, cancellationToken).ConfigureAwait(false);
+        return !before.HasSucceeded(out var beforeValue) || beforeValue is null
+            ? before.PassUp()
+            : await _saveGate.Admits(new RunContentChange(RunContentKinds.Transformation, stored.Id, beforeValue, null), cancellationToken).ConfigureAwait(false);
+    }
 }

@@ -62,6 +62,36 @@ public class OptionsOfAnotherCompilationTests
         GeneratedText(asCompilation).ShouldBe(GeneratedText(asImage));
     }
 
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "SourceGen")]
+    public void TheDeclaredIdsGeneratorDoesNotThrowAndPublishesOnlyTheOptionsOfItsOwnCompilation()
+    {
+        var other = Other("TypeCollection");
+
+        var (output, diagnostics) = RealGeneratorHelper.Run(DeclaredIdsKit.Generator(), Source("B", "TypeCollection"), [other.ToMetadataReference()]);
+
+        Failed(diagnostics).ShouldBeEmpty();
+        DeclaredIdsKit.FilesEmitted(output).ShouldBe(1);
+        DeclaredIdsKit.Published(output).ShouldBe(["B.BItems|One|1"]);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "SourceGen")]
+    public void TheDeclaredIdsOfAProjectReferenceAndOfAnEmittedImageGiveTheSameText()
+    {
+        var other = Other("TypeCollection");
+        var image = MetadataReference.CreateFromImage(CompilationHelper.CreateAssemblyImage(other));
+
+        var (asCompilation, _) = RealGeneratorHelper.Run(DeclaredIdsKit.Generator(), Source("B", "TypeCollection"), [other.ToMetadataReference()]);
+        var (asImage, imageDiagnostics) = RealGeneratorHelper.Run(DeclaredIdsKit.Generator(), Source("B", "TypeCollection"), [image]);
+
+        Failed(imageDiagnostics).ShouldBeEmpty();
+        DeclaredIdsKit.GeneratedText(asCompilation).ShouldBe(DeclaredIdsKit.GeneratedText(asImage));
+        DeclaredIdsKit.Published(asImage).ShouldBe(DeclaredIdsKit.Published(asCompilation));
+    }
+
     private static Compilation Other(string kind)
     {
         var (output, diagnostics) = RealGeneratorHelper.Run(Generator(kind), Source("A", kind));

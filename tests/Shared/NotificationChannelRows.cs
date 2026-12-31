@@ -54,13 +54,13 @@ internal sealed class NotificationChannelRows
             {
                 var condition = ((QueryCommand<Dictionary<string, object?>>)command).Filter!.Root!;
                 var rows = string.Equals(target.Container, "Notification", StringComparison.Ordinal) ? _channels : _holders;
-                return GenericResult<IEnumerable<Dictionary<string, object?>>>.Success([.. rows.Where(row => Selects(condition, row))]);
+                return Result<IEnumerable<Dictionary<string, object?>>>.Succeeded([.. rows.Where(row => Selects(condition, row))]);
             });
         var gateway = new Mock<IConfigurationGateway>();
         gateway
             .Setup(g => g.BeginTransaction(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataGatewayTransaction>.Success(transaction.Object));
-        return (await ConfigurationWriteScope.Begin(gateway.Object, "PlatformConfiguration", NullLogger.Instance, cancellationToken)).Value!;
+            .ReturnsAsync(Result<IDataGatewayTransaction>.Succeeded(transaction.Object));
+        return (await ConfigurationWriteScope.Begin(gateway.Object, "PlatformConfiguration", NullLogger<NotificationChannelRows>.Instance, cancellationToken)).ShouldHaveSucceeded();
     }
 
     private static Dictionary<string, object?> Row(Guid id, string name, Guid tenantId)

@@ -69,38 +69,38 @@ public abstract class SaveSourceMappingsEndpointBase : Endpoint<SaveSourceMappin
     /// </summary>
     public override async Task HandleAsync(SaveSourceMappingsRequest req, CancellationToken ct)
     {
-        EndpointLog.UpdatingResource(_logger, "field mappings", req.Name);
+        EndpointLog<SaveSourceMappingsEndpointBase>.UpdatingResource(_logger, "field mappings", req.Name);
 
         // Resolve the DataSet and its SourceIds via the provider (AssembleHierarchy runs on Get(name)).
         var dsResult = await _dataSetProvider.Get(req.Name, ct).ConfigureAwait(false);
-        if (dsResult.IsFailure)
+        if (!dsResult.HasSucceeded(out var ds))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(dsResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (dsResult.Value is null)
+        if (ds is null)
         {
-            EndpointLog.ResourceNotFound(_logger, "DataSet", req.Name);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SchemaAnswerLog.SaveSourceMappingsSourcemappingsNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+            EndpointLog<SaveSourceMappingsEndpointBase>.ResourceNotFound(_logger, "DataSet", req.Name);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SchemaAnswerLog<SaveSourceMappingsEndpointBase>.SaveSourceMappingsSourcemappingsNotFound(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var source = dsResult.Value.Sources?
+        var source = ds.Sources?
             .FirstOrDefault(s => string.Equals(s.SourceName, req.SourceName, StringComparison.OrdinalIgnoreCase));
 
         if (source is null)
         {
-            EndpointLog.ResourceNotFound(_logger, "DataSet source", req.SourceName);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SchemaAnswerLog.SaveSourceMappingsNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+            EndpointLog<SaveSourceMappingsEndpointBase>.ResourceNotFound(_logger, "DataSet source", req.SourceName);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SchemaAnswerLog<SaveSourceMappingsEndpointBase>.SaveSourceMappingsNotFound(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var validation = DataSetSourceConfiguration.ValidateMappingFields(
             req.Mappings.Select(m => m.LogicalFieldName), req.Name, source.SourceName, _logger);
-        if (validation.IsFailure)
+        if (!validation.HasSucceeded(out _))
         {
-            await SendError(validation, ct).ConfigureAwait(false);
+            await SendError(validation.PassUp(), ct).ConfigureAwait(false);
             return;
         }
 
@@ -118,8 +118,8 @@ public abstract class SaveSourceMappingsEndpointBase : Endpoint<SaveSourceMappin
             })
             .ToList();
 
-        var saveResult = await _dataSetProvider.Update(dsResult.Value, "DataSet", dsResult.Value.Implementation, dsResult.Value.Name, ct).ConfigureAwait(false);
-        if (saveResult.IsFailure)
+        var saveResult = await _dataSetProvider.Update(ds, "DataSet", ds.Implementation, ds.Name, ct).ConfigureAwait(false);
+        if (!saveResult.IsSuccess)
         {
             await SendError(saveResult, ct).ConfigureAwait(false);
             return;
@@ -142,9 +142,9 @@ public abstract class SaveSourceMappingsEndpointBase : Endpoint<SaveSourceMappin
     /// </remarks>
     /// <param name="result">The failed result.</param>
     /// <param name="ct">A token to cancel the operation.</param>
-    private async Task SendError(IGenericResult result, CancellationToken ct)
+    private async Task SendError(Result result, CancellationToken ct)
     {
         var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(result, HttpContext);
-        await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).ConfigureAwait(false);
+        await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).WaitAsync(ct).ConfigureAwait(false);
     }
 }

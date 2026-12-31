@@ -1,10 +1,13 @@
 using System.Collections.Generic;
 using Fdw.Collections;
 using Fdw.Messages;
+using Fdw.Results;
 
 namespace Fdw.Commands.Data.SoftDeletes;
 
 /// <summary>A way of choosing the rows a soft delete flags.</summary>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface ISoftDeleteMode : ITypeOption<int, SoftDeleteModeBase>
 {
     /// <summary>
@@ -30,6 +33,8 @@ public interface ISoftDeleteMode : ITypeOption<int, SoftDeleteModeBase>
     /// <summary>Describes the first thing wrong with the options for this mode, or returns <see langword="null"/> when they suit it.</summary>
     /// <param name="options">The options being checked.</param>
     /// <returns>The reason, as a message, or <see langword="null"/>.</returns>
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
     IGenericMessage? Problem(SoftDeleteOptions options);
 
     /// <summary>

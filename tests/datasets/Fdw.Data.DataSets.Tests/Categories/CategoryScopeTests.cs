@@ -35,7 +35,7 @@ public sealed class CategoryScopeTests
     {
         var (tree, category) = TreeWith(TenantA, null);
 
-        CategoryLinks.Scoped(tree, "Glossary", category, TenantA, null, NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        CategoryLinks.Scoped(tree, "Glossary", category, TenantA, null, NullLogger<CategoryScopeTests>.Instance).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -46,9 +46,9 @@ public sealed class CategoryScopeTests
         var (globalTree, globalCategory) = TreeWith(Global, null);
         var (defaultTree, defaultCategory) = TreeWith(Default, null);
 
-        CategoryLinks.Scoped(globalTree, "Glossary", globalCategory, TenantA, null, NullLogger.Instance).IsSuccess.ShouldBeTrue();
-        CategoryLinks.Scoped(globalTree, "Glossary", globalCategory, Global, null, NullLogger.Instance).IsSuccess.ShouldBeTrue();
-        CategoryLinks.Scoped(defaultTree, "Glossary", defaultCategory, TenantB, null, NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        CategoryLinks.Scoped(globalTree, "Glossary", globalCategory, TenantA, null, NullLogger<CategoryScopeTests>.Instance).IsSuccess.ShouldBeTrue();
+        CategoryLinks.Scoped(globalTree, "Glossary", globalCategory, Global, null, NullLogger<CategoryScopeTests>.Instance).IsSuccess.ShouldBeTrue();
+        CategoryLinks.Scoped(defaultTree, "Glossary", defaultCategory, TenantB, null, NullLogger<CategoryScopeTests>.Instance).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -58,7 +58,7 @@ public sealed class CategoryScopeTests
     {
         var (tree, category) = TreeWith(TenantA, null);
 
-        var refused = CategoryLinks.Scoped(tree, "Glossary", category, Global, null, NullLogger.Instance);
+        var refused = CategoryLinks.Scoped(tree, "Glossary", category, Global, null, NullLogger<CategoryScopeTests>.Instance);
 
         refused.IsFailure.ShouldBeTrue();
         refused.CurrentMessage.ShouldNotBeNull().ShouldContain("'finance' belongs to another tenant or organisation");
@@ -73,10 +73,10 @@ public sealed class CategoryScopeTests
         var (narrowTree, narrowCategory) = TreeWith(TenantA, Group);
         var (sharedNarrowTree, sharedNarrowCategory) = TreeWith(Global, Group);
 
-        CategoryLinks.Scoped(otherTree, "Glossary", otherCategory, TenantA, null, NullLogger.Instance).IsFailure.ShouldBeTrue();
-        CategoryLinks.Scoped(narrowTree, "Glossary", narrowCategory, TenantA, null, NullLogger.Instance).IsFailure.ShouldBeTrue();
-        CategoryLinks.Scoped(narrowTree, "Glossary", narrowCategory, TenantA, Group, NullLogger.Instance).IsSuccess.ShouldBeTrue();
-        CategoryLinks.Scoped(sharedNarrowTree, "Glossary", sharedNarrowCategory, TenantA, null, NullLogger.Instance).IsFailure.ShouldBeTrue();
+        CategoryLinks.Scoped(otherTree, "Glossary", otherCategory, TenantA, null, NullLogger<CategoryScopeTests>.Instance).IsFailure.ShouldBeTrue();
+        CategoryLinks.Scoped(narrowTree, "Glossary", narrowCategory, TenantA, null, NullLogger<CategoryScopeTests>.Instance).IsFailure.ShouldBeTrue();
+        CategoryLinks.Scoped(narrowTree, "Glossary", narrowCategory, TenantA, Group, NullLogger<CategoryScopeTests>.Instance).IsSuccess.ShouldBeTrue();
+        CategoryLinks.Scoped(sharedNarrowTree, "Glossary", sharedNarrowCategory, TenantA, null, NullLogger<CategoryScopeTests>.Instance).IsFailure.ShouldBeTrue();
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public sealed class CategoryScopeTests
     {
         var (tree, _) = TreeWith(TenantA, null);
 
-        CategoryLinks.Scoped(tree, "Glossary", null, Global, null, NullLogger.Instance).IsSuccess.ShouldBeTrue();
-        CategoryLinks.Scoped(tree, "Glossary", Guid.CreateVersion7(), TenantA, null, NullLogger.Instance).IsFailure.ShouldBeTrue();
+        CategoryLinks.Scoped(tree, "Glossary", null, Global, null, NullLogger<CategoryScopeTests>.Instance).IsSuccess.ShouldBeTrue();
+        CategoryLinks.Scoped(tree, "Glossary", Guid.CreateVersion7(), TenantA, null, NullLogger<CategoryScopeTests>.Instance).IsFailure.ShouldBeTrue();
     }
 }

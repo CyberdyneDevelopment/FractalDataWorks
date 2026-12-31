@@ -17,6 +17,9 @@ public sealed class SqlWorkspaceFactory : ISqlWorkspaceFactory
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<ISqlWorkspace>> Load(string sqlprojPath, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(30000, 39999)]
+    [ReturnsResultCodeRange(70000, 79999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Task<Result<ISqlWorkspace>> Load(string sqlprojPath, CancellationToken cancellationToken = default)
         => SqlWorkspace.Load(sqlprojPath, _logger, cancellationToken);
 }

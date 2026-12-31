@@ -26,7 +26,9 @@ public abstract class SqlCommandTranslatorBase : TypeOptionBase<SqlCommandTransl
     public abstract Type CommandType { get; }
 
     /// <inheritdoc/>
-    public abstract Task<IGenericResult<ISqlCommandResult>> Execute(ISqlCommand command, ISqlWorkspace workspace, ILogger logger, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<ISqlCommandResult>> Execute(ISqlCommand command, ISqlWorkspace workspace, ILogger logger, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Typed translator base. Down-casts the command and dispatches to <see cref="Translate"/>.</summary>
@@ -44,26 +46,27 @@ public abstract class SqlCommandTranslatorBase<TCommand, TResult> : SqlCommandTr
     protected SqlCommandTranslatorBase(string name, string description) : base(name, description) { }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<ISqlCommandResult>> Execute(ISqlCommand command, ISqlWorkspace workspace, ILogger logger, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<ISqlCommandResult>> Execute(ISqlCommand command, ISqlWorkspace workspace, ILogger logger, CancellationToken cancellationToken = default)
     {
         if (command is not TCommand typed)
         {
-            return GenericResult<ISqlCommandResult>.Failure(
-                SqlResultCodes.CommandExecutionFailed,
-                logger,
-                ResultDetails.Create("Expected", typeof(TCommand).Name).With("Actual", command.GetType().Name));
+            return Failure.From(SqlResultCodes.CommandExecutionFailed,
+                logger, ResultDetails.Create("Expected", typeof(TCommand).Name).With("Actual", command.GetType().Name));
         }
         var result = await Translate(typed, workspace, cancellationToken).ConfigureAwait(false);
-        if (!result.IsSuccess)
+        if (!result.HasSucceeded(out _))
         {
-            return GenericResult<ISqlCommandResult>.Failure(
-                SqlResultCodes.CommandExecutionFailed,
-                logger,
-                ResultDetails.Create("Message", result.FailureReason().Message));
+            return result.WithDetails(ResultDetails.Create("Message", result.IsFailure ? result.FailureReason().Message : result.CurrentMessage ?? string.Empty)).WithoutValue()
+                .PassUp<ISqlCommandResult>();
         }
-        return GenericResult<ISqlCommandResult>.Success(result.Value!);
+        // Re-typed whole, so a None stays a None and is never forced into a success (FDW-8862).
+        return result.As<TResult, ISqlCommandResult>();
     }
 
     /// <inheritdoc/>
-    public abstract Task<IGenericResult<TResult>> Translate(TCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<TResult>> Translate(TCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default);
 }

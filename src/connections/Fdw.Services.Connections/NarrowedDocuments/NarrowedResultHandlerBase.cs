@@ -19,7 +19,9 @@ public abstract class NarrowedResultHandlerBase : TypeOptionBase<NarrowedResultH
     }
 
     /// <inheritdoc/>
-    public abstract IGenericResult<object> Narrow(object value, DocumentScope folder, Func<IGenericMessage> unnarrowable);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result<object> Narrow(object value, DocumentScope folder, Func<IGenericMessage> unnarrowable);
 }
 
 /// <summary>A narrowed result handler for one value class.</summary>
@@ -36,20 +38,24 @@ public abstract class NarrowedResultHandlerBase<TValue> : NarrowedResultHandlerB
     }
 
     /// <inheritdoc/>
-    public sealed override IGenericResult<object> Narrow(object value, DocumentScope folder, Func<IGenericMessage> unnarrowable)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public sealed override Result<object> Narrow(object value, DocumentScope folder, Func<IGenericMessage> unnarrowable)
     {
         if (value is not TValue typed)
         {
-            return GenericResult<object>.Failure(unnarrowable());
+            return Failure.From(unnarrowable());
         }
 
         var narrowed = Narrow(typed, folder);
-        return narrowed.IsSuccess && narrowed.Value is { } narrowedValue ? GenericResult<object>.Success(narrowedValue) : narrowed.ToNewResult<object>();
+        return narrowed.HasSucceeded(out var narrowedRead) && narrowedRead is { } narrowedValue ? Result<object>.Succeeded(narrowedValue) : narrowed.PassUp<object>();
     }
 
     /// <summary>Makes the value's paths relative.</summary>
     /// <param name="value">The value.</param>
     /// <param name="folder">The folder the paths are made relative to.</param>
     /// <returns>The value with relative paths, or the failure of a path outside the folder.</returns>
-    protected abstract IGenericResult<TValue> Narrow(TValue value, DocumentScope folder);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected abstract Result<TValue> Narrow(TValue value, DocumentScope folder);
 }

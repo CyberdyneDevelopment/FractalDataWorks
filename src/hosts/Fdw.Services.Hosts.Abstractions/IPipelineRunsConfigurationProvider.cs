@@ -12,6 +12,8 @@ namespace Fdw.Services.Hosts.Abstractions;
 /// It reads through the <c>ServerConfiguration</c> connection, as the Host domain does: the row is read while the host registers its services, before the
 /// platform store's domains decide which background services the host runs.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IPipelineRunsConfigurationProvider
     : IDomainConfigurationProvider<IPipelineRunsImplementationConfiguration>
 {
@@ -19,5 +21,5 @@ public interface IPipelineRunsConfigurationProvider
     /// <param name="hostName">The host's name, which is the name of its row.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>Whether the row is there, or the failure of the read.</returns>
-    Task<IGenericResult<bool>> HasRow(string hostName, CancellationToken cancellationToken = default);
+    Task<Result<bool>> HasRow(string hostName, CancellationToken cancellationToken = default);
 }

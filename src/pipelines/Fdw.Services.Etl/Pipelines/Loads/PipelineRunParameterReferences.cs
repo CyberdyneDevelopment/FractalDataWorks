@@ -54,38 +54,43 @@ public static class PipelineRunParameterReferences
     }
 
     /// <summary>Replaces every reference in an expression by the text of its value.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="owner">What the expression belongs to, for the refusal message.</param>
     /// <param name="expression">The expression text.</param>
     /// <param name="values">The run's typed parameter values, including the watermark when there is one.</param>
     /// <param name="logger">The logger the refusals are written to.</param>
     /// <returns>The expression with its references replaced, or a failure naming the reference.</returns>
-    public static IGenericResult<string> Resolve(
+    [ReturnsResultCodeRange(20205, 20207)]
+    public static Result<string> Resolve<TOwner>(
         string owner,
         string expression,
         IReadOnlyDictionary<string, object?> values,
-        ILogger logger) => Replace(owner, expression, values, logger, leaveOthers: false);
+        ILogger<TOwner> logger) => Replace(owner, expression, values, logger, leaveOthers: false);
 
     /// <summary>Replaces only the references to the parameters in <paramref name="values"/> and leaves every other reference as written (FDW-3379).</summary>
     /// <remarks>
     /// A template is filled with the values its creator gives; a reference to a parameter nobody gave stays in the text, because it is a run parameter and a run
     /// resolves it. A value is placed by the same rule a run's value is, so what a template fill refuses is what a run would refuse.
     /// </remarks>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="owner">What the expression belongs to, for the refusal message.</param>
     /// <param name="expression">The expression text.</param>
     /// <param name="values">The typed values of the parameters to fill in.</param>
     /// <param name="logger">The logger the refusals are written to.</param>
     /// <returns>The expression with the given parameters' references replaced, or a failure naming the reference.</returns>
-    public static IGenericResult<string> ResolveGiven(
+    [ReturnsResultCodeRange(20205, 20207)]
+    public static Result<string> ResolveGiven<TOwner>(
         string owner,
         string expression,
         IReadOnlyDictionary<string, object?> values,
-        ILogger logger) => Replace(owner, expression, values, logger, leaveOthers: true);
+        ILogger<TOwner> logger) => Replace(owner, expression, values, logger, leaveOthers: true);
 
-    private static IGenericResult<string> Replace(
+    [ReturnsResultCodeRange(20205, 20207)]
+    private static Result<string> Replace<TOwner>(
         string owner,
         string expression,
         IReadOnlyDictionary<string, object?> values,
-        ILogger logger,
+        ILogger<TOwner> logger,
         bool leaveOthers)
     {
         var builder = new StringBuilder(expression.Length);
@@ -96,22 +101,23 @@ public static class PipelineRunParameterReferences
                 continue;
 
             var text = TextOf(owner, match.Groups["name"].Value, match.Groups["zone"] is { Success: true } zone ? zone.Value : null, values, logger);
-            if (text.IsFailure)
+            if (!text.HasSucceeded(out var textValue))
                 return text;
-            builder.Append(expression, last, match.Index - last).Append(text.Value);
+            builder.Append(expression, last, match.Index - last).Append(textValue);
             last = match.Index + match.Length;
         }
 
-        return GenericResult<string>.Success(builder.Append(expression, last, expression.Length - last).ToString());
+        return Result<string>.Succeeded(builder.Append(expression, last, expression.Length - last).ToString());
     }
 
-    private static IGenericResult<string> TextOf(string owner, string name, string? zone, IReadOnlyDictionary<string, object?> values, ILogger logger)
+    [ReturnsResultCodeRange(20205, 20207)]
+    private static Result<string> TextOf<TOwner>(string owner, string name, string? zone, IReadOnlyDictionary<string, object?> values, ILogger<TOwner> logger)
     {
         if (!values.TryGetValue(name, out var value) || value is null)
         {
-            return GenericResult<string>.Failure(string.Equals(name, PipelineRunParameterValues.LastSuccessfulRun, StringComparison.OrdinalIgnoreCase)
-                ? PipelineRunLog.LastSuccessfulRunMissing(logger, owner)
-                : PipelineRunLog.RunParameterReferenceUnresolved(logger, owner, name));
+            return Failure.From(string.Equals(name, PipelineRunParameterValues.LastSuccessfulRun, StringComparison.OrdinalIgnoreCase)
+                ? PipelineRunLog<TOwner>.LastSuccessfulRunMissing(logger, owner)
+                : PipelineRunLog<TOwner>.RunParameterReferenceUnresolved(logger, owner, name));
         }
 
         if (zone is not null)
@@ -119,26 +125,27 @@ public static class PipelineRunParameterReferences
 
         var type = DataTypes.All().FirstOrDefault(candidate => candidate.RendersInExpressions && candidate.ClrType == value.GetType());
         if (type is null)
-            return GenericResult<string>.Failure(PipelineRunLog.RunParameterValueUnusable(
+            return Failure.From(PipelineRunLog<TOwner>.RunParameterValueUnusable(
                 logger, owner, name, "its type is not one a run parameter can have"));
 
         var text = type.Format(value);
         return value is string && !IsPlaceable(text)
-            ? GenericResult<string>.Failure(PipelineRunLog.RunParameterValueUnusable(
+            ? Failure.From(PipelineRunLog<TOwner>.RunParameterValueUnusable(
                 logger, owner, name, "a text value holds only letters, digits, spaces and _ - . : / @ + , and no 'and', 'or' or 'not' word"))
-            : GenericResult<string>.Success(text);
+            : Result<string>.Succeeded(text);
     }
 
     // The moment as the date and time in the zone, in the form a DateTime value has, without an offset.
-    private static IGenericResult<string> InZone(string owner, string name, string zone, object value, ILogger logger)
+    [ReturnsResultCodes(20207)]
+    private static Result<string> InZone<TOwner>(string owner, string name, string zone, object value, ILogger<TOwner> logger)
     {
         if (value is not DateTimeOffset moment)
-            return GenericResult<string>.Failure(PipelineRunLog.RunParameterValueUnusable(
+            return Failure.From(PipelineRunLog<TOwner>.RunParameterValueUnusable(
                 logger, owner, name, "only a DateTimeOffset value can be written in a time zone"));
 
         return TimeZoneInfo.TryFindSystemTimeZoneById(zone, out var found)
-            ? GenericResult<string>.Success(DataTypes.DateTime.Format(TimeZoneInfo.ConvertTime(moment, found).DateTime))
-            : GenericResult<string>.Failure(PipelineRunLog.RunParameterValueUnusable(logger, owner, name, $"'{zone}' is not a time zone this host knows"));
+            ? Result<string>.Succeeded(DataTypes.DateTime.Format(TimeZoneInfo.ConvertTime(moment, found).DateTime))
+            : Failure.From(PipelineRunLog<TOwner>.RunParameterValueUnusable(logger, owner, name, $"'{zone}' is not a time zone this host knows"));
     }
 
     private static bool IsPlaceable(string text)

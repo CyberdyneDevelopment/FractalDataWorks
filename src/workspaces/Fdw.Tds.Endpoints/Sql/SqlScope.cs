@@ -98,7 +98,8 @@ public sealed class SqlScope
     /// <summary>Reads the value a column reference names in the current row.</summary>
     /// <param name="reference">The reference as parsed.</param>
     /// <returns>The value, or error 207 for no such column and 209 for one named twice.</returns>
-    public IGenericResult<object?> Column(ColumnReferenceExpression reference)
+    [ReturnsResultCodes(20001, 91010)]
+    public Result<object?> Column(ColumnReferenceExpression reference)
     {
         var identifier = reference.MultiPartIdentifier;
         if (identifier is null)
@@ -107,21 +108,22 @@ public sealed class SqlScope
         if (!_bound.TryGetValue(identifier, out var index))
         {
             var bound = Bind(identifier, reference.StartLine);
-            if (bound.IsFailure)
-                return bound.ToNewResult<object?>();
+            if (!bound.HasSucceeded(out var boundValue))
+                return bound.PassUp<object?>();
 
-            index = bound.Value;
+            index = boundValue;
             _bound[identifier] = index;
         }
 
-        return GenericResult<object?>.Success(Row[index]);
+        return (Row[index]) is { } found ? Result<object?>.Succeeded(found) : Result<object?>.NoValue();
     }
 
     /// <summary>Finds the position of the column a reference names.</summary>
     /// <param name="identifier">The reference's parts.</param>
     /// <param name="line">The line it was written on.</param>
     /// <returns>The position, or error 207 or 209.</returns>
-    public IGenericResult<int> Bind(MultiPartIdentifier identifier, int line)
+    [ReturnsResultCodes(20001)]
+    public Result<int> Bind(MultiPartIdentifier identifier, int line)
     {
         var parts = identifier.Identifiers.Select(i => i.Value).ToList();
         var name = parts[^1];
@@ -131,7 +133,7 @@ public sealed class SqlScope
         var matches = Enumerable.Range(0, Columns.Count).Where(i => Columns[i].Matches(schema, qualifier, name)).ToList();
         var own = matches.Where(i => i < _innerCount).ToList();
         if (own.Count == 1 || (own.Count == 0 && matches.Count == 1))
-            return GenericResult<int>.Success(own.Count == 1 ? own[0] : matches[0]);
+            return Result<int>.Succeeded(own.Count == 1 ? own[0] : matches[0]);
 
         var written = string.Join('.', parts);
         return matches.Count == 0

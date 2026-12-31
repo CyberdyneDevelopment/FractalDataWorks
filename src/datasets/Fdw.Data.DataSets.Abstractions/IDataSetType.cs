@@ -14,6 +14,8 @@ namespace Fdw.Data.DataSets.Abstractions;
 /// Represents a dataset definition with schema information and query capabilities.
 /// Datasets define the structure and metadata for collections of typed data records.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IDataSetType : ITypeOption<int, DataSetTypeBase>
 {
     /// <summary>
@@ -73,18 +75,20 @@ public interface IDataSetType : ITypeOption<int, DataSetTypeBase>
     /// <param name="command">The data command to execute.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the typed execution outcome.</returns>
-    Task<IGenericResult<T>> Execute<T>(IDataSetExecutionContext context, IDataCommand command, CancellationToken ct = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<T>> Execute<T>(IDataSetExecutionContext context, IDataCommand command, CancellationToken ct = default);
 
     /// <summary>States what a run reads through a data set of this kind (FDW-8269): the data sets, data stores and containers its read uses.</summary>
     /// <param name="dataSet">The data set, as the data set provider reads it whole.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The reach, or the kind's failure when the record is not one of its own.</returns>
-    IGenericResult<DataSetReach> Reads(IGenericConfiguration dataSet, ILogger logger);
+    Result<DataSetReach> Reads(IGenericConfiguration dataSet, ILogger logger);
 
     /// <summary>States what a run writes through a data set of this kind (FDW-8269): what a load of it writes.</summary>
     /// <param name="dataSet">The data set, as the data set provider reads it whole.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The reach, or the kind's failure when the record is not one of its own.</returns>
-    IGenericResult<DataSetReach> Writes(IGenericConfiguration dataSet, ILogger logger);
+    Result<DataSetReach> Writes(IGenericConfiguration dataSet, ILogger logger);
 }
 

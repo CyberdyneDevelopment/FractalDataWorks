@@ -21,22 +21,25 @@ internal static class HostSchedulingEngine
     /// <param name="notOne">The refusal for a host with none or more than one, given how many it has.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The engine, or why there is no single one; a failed or cancelled lookup is passed up as it came.</returns>
-    public static async Task<IGenericResult<IFrameworkSchedulingService>> One(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    [ReturnsResultCodes(10010)]
+    public static async Task<Result<IFrameworkSchedulingService>> One(
         ISchedulerServiceProvider schedulers, Func<int, IGenericMessage> notOne, CancellationToken cancellationToken = default)
     {
         var engines = await schedulers.Get(cancellationToken).ConfigureAwait(false);
-        if (!engines.IsSuccess)
+        if (!engines.HasSucceeded(out var enginesValue))
         {
-            return engines.ToNewResult<IFrameworkSchedulingService>();
+            return engines.PassUp<IFrameworkSchedulingService>();
         }
 
-        if (engines.Value is not { } found)
+        if (enginesValue is not { } found)
         {
-            return GenericResult<IFrameworkSchedulingService>.Failure(engines.NoValueReason());
+            return Failure.From(engines.NoValueReason());
         }
 
         return found.Count == 1
-            ? GenericResult<IFrameworkSchedulingService>.Success(found[0])
-            : GenericResult<IFrameworkSchedulingService>.Failure(notOne(found.Count));
+            ? Result<IFrameworkSchedulingService>.Succeeded(found[0])
+            : Failure.From(notOne(found.Count));
     }
 }

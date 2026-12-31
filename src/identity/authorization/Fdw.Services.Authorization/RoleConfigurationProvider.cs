@@ -95,27 +95,33 @@ public sealed class RoleConfigurationProvider
 
     /// <inheritdoc />
     /// <remarks>A role saved with no text removes the one it had; nothing invents one.</remarks>
-    public Task<IGenericResult> Written(IRoleImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Written(IRoleImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => _writer.Describe(OwnType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken);
 
     /// <inheritdoc />
     /// <remarks>A role with no description row keeps an empty description; no other language's text and no column stands in for it.</remarks>
-    public Task<IGenericResult> Read(IReadOnlyList<IRoleImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Read(IReadOnlyList<IRoleImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)
         => _reader.Fill(OwnType, DescriptionSubType, records, r => r.Id, (r, text) => r.Description = text, cancellationToken);
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
         var assignments = await _userRoles.RemoveAssignmentsOf(memberId, unit, cancellationToken).ConfigureAwait(false);
-        if (assignments.IsFailure) return assignments;
+        if (!assignments.HasSucceeded(out var assignmentsValue)) return assignments.PassUp();
 
         var grants = await _rolePermissions.RemoveGrantsOf(memberId, unit, cancellationToken).ConfigureAwait(false);
-        if (grants.IsFailure) return grants;
+        if (!grants.HasSucceeded(out var grantsValue)) return grants.PassUp();
 
         var described = await _writer.DeleteAbout(OwnType, memberId, unit, cancellationToken).ConfigureAwait(false);
-        if (described.IsFailure) return described;
+        if (!described.IsSuccess) return described;
 
-        RoleConfigurationProviderLog.RoleReferencesRemoved(_logger, memberId.ToString("D"), assignments.Value, grants.Value);
-        return GenericResult.Success();
+        RoleConfigurationProviderLog<RoleConfigurationProvider>.RoleReferencesRemoved(_logger, memberId.ToString("D"), assignmentsValue, grantsValue);
+        return Result.Succeeded();
     }
 }

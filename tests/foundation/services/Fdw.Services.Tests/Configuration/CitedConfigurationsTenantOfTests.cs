@@ -27,13 +27,13 @@ public sealed class CitedConfigurationsTenantOfTests
     {
         var id = Guid.CreateVersion7();
         var widgets = Provider("probe.Widget");
-        widgets.Setup(p => p.TenantOf(id, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(Tenant));
+        widgets.Setup(p => p.TenantOf(id, It.IsAny<CancellationToken>())).ReturnsAsync(Result<Guid>.Succeeded(Tenant));
         var others = Provider("probe.Other");
 
         var result = await new CitedConfigurations([widgets.Object, others.Object]).TenantOf(Citation.Of("probe.Widget"), id, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldBe(Tenant);
+        result.ShouldHaveSucceeded().ShouldBe(Tenant);
         others.Verify(p => p.TenantOf(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 

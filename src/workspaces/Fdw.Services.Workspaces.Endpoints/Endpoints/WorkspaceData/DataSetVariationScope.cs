@@ -26,30 +26,32 @@ internal static class DataSetVariationScope
     /// The filter: null when there are none, the one itself when there is one, an And group when there are several. A text
     /// that is not a filter tree is <c>DataSetVariationInvalid</c>.
     /// </returns>
-    internal static IGenericResult<QueryFilterNode?> Of(IReadOnlyList<string> storedFilters, string viewName, ILogger logger)
+    [ReturnsResultCodes(20005, 91010)]
+    internal static Result<QueryFilterNode?> Of(IReadOnlyList<string> storedFilters, string viewName, ILogger logger)
     {
         var nodes = new List<QueryFilterNode?>();
         foreach (var text in storedFilters)
         {
             var node = Read(text, viewName, logger);
-            if (node.IsFailure) return node.ToNewResult<QueryFilterNode?>();
-            nodes.Add(node.Value);
+            if (!node.HasSucceeded(out var nodeValue)) return node.PassUp<QueryFilterNode?>();
+            nodes.Add(nodeValue);
         }
 
         if (nodes.Count == 0)
-            return GenericResult<QueryFilterNode?>.Success(null);
+            return Result<QueryFilterNode?>.NoValue();
 
-        return GenericResult<QueryFilterNode?>.Success(nodes.Count == 1 ? nodes[0] : new QueryFilterNode { Logic = "And", Nodes = nodes });
+        return (nodes.Count == 1 ? nodes[0] : new QueryFilterNode { Logic = "And", Nodes = nodes }) is { } found ? Result<QueryFilterNode?>.Succeeded(found) : Result<QueryFilterNode?>.NoValue();
     }
 
-    private static IGenericResult<QueryFilterNode> Read(string text, string viewName, ILogger logger)
+    [ReturnsResultCodes(20005)]
+    private static Result<QueryFilterNode> Read(string text, string viewName, ILogger logger)
     {
         try
         {
             var node = JsonSerializer.Deserialize<QueryFilterNode>(text, Json);
             return node is null
                 ? DataSetVariationChain.Invalid<QueryFilterNode>(logger, viewName, "a stored filter is null, not a filter tree")
-                : GenericResult<QueryFilterNode>.Success(node);
+                : Result<QueryFilterNode>.Succeeded(node);
         }
         catch (JsonException ex)
         {

@@ -64,10 +64,11 @@ public abstract class MsSqlAuthenticationConfiguration
     /// <param name="name">The property name to read.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The value, or a structured failure naming the property and this authentication type.</returns>
-    public IGenericResult<string> GetValue(IReadOnlyDictionary<string, string?> values, string name, ILogger logger)
+    [ReturnsResultCodes(60010)]
+    public Result<string> GetValue(IReadOnlyDictionary<string, string?> values, string name, ILogger logger)
         => values is not null && values.TryGetValue(name, out var value) && !string.IsNullOrEmpty(value)
-            ? GenericResult<string>.Success(value)
-            : GenericResult<string>.Failure(
+            ? Result<string>.Succeeded(value)
+            : Failure.From(
                 MsSqlConnectionResultCodes.ByName("AuthenticationValueMissing"), logger,
                 ResultDetails.Create("Property", name, "AuthenticationType", Name));
 
@@ -77,14 +78,20 @@ public abstract class MsSqlAuthenticationConfiguration
     /// <param name="resolvedPassword">The secret the provider fetched, or null for a type that needs none.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>Success, or the failure that refused a value.</returns>
-    public abstract IGenericResult ApplyAuthentication(SqlConnectionStringBuilder builder, IReadOnlyDictionary<string, string?> values, string? resolvedPassword, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result ApplyAuthentication(SqlConnectionStringBuilder builder, IReadOnlyDictionary<string, string?> values, string? resolvedPassword, ILogger logger);
 
     /// <summary>Refuses a name this type reads from the connection (a user name, a client id) that is not plain text.</summary>
     /// <param name="values">The connection's authentication properties.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>Success, or an <c>AuthenticationValidationFailed</c> failure that names the property and never repeats the value.</returns>
     /// <remarks>Asked when the connection is saved or tested, before anything is built, so a refused connection is never built or opened. A type that reads no name keeps this answer.</remarks>
-    public virtual IGenericResult ValidateNames(IReadOnlyDictionary<string, string?> values, ILogger logger) => GenericResult.Success();
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public virtual Result ValidateNames(IReadOnlyDictionary<string, string?> values, ILogger logger) => Result.Succeeded();
 
     /// <summary>Reports the secret this authentication type needs fetched before it can build.</summary>
     /// <param name="values">The connection's authentication properties.</param>
@@ -102,9 +109,15 @@ public abstract class MsSqlAuthenticationConfiguration
     /// this type sets the secret on the connection string builder. Deciding stays here; awaiting
     /// moved out, so a factory never has to be asynchronous.
     /// </remarks>
-    public virtual IGenericResult<SecretRequirement> RequiredSecret(IReadOnlyDictionary<string, string?> values, ILogger logger)
-        => GenericResult<SecretRequirement>.Success(SecretRequirement.None);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(50000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public virtual Result<SecretRequirement> RequiredSecret(IReadOnlyDictionary<string, string?> values, ILogger logger)
+        => Result<SecretRequirement>.Succeeded(SecretRequirement.None);
 
     /// <summary>Checks that the connection's authentication properties are complete and usable for this type, before any connection string is built.</summary>
-    public abstract IGenericResult Validate(IReadOnlyDictionary<string, string?> values, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result Validate(IReadOnlyDictionary<string, string?> values, ILogger logger);
 }

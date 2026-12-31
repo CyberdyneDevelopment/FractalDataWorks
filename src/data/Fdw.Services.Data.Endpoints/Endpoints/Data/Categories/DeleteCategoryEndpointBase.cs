@@ -43,72 +43,70 @@ public abstract class DeleteCategoryEndpointBase : CrudDeleteEndpointBase<Catego
     protected override string GetResourceIdentifier(CategoryNameRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<bool>> CheckExistsForDelete(CategoryNameRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExistsForDelete(CategoryNameRequest request, CancellationToken ct)
     {
         var existing = await _categories.Get(request.Name, ct).ConfigureAwait(false);
-        return existing.IsFailure ? existing.ToNewResult<bool>() : GenericResult<bool>.Success(existing.Value is not null);
+        return !existing.HasSucceeded(out var existingValue) ? existing.PassUp<bool>() : Result<bool>.Succeeded(existingValue is not null);
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult> Delete(CategoryNameRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result> Delete(CategoryNameRequest request, CancellationToken ct)
     {
         var tree = await CategoryTrees.Load(_categories, Logger, ct).ConfigureAwait(false);
-        if (tree.IsFailure || tree.Value is null)
+        if (!tree.HasSucceeded(out var treeValue) || treeValue is null)
         {
-            return tree;
+            return tree.PassUp();
         }
 
-        if (tree.Value.IsAmbiguous(request.Name))
+        if (treeValue.IsAmbiguous(request.Name))
         {
-            return CategoryRefusal.Of<bool>($"'{request.Name}' is a category of more than one tenant or organisation, so the name alone does not say which", Logger);
+            return CategoryRefusal.Of<bool>($"'{request.Name}' is a category of more than one tenant or organisation, so the name alone does not say which", Logger).WithoutValue();
         }
 
-        if (tree.Value.FindByName(request.Name) is not { } node)
+        if (treeValue.FindByName(request.Name) is not { } node)
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         if (node.Children.Count > 0)
         {
-            return GenericResult.Failure(
-                DataSetsResultCodes.ByName("CategoryInUse"), Logger,
-                ResultDetails.Create(
+            return Failure.From(DataSetsResultCodes.ByName("CategoryInUse"), Logger, ResultDetails.Create(
                     "category", request.Name,
                     "reason", string.Create(CultureInfo.InvariantCulture, $"{node.Children.Count} categor(ies) sit under it")));
         }
 
         var citing = await DataSetCategoryLinks.Citing(_dataSets, [node.Node.Id], ct).ConfigureAwait(false);
-        if (citing.IsFailure || citing.Value is null)
+        if (!citing.HasSucceeded(out var citingValue) || citingValue is null)
         {
-            return citing;
+            return citing.PassUp();
         }
 
-        if (citing.Value.Count > 0)
+        if (citingValue.Count > 0)
         {
-            return GenericResult.Failure(
-                DataSetsResultCodes.ByName("CategoryInUse"), Logger,
-                ResultDetails.Create(
+            return Failure.From(DataSetsResultCodes.ByName("CategoryInUse"), Logger, ResultDetails.Create(
                     "category", request.Name,
-                    "reason", string.Create(CultureInfo.InvariantCulture, $"{citing.Value.Count} data set(s) sit under it")));
+                    "reason", string.Create(CultureInfo.InvariantCulture, $"{citingValue.Count} data set(s) sit under it")));
         }
 
         var terms = await _terms.Get(ct).ConfigureAwait(false);
-        if (terms.IsFailure || terms.Value is null)
+        if (!terms.HasSucceeded(out var termsValue) || termsValue is null)
         {
-            return terms;
+            return terms.PassUp();
         }
 
-        var citedTerms = terms.Value.Count(term => term.CategoryId == node.Node.Id);
+        var citedTerms = termsValue.Count(term => term.CategoryId == node.Node.Id);
         if (citedTerms > 0)
         {
-            return GenericResult.Failure(
-                DataSetsResultCodes.ByName("CategoryInUse"), Logger,
-                ResultDetails.Create(
+            return Failure.From(DataSetsResultCodes.ByName("CategoryInUse"), Logger, ResultDetails.Create(
                     "category", request.Name,
                     "reason", string.Create(CultureInfo.InvariantCulture, $"{citedTerms} glossary term(s) sit under it")));
         }
 
-        CategoryEndpointLog.Retiring(Logger, request.Name);
+        CategoryEndpointLog<CrudDeleteEndpointBase<CategoryNameRequest>>.Retiring(Logger, request.Name);
         return await _categories.Delete(node.Node.Id, ct).ConfigureAwait(false);
     }
 }

@@ -19,8 +19,8 @@ internal sealed class EvaluationMapperSteps
     private readonly Dictionary<string, Guid> _policies = new(StringComparer.Ordinal);
     private readonly CapturingLogger _logger = new();
     private EvaluationPayload? _payload;
-    private IGenericResult<IEvaluationImplementationConfiguration>? _stored;
-    private IGenericResult<EvaluationPayload>? _read;
+    private Result<IEvaluationImplementationConfiguration>? _stored;
+    private Result<EvaluationPayload>? _read;
 
     private static JsonElement Json(string text)
     {
@@ -43,16 +43,16 @@ internal sealed class EvaluationMapperSteps
 
     private IEvaluationImplementationConfiguration Stored()
     {
-        var stored = Assert.IsAssignableFrom<IGenericResult<IEvaluationImplementationConfiguration>>(_stored);
+        var stored = Assert.IsAssignableFrom<Result<IEvaluationImplementationConfiguration>>(_stored);
         Assert.True(stored.IsSuccess, stored.CurrentMessage);
-        return Assert.IsAssignableFrom<IEvaluationImplementationConfiguration>(stored.Value);
+        return Assert.IsAssignableFrom<IEvaluationImplementationConfiguration>(stored.ShouldHaveSucceeded());
     }
 
     private EvaluationPayload Read()
     {
-        var read = Assert.IsAssignableFrom<IGenericResult<EvaluationPayload>>(_read);
+        var read = Assert.IsAssignableFrom<Result<EvaluationPayload>>(_read);
         Assert.True(read.IsSuccess, read.CurrentMessage);
-        return Assert.IsType<EvaluationPayload>(read.Value);
+        return Assert.IsType<EvaluationPayload>(read.ShouldHaveSucceeded());
     }
 
     private EvaluationRuleConfiguration Rule() => Assert.Single(Stored().Rules);
@@ -163,7 +163,7 @@ internal sealed class EvaluationMapperSteps
     [Then("it is refused, saying {string}")]
     public void ItIsRefusedSaying(string words)
     {
-        var stored = Assert.IsAssignableFrom<IGenericResult<IEvaluationImplementationConfiguration>>(_stored);
+        var stored = Assert.IsAssignableFrom<Result<IEvaluationImplementationConfiguration>>(_stored);
         Assert.True(stored.IsFailure);
         Assert.Contains(words, stored.CurrentMessage ?? string.Empty, StringComparison.Ordinal);
     }
@@ -171,14 +171,14 @@ internal sealed class EvaluationMapperSteps
     [Then("it is refused, and the line {string} is the only line written")]
     public void ItIsRefusedAndTheLineIsWritten(string code)
     {
-        Assert.True(Assert.IsAssignableFrom<IGenericResult<IEvaluationImplementationConfiguration>>(_stored).IsFailure);
+        Assert.True(Assert.IsAssignableFrom<Result<IEvaluationImplementationConfiguration>>(_stored).IsFailure);
         Assert.Equal(OperationsResultCodes.ByName(code).Code, Assert.Single(_logger.Entries).Event.Name);
     }
 
     [Then("it is refused with the code {string}, saying {string}")]
     public void ItIsRefusedWithTheCode(string code, string words)
     {
-        var stored = Assert.IsAssignableFrom<IGenericResult<IEvaluationImplementationConfiguration>>(_stored);
+        var stored = Assert.IsAssignableFrom<Result<IEvaluationImplementationConfiguration>>(_stored);
         Assert.True(stored.IsFailure);
         Assert.Equal(OperationsResultCodes.ByName(code).Code, Assert.Single(_logger.Entries).Event.Name);
         Assert.Contains(words, stored.CurrentMessage ?? string.Empty, StringComparison.Ordinal);

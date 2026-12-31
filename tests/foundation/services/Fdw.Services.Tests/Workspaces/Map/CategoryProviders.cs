@@ -19,8 +19,7 @@ internal static class CategoryProviders
         var provider = new Mock<ICategoryConfigurationProvider>();
         provider
             .Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<ConfigurationPage<CategoryDomainConfiguration>>.Success(
-                new ConfigurationPage<CategoryDomainConfiguration>(0, rows.Length + 1, false, _ => Stream(rows))));
+            .ReturnsAsync(() => Result<ConfigurationPage<CategoryDomainConfiguration>>.Succeeded(new ConfigurationPage<CategoryDomainConfiguration>(0, rows.Length + 1, false, _ => Stream(rows))));
         return provider.Object;
     }
 
@@ -28,12 +27,12 @@ internal static class CategoryProviders
     public static ICategoryConfigurationProvider Empty() => Holding();
 
     /// <summary>A provider whose read fails.</summary>
-    public static ICategoryConfigurationProvider Failing(IGenericResult failure)
+    public static ICategoryConfigurationProvider Failing(Result failure)
     {
         var provider = new Mock<ICategoryConfigurationProvider>();
         provider
             .Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => failure.ToNewResult<ConfigurationPage<CategoryDomainConfiguration>>());
+            .ReturnsAsync(() => failure.PassUp<ConfigurationPage<CategoryDomainConfiguration>>());
         return provider.Object;
     }
 

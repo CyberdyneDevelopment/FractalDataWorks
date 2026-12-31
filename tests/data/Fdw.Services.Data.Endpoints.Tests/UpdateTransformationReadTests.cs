@@ -20,25 +20,25 @@ public sealed class UpdateTransformationReadTests
     private sealed class Probe(ITransformationConfigurationProvider transformations) : UpdateTransformationEndpointBase(
         NullLogger<UpdateTransformationEndpointBase>.Instance, transformations, new Mock<IEffectiveSettingsProvider>().Object)
     {
-        public Task<IGenericResult> Validate(UpdateTransformationRequest request, TransformationPayload existing, CancellationToken cancellationToken) =>
+        public Task<Result> Validate(UpdateTransformationRequest request, TransformationPayload existing, CancellationToken cancellationToken) =>
             ValidateUpdate(request, existing, cancellationToken);
 
-        public Task<IGenericResult<TransformationPayload>> Replace(UpdateTransformationRequest request, TransformationPayload existing, CancellationToken cancellationToken) =>
+        public Task<Result<TransformationPayload>> Replace(UpdateTransformationRequest request, TransformationPayload existing, CancellationToken cancellationToken) =>
             Update(request, existing, cancellationToken);
     }
 
-    private static Probe Reading(IGenericResult<ITransformationImplementationConfiguration> read)
+    private static Probe Reading(Result<ITransformationImplementationConfiguration> read)
     {
         var provider = new Mock<ITransformationConfigurationProvider>();
         provider.Setup(p => p.Get("Trim", It.IsAny<CancellationToken>())).ReturnsAsync(read);
         return new Probe(provider.Object);
     }
 
-    private static IGenericResult<ITransformationImplementationConfiguration> Absent() =>
-        GenericResult<ITransformationImplementationConfiguration>.Success(null!);
+    private static Result<ITransformationImplementationConfiguration> Absent() =>
+        Result<ITransformationImplementationConfiguration>.NoValue();
 
-    private static IGenericResult<ITransformationImplementationConfiguration> Failed() =>
-        GenericResult<ITransformationImplementationConfiguration>.Failure(new GenericMessage(MessageSeverity.Error, "the store refused the query", "FDW-90021"));
+    private static Result<ITransformationImplementationConfiguration> Failed() =>
+        Failure.From(new GenericMessage(MessageSeverity.Error, "the store refused the query", "FDW-90021"));
 
     [Fact]
     [Trait("Priority", "P0")]

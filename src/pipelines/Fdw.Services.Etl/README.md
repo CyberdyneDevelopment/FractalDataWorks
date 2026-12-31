@@ -103,10 +103,10 @@ public sealed class AskModelStepBuilder : FlowStepBuilderBase
 
     public override IReadOnlyList<Type> Needs => [typeof(ModelContribution)];
 
-    public override IGenericResult<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context)
+    public override Result<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context)
     {
         var model = context.Contribution<ModelContribution>(component);
-        return model.IsFailure || model.Value is null ? model.ToNewResult<IFlowStep>() : GenericResult<IFlowStep>.Success(new AskModelStep(component.Name, model.Value.Client));
+        return model.HasSucceeded(out var found) ? Result<IFlowStep>.Succeeded(new AskModelStep(component.Name, found.Client)) : model.PassUp<IFlowStep>();
     }
 }
 // Nothing in Program.cs: referencing the package attaches the builder, and the graph type registers ModelContribution.

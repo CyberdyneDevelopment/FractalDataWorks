@@ -14,17 +14,17 @@ public sealed class DataOwnerChecksTests
     [InlineData("Workspace")]
     [InlineData("Organization")]
     public void ADataSetAcceptsEveryKindThatOwnsDataSets(string kind)
-        => DataOwnerChecks.KindRefusal(NullLogger.Instance, DataOptionOwnerKinds.ForDataSets(), kind).ShouldBeNull();
+        => DataOwnerChecks.KindRefusal(NullLogger<DataOwnerChecksTests>.Instance, DataOptionOwnerKinds.ForDataSets(), kind).ShouldBeNull();
 
     [Fact]
     public void ARuleRefusesAUserWithTheOwnerKindCode()
     {
-        var refused = DataOwnerChecks.KindRefusal(NullLogger.Instance, DataOptionOwnerKinds.ForRules(), "User").ShouldNotBeNull();
+        var refused = DataOwnerChecks.KindRefusal(NullLogger<DataOwnerChecksTests>.Instance, DataOptionOwnerKinds.ForRules(), "User").ShouldNotBeNull();
 
         refused.Code.ShouldBe("DATA-31687");
     }
 
     [Fact]
     public void AKindNoUseKnowsIsRefusedForADataSetToo()
-        => DataOwnerChecks.KindRefusal(NullLogger.Instance, DataOptionOwnerKinds.ForDataSets(), "Group").ShouldNotBeNull().Code.ShouldBe("DATA-31687");
+        => DataOwnerChecks.KindRefusal(NullLogger<DataOwnerChecksTests>.Instance, DataOptionOwnerKinds.ForDataSets(), "Group").ShouldNotBeNull().Code.ShouldBe("DATA-31687");
 }

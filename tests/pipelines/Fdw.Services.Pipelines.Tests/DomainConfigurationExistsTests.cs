@@ -32,14 +32,14 @@ public sealed class DomainConfigurationExistsTests
         var sequence = gateway.SetupSequence(g => g.Execute<IEnumerable<DataSetDomainConfiguration>>(
             It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()));
         foreach (var answer in answers)
-            sequence = sequence.ReturnsAsync(GenericResult<IEnumerable<DataSetDomainConfiguration>>.Success(answer));
+            sequence = sequence.ReturnsAsync(Result<IEnumerable<DataSetDomainConfiguration>>.Succeeded(answer));
         return gateway;
     }
 
     private static DataSetConfigurationProvider Provider(Mock<IConfigurationGateway> gateway)
     {
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         return new DataSetConfigurationProvider(
             NullLogger<DataSetConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "data", "DataSet",
             new Fdw.Services.Configuration.UnavailablePlacement(), new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object,
@@ -59,8 +59,8 @@ public sealed class DomainConfigurationExistsTests
 
         var state = await Provider(gateway).StateOf(id, TestContext.Current.CancellationToken);
 
-        state.IsSuccess.ShouldBeTrue();
-        state.Value.ShouldBe(CitedStates.Current);
+        state.HasSucceeded(out var stateValue).ShouldBeTrue();
+        stateValue.ShouldBe(CitedStates.Current);
         gateway.Verify(g => g.Execute<IEnumerable<DataSetDomainConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -71,8 +71,8 @@ public sealed class DomainConfigurationExistsTests
 
         var state = await Provider(GatewayAnswering([], [Row(id)])).StateOf(id, TestContext.Current.CancellationToken);
 
-        state.IsSuccess.ShouldBeTrue();
-        state.Value.ShouldBe(CitedStates.Retired);
+        state.HasSucceeded(out var stateValue).ShouldBeTrue();
+        stateValue.ShouldBe(CitedStates.Retired);
     }
 
     [Fact]
@@ -80,8 +80,8 @@ public sealed class DomainConfigurationExistsTests
     {
         var state = await Provider(GatewayAnswering([], [])).StateOf(Guid.NewGuid(), TestContext.Current.CancellationToken);
 
-        state.IsSuccess.ShouldBeTrue();
-        state.Value.ShouldBe(CitedStates.Absent);
+        state.HasSucceeded(out var stateValue).ShouldBeTrue();
+        stateValue.ShouldBe(CitedStates.Absent);
     }
 
     [Fact]

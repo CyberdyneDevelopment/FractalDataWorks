@@ -28,7 +28,7 @@ namespace Fdw.Services.Authentication.Abstractions.Security;
 /// to provide end-to-end token lifecycle management from generation through validation.
 /// </para>
 /// <para>
-/// All operations return IGenericResult to provide consistent error handling and
+/// All operations return Result to provide consistent error handling and
 /// success/failure semantics across the Fdw framework.
 /// </para>
 /// <para>
@@ -40,6 +40,8 @@ namespace Fdw.Services.Authentication.Abstractions.Security;
 /// - Proper key management and rotation
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ISecurityTokenService
 {
     /// <summary>
@@ -55,7 +57,7 @@ public interface ISecurityTokenService
     /// </param>
     /// <returns>
     /// A task that represents the asynchronous token generation operation.
-    /// The task result contains an IGenericResult with the generated token string
+    /// The task result contains a Result with the generated token string
     /// if generation succeeds, or error information if generation fails.
     /// </returns>
     /// <remarks>
@@ -99,7 +101,7 @@ public interface ISecurityTokenService
     /// <exception cref="System.InvalidOperationException">
     /// Thrown when <paramref name="context"/> represents an unauthenticated user.
     /// </exception>
-    Task<IGenericResult<string>> GenerateToken(IAuthenticationContext context, CancellationToken cancellationToken = default);
+    Task<Result<string>> GenerateToken(IAuthenticationContext context, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Parses the provided token and extracts the authentication context information.
@@ -113,7 +115,7 @@ public interface ISecurityTokenService
     /// </param>
     /// <returns>
     /// A task that represents the asynchronous token parsing operation.
-    /// The task result contains an IGenericResult with the extracted IAuthenticationContext
+    /// The task result contains a Result with the extracted IAuthenticationContext
     /// if parsing succeeds, or error information if parsing fails.
     /// </returns>
     /// <remarks>
@@ -158,7 +160,7 @@ public interface ISecurityTokenService
     /// <exception cref="System.ArgumentException">
     /// Thrown when <paramref name="token"/> is empty or whitespace.
     /// </exception>
-    Task<IGenericResult<IAuthenticationContext>> ParseToken(string token, CancellationToken cancellationToken = default);
+    Task<Result<IAuthenticationContext>> ParseToken(string token, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Validates the provided token for integrity, authenticity, and validity.
@@ -172,7 +174,7 @@ public interface ISecurityTokenService
     /// </param>
     /// <returns>
     /// A task that represents the asynchronous token validation operation.
-    /// The task result contains an IGenericResult with a boolean value indicating
+    /// The task result contains a Result with a boolean value indicating
     /// whether the token is valid (true) or invalid (false).
     /// </returns>
     /// <remarks>
@@ -224,5 +226,5 @@ public interface ISecurityTokenService
     /// <exception cref="System.ArgumentException">
     /// Thrown when <paramref name="token"/> is empty or whitespace.
     /// </exception>
-    Task<IGenericResult<bool>> ValidateToken(string token, CancellationToken cancellationToken = default);
+    Task<Result<bool>> ValidateToken(string token, CancellationToken cancellationToken = default);
 }

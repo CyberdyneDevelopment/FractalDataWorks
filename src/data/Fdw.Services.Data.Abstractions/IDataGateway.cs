@@ -14,6 +14,8 @@ namespace Fdw.Services.Data.Abstractions;
 /// Addressing (DataStore, Path, Container) is supplied via <see cref="DataStoreTarget"/> or
 /// <see cref="DataSetTarget"/> — never on the command itself.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IDataGateway : IGenericService
 {
     /// <summary>
@@ -28,7 +30,7 @@ public interface IDataGateway : IGenericService
     /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The execution result.</returns>
-    Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default);
+    Task<Result<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Drops every cached result for the rows a target addresses.
@@ -63,7 +65,7 @@ public interface IDataGateway : IGenericService
     /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The execution result.</returns>
-    Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default);
+    Task<Result<T>> Execute<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Executes a data command through the DataSet federation layer identified by name.
@@ -73,7 +75,7 @@ public interface IDataGateway : IGenericService
     /// <param name="target">The DataSet name to route through.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The execution result.</returns>
-    Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default);
+    Task<Result<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Opens a container's rows as a stream read in a stable order, so no row is repeated or skipped however many the container holds
@@ -99,7 +101,7 @@ public interface IDataGateway : IGenericService
     /// <param name="target">The DataStore/Path/Container address.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>On success, a disposable record source; on failure, a structured non-success result.</returns>
-    Task<IGenericResult<IRecordSource<DataRecord>>> OpenRecordSource(
+    Task<Result<IRecordSource<DataRecord>>> OpenRecordSource(
         IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -117,7 +119,7 @@ public interface IDataGateway : IGenericService
     /// <param name="target">The data set to read.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>On success, a disposable record source; on failure, a structured non-success result.</returns>
-    Task<IGenericResult<IRecordSource<DataRecord>>> OpenRecordSource(
+    Task<Result<IRecordSource<DataRecord>>> OpenRecordSource(
         IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -134,7 +136,7 @@ public interface IDataGateway : IGenericService
     /// <param name="target">The DataStore/Path/Container address for this command.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The command's answer, or why it was refused or failed.</returns>
-    Task<IGenericResult<T>> Execute<T>(IVectorizedDataCommand<T> command, DataStoreTarget target, CancellationToken cancellationToken = default);
+    Task<Result<T>> Execute<T>(IVectorizedDataCommand<T> command, DataStoreTarget target, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Opens a transaction scope on the named connection.
@@ -163,7 +165,9 @@ public interface IDataGateway : IGenericService
     /// A result containing the open transaction scope on success, or a structured failure.
     /// Dispose the scope when done (use <c>await using</c>).
     /// </returns>
-    Task<IGenericResult<IDataGatewayTransaction>> BeginTransaction(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IDataGatewayTransaction>> BeginTransaction(
         string connectionName,
         CancellationToken cancellationToken = default);
 }

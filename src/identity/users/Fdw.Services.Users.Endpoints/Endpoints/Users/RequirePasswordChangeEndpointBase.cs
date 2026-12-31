@@ -32,7 +32,7 @@ public abstract class RequirePasswordChangeEndpointBase : Endpoint<UserScopedReq
 {
     private readonly IUserConfigurationProvider _userProvider;
     private readonly IUserCredentialService _credentialService;
-    private readonly ILogger _logger;
+    private readonly ILogger<RequirePasswordChangeEndpointBase> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RequirePasswordChangeEndpointBase"/> class.
@@ -43,7 +43,7 @@ public abstract class RequirePasswordChangeEndpointBase : Endpoint<UserScopedReq
     protected RequirePasswordChangeEndpointBase(
         IUserConfigurationProvider userProvider,
         IUserCredentialService credentialService,
-        ILogger logger)
+        ILogger<RequirePasswordChangeEndpointBase> logger)
     {
         _userProvider = userProvider;
         _credentialService = credentialService;
@@ -84,37 +84,37 @@ public abstract class RequirePasswordChangeEndpointBase : Endpoint<UserScopedReq
 
         // Row-level security hides accounts outside the caller's tenant, so "not found" also covers
         // "not yours to see".
-        if (userResult.IsFailure)
+        if (!userResult.HasSucceeded(out var userResultValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(userResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (userResult.Value is null)
+        if (userResultValue is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.RequirePasswordChangeUserNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<RequirePasswordChangeEndpointBase>.RequirePasswordChangeUserNotFound(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var user = userResult.Value;
+        var user = userResultValue;
 
         var actingIn = User.FindFirst(ClaimDefinitions.tenantId.Name)?.Value;
         var isHomeTenant = Guid.TryParse(actingIn, out var actingTenantId) && user.TenantId == actingTenantId;
         if (!isHomeTenant && !Resolve<ISystemRoleConfiguration>().IsPlatformAdmin(User))
         {
-            UserEndpointLog.RequirePasswordChangeNotHomeTenant(_logger, req.IdOrName);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.RequirePasswordChangeForbidden(_logger)), HttpContext)).ConfigureAwait(false);
+            UserEndpointLog<RequirePasswordChangeEndpointBase>.RequirePasswordChangeNotHomeTenant(_logger, req.IdOrName);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<RequirePasswordChangeEndpointBase>.RequirePasswordChangeForbidden(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var result = await _credentialService.ForcePasswordChange(user.Id, ct).ConfigureAwait(false);
         if (!result.IsSuccess)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Caused(result, UserEndpointLog.RequirePasswordChangeTheAccountCouldNotBe(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(result.Caused(UserEndpointLog<RequirePasswordChangeEndpointBase>.RequirePasswordChangeTheAccountCouldNotBe(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        UserEndpointLog.PasswordChangeRequired(_logger, req.IdOrName);
+        UserEndpointLog<RequirePasswordChangeEndpointBase>.PasswordChangeRequired(_logger, req.IdOrName);
         await Send.NoContentAsync(ct).ConfigureAwait(false);
     }
 }

@@ -8,6 +8,8 @@ namespace Fdw.Services.Terminal;
 /// <summary>
 /// Represents a persistent terminal session.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ITerminalSession : IDisposable, IAsyncDisposable
 {
     /// <summary>
@@ -45,7 +47,7 @@ public interface ITerminalSession : IDisposable, IAsyncDisposable
     /// </summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result indicating success or failure.</returns>
-    Task<IGenericResult> Start(CancellationToken ct = default);
+    Task<Result> Start(CancellationToken ct = default);
 
     /// <summary>
     /// Writes data to the terminal's standard input.
@@ -53,7 +55,7 @@ public interface ITerminalSession : IDisposable, IAsyncDisposable
     /// <param name="data">The data to write.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result indicating success or failure.</returns>
-    Task<IGenericResult> Write(string data, CancellationToken ct = default);
+    Task<Result> Write(string data, CancellationToken ct = default);
 
     /// <summary>
     /// Resizes the terminal.
@@ -62,7 +64,7 @@ public interface ITerminalSession : IDisposable, IAsyncDisposable
     /// <param name="rows">The number of rows.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result indicating success or failure.</returns>
-    Task<IGenericResult> Resize(int cols, int rows, CancellationToken ct = default);
+    Task<Result> Resize(int cols, int rows, CancellationToken ct = default);
 
     /// <summary>
     /// Occurs when data is received from the terminal's standard output or error.

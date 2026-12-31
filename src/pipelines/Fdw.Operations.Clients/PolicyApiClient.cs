@@ -29,27 +29,35 @@ public class PolicyApiClient : ApiClientBase
     /// <param name="id">The policy's Id.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the policy.</returns>
-    public Task<IGenericResult<PolicyPayload>> GetPolicy(Guid id, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<PolicyPayload>> GetPolicy(Guid id, CancellationToken ct = default)
         => Get<PolicyPayload>($"policies/{id}", ct);
 
     /// <summary>Creates a policy.</summary>
     /// <param name="request">The policy: its name, description, type and the type's configuration.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the created policy.</returns>
-    public Task<IGenericResult<PolicyPayload>> CreatePolicy(PolicyPayload request, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<PolicyPayload>> CreatePolicy(PolicyPayload request, CancellationToken ct = default)
         => Post<PolicyPayload, PolicyPayload>("policies", request, ct);
 
     /// <summary>Deletes a policy; refused while a rule fires it.</summary>
     /// <param name="id">The policy's Id.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result indicating whether the deletion succeeded.</returns>
-    public Task<IGenericResult> DeletePolicy(Guid id, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> DeletePolicy(Guid id, CancellationToken ct = default)
         => Delete($"policies/{id}", ct);
 
     /// <summary>Releases the open holds of a policy.</summary>
     /// <param name="id">The policy's Id.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result indicating whether the release succeeded.</returns>
-    public Task<IGenericResult> ReleasePolicy(Guid id, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> ReleasePolicy(Guid id, CancellationToken ct = default)
         => Post($"policies/{id}/release", ct);
 }

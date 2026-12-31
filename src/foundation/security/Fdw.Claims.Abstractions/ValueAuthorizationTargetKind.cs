@@ -15,6 +15,7 @@ public sealed class ValueAuthorizationTargetKind : AuthorizationTargetKindBase
     public ValueAuthorizationTargetKind() : base("value") { }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IReadOnlyList<string>>> Resolve(string value, IServiceProvider services, CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult<IReadOnlyList<string>>.Success([value]));
+    [ReturnsResultCodes]
+    public override Task<Result<IReadOnlyList<string>>> Resolve(string value, IServiceProvider services, CancellationToken cancellationToken = default)
+        => Task.FromResult(Result<IReadOnlyList<string>>.Succeeded([value]));
 }

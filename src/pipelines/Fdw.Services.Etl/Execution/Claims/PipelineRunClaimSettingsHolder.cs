@@ -24,7 +24,7 @@ namespace Fdw.Services.Etl.Execution.Claims;
 public sealed class PipelineRunClaimSettingsHolder : IHostedService
 {
     private readonly IServiceScopeFactory? _scopes;
-    private readonly ILogger _logger;
+    private readonly ILogger<PipelineRunClaimSettingsHolder> _logger;
     private PipelineRunClaimSettings? _settings;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineRunClaimSettingsHolder"/> class that reads the settings when the host starts.</summary>
@@ -45,7 +45,7 @@ public sealed class PipelineRunClaimSettingsHolder : IHostedService
     /// <summary>Gets the four numbers.</summary>
     /// <exception cref="InvalidOperationException">The host has not started, so the settings were not read; the message names that.</exception>
     public PipelineRunClaimSettings Settings => Volatile.Read(ref _settings)
-        ?? throw new InvalidOperationException(string.Concat(PipelineRunClaimLog.SettingsNotRead(_logger).Message));
+        ?? throw new InvalidOperationException(string.Concat(PipelineRunClaimLog<PipelineRunClaimSettingsHolder>.SettingsNotRead(_logger).Message));
 
     /// <summary>Makes a holder of numbers that are already known, for a caller that reads them itself.</summary>
     /// <param name="settings">The numbers.</param>
@@ -59,9 +59,9 @@ public sealed class PipelineRunClaimSettingsHolder : IHostedService
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         var opened = await Open(cancellationToken).ConfigureAwait(false);
-        if (opened.IsFailure)
+        if (!opened.IsSuccess)
         {
-            throw new PipelineStartRefusedException(nameof(PipelineRunClaimSettingsHolder), opened.Messages);
+            throw new PipelineStartRefusedException(nameof(PipelineRunClaimSettingsHolder), opened);
         }
     }
 
@@ -69,11 +69,13 @@ public sealed class PipelineRunClaimSettingsHolder : IHostedService
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     // Read once: a holder that already has its numbers keeps them and does not read again.
-    private async Task<IGenericResult> Open(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Open(CancellationToken cancellationToken)
     {
         if (Volatile.Read(ref _settings) is not null || _scopes is null)
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         var scope = _scopes.CreateAsyncScope();
@@ -81,7 +83,7 @@ public sealed class PipelineRunClaimSettingsHolder : IHostedService
         {
             if (scope.ServiceProvider.GetService<IEffectiveSettingsProvider>() is not { } settings)
             {
-                return GenericResult.Failure(PipelineRunClaimLog.SettingsNotRegistered(_logger));
+                return Failure.From(PipelineRunClaimLog<PipelineRunClaimSettingsHolder>.SettingsNotRegistered(_logger));
             }
 
             var accessor = scope.ServiceProvider.GetRequiredService<IAuthenticationContextAccessor>();
@@ -91,13 +93,13 @@ public sealed class PipelineRunClaimSettingsHolder : IHostedService
             }
 
             var read = await PipelineRunClaimSettings.Read(settings, _logger, cancellationToken).ConfigureAwait(false);
-            if (read.IsFailure || read.Value is null)
+            if (!read.HasSucceeded(out var readValue) || readValue is null)
             {
-                return read;
+                return read.PassUp();
             }
 
-            Interlocked.CompareExchange(ref _settings, read.Value, null);
-            return GenericResult.Success();
+            Interlocked.CompareExchange(ref _settings, readValue, null);
+            return Result.Succeeded();
         }
     }
 }

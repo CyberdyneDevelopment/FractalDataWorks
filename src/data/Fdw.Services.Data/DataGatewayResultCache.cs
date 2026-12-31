@@ -51,16 +51,19 @@ public sealed class DataGatewayResultCache : ICacheInvalidator
     }
 
     /// <summary>Attempts to read a cached typed result for the given key.</summary>
-    public bool TryGet<T>(string cacheKey, out IGenericResult<T>? value)
+    /// <param name="cacheKey">The key.</param>
+    /// <param name="value">The cached result; on a miss a None, which the caller does not read.</param>
+    /// <returns>Whether a result was cached under the key.</returns>
+    public bool TryGet<T>(string cacheKey, out Result<T> value)
     {
-        if (_cache.TryGetValue(cacheKey, out IGenericResult<T>? cached) && cached is not null)
+        if (_cache.TryGetValue(cacheKey, out Result<T> cached))
         {
-            DataGatewayCacheLog.CacheHit(_logger, cacheKey);
+            DataGatewayCacheLog<DataGatewayResultCache>.CacheHit(_logger, cacheKey);
             value = cached;
             return true;
         }
 
-        value = null;
+        value = Result<T>.NoValue();
         return false;
     }
 
@@ -80,9 +83,11 @@ public sealed class DataGatewayResultCache : ICacheInvalidator
     /// The result of the shared read. A failure is shared with the callers waiting on it and is not cached.
     /// When the leading call did not finish (it was cancelled, or its read threw) one waiter leads and the others wait for it.
     /// </returns>
-    public Task<IGenericResult<T>> Coalesce<T>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<T>> Coalesce<T>(
         string cacheKey,
-        Func<Task<IGenericResult<T>>> execute,
+        Func<Task<Result<T>>> execute,
         CancellationToken cancellationToken = default)
         => Shared(cacheKey, execute, retriesAFailure: false, cancellationToken);
 
@@ -95,15 +100,19 @@ public sealed class DataGatewayResultCache : ICacheInvalidator
     /// <param name="build">The build.</param>
     /// <param name="cancellationToken">The token of this call's own build.</param>
     /// <returns>The result of a shared build.</returns>
-    public Task<IGenericResult<T>> CoalesceBuild<T>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<T>> CoalesceBuild<T>(
         string cacheKey,
-        Func<Task<IGenericResult<T>>> build,
+        Func<Task<Result<T>>> build,
         CancellationToken cancellationToken = default)
         => Shared(cacheKey, build, retriesAFailure: true, cancellationToken);
 
-    private async Task<IGenericResult<T>> Shared<T>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<T>> Shared<T>(
         string cacheKey,
-        Func<Task<IGenericResult<T>>> execute,
+        Func<Task<Result<T>>> execute,
         bool retriesAFailure,
         CancellationToken cancellationToken)
     {
@@ -115,7 +124,7 @@ public sealed class DataGatewayResultCache : ICacheInvalidator
             if (ReferenceEquals(flight, mine))
                 return await Lead(cacheKey, mine, execute, cancellationToken).ConfigureAwait(false);
 
-            DataGatewayCacheLog.InFlightJoined(_logger, cacheKey);
+            DataGatewayCacheLog<DataGatewayResultCache>.InFlightJoined(_logger, cacheKey);
 
             // The wait on the read never throws, whatever became of it: a faulted or cancelled flight is one the
             // leader did not finish. It ends when THIS call is cancelled, not only when the leader is done, and
@@ -127,46 +136,47 @@ public sealed class DataGatewayResultCache : ICacheInvalidator
             if (flight.Task.Status != TaskStatus.RanToCompletion)
                 continue;
 
-            var shared = (IGenericResult<T>)await flight.Task.ConfigureAwait(false);
-            if (shared.IsSuccess || !retriesAFailure || retried)
+            var shared = (Result<T>)await flight.Task.ConfigureAwait(false);
+            if (!shared.IsFailure || !retriesAFailure || retried)
                 return shared;
 
             retried = true;
         }
     }
 
-    private async Task<IGenericResult<T>> Lead<T>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<T>> Lead<T>(
         string cacheKey,
         TaskCompletionSource<object> mine,
-        Func<Task<IGenericResult<T>>> execute,
+        Func<Task<Result<T>>> execute,
         CancellationToken cancellationToken)
     {
-        // The result the leader has, if it has one: an exception or a cancellation leaves the flight unfinished,
-        // which is how the waiters are told that one of them has to lead.
-        IGenericResult<T>? result = null;
+        // The waiters get the leader's result when it has one; an exception or a cancellation leaves the flight unfinished,
+        // which is how they are told that one of them has to lead.
         try
         {
-            result = await execute().ConfigureAwait(false);
-            return result;
-        }
-        finally
-        {
+            var produced = await execute().ConfigureAwait(false);
+
             _ = _inFlight.TryRemove(new KeyValuePair<string, TaskCompletionSource<object>>(cacheKey, mine));
 
+            // A cancel is this caller's, or its own time limit's, and says nothing to the others, whether the read threw it or returned it (FDW-10081).
             // A failure of a call that was cancelled is its own cancellation reaching the read, and no one else's answer.
-            if (result is not null && !(cancellationToken.IsCancellationRequested && !result.IsSuccess))
-            {
-                _ = mine.TrySetResult(result);
-            }
-            else
-            {
-                _ = mine.TrySetCanceled(CancellationToken.None);
-            }
+            _ = produced.IsCancelled || (produced.IsFailure && cancellationToken.IsCancellationRequested)
+                ? mine.TrySetCanceled(CancellationToken.None)
+                : mine.TrySetResult(produced);
+            return produced;
+        }
+        catch
+        {
+            _ = _inFlight.TryRemove(new KeyValuePair<string, TaskCompletionSource<object>>(cacheKey, mine));
+            _ = mine.TrySetCanceled(CancellationToken.None);
+            throw;
         }
     }
 
     /// <summary>
-    /// The cache's clock now: what a read takes before it runs, and hands to <see cref="Set{T}(string, IGenericResult{T}, IReadOnlyList{string}, TimeSpan, long)"/>
+    /// The cache's clock now: what a read takes before it runs, and hands to <see cref="Set{T}(string, Result{T}, IReadOnlyList{string}, TimeSpan, long)"/>
     /// when it keeps its result, so that a write which lands while the read runs keeps that result out of the cache.
     /// </summary>
     /// <returns>A number that only grows; every invalidation moves it on.</returns>
@@ -187,7 +197,7 @@ public sealed class DataGatewayResultCache : ICacheInvalidator
     /// Stores a typed result that is current now, tracking its invalidation tags. A result that came from a read
     /// takes the overload with the clock the read took before it ran, so a write during the read is not lost.
     /// </summary>
-    public void Set<T>(string cacheKey, IGenericResult<T> value, IReadOnlyList<string> tags, TimeSpan duration)
+    public void Set<T>(string cacheKey, Result<T> value, IReadOnlyList<string> tags, TimeSpan duration)
         => Set(cacheKey, value, tags, duration, Now());
 
     /// <summary>
@@ -201,7 +211,7 @@ public sealed class DataGatewayResultCache : ICacheInvalidator
     /// <param name="duration">How long it is kept.</param>
     /// <param name="readFrom">What <see cref="Now"/> returned before the read that produced <paramref name="value"/> ran.</param>
     /// <returns><c>true</c> when the result was kept.</returns>
-    public bool Set<T>(string cacheKey, IGenericResult<T> value, IReadOnlyList<string> tags, TimeSpan duration, long readFrom)
+    public bool Set<T>(string cacheKey, Result<T> value, IReadOnlyList<string> tags, TimeSpan duration, long readFrom)
     {
         return Keep(cacheKey, value, tags, duration, _ => readFrom);
     }
@@ -215,7 +225,7 @@ public sealed class DataGatewayResultCache : ICacheInvalidator
     /// <param name="readFrom">Each tag whose invalidation drops the result, with the clock its read took.</param>
     /// <param name="duration">How long it is kept.</param>
     /// <returns><c>true</c> when the result was kept.</returns>
-    public bool Set<T>(string cacheKey, IGenericResult<T> value, IReadOnlyDictionary<string, long> readFrom, TimeSpan duration)
+    public bool Set<T>(string cacheKey, Result<T> value, IReadOnlyDictionary<string, long> readFrom, TimeSpan duration)
     {
         return Keep(cacheKey, value, [.. readFrom.Keys], duration, tag => readFrom[tag]);
     }
@@ -223,13 +233,13 @@ public sealed class DataGatewayResultCache : ICacheInvalidator
     // Tracks, then stores, then looks again: an invalidation either finds the key tracked and removes the entry, or
     // moved a tag's clock past the read, which this sees and removes the entry itself. Whichever order the two run in,
     // the entry does not outlive the write.
-    private bool Keep<T>(string cacheKey, IGenericResult<T> value, IReadOnlyList<string> tags, TimeSpan duration, Func<string, long> readFrom)
+    private bool Keep<T>(string cacheKey, Result<T> value, IReadOnlyList<string> tags, TimeSpan duration, Func<string, long> readFrom)
     {
         for (var i = 0; i < tags.Count; i++)
         {
             if (ChangedSince(tags[i], readFrom(tags[i])))
             {
-                DataGatewayCacheLog.StaleResultNotKept(_logger, cacheKey, tags[i]);
+                DataGatewayCacheLog<DataGatewayResultCache>.StaleResultNotKept(_logger, cacheKey, tags[i]);
                 return false;
             }
         }
@@ -248,12 +258,12 @@ public sealed class DataGatewayResultCache : ICacheInvalidator
             if (ChangedSince(tags[i], readFrom(tags[i])))
             {
                 _cache.Remove(cacheKey);
-                DataGatewayCacheLog.StaleResultNotKept(_logger, cacheKey, tags[i]);
+                DataGatewayCacheLog<DataGatewayResultCache>.StaleResultNotKept(_logger, cacheKey, tags[i]);
                 return false;
             }
         }
 
-        DataGatewayCacheLog.CacheMiss(_logger, cacheKey, duration);
+        DataGatewayCacheLog<DataGatewayResultCache>.CacheMiss(_logger, cacheKey, duration);
         return true;
     }
 
@@ -267,7 +277,7 @@ public sealed class DataGatewayResultCache : ICacheInvalidator
 
         if (!_tagToKeys.TryRemove(tag, out var keys))
         {
-            DataGatewayCacheLog.TagInvalidated(_logger, tag, 0);
+            DataGatewayCacheLog<DataGatewayResultCache>.TagInvalidated(_logger, tag, 0);
             return;
         }
 
@@ -278,7 +288,7 @@ public sealed class DataGatewayResultCache : ICacheInvalidator
             count++;
         }
 
-        DataGatewayCacheLog.TagInvalidated(_logger, tag, count);
+        DataGatewayCacheLog<DataGatewayResultCache>.TagInvalidated(_logger, tag, count);
     }
 
     /// <inheritdoc />
@@ -306,7 +316,7 @@ public sealed class DataGatewayResultCache : ICacheInvalidator
         }
 
         _tagToKeys.Clear();
-        DataGatewayCacheLog.AllInvalidated(_logger, totalCount);
+        DataGatewayCacheLog<DataGatewayResultCache>.AllInvalidated(_logger, totalCount);
     }
 
     private static void InterlockedMax(ref long location, long value)

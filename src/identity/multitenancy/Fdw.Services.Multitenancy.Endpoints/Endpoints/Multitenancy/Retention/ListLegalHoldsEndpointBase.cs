@@ -38,12 +38,12 @@ public abstract class ListLegalHoldsEndpointBase : Endpoint<ListLegalHoldsReques
     public override async Task HandleAsync(ListLegalHoldsRequest req, CancellationToken ct)
     {
         var listed = await _holds.List(req.OrganizationId, req.HeldOnly, ct).ConfigureAwait(false);
-        if (listed.IsFailure || listed.Value is null)
+        if (!listed.HasSucceeded(out var listedValue) || listedValue is null)
         {
-            await Send.ResultAsync(TenantProblem.Of(listed, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(TenantProblem.Of(listed.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(RetentionMap.Of(listed.Value), ct).ConfigureAwait(false);
+        await Send.OkAsync(RetentionMap.Of(listedValue), ct).ConfigureAwait(false);
     }
 }

@@ -118,5 +118,5 @@ internal sealed class DomainList
 
     // A part of the route in braces that names an environment variable is that variable's value; the organization part is left for the calls to fill.
     private static string Stated(string route) => string.Join('/', route.Split('/').Select(part =>
-        part.StartsWith("{FDW_", StringComparison.Ordinal) && part.EndsWith('}') ? Uri.EscapeDataString(ScenarioHost.Required(part[1..^1])) : part));
+        part.StartsWith("{FDW_", StringComparison.Ordinal) && part is [.., '}'] ? Uri.EscapeDataString(ScenarioHost.Required(part[1..^1])) : part));
 }

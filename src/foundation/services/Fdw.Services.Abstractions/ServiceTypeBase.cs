@@ -5,6 +5,7 @@ using Fdw.Abstractions;
 using Fdw.Collections;
 using Fdw.Collections.Attributes;
 using Fdw.Configuration;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
@@ -109,7 +110,7 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
     /// <remarks>
     /// Why on the option and not the collection: a host that never attached this option is not asked for the service. The requirement stays with the option when a host replaces its Initialization body.
     /// </remarks>
-    protected void Requires<TRequired>(Func<ILogger, IGenericMessage> message)
+    protected void Requires<TRequired>(Func<ILogger<ServiceRequirement>, IGenericMessage> message)
     {
         _requirements.Add(new ServiceRequirement(typeof(TRequired), message));
     }
@@ -171,11 +172,11 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
     /// inside it, they are STC001.
     /// </remarks>
     /// <param name="method">The body this phase runs.</param>
-    public void Configuration(Func<IHostApplicationBuilder, IGenericResult<IHostApplicationBuilder>> method)
+    public void Configuration(Func<IHostApplicationBuilder, Result<IHostApplicationBuilder>> method)
     {
         if (method is null)
         {
-            ServiceTypeLog.PhaseBodyNull(NullLogger.Instance, Name, "Configure", nameof(method));
+            ServiceTypeLog<ServiceTypeBase<TService, TFactory, TConfiguration>>.PhaseBodyNull(NullLogger<ServiceTypeBase<TService, TFactory, TConfiguration>>.Instance, Name, "Configure", nameof(method));
             return;
         }
 
@@ -195,11 +196,11 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
     /// debuggable, rather than nested behind a call that reads as though nothing else is there.
     /// </remarks>
     /// <param name="method">The body to run after the one already installed.</param>
-    public void AppendConfiguration(Func<IHostApplicationBuilder, IGenericResult<IHostApplicationBuilder>> method)
+    public void AppendConfiguration(Func<IHostApplicationBuilder, Result<IHostApplicationBuilder>> method)
     {
         if (method is null)
         {
-            ServiceTypeLog.PhaseBodyNull(NullLogger.Instance, Name, "Configure", nameof(method));
+            ServiceTypeLog<ServiceTypeBase<TService, TFactory, TConfiguration>>.PhaseBodyNull(NullLogger<ServiceTypeBase<TService, TFactory, TConfiguration>>.Instance, Name, "Configure", nameof(method));
             return;
         }
 
@@ -207,7 +208,7 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
         ConfigurationMethod = (builder) =>
         {
             var result = existing(builder);
-            return result.IsFailure ? result : method(builder);
+            return !result.HasSucceeded(out _) ? result : method(builder);
         };
     }
 
@@ -224,11 +225,11 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
     /// the collection's Register, where the option set is already in hand.
     /// </remarks>
     /// <param name="method">The body to run before the one already installed.</param>
-    public void PrependConfiguration(Func<IHostApplicationBuilder, IGenericResult<IHostApplicationBuilder>> method)
+    public void PrependConfiguration(Func<IHostApplicationBuilder, Result<IHostApplicationBuilder>> method)
     {
         if (method is null)
         {
-            ServiceTypeLog.PhaseBodyNull(NullLogger.Instance, Name, "Configure", nameof(method));
+            ServiceTypeLog<ServiceTypeBase<TService, TFactory, TConfiguration>>.PhaseBodyNull(NullLogger<ServiceTypeBase<TService, TFactory, TConfiguration>>.Instance, Name, "Configure", nameof(method));
             return;
         }
 
@@ -236,7 +237,7 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
         ConfigurationMethod = (builder) =>
         {
             var result = method(builder);
-            return result.IsFailure ? result : existing(builder);
+            return !result.HasSucceeded(out _) ? result : existing(builder);
         };
     }
 
@@ -256,14 +257,14 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
     /// <param name="lineNumber">Compiler-supplied line this call is written on; do not pass it.</param>
     /// <param name="memberName">Compiler-supplied name of the member this call is written in; do not pass it.</param>
     public void Registration(
-        Func<IHostApplicationBuilder, ILoggerFactory?, IGenericResult<IHostApplicationBuilder>> method,
+        Func<IHostApplicationBuilder, ILoggerFactory?, Result<IHostApplicationBuilder>> method,
         [CallerFilePath] string filePath = "",
         [CallerLineNumber] int lineNumber = 0,
         [CallerMemberName] string memberName = "")
     {
         if (method is null)
         {
-            ServiceTypeLog.PhaseBodyNull(NullLogger.Instance, Name, "Register", nameof(method));
+            ServiceTypeLog<ServiceTypeBase<TService, TFactory, TConfiguration>>.PhaseBodyNull(NullLogger<ServiceTypeBase<TService, TFactory, TConfiguration>>.Instance, Name, "Register", nameof(method));
             return;
         }
 
@@ -290,14 +291,14 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
     /// <param name="lineNumber">Compiler-supplied line this call is written on; do not pass it.</param>
     /// <param name="memberName">Compiler-supplied name of the member this call is written in; do not pass it.</param>
     public void AppendRegistration(
-        Func<IHostApplicationBuilder, ILoggerFactory?, IGenericResult<IHostApplicationBuilder>> method,
+        Func<IHostApplicationBuilder, ILoggerFactory?, Result<IHostApplicationBuilder>> method,
         [CallerFilePath] string filePath = "",
         [CallerLineNumber] int lineNumber = 0,
         [CallerMemberName] string memberName = "")
     {
         if (method is null)
         {
-            ServiceTypeLog.PhaseBodyNull(NullLogger.Instance, Name, "Register", nameof(method));
+            ServiceTypeLog<ServiceTypeBase<TService, TFactory, TConfiguration>>.PhaseBodyNull(NullLogger<ServiceTypeBase<TService, TFactory, TConfiguration>>.Instance, Name, "Register", nameof(method));
             return;
         }
 
@@ -307,7 +308,7 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
         RegistrationMethod = (builder, loggerFactory) =>
         {
             var result = existing(builder, loggerFactory);
-            return result.IsFailure ? result : RunRegistrationSegment(builder, loggerFactory, method, origin);
+            return !result.HasSucceeded(out _) ? result : RunRegistrationSegment(builder, loggerFactory, method, origin);
         };
     }
 
@@ -328,14 +329,14 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
     /// <param name="lineNumber">Compiler-supplied line this call is written on; do not pass it.</param>
     /// <param name="memberName">Compiler-supplied name of the member this call is written in; do not pass it.</param>
     public void PrependRegistration(
-        Func<IHostApplicationBuilder, ILoggerFactory?, IGenericResult<IHostApplicationBuilder>> method,
+        Func<IHostApplicationBuilder, ILoggerFactory?, Result<IHostApplicationBuilder>> method,
         [CallerFilePath] string filePath = "",
         [CallerLineNumber] int lineNumber = 0,
         [CallerMemberName] string memberName = "")
     {
         if (method is null)
         {
-            ServiceTypeLog.PhaseBodyNull(NullLogger.Instance, Name, "Register", nameof(method));
+            ServiceTypeLog<ServiceTypeBase<TService, TFactory, TConfiguration>>.PhaseBodyNull(NullLogger<ServiceTypeBase<TService, TFactory, TConfiguration>>.Instance, Name, "Register", nameof(method));
             return;
         }
 
@@ -345,7 +346,7 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
         RegistrationMethod = (builder, loggerFactory) =>
         {
             var result = RunRegistrationSegment(builder, loggerFactory, method, origin);
-            return result.IsFailure ? result : existing(builder, loggerFactory);
+            return !result.HasSucceeded(out _) ? result : existing(builder, loggerFactory);
         };
     }
 
@@ -365,14 +366,14 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
     /// <param name="lineNumber">Compiler-supplied line this call is written on; do not pass it.</param>
     /// <param name="memberName">Compiler-supplied name of the member this call is written in; do not pass it.</param>
     public void Initialization(
-        Func<IHost, ILoggerFactory?, IGenericResult<IHost>> method,
+        Func<IHost, ILoggerFactory?, Result<IHost>> method,
         [CallerFilePath] string filePath = "",
         [CallerLineNumber] int lineNumber = 0,
         [CallerMemberName] string memberName = "")
     {
         if (method is null)
         {
-            ServiceTypeLog.PhaseBodyNull(NullLogger.Instance, Name, "Initialize", nameof(method));
+            ServiceTypeLog<ServiceTypeBase<TService, TFactory, TConfiguration>>.PhaseBodyNull(NullLogger<ServiceTypeBase<TService, TFactory, TConfiguration>>.Instance, Name, "Initialize", nameof(method));
             return;
         }
 
@@ -399,14 +400,14 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
     /// <param name="lineNumber">Compiler-supplied line this call is written on; do not pass it.</param>
     /// <param name="memberName">Compiler-supplied name of the member this call is written in; do not pass it.</param>
     public void AppendInitialization(
-        Func<IHost, ILoggerFactory?, IGenericResult<IHost>> method,
+        Func<IHost, ILoggerFactory?, Result<IHost>> method,
         [CallerFilePath] string filePath = "",
         [CallerLineNumber] int lineNumber = 0,
         [CallerMemberName] string memberName = "")
     {
         if (method is null)
         {
-            ServiceTypeLog.PhaseBodyNull(NullLogger.Instance, Name, "Initialize", nameof(method));
+            ServiceTypeLog<ServiceTypeBase<TService, TFactory, TConfiguration>>.PhaseBodyNull(NullLogger<ServiceTypeBase<TService, TFactory, TConfiguration>>.Instance, Name, "Initialize", nameof(method));
             return;
         }
 
@@ -416,7 +417,7 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
         InitializationMethod = (host, loggerFactory) =>
         {
             var result = existing(host, loggerFactory);
-            return result.IsFailure ? result : RunInitializationSegment(host, loggerFactory, method, origin);
+            return !result.HasSucceeded(out _) ? result : RunInitializationSegment(host, loggerFactory, method, origin);
         };
     }
 
@@ -437,14 +438,14 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
     /// <param name="lineNumber">Compiler-supplied line this call is written on; do not pass it.</param>
     /// <param name="memberName">Compiler-supplied name of the member this call is written in; do not pass it.</param>
     public void PrependInitialization(
-        Func<IHost, ILoggerFactory?, IGenericResult<IHost>> method,
+        Func<IHost, ILoggerFactory?, Result<IHost>> method,
         [CallerFilePath] string filePath = "",
         [CallerLineNumber] int lineNumber = 0,
         [CallerMemberName] string memberName = "")
     {
         if (method is null)
         {
-            ServiceTypeLog.PhaseBodyNull(NullLogger.Instance, Name, "Initialize", nameof(method));
+            ServiceTypeLog<ServiceTypeBase<TService, TFactory, TConfiguration>>.PhaseBodyNull(NullLogger<ServiceTypeBase<TService, TFactory, TConfiguration>>.Instance, Name, "Initialize", nameof(method));
             return;
         }
 
@@ -454,7 +455,7 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
         InitializationMethod = (host, loggerFactory) =>
         {
             var result = RunInitializationSegment(host, loggerFactory, method, origin);
-            return result.IsFailure ? result : existing(host, loggerFactory);
+            return !result.HasSucceeded(out _) ? result : existing(host, loggerFactory);
         };
     }
 
@@ -470,38 +471,42 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
     private static string Origin(string filePath, int lineNumber, string memberName) =>
         $"{memberName} at {System.IO.Path.GetFileName(filePath)}:{lineNumber}";
 
-    private IGenericResult<IHostApplicationBuilder> RunRegistrationSegment(
+    [ReturnsResultCodes]
+    [ReturnsCodesOfArgument(nameof(segment))]
+    private Result<IHostApplicationBuilder> RunRegistrationSegment(
         IHostApplicationBuilder builder,
         ILoggerFactory? loggerFactory,
-        Func<IHostApplicationBuilder, ILoggerFactory?, IGenericResult<IHostApplicationBuilder>> segment,
+        Func<IHostApplicationBuilder, ILoggerFactory?, Result<IHostApplicationBuilder>> segment,
         string origin)
     {
-        var logger = loggerFactory?.CreateLogger(GetType()) ?? (ILogger)NullLogger.Instance;
+        var logger = loggerFactory?.CreateLogger(GetType()).ForOwner<ServiceTypeBase<TService, TFactory, TConfiguration>>() ?? NullLogger<ServiceTypeBase<TService, TFactory, TConfiguration>>.Instance;
         var position = ++_registrationRunPosition;
 
-        ServiceTypeLog.PhaseSegmentRunning(logger, Name, "Register", position, _registrationSegments, origin);
+        ServiceTypeLog<ServiceTypeBase<TService, TFactory, TConfiguration>>.PhaseSegmentRunning(logger, Name, "Register", position, _registrationSegments, origin);
         var result = segment(builder, loggerFactory);
 
-        if (result.IsSuccess)
-            ServiceTypeLog.PhaseSegmentSucceeded(logger, Name, "Register", position, _registrationSegments, origin);
+        if (result.HasSucceeded(out _))
+            ServiceTypeLog<ServiceTypeBase<TService, TFactory, TConfiguration>>.PhaseSegmentSucceeded(logger, Name, "Register", position, _registrationSegments, origin);
 
         return result;
     }
 
-    private IGenericResult<IHost> RunInitializationSegment(
+    [ReturnsResultCodes]
+    [ReturnsCodesOfArgument(nameof(segment))]
+    private Result<IHost> RunInitializationSegment(
         IHost host,
         ILoggerFactory? loggerFactory,
-        Func<IHost, ILoggerFactory?, IGenericResult<IHost>> segment,
+        Func<IHost, ILoggerFactory?, Result<IHost>> segment,
         string origin)
     {
-        var logger = loggerFactory?.CreateLogger(GetType()) ?? (ILogger)NullLogger.Instance;
+        var logger = loggerFactory?.CreateLogger(GetType()).ForOwner<ServiceTypeBase<TService, TFactory, TConfiguration>>() ?? NullLogger<ServiceTypeBase<TService, TFactory, TConfiguration>>.Instance;
         var position = ++_initializationRunPosition;
 
-        ServiceTypeLog.PhaseSegmentRunning(logger, Name, "Initialize", position, _initializationSegments, origin);
+        ServiceTypeLog<ServiceTypeBase<TService, TFactory, TConfiguration>>.PhaseSegmentRunning(logger, Name, "Initialize", position, _initializationSegments, origin);
         var result = segment(host, loggerFactory);
 
-        if (result.IsSuccess)
-            ServiceTypeLog.PhaseSegmentSucceeded(logger, Name, "Initialize", position, _initializationSegments, origin);
+        if (result.HasSucceeded(out _))
+            ServiceTypeLog<ServiceTypeBase<TService, TFactory, TConfiguration>>.PhaseSegmentSucceeded(logger, Name, "Initialize", position, _initializationSegments, origin);
 
         return result;
     }
@@ -509,12 +514,12 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
     // ── The bodies themselves ───────────────────────────────────────────────────────────────────
 
     /// <summary>Gets this option's Configure body.</summary>
-    protected Func<IHostApplicationBuilder, IGenericResult<IHostApplicationBuilder>> ConfigurationMethod { get; private set; }
-        = static builder => GenericResult<IHostApplicationBuilder>.Success(builder);
+    protected Func<IHostApplicationBuilder, Result<IHostApplicationBuilder>> ConfigurationMethod { get; private set; }
+        = static builder => Result<IHostApplicationBuilder>.Succeeded(builder);
 
     /// <summary>Gets this option's Register body.</summary>
-    protected Func<IHostApplicationBuilder, ILoggerFactory?, IGenericResult<IHostApplicationBuilder>> RegistrationMethod { get; private set; }
-        = static (builder, loggerFactory) => GenericResult<IHostApplicationBuilder>.Success(builder);
+    protected Func<IHostApplicationBuilder, ILoggerFactory?, Result<IHostApplicationBuilder>> RegistrationMethod { get; private set; }
+        = static (builder, loggerFactory) => Result<IHostApplicationBuilder>.Succeeded(builder);
 
     /// <summary>Gets this option's Initialize body.</summary>
     /// <remarks>
@@ -525,8 +530,8 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
     /// nothing connects the two. Taking the host means the requirement is stated by the option that
     /// has it. <c>host.Services</c> is the same provider this used to receive.
     /// </remarks>
-    protected Func<IHost, ILoggerFactory?, IGenericResult<IHost>> InitializationMethod { get; private set; }
-        = static (host, loggerFactory) => GenericResult<IHost>.Success(host);
+    protected Func<IHost, ILoggerFactory?, Result<IHost>> InitializationMethod { get; private set; }
+        = static (host, loggerFactory) => Result<IHost>.Succeeded(host);
 
 
     /// <inheritdoc />
@@ -535,17 +540,19 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
     /// <c>ServiceTypeCollectionGenerator</c> from the <c>[ServiceTypeCollection]</c> attribute, not by
     /// hand. It is that generated collect which calls this, in the order the log line reports.
     /// </remarks>
-    public IGenericResult<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Result<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
     {
         if (!force && !ServiceTypePhaseForce.IsForced && _configure.HasRun)
         {
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         }
 
         if (defer)
         {
             _configure = PhaseStates.Deferred;
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         }
 
         var result = RunPhase(loggerFactory, "Configure", ServiceTypePhaseSequence.Configure,
@@ -564,7 +571,9 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
     /// Called by the generated collection's phase-2 collect. Where the collection declares a
     /// <c>ProviderType</c>, the generated part registers that provider independently of this call.
     /// </remarks>
-    public IGenericResult<IHostApplicationBuilder> Register(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Result<IHostApplicationBuilder> Register(
         IHostApplicationBuilder builder,
         ILoggerFactory? loggerFactory = null,
         bool force = false,
@@ -572,13 +581,13 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
     {
         if (!force && !ServiceTypePhaseForce.IsForced && _register.HasRun)
         {
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         }
 
         if (defer)
         {
             _register = PhaseStates.Deferred;
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         }
 
         _registrationRunPosition = 0;
@@ -597,17 +606,19 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
     /// <remarks>
     /// Called by the generated collection's phase-3 collect, after the host has been built.
     /// </remarks>
-    public IGenericResult<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Result<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
     {
         if (!force && !ServiceTypePhaseForce.IsForced && _initialize.HasRun)
         {
-            return GenericResult<IHost>.Success(host);
+            return Result<IHost>.Succeeded(host);
         }
 
         if (defer)
         {
             _initialize = PhaseStates.Deferred;
-            return GenericResult<IHost>.Success(host);
+            return Result<IHost>.Succeeded(host);
         }
 
         _initializationRunPosition = 0;
@@ -622,34 +633,34 @@ public abstract class ServiceTypeBase<TService, TFactory, TConfiguration>
         return result;
     }
 
-    private IGenericResult<T> RunPhase<T>(
+    [ReturnsResultCodes(61012)]
+    [ReturnsCodesOfArgument(nameof(body))]
+    private Result<T> RunPhase<T>(
         ILoggerFactory? loggerFactory,
         string phase,
         ServiceTypePhaseSequence sequence,
-        Func<IGenericResult<T>> body)
+        Func<Result<T>> body)
     {
-        var logger = loggerFactory?.CreateLogger(GetType()) ?? (ILogger)NullLogger.Instance;
+        var logger = loggerFactory?.CreateLogger(GetType()).ForOwner<ServiceTypeBase<TService, TFactory, TConfiguration>>() ?? NullLogger<ServiceTypeBase<TService, TFactory, TConfiguration>>.Instance;
         var ordinal = sequence.NextOption();
-        ServiceTypeLog.OptionPhaseCustom(logger, Name, phase, ordinal, sequence.CurrentCollectionName, ServiceTypeLog.PhaseDocumentation);
+        ServiceTypeLog<ServiceTypeBase<TService, TFactory, TConfiguration>>.OptionPhaseCustom(logger, Name, phase, ordinal, sequence.CurrentCollectionName, ServiceTypeLog<ServiceTypeBase<TService, TFactory, TConfiguration>>.PhaseDocumentation);
 
         try
         {
             var result = body();
 
-            if (result.IsSuccess)
-                ServiceTypeLog.OptionPhaseSucceeded(logger, Name, phase, ordinal, sequence.CurrentCollectionName);
+            if (result.HasSucceeded(out _))
+                ServiceTypeLog<ServiceTypeBase<TService, TFactory, TConfiguration>>.OptionPhaseSucceeded(logger, Name, phase, ordinal, sequence.CurrentCollectionName);
             else
-                ServiceTypeLog.OptionPhaseReportedFailure(
+                ServiceTypeLog<ServiceTypeBase<TService, TFactory, TConfiguration>>.OptionPhaseReportedFailure(
                     logger, Name, phase, ordinal, sequence.CurrentCollectionName, result.CurrentMessage ?? string.Empty);
 
             return result;
         }
         catch (Exception ex)
         {
-            ServiceTypeLog.OptionPhaseFailed(logger, ex, Name, phase, ordinal, sequence.CurrentCollectionName, "chained");
-            return GenericResult<T>.Failure(
-                ServiceTypeResultCodes.ByName("OptionPhaseFailed"),
-                logger,
+            ServiceTypeLog<ServiceTypeBase<TService, TFactory, TConfiguration>>.OptionPhaseFailed(logger, ex, Name, phase, ordinal, sequence.CurrentCollectionName, "chained");
+            return Failure.From(ServiceTypeResultCodes.ByName("OptionPhaseFailed"), logger,
                 ResultDetails.Create("OptionName", Name)
                     .With("Phase", phase)
                     .With("Ordinal", ordinal)

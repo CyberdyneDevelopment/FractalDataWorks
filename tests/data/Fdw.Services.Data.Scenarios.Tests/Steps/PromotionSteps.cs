@@ -51,6 +51,7 @@ internal sealed class PromotionSteps
                 version = "1.0",
                 owner = new { kind = "Workspace", id = _promotion.SourceMade.Id },
                 fields = new[] { DataSetKindBodies.OrdersFieldBody() },
+                keyFields = new[] { DataSetKindBodies.OrdersKeyBody() },
                 sources = new[] { DataSetKindBodies.Orders() },
             }),
             CancellationToken.None).ConfigureAwait(false);

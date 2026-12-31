@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using Fdw.Collections;
 using Fdw.Collections.Attributes;
 
@@ -24,4 +26,9 @@ namespace Fdw.Schema;
 [ExcludeFromCodeCoverage]
 public abstract partial class DatumTypes : TypeCollectionBase<DatumTypeBase, IDatumType>
 {
+    /// <summary>The default set and the datum types stated: what a read returns in addition to the default.</summary>
+    /// <param name="added">The datum types to add.</param>
+    /// <returns>Every datum type a read returns by default, then <paramref name="added"/>.</returns>
+    public static IReadOnlyList<IDatumType> DefaultsAnd(params IDatumType[] added)
+        => [.. All().Where(type => type.IsDefaultResult), .. added];
 }

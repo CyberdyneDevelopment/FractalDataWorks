@@ -15,5 +15,7 @@ public interface IOperationalStores
     /// <summary>Gets the names of the data stores.</summary>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The names, none when the part keeps no rows, or the failure of the read. Asked in the system context.</returns>
-    Task<IGenericResult<IReadOnlyList<string>>> Names(CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IReadOnlyList<string>>> Names(CancellationToken cancellationToken = default);
 }

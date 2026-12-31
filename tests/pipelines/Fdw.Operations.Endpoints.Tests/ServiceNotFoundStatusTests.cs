@@ -11,7 +11,7 @@ namespace Fdw.Operations.Endpoints.Tests;
 /// <summary>
 /// The health history and throughput routes answer a failed monitor result through <see cref="ResultHttpStatusMapper"/>
 /// (FDW-2337). The status is read from the number of the failure's message, so a service the monitor does not know,
-/// logged as <see cref="HealthMonitorLog.ServiceNotFound"/>, has to land in the Missing category and answer 404.
+/// logged as <see cref="HealthMonitorLog{T}.ServiceNotFound"/>, has to land in the Missing category and answer 404.
 /// </summary>
 [Trait("Priority", "P1")]
 public class ServiceNotFoundStatusTests
@@ -19,7 +19,7 @@ public class ServiceNotFoundStatusTests
     [Fact]
     public void A_service_the_monitor_does_not_know_answers_404()
     {
-        var result = GenericResult.Failure(HealthMonitorLog.ServiceNotFound(NullLogger.Instance, "no-such-service"));
+        var result = Failure.From(HealthMonitorLog<ServiceNotFoundStatusTests>.ServiceNotFound(NullLogger<ServiceNotFoundStatusTests>.Instance, "no-such-service"));
 
         var (status, _) = ResultHttpStatusMapper.Map(result, new DefaultHttpContext());
 

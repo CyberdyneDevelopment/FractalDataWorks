@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Messages;
+using Fdw.Results;
 using Fdw.Services.Etl.Projects.Abstractions.Configuration;
 using Fdw.Services.Etl.Projects.Execution;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -27,13 +29,61 @@ public sealed class PipelinePrerequisiteSchedulerTests
         PrerequisitePipelineId = prerequisite
     };
 
-    private static Task<Fdw.Results.IGenericResult<bool>> Schedule(
+    // A run that answers whether it succeeded: false is a failure.
+    private static Task<Result> Schedule(
         Guid[] pipelines,
         OrchestrationNodePipelinePrerequisiteConfiguration[] prerequisites,
         int limit,
         Func<Guid, CancellationToken, Task<bool>> run) =>
+        ScheduleOutcomes(
+            pipelines,
+            prerequisites,
+            limit,
+            async (id, ct) => await run(id, ct) ? Result.Succeeded() : Failure.From(new GenericMessage($"pipeline {id} failed")));
+
+    private static Task<Result> ScheduleOutcomes(
+        Guid[] pipelines,
+        OrchestrationNodePipelinePrerequisiteConfiguration[] prerequisites,
+        int limit,
+        Func<Guid, CancellationToken, Task<Result>> run) =>
         PipelinePrerequisiteScheduler.Execute(
-            NullLogger.Instance, "Step", pipelines, prerequisites, limit, run, TestContext.Current.CancellationToken);
+            NullLogger<OrchestrationNodeOrchestrator>.Instance, "Step", pipelines, prerequisites, limit, run, TestContext.Current.CancellationToken);
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task ACancelledPipelineHoldsBackItsDependentsAndTheStepEndsCancelled()
+    {
+        // FDW-6065: a run answered a bool, so a cancelled pipeline read as a failed one and the step failed.
+        var started = new List<Guid>();
+        Task<Result> Run(Guid id, CancellationToken ct)
+        {
+            lock (started) { started.Add(id); }
+            return Task.FromResult(id == A ? Cancelled.From(new GenericMessage("A was cancelled")) : Result.Succeeded());
+        }
+
+        var result = await ScheduleOutcomes([A, C, E], [Needs(C, A)], 3, Run);
+
+        result.IsCancelled.ShouldBeTrue(result.CurrentMessage);
+        result.IsFailure.ShouldBeFalse();
+        started.ShouldNotContain(C);
+        started.ShouldContain(E);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Etl")]
+    public async Task AFailureInTheStepOutweighsACancel()
+    {
+        Task<Result> Run(Guid id, CancellationToken ct) => Task.FromResult<Result>(id == A
+            ? Cancelled.From(new GenericMessage("A was cancelled"))
+            : Failure.From(new GenericMessage("B failed")));
+
+        var result = await ScheduleOutcomes([A, B], [], 1, Run);
+
+        result.IsFailure.ShouldBeTrue();
+        result.IsCancelled.ShouldBeFalse();
+    }
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -55,7 +105,6 @@ public sealed class PipelinePrerequisiteSchedulerTests
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeTrue();
         events.IndexOf("start C").ShouldBeGreaterThan(events.IndexOf("end A"));
         events.IndexOf("start C").ShouldBeGreaterThan(events.IndexOf("end B"));
     }
@@ -77,8 +126,7 @@ public sealed class PipelinePrerequisiteSchedulerTests
         var result = await Schedule([A, C, D, E], [Needs(C, A), Needs(D, C)], 4, Run);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeFalse();
+        result.IsFailure.ShouldBeTrue();
         started.ShouldContain(A);
         started.ShouldContain(E);
         started.ShouldNotContain(C);
@@ -95,7 +143,6 @@ public sealed class PipelinePrerequisiteSchedulerTests
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeTrue();
     }
 
     [Fact]
@@ -121,7 +168,7 @@ public sealed class PipelinePrerequisiteSchedulerTests
         var result = await Schedule([A, B, C], [], 3, Run);
 
         // Assert
-        result.Value.ShouldBeTrue();
+        result.IsSuccess.ShouldBeTrue();
         started.ShouldBe(3);
     }
 
@@ -147,7 +194,7 @@ public sealed class PipelinePrerequisiteSchedulerTests
         var result = await Schedule([A, B, C, D], [], 2, Run);
 
         // Assert
-        result.Value.ShouldBeTrue();
+        result.IsSuccess.ShouldBeTrue();
         peak.ShouldBe(2);
     }
 

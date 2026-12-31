@@ -22,10 +22,10 @@ public abstract class SetPlatformInheritedSettingEndpointBase : Endpoint<SetPlat
     private readonly ISystemRoleConfiguration _systemRoles;
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<SetPlatformInheritedSettingEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="SetPlatformInheritedSettingEndpointBase"/> class.</summary>
-    protected SetPlatformInheritedSettingEndpointBase(ILogger logger, IInheritedSettings settings, IAdministrativeAudit audit, ISystemRoleConfiguration systemRoles)
+    protected SetPlatformInheritedSettingEndpointBase(ILogger<SetPlatformInheritedSettingEndpointBase> logger, IInheritedSettings settings, IAdministrativeAudit audit, ISystemRoleConfiguration systemRoles)
     {
         EndpointLogger = logger;
         _settings = settings;
@@ -48,8 +48,8 @@ public abstract class SetPlatformInheritedSettingEndpointBase : Endpoint<SetPlat
     {
         if (!_systemRoles.IsPlatformAdmin(User))
         {
-            InheritedSettingsEndpointLog.PlatformAdministratorRequired(EndpointLogger, SettingScope.PlatformLevel);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(InheritedSettingsEndpointLog.SetPlatformInheritedSettingForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            InheritedSettingsEndpointLog<SetPlatformInheritedSettingEndpointBase>.PlatformAdministratorRequired(EndpointLogger, SettingScope.PlatformLevel);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(InheritedSettingsEndpointLog<SetPlatformInheritedSettingEndpointBase>.SetPlatformInheritedSettingForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -58,28 +58,28 @@ public abstract class SetPlatformInheritedSettingEndpointBase : Endpoint<SetPlat
         // It is asked as what is in force: where the platform holds no record yet there is no value before, which is not a failure, and Set creates
         // the record of a declared setting (FDW-8356).
         var before = await _settings.InForce(scope, [req.SettingName], ct).ConfigureAwait(false);
-        if (before.IsFailure || before.Value is not { } held)
+        if (!before.HasSucceeded(out var beforeValue) || beforeValue is not { } held)
         {
-            await Send.ResultAsync(InheritedSettingProblem.Of(before, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(InheritedSettingProblem.Of(before.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var set = await _settings.Set(scope, req.SettingName, req.Value, req.Locked, ct).ConfigureAwait(false);
-        if (set.IsFailure || set.Value is null)
+        if (!set.HasSucceeded(out var setValue) || setValue is null)
         {
-            await Send.ResultAsync(InheritedSettingProblem.Of(set, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(InheritedSettingProblem.Of(set.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var audited = await InheritedSettingAudit.Record(_audit, "SettingSet", scope.Level, InheritedSettingAudit.ItemOf(scope, req.SettingName), null,
-            held.SingleOrDefault(), set.Value, ct).ConfigureAwait(false);
-        if (audited.IsFailure)
+            held.SingleOrDefault(), setValue).ConfigureAwait(false);
+        if (!audited.IsSuccess)
         {
-            InheritedSettingsEndpointLog.ChangeNotAudited(EndpointLogger, "setting", InheritedSettingAudit.ItemOf(scope, req.SettingName), audited.CurrentMessage);
+            InheritedSettingsEndpointLog<SetPlatformInheritedSettingEndpointBase>.ChangeNotAudited(EndpointLogger, "setting", InheritedSettingAudit.ItemOf(scope, req.SettingName), audited.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(audited, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(InheritedSettingMap.Of(set.Value), ct).ConfigureAwait(false);
+        await Send.OkAsync(InheritedSettingMap.Of(setValue), ct).ConfigureAwait(false);
     }
 }

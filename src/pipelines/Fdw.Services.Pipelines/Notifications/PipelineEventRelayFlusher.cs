@@ -25,7 +25,7 @@ public sealed class PipelineEventRelayFlusher : BackgroundService
     private readonly PipelineEventRelayTuning _tuning;
     private readonly IServiceScopeFactory _scopes;
     private readonly IHostEnvironment _environment;
-    private readonly ILogger _logger;
+    private readonly ILogger<PipelineEventRelayFlusher> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineEventRelayFlusher"/> class.</summary>
     /// <param name="buffer">The host's buffer.</param>
@@ -50,7 +50,7 @@ public sealed class PipelineEventRelayFlusher : BackgroundService
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        PipelineEventRelayLog.RelayFlusherStarted(_logger, (int)_tuning.FlushEvery.TotalMilliseconds, _tuning.BufferCapacity);
+        PipelineEventRelayLog<PipelineEventRelayFlusher>.RelayFlusherStarted(_logger, (int)_tuning.FlushEvery.TotalMilliseconds, _tuning.BufferCapacity);
         using var timer = new PeriodicTimer(_tuning.FlushEvery);
         while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
         {
@@ -74,19 +74,20 @@ public sealed class PipelineEventRelayFlusher : BackgroundService
             using var scope = _scopes.CreateScope();
             if (scope.ServiceProvider.GetService<IPipelineEventBatchClient>() is not { } client)
             {
-                PipelineEventRelayLog.RelayClientMissing(_logger, _environment.ApplicationName);
+                PipelineEventRelayLog<PipelineEventRelayFlusher>.RelayClientMissing(_logger, _environment.ApplicationName);
                 return;
             }
 
             var result = await client.RelayBatch(new PipelineEventBatchRequest { Events = [.. events] }, cancellationToken).ConfigureAwait(false);
             if (result.IsFailure)
             {
-                PipelineEventRelayLog.BatchRelayFailed(_logger, events.Count);
+                // A tick has no caller, and an event is never sent twice.
+                result.LogAndEnd(reason => PipelineEventRelayLog<PipelineEventRelayFlusher>.BatchRelayFailed(_logger, events.Count, reason.Message));
             }
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            PipelineEventRelayLog.BatchRelayException(_logger, exception, events.Count);
+            PipelineEventRelayLog<PipelineEventRelayFlusher>.BatchRelayException(_logger, exception, events.Count);
         }
     }
 }

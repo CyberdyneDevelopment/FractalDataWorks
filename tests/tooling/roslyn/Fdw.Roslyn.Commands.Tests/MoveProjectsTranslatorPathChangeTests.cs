@@ -51,8 +51,8 @@ public sealed class MoveProjectsTranslatorPathChangeTests
 
         var result = await translator.Translate(command, solution, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var mutation = result.Value.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var mutation = resultValue.ShouldNotBeNull();
 
         mutation.PathChanges.ShouldContain(p =>
             p.Kind == "Project"
@@ -94,7 +94,7 @@ public sealed class MoveProjectsTranslatorPathChangeTests
 
         var result = await translator.Translate(command, solution, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull().PathChanges.ShouldContain(p => p.Kind == "CsprojReference");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull().PathChanges.ShouldContain(p => p.Kind == "CsprojReference");
     }
 }

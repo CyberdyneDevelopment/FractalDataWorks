@@ -71,23 +71,23 @@ public sealed class DefaultUserServiceType : UserServiceTypeBase
         {
             var limitsLogger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<DefaultUserServiceType>();
             var maxMemberships = DeclaredSetting.ConfiguredCount(builder, ConfigurationKey, this, "MaxMemberships", limitsLogger);
-            if (!maxMemberships.IsSuccess)
-                return maxMemberships.ToNewResult<IHostApplicationBuilder>();
+            if (!maxMemberships.HasSucceeded(out var maxMembershipsValue))
+                return maxMemberships.PassUp<IHostApplicationBuilder>();
 
             var signInMaxTake = DeclaredSetting.ConfiguredCount(builder, ConfigurationKey, this, "SignInPageMaxTake", limitsLogger);
-            if (!signInMaxTake.IsSuccess)
-                return signInMaxTake.ToNewResult<IHostApplicationBuilder>();
+            if (!signInMaxTake.HasSucceeded(out var signInMaxTakeValue))
+                return signInMaxTake.PassUp<IHostApplicationBuilder>();
 
             var signInDefaultTake = DeclaredSetting.ConfiguredCount(builder, ConfigurationKey, this, "SignInPageDefaultTake", limitsLogger);
-            if (!signInDefaultTake.IsSuccess)
-                return signInDefaultTake.ToNewResult<IHostApplicationBuilder>();
+            if (!signInDefaultTake.HasSucceeded(out var signInDefaultTakeValue))
+                return signInDefaultTake.PassUp<IHostApplicationBuilder>();
 
             var ownAudience = DeclaredSetting.ConfiguredFlag(builder, ConfigurationKey, this, "TenantAdministratorsSetOwnAudience", limitsLogger);
-            if (!ownAudience.IsSuccess)
-                return ownAudience.ToNewResult<IHostApplicationBuilder>();
+            if (!ownAudience.HasSucceeded(out var ownAudienceValue))
+                return ownAudience.PassUp<IHostApplicationBuilder>();
 
-            builder.Services.AddSingleton(new UserAudiencePolicy(ownAudience.Value));
-            builder.Services.TryAddSingleton(new UserSignInPaging(signInDefaultTake.Value, signInMaxTake.Value));
+            builder.Services.AddSingleton(new UserAudiencePolicy(ownAudienceValue));
+            builder.Services.TryAddSingleton(new UserSignInPaging(signInDefaultTakeValue, signInMaxTakeValue));
             builder.Services.AddSingleton<IUsersServiceImplementationConfigurationProvider, UsersServiceImplementationConfigurationProvider>(sp => new UsersServiceImplementationConfigurationProvider(sp.GetRequiredService<ILogger<UsersServiceImplementationConfigurationProvider>>(), sp.GetRequiredService<IConfigurationGatewayProvider>(), UserServiceTypes.ConfigurationConnection, "usr", "UsersServiceConfiguration"));
             builder.Services.TryAddSingleton<UsersServiceConfigurationProvider>(sp =>
             {
@@ -123,7 +123,7 @@ public sealed class DefaultUserServiceType : UserServiceTypeBase
                 return domain;
             });
             builder.Services.TryAddSingleton<IUserTenantConfigurationProvider>(sp => sp.GetRequiredService<UserTenantConfigurationProvider>());
-            builder.Services.TryAddSingleton<IUserTenantsHeld>(sp => new UserTenantsHeld(sp.GetRequiredService<IConfigurationGatewayProvider>(), UserServiceTypes.ConfigurationConnection, "tenant", maxMemberships.Value, sp.GetService<ILogger<UserTenantsHeld>>()));
+            builder.Services.TryAddSingleton<IUserTenantsHeld>(sp => new UserTenantsHeld(sp.GetRequiredService<IConfigurationGatewayProvider>(), UserServiceTypes.ConfigurationConnection, "tenant", maxMembershipsValue, sp.GetService<ILogger<UserTenantsHeld>>()));
 
 
             builder.Services.AddSingleton<IUserPreferencesImplementationConfigurationProvider, UserPreferencesImplementationConfigurationProvider>(sp => new UserPreferencesImplementationConfigurationProvider(sp.GetRequiredService<ILogger<UserPreferencesImplementationConfigurationProvider>>(), sp.GetRequiredService<IConfigurationGatewayProvider>(), UserServiceTypes.ConfigurationConnection, "usr", "UserPreferencesConfiguration"));
@@ -148,7 +148,7 @@ public sealed class DefaultUserServiceType : UserServiceTypeBase
             // What this domain makes with a new tenant or organization: its first administrator. The writers find these by the part's name.
             builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<ICreatedWith<NewTenant>, AdministratorOfTenant>());
             builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<ICreatedWith<NewOrganization>, AdministratorOfOrganization>());
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
         // Every API key carries its user's audience (FDW-8366), read from the users table: a store that declares the users table without the audience column is
@@ -158,7 +158,7 @@ public sealed class DefaultUserServiceType : UserServiceTypeBase
             var declared = UserAudienceColumn.Check(
                 host.Services.GetRequiredService<IConfigurationGatewayProvider>(), UserServiceTypes.ConfigurationConnection, "usr", "UsersConfiguration",
                 (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<DefaultUserServiceType>());
-            return declared.IsFailure ? declared.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+            return !declared.IsSuccess ? declared.PassUp<IHost>() : Result<IHost>.Succeeded(host);
         });
     }
 

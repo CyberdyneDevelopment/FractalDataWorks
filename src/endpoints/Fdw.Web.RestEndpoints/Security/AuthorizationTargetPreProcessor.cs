@@ -64,11 +64,11 @@ public sealed class AuthorizationTargetPreProcessor : IGlobalPreProcessor
         // routed endpoint's metadata, the mark the authorization middleware let the call in by, never from a list of routes.
         if (AnonymousRoutes.Admits(http))
         {
-            AuthorizationTargetLog.AnonymousRoute(logger, route, declared);
+            AuthorizationTargetLog<AuthorizationTargetPreProcessor>.AnonymousRoute(logger, route, declared);
             return;
         }
 
-        AuthorizationTargetLog.Checking(logger, route, declared);
+        AuthorizationTargetLog<AuthorizationTargetPreProcessor>.Checking(logger, route, declared);
         var reached = new List<ReachedTarget>();
         if (await Refusal(http, logger, route, targets, reached, ct) is not { } refusal)
         {
@@ -78,7 +78,7 @@ public sealed class AuthorizationTargetPreProcessor : IGlobalPreProcessor
                 ReachedTargets.Keep(http, reached);
             }
 
-            AuthorizationTargetLog.Reached(logger, route, targets.Count);
+            AuthorizationTargetLog<AuthorizationTargetPreProcessor>.Reached(logger, route, targets.Count);
             return;
         }
 
@@ -88,8 +88,8 @@ public sealed class AuthorizationTargetPreProcessor : IGlobalPreProcessor
     }
 
     // The refusal of the call, or null when a detail of its type reaches every target. Each target reached is added to `reached`, in declaration order.
-    private static async Task<IGenericResult?> Refusal(
-        HttpContext http, ILogger logger, string route, List<(string Type, string Property, string Value, string? Kind, bool Optional)> targets,
+    private static async Task<Result?> Refusal(
+        HttpContext http, ILogger<AuthorizationTargetPreProcessor> logger, string route, List<(string Type, string Property, string Value, string? Kind, bool Optional)> targets,
         List<ReachedTarget> reached, CancellationToken ct)
     {
         var reference = http.TraceIdentifier;
@@ -97,7 +97,7 @@ public sealed class AuthorizationTargetPreProcessor : IGlobalPreProcessor
         {
             if (string.IsNullOrWhiteSpace(target.Value))
             {
-                return GenericResult.Failure(AuthorizationTargetLog.TargetEmpty(logger, route, target.Type, target.Property, reference));
+                return Failure.From(AuthorizationTargetLog<AuthorizationTargetPreProcessor>.TargetEmpty(logger, route, target.Type, target.Property, reference));
             }
         }
 
@@ -105,7 +105,7 @@ public sealed class AuthorizationTargetPreProcessor : IGlobalPreProcessor
         var kind = CredentialKinds.Of(http.User);
         if (ReferenceEquals(kind, CredentialKinds.NotFound))
         {
-            return GenericResult.Failure(AuthorizationTargetLog.CredentialKindUnknown(
+            return Failure.From(AuthorizationTargetLog<AuthorizationTargetPreProcessor>.CredentialKindUnknown(
                 logger, route, string.Join(", ", http.User.Identities.Select(identity => identity.AuthenticationType ?? string.Empty)), reference));
         }
 
@@ -118,101 +118,135 @@ public sealed class AuthorizationTargetPreProcessor : IGlobalPreProcessor
                 return null;
             }
 
-            return GenericResult.Failure(AuthorizationTargetLog.NoDetails(logger, route, targets[0].Type, targets[0].Value, reference));
+            return Failure.From(AuthorizationTargetLog<AuthorizationTargetPreProcessor>.NoDetails(logger, route, targets[0].Type, targets[0].Value, reference));
         }
 
         var details = Details(claims, logger);
-        if (details.IsFailure)
+        if (details.IsCancelled)
         {
-            return GenericResult.Failure(AuthorizationTargetLog.DetailsUnreadable(logger, route, details.CurrentMessage ?? string.Empty, reference));
+            return details.WithoutValue();
+        }
+
+        if (!details.HasSucceeded(out var detailValues) || detailValues is null)
+        {
+            return details.Caused(AuthorizationTargetLog<AuthorizationTargetPreProcessor>.DetailsUnreadable(logger, route, details.CurrentMessage ?? string.Empty, reference)).PassUp();
         }
 
         var permissions = RoutePermissions.Of(http);
 
         foreach (var target in targets)
         {
-            var resolved = await Resolve(http, logger, route, target, reference, ct);
-            if (resolved.IsFailure)
+            var refused = await TargetRefusal(http, logger, route, target, detailValues, permissions, reached, reference, ct);
+            if (refused is not null)
             {
-                return resolved;
+                return refused;
             }
-
-            var reachedBy = new List<AuthorizationDetail>();
-            foreach (var value in resolved.Value!)
-            {
-                var reaching = Reaching(details.Value!, target.Type, value);
-                if (reaching.Count == 0)
-                {
-                    return GenericResult.Failure(AuthorizationTargetLog.NotReached(logger, route, target.Type, value, reference));
-                }
-
-                // A detail that reaches the target grants only the actions it states (FDW-9788).
-                if (!Permits(reaching, target.Type, permissions))
-                {
-                    return GenericResult.Failure(AuthorizationTargetLog.ActionNotPermitted(
-                        logger, route, target.Type, value, string.Join(PermissionPolicyName.Alternative, permissions), reference));
-                }
-
-                reachedBy.AddRange(reaching.Where(detail => !reachedBy.Contains(detail)));
-            }
-
-            reached.Add(new ReachedTarget(target.Type, target.Value, resolved.Value!, reachedBy));
         }
 
         return null;
     }
 
+    // The refusal of one target, or null when the credential's details reach every value its kind resolves it to; a reached target is added
+    // to `reached`.
+    private static async Task<Result?> TargetRefusal(
+        HttpContext http, ILogger<AuthorizationTargetPreProcessor> logger, string route, (string Type, string Property, string Value, string? Kind, bool Optional) target,
+        IReadOnlyList<AuthorizationDetail> details, IReadOnlyList<string> permissions, List<ReachedTarget> reached, string reference,
+        CancellationToken ct)
+    {
+        var resolved = await Resolve(http, logger, route, target, reference, ct);
+        if (!resolved.HasSucceeded(out var resolvedValues) || resolvedValues is null)
+        {
+            return resolved.IsNone ? Failure.From(AuthorizationTargetLog<AuthorizationTargetPreProcessor>.KindResolvedNothing(logger, route, target.Kind ?? string.Empty, target.Type, target.Value, reference)) : resolved.PassUp();
+        }
+
+        var reachedBy = new List<AuthorizationDetail>();
+        foreach (var value in resolvedValues)
+        {
+            var reaching = Reaching(details, target.Type, value);
+            if (reaching.Count == 0)
+            {
+                return Failure.From(AuthorizationTargetLog<AuthorizationTargetPreProcessor>.NotReached(logger, route, target.Type, value, reference));
+            }
+
+            // A detail that reaches the target grants only the actions it states (FDW-9788).
+            if (!Permits(reaching, target.Type, permissions))
+            {
+                return Failure.From(AuthorizationTargetLog<AuthorizationTargetPreProcessor>.ActionNotPermitted(
+                    logger, route, target.Type, value, string.Join(PermissionPolicyName.Alternative, permissions), reference));
+            }
+
+            reachedBy.AddRange(reaching.Where(detail => !reachedBy.Contains(detail)));
+        }
+
+        reached.Add(new ReachedTarget(target.Type, target.Value, resolvedValues, reachedBy));
+        return null;
+    }
+
     // The values a target is matched against: its own value when it declares no kind, else what its kind resolves it to. A kind that fails, or
     // resolves to nothing, refuses the call: nothing can then be shown reached.
-    private static async Task<IGenericResult<IReadOnlyList<string>>> Resolve(
-        HttpContext http, ILogger logger, string route, (string Type, string Property, string Value, string? Kind, bool Optional) target, string reference, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<IReadOnlyList<string>>> Resolve(
+        HttpContext http, ILogger<AuthorizationTargetPreProcessor> logger, string route, (string Type, string Property, string Value, string? Kind, bool Optional) target, string reference, CancellationToken ct)
     {
         if (target.Kind is null)
         {
-            return GenericResult<IReadOnlyList<string>>.Success([target.Value]);
+            return Result<IReadOnlyList<string>>.Succeeded([target.Value]);
         }
 
         // A kind no assembly registered is the collection's NotFound placeholder, which resolves nothing: refuse it, never call it.
         var kind = AuthorizationTargetKinds.ByName(target.Kind);
         if (ReferenceEquals(kind, AuthorizationTargetKinds.NotFound))
         {
-            return GenericResult<IReadOnlyList<string>>.Failure(AuthorizationTargetLog.KindResolveFailed(
+            return Failure.From(AuthorizationTargetLog<AuthorizationTargetPreProcessor>.KindResolveFailed(
                 logger, route, target.Kind, target.Type, target.Value, "no kind of that name is registered", reference));
         }
 
         var resolved = await kind.Resolve(target.Value, http.RequestServices, ct);
-        if (resolved.IsFailure)
+        if (resolved.IsCancelled)
         {
-            return GenericResult<IReadOnlyList<string>>.Failure(AuthorizationTargetLog.KindResolveFailed(
-                logger, route, target.Kind, target.Type, target.Value, resolved.CurrentMessage ?? string.Empty, reference));
+            return resolved;
         }
 
-        return resolved.Value!.Count == 0
-            ? GenericResult<IReadOnlyList<string>>.Failure(AuthorizationTargetLog.KindResolvedNothing(logger, route, target.Kind, target.Type, target.Value, reference))
+        if (resolved.IsFailure)
+        {
+            // The refusal comes first, so the status stays its own; the kind's messages follow it (FDW-10710).
+            return Failure.From(
+            [
+                AuthorizationTargetLog<AuthorizationTargetPreProcessor>.KindResolveFailed(
+                    logger, route, target.Kind, target.Type, target.Value, resolved.CurrentMessage ?? string.Empty, reference),
+                .. resolved.PassUp().Messages,
+            ]);
+        }
+
+        return !resolved.HasSucceeded(out var values) || values is not { Count: > 0 }
+            ? Failure.From(AuthorizationTargetLog<AuthorizationTargetPreProcessor>.KindResolvedNothing(logger, route, target.Kind, target.Type, target.Value, reference))
             : resolved;
     }
 
     // Every detail the token carries, read from each value of the claim.
-    private static IGenericResult<IReadOnlyList<AuthorizationDetail>> Details(List<string> values, ILogger logger)
+    [ReturnsResultCodes(91010)]
+    [ReturnsResultCodeRange(21300, 21304)]
+    private static Result<IReadOnlyList<AuthorizationDetail>> Details(List<string> values, ILogger<AuthorizationTargetPreProcessor> logger)
     {
         var details = new List<AuthorizationDetail>();
         foreach (var value in values)
         {
             var read = AuthorizationDetailsJson.Read(AsArray(value), logger);
-            if (read.IsFailure)
+            if (!read.HasSucceeded(out var readValues))
             {
                 return read;
             }
 
-            details.AddRange(read.Value!);
+            details.AddRange(readValues!);
         }
 
-        return GenericResult<IReadOnlyList<AuthorizationDetail>>.Success(details);
+        return Result<IReadOnlyList<AuthorizationDetail>>.Succeeded(details);
     }
 
     // A JWT's array claim reaches the principal as one claim per element, each that element's JSON object; a claim that holds the whole array is
     // read as it is.
-    private static string AsArray(string value) => value.TrimStart().StartsWith('{') ? $"[{value}]" : value;
+    private static string AsArray(string value) => value.TrimStart() is ['{', ..] ? $"[{value}]" : value;
 
     // The details of the declared type that reach the target. A type that is not declared reaches nothing.
     private static List<AuthorizationDetail> Reaching(IReadOnlyList<AuthorizationDetail> details, string typeName, string target)

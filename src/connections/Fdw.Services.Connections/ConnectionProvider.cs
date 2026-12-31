@@ -87,38 +87,48 @@ public sealed class ConnectionProvider
     /// Every way to a connection comes here except the faces that serve a purpose (<see cref="IDocumentConnectionProvider"/>,
     /// <see cref="IDocumentRecordConnectionProvider"/>), <see cref="IAdministeredConnectionProvider"/> and <see cref="IPlatformConnectionProvider"/>.
     /// </remarks>
-    protected override async Task<IGenericResult> Admit(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result> Admit(
         IConnectionImplementationConfiguration configuration, CancellationToken cancellationToken = default)
     {
         var admitted = await _purposes.Admit(configuration.Name, cancellationToken).ConfigureAwait(false);
-        if (admitted.IsFailure)
+        if (!admitted.IsSuccess)
         {
             return admitted;
         }
 
         var own = await _purposes.AdmitOwnData(configuration.Id, null, cancellationToken).ConfigureAwait(false);
-        return own.IsFailure
-            ? own
-            : await AdmitForItsPurpose(configuration, cancellationToken).ConfigureAwait(false);
+        return own.IsSuccess
+            ? await AdmitForItsPurpose(configuration, cancellationToken).ConfigureAwait(false)
+            : own;
     }
 
     /// <inheritdoc />
-    public override async Task<IGenericResult<IGenericConnection>> Get(string name, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<IGenericConnection>> Get(string name, CancellationToken cancellationToken = default)
         => Limited(await base.Get(name, cancellationToken).ConfigureAwait(false));
 
     /// <inheritdoc />
-    public override async Task<IGenericResult<IGenericConnection>> Get(Guid id, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<IGenericConnection>> Get(Guid id, CancellationToken cancellationToken = default)
         => Limited(await base.Get(id, cancellationToken).ConfigureAwait(false));
 
     /// <inheritdoc />
-    public override async Task<IGenericResult<IGenericConnection>> Get(IGenericConfiguration configuration, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<IGenericConnection>> Get(IGenericConfiguration configuration, CancellationToken cancellationToken = default)
         => Limited(await base.Get(configuration, cancellationToken).ConfigureAwait(false));
 
     /// <inheritdoc />
-    public override async Task<IGenericResult<IReadOnlyList<IGenericConnection>>> Get(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<IReadOnlyList<IGenericConnection>>> Get(CancellationToken cancellationToken = default)
     {
         var connections = await base.Get(cancellationToken).ConfigureAwait(false);
-        foreach (var connection in connections.IsSuccess && connections.Value is { } all ? all : [])
+        foreach (var connection in connections.HasSucceeded(out var all) && all is not null ? all : [])
         {
             Limit(connection);
         }
@@ -127,9 +137,11 @@ public sealed class ConnectionProvider
     }
 
     // A connection for general use keeps its sessions in its own database (FDW-10829). The faces for a purpose, an administrator and the platform do not pass here.
-    private IGenericResult<IGenericConnection> Limited(IGenericResult<IGenericConnection> opened)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result<IGenericConnection> Limited(Result<IGenericConnection> opened)
     {
-        if (opened.IsSuccess && opened.Value is { } connection)
+        if (opened.HasSucceeded(out var connection) && connection is not null)
         {
             Limit(connection);
         }
@@ -140,12 +152,14 @@ public sealed class ConnectionProvider
     private void Limit(IGenericConnection connection) => (connection as ISessionLimitedConnection)?.KeepSessionsInOwnDatabase(_purposes.PlatformConnections);
 
     // What the platform's own services are refused: a connection granted for a purpose, and what AdmitForItsPurpose refuses.
-    private async Task<IGenericResult> AdmitForThePlatform(IConnectionImplementationConfiguration configuration, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> AdmitForThePlatform(IConnectionImplementationConfiguration configuration, CancellationToken cancellationToken)
     {
         var admitted = await _purposes.Admit(configuration.Name, cancellationToken).ConfigureAwait(false);
-        return admitted.IsFailure
-            ? admitted
-            : await AdmitForItsPurpose(configuration, cancellationToken).ConfigureAwait(false);
+        return admitted.IsSuccess
+            ? await AdmitForItsPurpose(configuration, cancellationToken).ConfigureAwait(false)
+            : admitted;
     }
 
     /// <summary>
@@ -157,21 +171,23 @@ public sealed class ConnectionProvider
     /// Success for a connection that is not disabled, the coded failure ConnectionDisabled for one that is, and the failure
     /// of the read when the state could not be read: a connection whose state is unknown is not handed out.
     /// </returns>
-    private async Task<IGenericResult> AdmitForItsPurpose(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> AdmitForItsPurpose(
         IConnectionImplementationConfiguration configuration, CancellationToken cancellationToken)
     {
         var state = await _disabledStates.Read(configuration.Id, cancellationToken).ConfigureAwait(false);
-        if (state.IsFailure)
+        if (!state.HasSucceeded(out var stateValue))
         {
-            return state;
+            return state.PassUp();
         }
 
-        if (state.Value is not { } disabled)
+        if (stateValue is not { } disabled)
         {
             return AttestedReference(configuration);
         }
 
-        return GenericResult.Failure(
+        return Failure.From(
             ConnectionsResultCodes.ByName("ConnectionDisabled"),
             _logger,
             ResultDetails.Create()
@@ -185,25 +201,29 @@ public sealed class ConnectionProvider
     // administrator stated it (FDW-9302). Here, where every stored connection passes before a factory is chosen or a secret is fetched, so no provider
     // reads an unattested reference; a row carries no record of who wrote it, so an unstamped reference is refused, never stamped on the way past. A
     // connection that reads no secret, or whose secrets the platform minted, names nothing to attest.
-    private IGenericResult AttestedReference(IConnectionImplementationConfiguration configuration)
+    [ReturnsResultCodes(120001)]
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 100000)]
+    private Result AttestedReference(IConnectionImplementationConfiguration configuration)
     {
         var connectionType = ConnectionTypes.ByName(configuration.Implementation);
         if (ReferenceEquals(connectionType, ConnectionTypes.NotFound))
         {
             // No type is registered for the implementation, so no factory can be chosen and the build refuses it by name.
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         var slots = connectionType.CredentialSlots(configuration, _logger);
-        if (slots.IsFailure)
+        if (!slots.HasSucceeded(out var slotsValue))
         {
-            return slots;
+            return slots.PassUp();
         }
 
-        if (ConnectionCredentialSecretName.IsExternal(slots.Value!))
+        if (ConnectionCredentialSecretName.IsExternal(slotsValue!))
         {
             var attested = SecretReferenceReservation.RefuseAtUse(configuration.Name, configuration.SecretReferenceStatedBy, _logger);
-            if (attested.IsFailure)
+            if (!attested.IsSuccess)
             {
                 return attested;
             }
@@ -214,77 +234,109 @@ public sealed class ConnectionProvider
 
     // IDataConnectionProvider — every Get, cast to IDataConnection
 
-    async Task<IGenericResult<IDataConnection>> IDataConnectionProvider.Get(string name, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    async Task<Result<IDataConnection>> IDataConnectionProvider.Get(string name, CancellationToken cancellationToken)
         => Cast<IDataConnection>(await Get(name, cancellationToken).ConfigureAwait(false), _logger);
 
-    async Task<IGenericResult<IDataConnection>> IDataConnectionProvider.Get(IGenericConfiguration configuration, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    async Task<Result<IDataConnection>> IDataConnectionProvider.Get(IGenericConfiguration configuration, CancellationToken cancellationToken)
         => Cast<IDataConnection>(await Get(configuration, cancellationToken).ConfigureAwait(false), _logger);
 
-    async Task<IGenericResult<IDataConnection>> IDataConnectionProvider.Get(Guid id, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    async Task<Result<IDataConnection>> IDataConnectionProvider.Get(Guid id, CancellationToken cancellationToken)
         => Cast<IDataConnection>(await Get(id, cancellationToken).ConfigureAwait(false), _logger);
 
-    async Task<IGenericResult<IReadOnlyList<IDataConnection>>> IDataConnectionProvider.Get(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    async Task<Result<IReadOnlyList<IDataConnection>>> IDataConnectionProvider.Get(CancellationToken cancellationToken)
     {
         var result = await Get(cancellationToken).ConfigureAwait(false);
-        if (!result.IsSuccess || result.Value is null) return result.ToNewResult<IReadOnlyList<IDataConnection>>();
-        return GenericResult<IReadOnlyList<IDataConnection>>.Success(result.Value.OfType<IDataConnection>().ToList());
+        if (!result.HasSucceeded(out var resultValue) || resultValue is null) return result.PassUp<IReadOnlyList<IDataConnection>>();
+        return Result<IReadOnlyList<IDataConnection>>.Succeeded(resultValue.OfType<IDataConnection>().ToList());
     }
 
-    async Task<IGenericResult<T>> IDataConnectionProvider.Get<T>(string name, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    async Task<Result<T>> IDataConnectionProvider.Get<T>(string name, CancellationToken cancellationToken)
         => Cast<T>(await Get(name, cancellationToken).ConfigureAwait(false), _logger);
 
     // IDocumentConnectionProvider: every Get, cast to IDocumentConnection (FDW-1496)
 
-    async Task<IGenericResult<IDocumentConnection>> IDocumentConnectionProvider.Get(string name, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    async Task<Result<IDocumentConnection>> IDocumentConnectionProvider.Get(string name, CancellationToken cancellationToken)
         => Cast<IDocumentConnection>(await Resolve(name, AdmitForItsPurpose, cancellationToken).ConfigureAwait(false), _logger);
 
-    async Task<IGenericResult<IDocumentConnection>> IDocumentConnectionProvider.Get(Guid id, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    async Task<Result<IDocumentConnection>> IDocumentConnectionProvider.Get(Guid id, CancellationToken cancellationToken)
         => Cast<IDocumentConnection>(await Resolve(id, AdmitForItsPurpose, cancellationToken).ConfigureAwait(false), _logger);
 
-    async Task<IGenericResult<IReadOnlyList<IDocumentConnection>>> IDocumentConnectionProvider.Get(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    async Task<Result<IReadOnlyList<IDocumentConnection>>> IDocumentConnectionProvider.Get(CancellationToken cancellationToken)
     {
         var result = await ResolveAll(AdmitForItsPurpose, cancellationToken).ConfigureAwait(false);
-        if (!result.IsSuccess || result.Value is null) return result.ToNewResult<IReadOnlyList<IDocumentConnection>>();
-        return GenericResult<IReadOnlyList<IDocumentConnection>>.Success(result.Value.OfType<IDocumentConnection>().ToList());
+        if (!result.HasSucceeded(out var resultValue) || resultValue is null) return result.PassUp<IReadOnlyList<IDocumentConnection>>();
+        return Result<IReadOnlyList<IDocumentConnection>>.Succeeded(resultValue.OfType<IDocumentConnection>().ToList());
     }
 
     // IAdministeredConnectionProvider: a connection to test, check or grant, whatever it is granted for (FDW-10801)
 
-    Task<IGenericResult<IGenericConnection>> IAdministeredConnectionProvider.Get(string name, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IGenericConnection>> IAdministeredConnectionProvider.Get(string name, CancellationToken cancellationToken)
         => Resolve(name, AdmitForItsPurpose, cancellationToken);
 
-    Task<IGenericResult<IGenericConnection>> IAdministeredConnectionProvider.Get(Guid id, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IGenericConnection>> IAdministeredConnectionProvider.Get(Guid id, CancellationToken cancellationToken)
         => Resolve(id, AdmitForItsPurpose, cancellationToken);
 
-    Task<IGenericResult<IGenericConnection>> IAdministeredConnectionProvider.Get(IGenericConfiguration configuration, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IGenericConnection>> IAdministeredConnectionProvider.Get(IGenericConfiguration configuration, CancellationToken cancellationToken)
         => Resolve(configuration, AdmitForItsPurpose, cancellationToken);
 
     // IPlatformConnectionProvider: a connection for one of the platform's own services, also the one its own rows are on (FDW-10819)
 
-    async Task<IGenericResult<IDataConnection>> IPlatformConnectionProvider.Get(string name, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    async Task<Result<IDataConnection>> IPlatformConnectionProvider.Get(string name, CancellationToken cancellationToken)
         => Cast<IDataConnection>(await Resolve(name, AdmitForThePlatform, cancellationToken).ConfigureAwait(false), _logger);
 
-    async Task<IGenericResult<IDataConnection>> IPlatformConnectionProvider.Get(Guid id, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    async Task<Result<IDataConnection>> IPlatformConnectionProvider.Get(Guid id, CancellationToken cancellationToken)
         => Cast<IDataConnection>(await Resolve(id, AdmitForThePlatform, cancellationToken).ConfigureAwait(false), _logger);
 
     // IDocumentRecordConnectionProvider: every Get, answered as a DocumentRecord connection, itself or through its kind's extension (FDW-3673)
 
-    async Task<IGenericResult<IDocumentRecordConnection>> IDocumentRecordConnectionProvider.Get(string name, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    async Task<Result<IDocumentRecordConnection>> IDocumentRecordConnectionProvider.Get(string name, CancellationToken cancellationToken)
         => AsDocumentRecordConnection(await Resolve(name, AdmitForItsPurpose, cancellationToken).ConfigureAwait(false));
 
-    async Task<IGenericResult<IDocumentRecordConnection>> IDocumentRecordConnectionProvider.Get(Guid id, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    async Task<Result<IDocumentRecordConnection>> IDocumentRecordConnectionProvider.Get(Guid id, CancellationToken cancellationToken)
         => AsDocumentRecordConnection(await Resolve(id, AdmitForItsPurpose, cancellationToken).ConfigureAwait(false));
 
-    private IGenericResult<IDocumentRecordConnection> AsDocumentRecordConnection(IGenericResult<IGenericConnection> result)
+    [ReturnsResultCodes(90002, 91010)]
+    [ReturnsCodesOfArgument(nameof(result))]
+    private Result<IDocumentRecordConnection> AsDocumentRecordConnection(Result<IGenericConnection> result)
     {
-        if (result.IsFailure || result.Value is not { } connection)
+        if (!result.HasSucceeded(out var resultValue) || resultValue is not { } connection)
         {
-            return result.ToNewResult<IDocumentRecordConnection>();
+            return result.PassUp<IDocumentRecordConnection>();
         }
 
         return DocumentRecordConnections.Of(connection) is { } records
-            ? GenericResult<IDocumentRecordConnection>.Success(records)
-            : GenericResult<IDocumentRecordConnection>.Failure(
+            ? Result<IDocumentRecordConnection>.Succeeded(records)
+            : Failure.From(
                 ServicesResultCodes.ByName("ServiceCastFailed"),
                 _logger,
                 ResultDetails.Create("ExpectedType", nameof(IDocumentRecordConnection), "ActualType", connection.GetType().Name));

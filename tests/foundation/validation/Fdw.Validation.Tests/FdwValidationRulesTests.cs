@@ -4,7 +4,6 @@ public sealed class RulesTestModel
 {
     public string Name { get; set; } = string.Empty;
     public string ConnectionString { get; set; } = string.Empty;
-    public string CronExpression { get; set; } = string.Empty;
     public Guid Id { get; set; }
     public string SafeString { get; set; } = string.Empty;
 }
@@ -15,7 +14,6 @@ public sealed class RulesTestValidator : AbstractValidator<RulesTestModel>
     {
         RuleFor(x => x.Name).IsValidName(nameMaxLength);
         RuleFor(x => x.ConnectionString).IsValidConnectionString();
-        RuleFor(x => x.CronExpression).IsValidCronExpression();
         RuleFor(x => x.Id).IsNotEmpty();
         RuleFor(x => x.SafeString).IsSafeString(safeStringMaxLength);
     }
@@ -36,7 +34,6 @@ public sealed class FdwValidationRulesTests
         {
             Name = "ValidName",
             ConnectionString = "Server=localhost;",
-            CronExpression = "0 0 * * *",
             Id = Guid.NewGuid(),
             SafeString = "Safe text"
         };
@@ -58,7 +55,6 @@ public sealed class FdwValidationRulesTests
         {
             Name = "",
             ConnectionString = "Server=localhost;",
-            CronExpression = "0 0 * * *",
             Id = Guid.NewGuid(),
             SafeString = "Safe text"
         };
@@ -80,7 +76,6 @@ public sealed class FdwValidationRulesTests
         {
             Name = new string('a', 201),
             ConnectionString = "Server=localhost;",
-            CronExpression = "0 0 * * *",
             Id = Guid.NewGuid(),
             SafeString = "Safe text"
         };
@@ -102,7 +97,6 @@ public sealed class FdwValidationRulesTests
         {
             Name = new string('a', 200),
             ConnectionString = "Server=localhost;",
-            CronExpression = "0 0 * * *",
             Id = Guid.NewGuid(),
             SafeString = "Safe text"
         };
@@ -124,7 +118,6 @@ public sealed class FdwValidationRulesTests
         {
             Name = "1invalid",
             ConnectionString = "Server=localhost;",
-            CronExpression = "0 0 * * *",
             Id = Guid.NewGuid(),
             SafeString = "Safe text"
         };
@@ -146,7 +139,6 @@ public sealed class FdwValidationRulesTests
         {
             Name = "invalid@name",
             ConnectionString = "Server=localhost;",
-            CronExpression = "0 0 * * *",
             Id = Guid.NewGuid(),
             SafeString = "Safe text"
         };
@@ -169,7 +161,6 @@ public sealed class FdwValidationRulesTests
         {
             Name = "ValidName",
             ConnectionString = "Server=test;Database=db;",
-            CronExpression = "0 0 * * *",
             Id = Guid.NewGuid(),
             SafeString = "Safe text"
         };
@@ -191,7 +182,6 @@ public sealed class FdwValidationRulesTests
         {
             Name = "ValidName",
             ConnectionString = "",
-            CronExpression = "0 0 * * *",
             Id = Guid.NewGuid(),
             SafeString = "Safe text"
         };
@@ -226,7 +216,6 @@ public sealed class FdwValidationRulesTests
         {
             Name = "ValidName",
             ConnectionString = $"Server=localhost;{pattern}",
-            CronExpression = "0 0 * * *",
             Id = Guid.NewGuid(),
             SafeString = "Safe text"
         };
@@ -248,7 +237,6 @@ public sealed class FdwValidationRulesTests
         {
             Name = "ValidName",
             ConnectionString = "Server=localhost;exec ",
-            CronExpression = "0 0 * * *",
             Id = Guid.NewGuid(),
             SafeString = "Safe text"
         };
@@ -258,183 +246,6 @@ public sealed class FdwValidationRulesTests
 
         // Assert
         result.ShouldHaveValidationErrorFor(x => x.ConnectionString);
-    }
-
-    // IsValidCronExpression tests
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "CoreFramework")]
-    public void IsValidCronExpressionPassesWithFivePartCron()
-    {
-        // Arrange
-        var model = new RulesTestModel
-        {
-            Name = "ValidName",
-            ConnectionString = "Server=localhost;",
-            CronExpression = "0 0 * * *",
-            Id = Guid.NewGuid(),
-            SafeString = "Safe text"
-        };
-
-        // Act
-        var result = _validator.TestValidate(model);
-
-        // Assert
-        result.ShouldNotHaveValidationErrorFor(x => x.CronExpression);
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "CoreFramework")]
-    public void IsValidCronExpressionPassesWithSixPartCron()
-    {
-        // Arrange
-        var model = new RulesTestModel
-        {
-            Name = "ValidName",
-            ConnectionString = "Server=localhost;",
-            CronExpression = "0 0 0 * * *",
-            Id = Guid.NewGuid(),
-            SafeString = "Safe text"
-        };
-
-        // Act
-        var result = _validator.TestValidate(model);
-
-        // Assert
-        result.ShouldNotHaveValidationErrorFor(x => x.CronExpression);
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "CoreFramework")]
-    public void IsValidCronExpressionFailsWhenEmpty()
-    {
-        // Arrange
-        var model = new RulesTestModel
-        {
-            Name = "ValidName",
-            ConnectionString = "Server=localhost;",
-            CronExpression = "",
-            Id = Guid.NewGuid(),
-            SafeString = "Safe text"
-        };
-
-        // Act
-        var result = _validator.TestValidate(model);
-
-        // Assert
-        result.ShouldHaveValidationErrorFor(x => x.CronExpression);
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "CoreFramework")]
-    public void IsValidCronExpressionFailsWithTooFewParts()
-    {
-        // Arrange
-        var model = new RulesTestModel
-        {
-            Name = "ValidName",
-            ConnectionString = "Server=localhost;",
-            CronExpression = "0 0",
-            Id = Guid.NewGuid(),
-            SafeString = "Safe text"
-        };
-
-        // Act
-        var result = _validator.TestValidate(model);
-
-        // Assert
-        result.ShouldHaveValidationErrorFor(x => x.CronExpression);
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "CoreFramework")]
-    public void IsValidCronExpressionFailsWithTooManyParts()
-    {
-        // Arrange
-        var model = new RulesTestModel
-        {
-            Name = "ValidName",
-            ConnectionString = "Server=localhost;",
-            CronExpression = "0 0 * * * * *",
-            Id = Guid.NewGuid(),
-            SafeString = "Safe text"
-        };
-
-        // Act
-        var result = _validator.TestValidate(model);
-
-        // Assert
-        result.ShouldHaveValidationErrorFor(x => x.CronExpression);
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "CoreFramework")]
-    public void IsValidCronExpressionFailsWithInvalidCharacter()
-    {
-        // Arrange
-        var model = new RulesTestModel
-        {
-            Name = "ValidName",
-            ConnectionString = "Server=localhost;",
-            CronExpression = "0 0 @ * *",
-            Id = Guid.NewGuid(),
-            SafeString = "Safe text"
-        };
-
-        // Act
-        var result = _validator.TestValidate(model);
-
-        // Assert
-        result.ShouldHaveValidationErrorFor(x => x.CronExpression);
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "CoreFramework")]
-    public void IsValidCronExpressionPassesWithSpecialChars()
-    {
-        // Arrange
-        var model = new RulesTestModel
-        {
-            Name = "ValidName",
-            ConnectionString = "Server=localhost;",
-            CronExpression = "*/5 0-23 L,W ? #1",
-            Id = Guid.NewGuid(),
-            SafeString = "Safe text"
-        };
-
-        // Act
-        var result = _validator.TestValidate(model);
-
-        // Assert
-        result.ShouldNotHaveValidationErrorFor(x => x.CronExpression);
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "CoreFramework")]
-    public void IsValidCronExpressionPassesWithCommaList()
-    {
-        // Arrange
-        var model = new RulesTestModel
-        {
-            Name = "ValidName",
-            ConnectionString = "Server=localhost;",
-            CronExpression = "0,15,30,45 * * * *",
-            Id = Guid.NewGuid(),
-            SafeString = "Safe text"
-        };
-
-        // Act
-        var result = _validator.TestValidate(model);
-
-        // Assert
-        result.ShouldNotHaveValidationErrorFor(x => x.CronExpression);
     }
 
     // IsNotEmpty (Guid) tests
@@ -448,7 +259,6 @@ public sealed class FdwValidationRulesTests
         {
             Name = "ValidName",
             ConnectionString = "Server=localhost;",
-            CronExpression = "0 0 * * *",
             Id = Guid.NewGuid(),
             SafeString = "Safe text"
         };
@@ -470,7 +280,6 @@ public sealed class FdwValidationRulesTests
         {
             Name = "ValidName",
             ConnectionString = "Server=localhost;",
-            CronExpression = "0 0 * * *",
             Id = Guid.Empty,
             SafeString = "Safe text"
         };
@@ -493,7 +302,6 @@ public sealed class FdwValidationRulesTests
         {
             Name = "ValidName",
             ConnectionString = "Server=localhost;",
-            CronExpression = "0 0 * * *",
             Id = Guid.NewGuid(),
             SafeString = "This is normal text"
         };
@@ -515,7 +323,6 @@ public sealed class FdwValidationRulesTests
         {
             Name = "ValidName",
             ConnectionString = "Server=localhost;",
-            CronExpression = "0 0 * * *",
             Id = Guid.NewGuid(),
             SafeString = ""
         };
@@ -537,7 +344,6 @@ public sealed class FdwValidationRulesTests
         {
             Name = "ValidName",
             ConnectionString = "Server=localhost;",
-            CronExpression = "0 0 * * *",
             Id = Guid.NewGuid(),
             SafeString = "Line1\nLine2"
         };
@@ -559,7 +365,6 @@ public sealed class FdwValidationRulesTests
         {
             Name = "ValidName",
             ConnectionString = "Server=localhost;",
-            CronExpression = "0 0 * * *",
             Id = Guid.NewGuid(),
             SafeString = "Col1\tCol2"
         };
@@ -581,7 +386,6 @@ public sealed class FdwValidationRulesTests
         {
             Name = "ValidName",
             ConnectionString = "Server=localhost;",
-            CronExpression = "0 0 * * *",
             Id = Guid.NewGuid(),
             SafeString = "Text\0null"
         };
@@ -603,7 +407,6 @@ public sealed class FdwValidationRulesTests
         {
             Name = "ValidName",
             ConnectionString = "Server=localhost;",
-            CronExpression = "0 0 * * *",
             Id = Guid.NewGuid(),
             SafeString = "Text\abell"
         };
@@ -625,7 +428,6 @@ public sealed class FdwValidationRulesTests
         {
             Name = "ValidName",
             ConnectionString = "Server=localhost;",
-            CronExpression = "0 0 * * *",
             Id = Guid.NewGuid(),
             SafeString = new string('a', 4001)
         };
@@ -647,7 +449,6 @@ public sealed class FdwValidationRulesTests
         {
             Name = "ValidName",
             ConnectionString = "Server=localhost;",
-            CronExpression = "0 0 * * *",
             Id = Guid.NewGuid(),
             SafeString = new string('a', 4000)
         };

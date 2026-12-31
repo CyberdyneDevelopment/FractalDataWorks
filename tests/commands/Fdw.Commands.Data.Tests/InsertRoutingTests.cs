@@ -51,6 +51,20 @@ public sealed class InsertRoutingTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
+    public void AnInsertThatStaysSerialNeverTakesTheBulkRouteAndNeitherDoItsBatches()
+    {
+        var command = new InsertCommand<Row>(Enumerable.Range(1, 250).Select(i => new Row(i)).ToList()) { StaysSerial = true };
+
+        var batches = command.InBatchesOf(100).Cast<InsertCommand<Row>>().ToList();
+
+        command.ReroutesToBulk(0).ShouldBeFalse();
+        batches.ShouldAllBe(batch => !batch.ReroutesToBulk(0));
+        batches.Select(batch => batch.Data.Count()).ShouldBe([100, 100, 50]);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
     public void ALazySequenceIsReadOnceAndCountedBeforeTheRouteIsChosen()
     {
         var reads = 0;

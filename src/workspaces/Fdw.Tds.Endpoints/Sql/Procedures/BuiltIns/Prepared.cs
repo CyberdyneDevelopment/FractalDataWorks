@@ -11,17 +11,18 @@ internal static class Prepared
     /// <summary>Keeps a call's statement on the session.</summary>
     /// <param name="call">The call.</param>
     /// <returns>The handle and the statement kept, or the refusal.</returns>
-    public static IGenericResult<(int Handle, PreparedStatement Statement)> Keep(SqlProcedureCall call)
+    [ReturnsResultCodes(20001, 91010)]
+    public static Result<(int Handle, PreparedStatement Statement)> Keep(SqlProcedureCall call)
     {
         var declarations = ProcedureArguments.Text(call, "@params", 1, required: false);
-        if (declarations.IsFailure)
-            return declarations.ToNewResult<(int, PreparedStatement)>();
+        if (!declarations.HasSucceeded(out var declarationsValue))
+            return declarations.PassUp<(int, PreparedStatement)>();
 
         var statement = ProcedureArguments.Text(call, "@stmt", 2, required: true);
-        if (statement.IsFailure)
-            return statement.ToNewResult<(int, PreparedStatement)>();
+        if (!statement.HasSucceeded(out var statementValue))
+            return statement.PassUp<(int, PreparedStatement)>();
 
-        var prepared = new PreparedStatement(declarations.Value!, statement.Value!);
-        return GenericResult<(int, PreparedStatement)>.Success((call.Context.Session.Prepare(prepared), prepared));
+        var prepared = new PreparedStatement(declarationsValue!, statementValue!);
+        return Result<(int, PreparedStatement)>.Succeeded((call.Context.Session.Prepare(prepared), prepared));
     }
 }

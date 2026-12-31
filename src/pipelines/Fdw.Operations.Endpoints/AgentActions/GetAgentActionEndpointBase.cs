@@ -16,7 +16,7 @@ namespace Fdw.Operations.Endpoints.AgentActions;
 public abstract class GetAgentActionEndpointBase : Endpoint<AgentActionIdRequest, AgentActionRecord>
 {
     private readonly IAgentActionService _agentActionService;
-    private readonly ILogger _logger;
+    private readonly ILogger<GetAgentActionEndpointBase> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="GetAgentActionEndpointBase"/> class.
@@ -46,19 +46,26 @@ public abstract class GetAgentActionEndpointBase : Endpoint<AgentActionIdRequest
     /// <summary>Gets a single agent action by its identifier.</summary>
     public override async Task HandleAsync(AgentActionIdRequest req, CancellationToken ct)
     {
-        OperationsEndpointLog.GettingAgentAction(_logger, req.ActionId);
+        OperationsEndpointLog<GetAgentActionEndpointBase>.GettingAgentAction(_logger, req.ActionId);
 
         try
         {
-            var result = await _agentActionService.Get(req.ActionId, ct).ConfigureAwait(false);
+            var result = (await _agentActionService.Get(req.ActionId, ct).ConfigureAwait(false)).NoValueWhenMissing();
 
-            if (!result.IsSuccess)
+            // An action that could not be read is not one that is not there.
+            if (!result.HasSucceeded(out var resultValue))
             {
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.AgentActionNotFound(_logger, req.ActionId)), HttpContext)).ConfigureAwait(false);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            await Send.OkAsync(result.Value!, ct).ConfigureAwait(false);
+            if (resultValue is null)
+            {
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OperationsEndpointLog<GetAgentActionEndpointBase>.AgentActionNotFound(_logger, req.ActionId)), HttpContext)).ConfigureAwait(false);
+                return;
+            }
+
+            await Send.OkAsync(resultValue, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -66,8 +73,8 @@ public abstract class GetAgentActionEndpointBase : Endpoint<AgentActionIdRequest
         }
         catch (Exception ex)
         {
-            OperationsEndpointLog.ReviewAgentActionFailed(_logger, req.ActionId, "Get", ex.Message);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.GetAgentActionFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            OperationsEndpointLog<GetAgentActionEndpointBase>.ReviewAgentActionFailed(_logger, req.ActionId, "Get", ex.Message);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OperationsEndpointLog<GetAgentActionEndpointBase>.GetAgentActionFaulted(_logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 }

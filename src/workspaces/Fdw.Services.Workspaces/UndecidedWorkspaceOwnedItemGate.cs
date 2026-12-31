@@ -23,21 +23,25 @@ public sealed class UndecidedWorkspaceOwnedItemGate : IWorkspaceOwnedItemGate
         _logger = logger ?? NullLogger<UndecidedWorkspaceOwnedItemGate>.Instance;
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Release(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Release(
         IWorkspaceImplementationConfiguration workspace, IReadOnlyList<WorkspaceResourceConfiguration> released,
-        Func<CancellationToken, Task<IGenericResult>> change, CancellationToken cancellationToken = default)
+        Func<CancellationToken, Task<Result>> change, CancellationToken cancellationToken = default)
     {
         var decided = WorkspaceOwnedItems.Decided(workspace.Name, released, _logger);
-        if (!decided.IsSuccess || decided.Value is null) return decided;
+        if (!decided.HasSucceeded(out var decidedValue) || decidedValue is null) return decided.PassUp();
 
-        return decided.Value.Count == 0
+        return decidedValue.Count == 0
             ? await change(cancellationToken).ConfigureAwait(false)
-            : GenericResult.Failure(WorkspaceOwnedItemGateLog.NoDecisionRegistered(_logger, workspace.Name, decided.Value.Count));
+            : Failure.From(WorkspaceOwnedItemGateLog<UndecidedWorkspaceOwnedItemGate>.NoDecisionRegistered(_logger, workspace.Name, decidedValue.Count));
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult> Admit(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Admit(
         IWorkspaceImplementationConfiguration workspace, WorkspaceStandingGrant grant,
-        Func<CancellationToken, Task<IGenericResult>> change, CancellationToken cancellationToken = default) =>
+        Func<CancellationToken, Task<Result>> change, CancellationToken cancellationToken = default) =>
         Release(workspace, [.. workspace.Resources], change, cancellationToken);
 }

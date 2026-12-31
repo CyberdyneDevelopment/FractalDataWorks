@@ -48,7 +48,7 @@ public sealed class UpdateCommand<T> : DataCommandBase<int, T>, IFilterableComma
     public UpdateCommand(T data)
         : base("Update", data)
     {
-        UpdateCommandLog.CommandCreated(NullLogger<UpdateCommand<T>>.Instance, typeof(T).Name);
+        UpdateCommandLog<UpdateCommand<T>>.CommandCreated(NullLogger<UpdateCommand<T>>.Instance, typeof(T).Name);
     }
 
     /// <summary>

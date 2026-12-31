@@ -45,17 +45,19 @@ public abstract class SetDataSetFieldsFilterableEndpointBase
     protected override string GetResourceIdentifier(SetDataSetFieldsFilterableRequest request) => request.Name;
 
     /// <summary>Finds the named fields; a data set that does not exist answers 404, a field it lacks refuses the request.</summary>
-    protected override async Task<IGenericResult<List<FilterableFieldResponse>?>> FindForUpdate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<List<FilterableFieldResponse>?>> FindForUpdate(
         SetDataSetFieldsFilterableRequest request, CancellationToken ct)
     {
         var dataSet = await _dataSetProvider.Get(request.Name, ConfigurationLevels.Children, ct).ConfigureAwait(false);
-        if (dataSet.IsFailure) return dataSet.ToNewResult<List<FilterableFieldResponse>?>();
-        if (dataSet.Value is null) return GenericResult<List<FilterableFieldResponse>?>.Success(null);
+        if (!dataSet.HasSucceeded(out var dataSetValue)) return dataSet.PassUp<List<FilterableFieldResponse>?>();
+        if (dataSetValue is null) return Result<List<FilterableFieldResponse>?>.NoValue();
 
-        var fields = Find(dataSet.Value, DataSetFieldAccess.Of(dataSet.Value), request);
-        return fields.IsFailure
-            ? fields.ToNewResult<List<FilterableFieldResponse>?>()
-            : GenericResult<List<FilterableFieldResponse>?>.Success(fields.Value!.Select(Describe).ToList());
+        var fields = Find(dataSetValue, DataSetFieldAccess.Of(dataSetValue), request);
+        return !fields.HasSucceeded(out var fieldsValue)
+            ? fields.PassUp<List<FilterableFieldResponse>?>()
+            : Result<List<FilterableFieldResponse>?>.Succeeded(fieldsValue!.Select(Describe).ToList());
     }
 
     /// <summary>Sets every named field's choice and saves the data set once.</summary>
@@ -63,52 +65,52 @@ public abstract class SetDataSetFieldsFilterableEndpointBase
     /// The fields are changed on the composed data set before the save, and the composed rows may be the
     /// gateway's cached ones. A save that fails puts every old value back.
     /// </remarks>
-    protected override async Task<IGenericResult<List<FilterableFieldResponse>>> Update(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<List<FilterableFieldResponse>>> Update(
         SetDataSetFieldsFilterableRequest request, List<FilterableFieldResponse> existing, CancellationToken ct)
     {
         var dataSet = await _dataSetProvider.Get(request.Name, ConfigurationLevels.WholeAggregate, ct).ConfigureAwait(false);
-        if (dataSet.IsFailure) return dataSet.ToNewResult<List<FilterableFieldResponse>>();
-        if (dataSet.Value is not { } current)
-            return GenericResult<List<FilterableFieldResponse>>.Failure(
-                DataSetEndpointLog.DataSetNotFound(Logger, request.Name));
+        if (!dataSet.HasSucceeded(out var dataSetValue)) return dataSet.PassUp<List<FilterableFieldResponse>>();
+        if (dataSetValue is not { } current)
+            return Failure.From(DataSetEndpointLog<CrudUpdateEndpointBase<SetDataSetFieldsFilterableRequest, List<FilterableFieldResponse>>>.DataSetNotFound(Logger, request.Name));
 
         var all = DataSetFieldAccess.Of(current);
         var fields = Find(current, all, request);
-        if (fields.IsFailure) return fields.ToNewResult<List<FilterableFieldResponse>>();
+        if (!fields.HasSucceeded(out var fieldsValue)) return fields.PassUp<List<FilterableFieldResponse>>();
 
-        var previous = fields.Value!.Select(field => (field, field.IsFilterable)).ToList();
-        foreach (var field in fields.Value!)
+        var previous = fieldsValue!.Select(field => (field, field.IsFilterable)).ToList();
+        foreach (var field in fieldsValue!)
             field.IsFilterable = request.IsFilterable;
 
         // Why the fields are put back before the save: a kind that keeps its fields apart gave a copy, and a change to the copy is not a change to the data set (FDW-5505).
         DataSetFieldAccess.Keep(current, all);
         var saved = await _dataSetProvider.Update(current, "DataSet", current.Implementation, current.Name, ct).ConfigureAwait(false);
-        if (saved.IsFailure)
+        if (!saved.IsSuccess)
         {
             foreach (var (field, isFilterable) in previous)
                 field.IsFilterable = isFilterable;
-            return saved.ToNewResult<List<FilterableFieldResponse>>();
+            return saved.PassUp<List<FilterableFieldResponse>>();
         }
 
-        return GenericResult<List<FilterableFieldResponse>>.Success(fields.Value!.Select(Describe).ToList());
+        return Result<List<FilterableFieldResponse>>.Succeeded(fieldsValue!.Select(Describe).ToList());
     }
 
     // Every field the request names, or the failure naming the ones the data set does not have. A
     // repeated id is one field.
-    private IGenericResult<IReadOnlyList<DataSetFieldConfiguration>> Find(IDataSetImplementationConfiguration dataSet, IList<DataSetFieldConfiguration> all, SetDataSetFieldsFilterableRequest request)
+    [ReturnsResultCodes(20000, 31008)]
+    private Result<IReadOnlyList<DataSetFieldConfiguration>> Find(IDataSetImplementationConfiguration dataSet, IList<DataSetFieldConfiguration> all, SetDataSetFieldsFilterableRequest request)
     {
         var wanted = request.FieldIds.Distinct().ToList();
         if (wanted.Count == 0)
-            return GenericResult<IReadOnlyList<DataSetFieldConfiguration>>.Failure(
-                DataStoreEndpointLog.BulkTargetsMissing(Logger, "filterable", "field", dataSet.Name));
+            return Failure.From(DataStoreEndpointLog<CrudUpdateEndpointBase<SetDataSetFieldsFilterableRequest, List<FilterableFieldResponse>>>.BulkTargetsMissing(Logger, "filterable", "field", dataSet.Name));
 
         var byId = all.ToDictionary(field => field.Id);
         var missing = wanted.Where(id => !byId.ContainsKey(id)).ToList();
         if (missing.Count > 0)
-            return GenericResult<IReadOnlyList<DataSetFieldConfiguration>>.Failure(
-                DataStoreEndpointLog.BulkTargetsNotFound(Logger, "filterable", dataSet.Name, "field", string.Join(", ", missing)));
+            return Failure.From(DataStoreEndpointLog<CrudUpdateEndpointBase<SetDataSetFieldsFilterableRequest, List<FilterableFieldResponse>>>.BulkTargetsNotFound(Logger, "filterable", dataSet.Name, "field", string.Join(", ", missing)));
 
-        return GenericResult<IReadOnlyList<DataSetFieldConfiguration>>.Success(wanted.Select(id => byId[id]).ToList());
+        return Result<IReadOnlyList<DataSetFieldConfiguration>>.Succeeded(wanted.Select(id => byId[id]).ToList());
     }
 
     private static FilterableFieldResponse Describe(DataSetFieldConfiguration field) => new()

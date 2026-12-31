@@ -13,8 +13,8 @@ public sealed class ConditionalTransformTests
         var result = await new NullToEmptyFieldTransformer().Transform(
             null, TransformTestContext.With(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(string.Empty);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(string.Empty);
     }
 
     [Fact]
@@ -23,7 +23,7 @@ public sealed class ConditionalTransformTests
         var result = await new NullToEmptyFieldTransformer().Transform(
             "kept", TransformTestContext.With(), TestContext.Current.CancellationToken);
 
-        result.Value.ShouldBe("kept");
+        result.ShouldHaveSucceeded().ShouldBe("kept");
     }
 
     [Fact]
@@ -34,8 +34,8 @@ public sealed class ConditionalTransformTests
             TransformTestContext.With(("defaultValue", "unknown"), ("type", "string")),
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe("unknown");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe("unknown");
     }
 
     [Fact]
@@ -48,8 +48,8 @@ public sealed class ConditionalTransformTests
                 ("fallbackField", "nickname")),
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe("Ace");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe("Ace");
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public sealed class ConditionalTransformTests
                 ("fallbackField", "nickname")),
             TestContext.Current.CancellationToken);
 
-        result.Value.ShouldBe("Real");
+        result.ShouldHaveSucceeded().ShouldBe("Real");
     }
 
 }

@@ -19,6 +19,8 @@ public sealed class ExecutableStringListHandler : ExecutableEntityHandlerBase<Ex
     }
 
     /// <inheritdoc/>
-    protected override Task<IGenericResult> Handle(ExecutableStringList entity, SqlExecutionContext context, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result> Handle(ExecutableStringList entity, SqlExecutionContext context, CancellationToken cancellationToken)
         => ExecuteHandler.Text(entity, context, cancellationToken);
 }

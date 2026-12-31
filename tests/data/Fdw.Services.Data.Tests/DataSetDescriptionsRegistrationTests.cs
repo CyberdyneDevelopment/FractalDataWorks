@@ -16,7 +16,7 @@ public sealed class DataSetDescriptionsRegistrationTests
     [Trait("Priority", "P0")]
     public void TheMissingDescriptionWriterHasItsOwnCodedMessageThatNamesTheServiceTypeToRegister()
     {
-        var message = DataSetDescriptionsRegistrationLog.DescriptionWriterNotRegistered(NullLogger.Instance);
+        var message = DataSetDescriptionsRegistrationLog<DataSetDescriptionsRegistrationTests>.DescriptionWriterNotRegistered(NullLogger<DataSetDescriptionsRegistrationTests>.Instance);
 
         message.Code.ShouldBe("DATA-60342");
         message.Message.ShouldContain("IDescriptionWriter");

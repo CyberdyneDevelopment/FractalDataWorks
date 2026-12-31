@@ -15,11 +15,13 @@ namespace Fdw.Services.Etl.Execution.Claims;
 public static class PipelineRunClaimKeyTemplate
 {
     /// <summary>Expands a template over a run's parameters.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="template">The pipeline's key template.</param>
     /// <param name="parameters">The run's parameters, by name.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The key text, or the coded failure.</returns>
-    public static IGenericResult<string> Expand(string template, IReadOnlyDictionary<string, object?> parameters, ILogger logger)
+    [ReturnsResultCodeRange(60872, 60873)]
+    public static Result<string> Expand<TOwner>(string template, IReadOnlyDictionary<string, object?> parameters, ILogger<TOwner> logger)
     {
         var expanded = new StringBuilder();
         var at = 0;
@@ -35,17 +37,17 @@ public static class PipelineRunClaimKeyTemplate
             expanded.Append(template, at, open - at);
             var close = template.IndexOf("}}", open + 2, StringComparison.Ordinal);
             if (close < 0 || string.IsNullOrWhiteSpace(template.Substring(open + 2, close - open - 2)))
-                return GenericResult<string>.Failure(PipelineRunClaimLog.TemplateMalformed(logger, template));
+                return Failure.From(PipelineRunClaimLog<TOwner>.TemplateMalformed(logger, template));
 
             var name = template.Substring(open + 2, close - open - 2).Trim();
             var text = parameters.TryGetValue(name, out var value) ? Convert.ToString(value, CultureInfo.InvariantCulture) : null;
             if (string.IsNullOrWhiteSpace(text))
-                return GenericResult<string>.Failure(PipelineRunClaimLog.TemplateParameterHasNoValue(logger, name));
+                return Failure.From(PipelineRunClaimLog<TOwner>.TemplateParameterHasNoValue(logger, name));
 
             expanded.Append(text);
             at = close + 2;
         }
 
-        return GenericResult<string>.Success(expanded.ToString());
+        return Result<string>.Succeeded(expanded.ToString());
     }
 }

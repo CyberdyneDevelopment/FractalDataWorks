@@ -21,14 +21,16 @@ public sealed class DependencyPromotionRefusal : PromotionRefusalBase
     }
 
     /// <inheritdoc />
-    public override async Task<IGenericResult<IReadOnlyList<IGenericResult>>> Judge(PromotionJudgement judgement, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<IReadOnlyList<Result>>> Judge(PromotionJudgement judgement, CancellationToken cancellationToken = default)
     {
         var prepared = await judgement.Prepared(cancellationToken).ConfigureAwait(false);
-        if (prepared.IsFailure || prepared.Value is not { } items)
-            return prepared.ToNewResult<IReadOnlyList<IGenericResult>>();
+        if (!prepared.HasSucceeded(out var preparedValue) || preparedValue is not { } items)
+            return prepared.PassUp<IReadOnlyList<Result>>();
 
         return PromotionRefusalResults.Found(
-            [.. items.SelectMany(item => item.Move.Reaches.Where(reached => LeftBehind(judgement, reached)).Select(reached => GenericResult.Failure(
+            [.. items.SelectMany(item => item.Move.Reaches.Where(reached => LeftBehind(judgement, reached)).Select(reached => Failure.From(
                 WorkspacesResultCodes.ByName("PromotionDependencyLeftBehind"), judgement.Logger,
                 ResultDetails.Create("name", judgement.Source.Name, "kind", item.Item.Kind.Name, "label", item.Move.Label)
                     .With("dependencyKind", reached.Kind.Name)

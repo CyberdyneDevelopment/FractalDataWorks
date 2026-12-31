@@ -34,12 +34,14 @@ public sealed class WorkspaceItems : IWorkspaceItems
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<WorkspaceItemPage>> List(string workspaceName, WorkspaceItemsQuery query, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<WorkspaceItemPage>> List(string workspaceName, WorkspaceItemsQuery query, CancellationToken cancellationToken = default)
     {
         var itemType = WorkspaceItemTypes.ByName(query.ItemType);
         if (ReferenceEquals(itemType, WorkspaceItemTypes.NotFound))
         {
-            return GenericResult<WorkspaceItemPage>.Failure(
+            return Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceItemTypeUnknown"), _logger,
                 ResultDetails.Create(
                     "name", workspaceName, "value", query.ItemType,
@@ -47,34 +49,38 @@ public sealed class WorkspaceItems : IWorkspaceItems
         }
 
         var found = await _workspaces.Get(workspaceName, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure) return found.ToNewResult<WorkspaceItemPage>();
-        if (found.Value is not { } workspace) return WorkspaceAccessRefusals.Absent<WorkspaceItemPage>(workspaceName, _logger);
+        if (!found.HasSucceeded(out var foundValue)) return found.PassUp<WorkspaceItemPage>();
+        if (foundValue is not { } workspace) return WorkspaceAccessRefusals.Absent<WorkspaceItemPage>(workspaceName, _logger);
 
         var rights = await _access.ItemRights(workspace, itemType.Name, cancellationToken).ConfigureAwait(false);
-        if (rights.IsFailure) return rights.ToNewResult<WorkspaceItemPage>();
+        if (!rights.HasSucceeded(out var rightsValue)) return rights.PassUp<WorkspaceItemPage>();
 
         var held = WorkspaceItemAllowance.Check(workspace, itemType, _logger);
-        return held.IsFailure
-            ? held.ToNewResult<WorkspaceItemPage>()
-            : await Page(itemType, new WorkspaceItemsAsked(workspace, rights.Value, query.Search, query.Skip, query.Take), cancellationToken).ConfigureAwait(false);
+        return !held.IsSuccess
+            ? held.PassUp<WorkspaceItemPage>()
+            : await Page(itemType, new WorkspaceItemsAsked(workspace, rightsValue, query.Search, query.Skip, query.Take), cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<bool>> HoldsAny(IWorkspaceImplementationConfiguration workspace, string itemType, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<bool>> HoldsAny(IWorkspaceImplementationConfiguration workspace, string itemType, CancellationToken cancellationToken = default)
     {
         var page = await Page(
             WorkspaceItemTypes.ByName(itemType), new WorkspaceItemsAsked(workspace, WorkspaceItemRights.All, null, 0, 1), cancellationToken).ConfigureAwait(false);
-        return page.IsFailure || page.Value is not { } read ? page.ToNewResult<bool>() : GenericResult<bool>.Success(read.Items.Count > 0);
+        return !page.HasSucceeded(out var pageValue) || pageValue is not { } read ? page.PassUp<bool>() : Result<bool>.Succeeded(read.Items.Count > 0);
     }
 
-    private Task<IGenericResult<WorkspaceItemPage>> Page(IWorkspaceItemType itemType, WorkspaceItemsAsked asked, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result<WorkspaceItemPage>> Page(IWorkspaceItemType itemType, WorkspaceItemsAsked asked, CancellationToken cancellationToken)
     {
         if (!itemType.Listing.ReadByOwnSource)
-            return Task.FromResult<IGenericResult<WorkspaceItemPage>>(GenericResult<WorkspaceItemPage>.Success(WorkspaceItemPage.Of(Linked(itemType, asked), asked)));
+            return Task.FromResult<Result<WorkspaceItemPage>>(Result<WorkspaceItemPage>.Succeeded(WorkspaceItemPage.Of(Linked(itemType, asked), asked)));
 
         var source = _sources.FirstOrDefault(known => string.Equals(known.ItemType, itemType.Name, StringComparison.Ordinal));
         return source is null
-            ? Task.FromResult(GenericResult<WorkspaceItemPage>.Failure(
+            ? Task.FromResult<Result<WorkspaceItemPage>>(Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceItemSourceInvalid"), _logger,
                 ResultDetails.Create("itemType", itemType.Name, "reason", "no source is registered for it")))
             : source.List(asked, cancellationToken);

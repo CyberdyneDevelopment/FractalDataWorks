@@ -24,8 +24,8 @@ internal sealed class FlowRunReportingSteps
 {
     private readonly RecordingFlowReporter _lines = new();
     private readonly TreeFlowReporter _tree = new();
-    private IGenericResult<FlowRunReport>? _executed;
-    private IGenericResult? _ran;
+    private Result<FlowRunReport>? _executed;
+    private Result? _ran;
 
     [When("the executor runs a source {string} of {int} rows in batches of {int} into a sink {string}")]
     public async Task TheExecutorRunsASource(string source, int rows, int batch, string sink)
@@ -41,7 +41,7 @@ internal sealed class FlowRunReportingSteps
     [Then("the executed flow succeeded")]
     public void TheExecutedFlowSucceeded()
     {
-        var executed = Assert.IsAssignableFrom<IGenericResult<FlowRunReport>>(_executed);
+        var executed = Assert.IsAssignableFrom<Result<FlowRunReport>>(_executed);
         Assert.True(executed.IsSuccess, executed.CurrentMessage);
     }
 
@@ -59,20 +59,20 @@ internal sealed class FlowRunReportingSteps
     [When("a tracked run runs the step {string}, which runs the step {string}")]
     public async Task ATrackedRunRunsNestedSteps(string outer, string inner)
     {
-        var innerStep = new StubFlowStep(inner, (_, _) => Task.FromResult<IGenericResult>(GenericResult.Success()));
+        var innerStep = new StubFlowStep(inner, (_, _) => Task.FromResult<Result>(Result.Succeeded()));
         var outerStep = new StubFlowStep(outer, (context, token) => new FlowPipeline("body", [innerStep]).Run(context, token));
         _ran = await new FlowPipeline("run", [outerStep]).Run(Context(_lines), TestContext.Current.CancellationToken);
     }
 
     [When("a tracked run runs the step {string}, which fails")]
     public async Task ATrackedRunRunsAFailingStep(string step)
-        => _ran = await new FlowPipeline("run", [new StubFlowStep(step, (_, _) => Task.FromResult<IGenericResult>(GenericResult.Failure(new GenericMessage("no"))))])
+        => _ran = await new FlowPipeline("run", [new StubFlowStep(step, (_, _) => Task.FromResult<Result>(Failure.From(new GenericMessage("no"))))])
             .Run(Context(_lines), TestContext.Current.CancellationToken);
 
     [When("a tracked run runs a flow whose component {string}, between a source and a sink, fails")]
     public async Task ATrackedRunRunsAFailingFlow(string component)
     {
-        var failing = new ScriptedComponent(component, ["input"], ["output"], (_, _) => Task.FromResult<IGenericResult>(GenericResult.Failure(new GenericMessage("no"))));
+        var failing = new ScriptedComponent(component, ["input"], ["output"], (_, _) => Task.FromResult<Result>(Failure.From(new GenericMessage("no"))));
         var (sink, _) = Sink("dst");
         var graph = Graph([Source("src", 6), failing, sink], [Link("src", component), Link(component, "dst")]);
         _ran = await new FlowPipeline("run", [new FlowStageStep("flow", graph)]).Run(Context(_lines), TestContext.Current.CancellationToken);
@@ -88,7 +88,7 @@ internal sealed class FlowRunReportingSteps
 
     [When("an untracked run runs the step {string}")]
     public async Task AnUntrackedRunRuns(string step)
-        => _ran = await new FlowPipeline("run", [new StubFlowStep(step, (_, _) => Task.FromResult<IGenericResult>(GenericResult.Success()))])
+        => _ran = await new FlowPipeline("run", [new StubFlowStep(step, (_, _) => Task.FromResult<Result>(Result.Succeeded()))])
             .Run(Context(null), TestContext.Current.CancellationToken);
 
     [When("a tracked run runs a flow of a source of {int} rows into a sink")]
@@ -107,7 +107,7 @@ internal sealed class FlowRunReportingSteps
     public async Task ATrackedRunRunsAnAction(string action)
     {
         var (sink, _) = Sink("dst");
-        var component = new FlowActionComponent(new StubFlowStep(action, (_, _) => Task.FromResult<IGenericResult>(GenericResult.Success())));
+        var component = new FlowActionComponent(new StubFlowStep(action, (_, _) => Task.FromResult<Result>(Result.Succeeded())));
         var graph = new FlowGraph([Source("src", 4), sink, component], [Link("src", "dst")], [], [new FlowStage(action, 1)]);
         _ran = await new FlowPipeline("run", [new FlowStageStep("flow", graph)]).Run(Context(_tree), TestContext.Current.CancellationToken);
     }
@@ -115,19 +115,27 @@ internal sealed class FlowRunReportingSteps
     [When("a tracked run runs the loop {string} from {int} to {int} over the step {string}")]
     public async Task ATrackedRunRunsALoop(string loop, int from, int to, string step)
     {
-        var inner = new StubFlowStep(step, (_, _) => Task.FromResult<IGenericResult>(GenericResult.Success()));
+        var inner = new StubFlowStep(step, (_, _) => Task.FromResult<Result>(Result.Succeeded()));
         _ran = await new FlowPipeline("run", [new FlowForLoop(loop, "i", from, to, 1, [inner])]).Run(Context(_tree), TestContext.Current.CancellationToken);
     }
 
     [Then("the reported run succeeded")]
     public void TheReportedRunSucceeded()
     {
-        var ran = Assert.IsAssignableFrom<IGenericResult>(_ran);
+        var ran = Assert.IsAssignableFrom<Result>(_ran);
         Assert.True(ran.IsSuccess, ran.CurrentMessage);
     }
 
     [Then("the reported run failed")]
-    public void TheReportedRunFailed() => Assert.True(Assert.IsAssignableFrom<IGenericResult>(_ran).IsFailure);
+    public void TheReportedRunFailed() => Assert.True(Assert.IsAssignableFrom<Result>(_ran).IsFailure);
+
+    // 2.0 (FDW-6067): a run stopped by a cancel, the caller's or the host's, did not fail; it answers the cancel whole.
+    [Then("the reported run was cancelled")]
+    public void TheReportedRunWasCancelled()
+    {
+        var ran = Assert.IsAssignableFrom<Result>(_ran);
+        Assert.True(ran.IsCancelled, ran.CurrentMessage);
+    }
 
     [Then("the reporter was told {string}")]
     public void TheReporterWasTold(string calls) => Assert.Equal(List(calls), _lines.Calls);
@@ -183,7 +191,7 @@ internal sealed class FlowRunReportingSteps
         {
             // Why WhenAny: the cancel ends the wait without throwing, and the component answers it with a failure.
             await Task.WhenAny(Task.Delay(Timeout.Infinite, token));
-            return GenericResult.Failure(new GenericMessage("stopped"));
+            return Failure.From(new GenericMessage("stopped"));
         });
         var (sink, _) = Sink("dst");
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
@@ -193,7 +201,7 @@ internal sealed class FlowRunReportingSteps
         _ran = await run;
     }
 
-    private FlowRunReport Executed() => Assert.IsType<FlowRunReport>(Assert.IsAssignableFrom<IGenericResult<FlowRunReport>>(_executed).Value);
+    private FlowRunReport Executed() => Assert.IsType<FlowRunReport>(Assert.IsAssignableFrom<Result<FlowRunReport>>(_executed).ShouldHaveSucceeded());
 
     private FlowComponentReport Component(string name) => Executed().Components.Single(component => Is(component.Name, name));
 }

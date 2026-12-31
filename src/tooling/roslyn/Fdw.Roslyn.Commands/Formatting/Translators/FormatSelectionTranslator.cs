@@ -29,27 +29,25 @@ public sealed class FormatSelectionTranslator : RoslynCommandTranslatorBase<Form
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<MutationResult>> Translate(
+    [ReturnsResultCodes(31001, 91009)]
+    public override async Task<Result<MutationResult>> Translate(
         FormatSelectionCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        FormatSelectionTranslatorLog.Formatting(Logger, command.FilePath, command.StartLine, command.EndLine);
+        FormatSelectionTranslatorLog<RoslynCommandTranslatorBase>.Formatting(Logger, command.FilePath, command.StartLine, command.EndLine);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
-                Logger,
-                ResultDetails.Create().With("FilePath", command.FilePath));
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger, ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var text = await document.GetTextAsync(cancellationToken).ConfigureAwait(false);
@@ -74,10 +72,9 @@ public sealed class FormatSelectionTranslator : RoslynCommandTranslatorBase<Form
             });
         }
 
-        FormatSelectionTranslatorLog.Formatted(Logger, command.FilePath, command.StartLine, command.EndLine, changes.Count);
+        FormatSelectionTranslatorLog<RoslynCommandTranslatorBase>.Formatted(Logger, command.FilePath, command.StartLine, command.EndLine, changes.Count);
 
-        return GenericResult<MutationResult>.Success(
-            new MutationResult(
+        return Result<MutationResult>.Succeeded(new MutationResult(
                 $"Formatted selection from line {command.StartLine} to {command.EndLine} with {changes.Count} changes",
                 newSolution,
                 fileChanges));

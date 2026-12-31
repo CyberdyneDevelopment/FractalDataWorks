@@ -31,12 +31,13 @@ internal sealed class MapKindCounts
     /// <param name="logger">Records the refusal of a kind no option holds or that has no domain table.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The total, the failure of the read, or the refusal.</returns>
-    public Task<IGenericResult<int?>> Count(string kind, ILogger logger, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<int?>> Count(string kind, ILogger logger, CancellationToken cancellationToken = default)
     {
         var option = MapKindOptions.ByName(kind);
         return ReferenceEquals(option, MapKindOptions.NotFound)
-            ? Task.FromResult<IGenericResult<int?>>(GenericResult<int?>.Failure(
-                WorkspacesResultCodes.ByName("MapKindUnknown"), logger, ResultDetails.Create("kind", kind)))
+            ? Task.FromResult<Result<int?>>(Failure.From(WorkspacesResultCodes.ByName("MapKindUnknown"), logger, ResultDetails.Create("kind", kind)))
             : option.Count(_providers, logger, cancellationToken);
     }
 }

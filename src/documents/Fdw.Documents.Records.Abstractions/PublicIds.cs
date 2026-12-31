@@ -53,18 +53,20 @@ public static class PublicIds
     /// <param name="entity">What the id is of (for example Document or StoredMedia), named in the refusal.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The id, or a failure coded <c>PublicIdInvalid</c> naming the entity, the id and the reason.</returns>
-    public static IGenericResult<Guid> Check(Guid id, string entity, ILogger logger)
+    [ReturnsResultCodes(20455)]
+    public static Result<Guid> Check(Guid id, string entity, ILogger logger)
     {
         if (string.IsNullOrWhiteSpace(entity))
         {
             throw new ArgumentException("The entity the id is of must be named.", nameof(entity));
         }
 
-        return Problem(id) is { } reason ? Refused(id, entity, reason, logger) : GenericResult<Guid>.Success(id);
+        return Problem(id) is { } reason ? Refused(id, entity, reason, logger) : Result<Guid>.Succeeded(id);
     }
 
-    private static IGenericResult<Guid> Refused(Guid id, string entity, string reason, ILogger logger) =>
-        GenericResult<Guid>.Failure(
+    [ReturnsResultCodes(20455)]
+    private static Failure Refused(Guid id, string entity, string reason, ILogger logger) =>
+        Failure.From(
             DocumentRecordResultCodes.ByName("PublicIdInvalid"),
             logger,
             ResultDetails.Create("Id", id.ToString("D", CultureInfo.InvariantCulture), "Entity", entity, "Reason", reason));

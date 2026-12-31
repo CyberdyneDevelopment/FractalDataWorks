@@ -96,10 +96,14 @@ public abstract class CalculationEntityTypeBase :
     public abstract void Configure(IServiceCollection services, IConfiguration configuration);
 
     /// <inheritdoc />
-    public abstract IGenericResult ValidateConfiguration(IGenericConfiguration configuration, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result ValidateConfiguration(IGenericConfiguration configuration, ILogger logger);
 
     /// <inheritdoc />
-    public abstract Task<IGenericResult<string>> Execute(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<string>> Execute(
         ICalculationEntity entity,
         IReadOnlyList<ResolvedCalculationInput> inputs,
         ICalculationContext context,

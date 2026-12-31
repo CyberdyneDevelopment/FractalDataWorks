@@ -20,9 +20,11 @@ public sealed class ObjectNameFunction : SqlScalarFunctionBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<object?> Run(SqlFunctionCall call)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<object?> Run(SqlFunctionCall call)
     {
         var id = call.Whole(0);
-        return id.IsFailure ? id.ToNewResult<object?>() : CatalogLookup.ObjectName(call, id.Value, schema: false);
+        return !id.HasSucceeded(out var idValue) ? id.PassUp<object?>() : CatalogLookup.ObjectName(call, idValue, schema: false);
     }
 }

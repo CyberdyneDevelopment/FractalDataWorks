@@ -15,15 +15,17 @@ internal static class CalculationEntries
     /// <param name="provider">The calculation configuration provider.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The entries, or the failure of the read.</returns>
-    internal static async Task<IGenericResult<List<CatalogEntryDto>>> Read(ICalculationConfigurationProvider provider, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<List<CatalogEntryDto>>> Read(ICalculationConfigurationProvider provider, CancellationToken cancellationToken)
     {
         var read = await provider.Get(ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
+        if (!read.HasSucceeded(out var readValue))
         {
-            return read.ToNewResult<List<CatalogEntryDto>>();
+            return read.PassUp<List<CatalogEntryDto>>();
         }
 
-        return GenericResult<List<CatalogEntryDto>>.Success(read.Value!
+        return Result<List<CatalogEntryDto>>.Succeeded(readValue!
             .Select(calculation => new CatalogEntryDto { EntityType = CatalogKinds.Calculation, Name = calculation.Name, Description = calculation.Description })
             .ToList());
     }

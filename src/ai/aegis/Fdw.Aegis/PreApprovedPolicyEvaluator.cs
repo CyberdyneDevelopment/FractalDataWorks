@@ -31,14 +31,16 @@ public sealed class PreApprovedPolicyEvaluator : IApprovalPolicyEvaluator
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<Verdict>> Evaluate(ApprovalRequest request, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<Verdict>> Evaluate(ApprovalRequest request, CancellationToken cancellationToken = default)
     {
         var declared = await _commands.Get(cancellationToken).ConfigureAwait(false);
-        if (!declared.IsSuccess)
-            return declared.ToNewResult<Verdict>();
+        if (!declared.HasSucceeded(out var declaredValue))
+            return declared.PassUp<Verdict>();
 
         IApprovalPolicyConfiguration? command = null;
-        foreach (var candidate in declared.Value!)
+        foreach (var candidate in declaredValue!)
         {
             if (string.Equals(candidate.ConnectionName, request.ConnectionName, StringComparison.Ordinal)
                 && string.Equals(candidate.Name, request.CommandName, StringComparison.Ordinal))
@@ -49,12 +51,12 @@ public sealed class PreApprovedPolicyEvaluator : IApprovalPolicyEvaluator
         }
 
         if (command is not null)
-            AegisLog.PolicyEvaluated(_logger, command.Implementation, request.CommandName);
+            AegisLog<PreApprovedPolicyEvaluator>.PolicyEvaluated(_logger, command.Implementation, request.CommandName);
 
         if (command is not null
             && string.Equals(command.Implementation, ApprovalPolicyTypes.PreApproved.Name, StringComparison.Ordinal))
         {
-            return GenericResult<Verdict>.Success(new Verdict
+            return Result<Verdict>.Succeeded(new Verdict
             {
                 Disposition = VerdictDispositions.Approve,
                 CorrelationId = request.CorrelationId,
@@ -68,9 +70,9 @@ public sealed class PreApprovedPolicyEvaluator : IApprovalPolicyEvaluator
             ? $"command '{request.CommandName}' is not declared for connection '{request.ConnectionName}'"
             : $"policy '{command.Implementation}' is not PreApproved";
 
-        AegisLog.ActionDenied(_logger, request.CommandName, reason);
+        AegisLog<PreApprovedPolicyEvaluator>.ActionDenied(_logger, request.CommandName, reason);
 
-        return GenericResult<Verdict>.Success(new Verdict
+        return Result<Verdict>.Succeeded(new Verdict
         {
             Disposition = VerdictDispositions.Deny,
             CorrelationId = request.CorrelationId,

@@ -9,8 +9,9 @@ namespace Fdw.Workspace.Roslyn.Logging;
 /// All log messages use [MessageLogging] for zero string allocation.
 /// EventId range: 9060-9070
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("WS")]
-public static partial class WorkspaceLogger
+public static partial class WorkspaceLogger<T>
 {
     /// <summary>
     /// Logs a warning that no solution is loaded.
@@ -21,7 +22,7 @@ public static partial class WorkspaceLogger
         EventId = 41000,
         Level = LogLevel.Warning,
         Message = "No solution is loaded. Use the OpenSolution tool to load a solution first.")]
-    public static partial IGenericMessage NoSolutionLoaded(ILogger logger);
+    public static partial IGenericMessage NoSolutionLoaded(ILogger<T> logger);
 
     /// <summary>
     /// Logs a warning that a workspace was not found.
@@ -34,7 +35,7 @@ public static partial class WorkspaceLogger
         Level = LogLevel.Warning,
         Message = "Workspace {workspaceId} not found")]
     public static partial IGenericMessage WorkspaceNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         string workspaceId);
 
     /// <summary>
@@ -48,7 +49,7 @@ public static partial class WorkspaceLogger
         Level = LogLevel.Information,
         Message = "Waking workspace {workspaceId} from sleep")]
     public static partial IGenericMessage WakingWorkspace(
-        ILogger logger,
+        ILogger<T> logger,
         string workspaceId);
 
     /// <summary>
@@ -63,7 +64,7 @@ public static partial class WorkspaceLogger
         Level = LogLevel.Information,
         Message = "Workspace {workspaceId} awakened with {projectCount} projects")]
     public static partial IGenericMessage WorkspaceAwakened(
-        ILogger logger,
+        ILogger<T> logger,
         string workspaceId,
         int projectCount);
 
@@ -79,7 +80,7 @@ public static partial class WorkspaceLogger
         Level = LogLevel.Information,
         Message = "Workspace {workspaceId} put to sleep: {solutionPath}")]
     public static partial IGenericMessage WorkspaceSleeping(
-        ILogger logger,
+        ILogger<T> logger,
         string workspaceId,
         string solutionPath);
 
@@ -94,7 +95,7 @@ public static partial class WorkspaceLogger
         Level = LogLevel.Information,
         Message = "Opening solution: {solutionPath}")]
     public static partial IGenericMessage OpeningSolution(
-        ILogger logger,
+        ILogger<T> logger,
         string solutionPath);
 
     /// <summary>
@@ -110,7 +111,7 @@ public static partial class WorkspaceLogger
         Level = LogLevel.Information,
         Message = "Solution opened: {solutionPath} with {projectCount} projects (ID: {workspaceId})")]
     public static partial IGenericMessage SolutionOpened(
-        ILogger logger,
+        ILogger<T> logger,
         string solutionPath,
         int projectCount,
         string workspaceId);
@@ -126,7 +127,7 @@ public static partial class WorkspaceLogger
         Level = LogLevel.Information,
         Message = "Solution already open: {solutionPath}")]
     public static partial IGenericMessage SolutionAlreadyOpen(
-        ILogger logger,
+        ILogger<T> logger,
         string solutionPath);
 
     /// <summary>
@@ -140,7 +141,7 @@ public static partial class WorkspaceLogger
         Level = LogLevel.Information,
         Message = "Active workspace set to: {workspaceId}")]
     public static partial IGenericMessage ActiveWorkspaceSet(
-        ILogger logger,
+        ILogger<T> logger,
         string workspaceId);
 
     /// <summary>
@@ -155,7 +156,7 @@ public static partial class WorkspaceLogger
         Level = LogLevel.Information,
         Message = "Workspace closed: {solutionPath} (ID: {workspaceId})")]
     public static partial IGenericMessage WorkspaceClosed(
-        ILogger logger,
+        ILogger<T> logger,
         string solutionPath,
         string workspaceId);
 
@@ -168,5 +169,5 @@ public static partial class WorkspaceLogger
         EventId = 11024,
         Level = LogLevel.Information,
         Message = "All workspaces closed")]
-    public static partial IGenericMessage AllWorkspacesClosed(ILogger logger);
+    public static partial IGenericMessage AllWorkspacesClosed(ILogger<T> logger);
 }

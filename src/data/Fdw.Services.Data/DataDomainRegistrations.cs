@@ -22,9 +22,11 @@ internal static class DataDomainRegistrations
     /// <summary>Attaches every implementation provider of the data store, data set, category and transformation domains.</summary>
     /// <param name="services">The built host's services.</param>
     /// <returns>Success, or the first failed attachment.</returns>
-    public static IGenericResult Attach(IServiceProvider services)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Result Attach(IServiceProvider services)
     {
-        var steps = new List<Func<IGenericResult>>();
+        var steps = new List<Func<Result>>();
         steps.AddRange(DataStoreKinds(services));
         steps.AddRange(DataSets(services));
         steps.AddRange(Categories(services));
@@ -39,7 +41,9 @@ internal static class DataDomainRegistrations
     /// </summary>
     /// <param name="services">The built host's services.</param>
     /// <returns>Success, or the first failed attachment.</returns>
-    public static IGenericResult AttachDataStoreKinds(IServiceProvider services)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Result AttachDataStoreKinds(IServiceProvider services)
     {
         return FirstFailure(DataStoreKinds(services));
     }
@@ -47,28 +51,30 @@ internal static class DataDomainRegistrations
     /// <summary>Runs the steps in order and stops at the first that fails.</summary>
     /// <param name="steps">The attachments, each answering its own result.</param>
     /// <returns>Success when every step succeeded; otherwise the first failed result, with the steps after it not run.</returns>
-    internal static IGenericResult FirstFailure(IEnumerable<Func<IGenericResult>> steps)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static Result FirstFailure(IEnumerable<Func<Result>> steps)
     {
         foreach (var step in steps)
         {
             var result = step();
-            if (result.IsFailure)
+            if (!result.IsSuccess)
             {
                 return result;
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    private static IEnumerable<Func<IGenericResult>> DataStoreKinds(IServiceProvider sp)
+    private static IEnumerable<Func<Result>> DataStoreKinds(IServiceProvider sp)
     {
         var domain = sp.GetRequiredService<DataStoreConfigurationProvider>();
         var implementation = sp.GetRequiredService<IImplementationConfigurationProvider<IDataStoreImplementationConfiguration>>();
-        return DataStoreTypes.All().Select<IDataStoreType, Func<IGenericResult>>(kind => () => domain.Register(kind.Name, implementation));
+        return DataStoreTypes.All().Select<IDataStoreType, Func<Result>>(kind => () => domain.Register(kind.Name, implementation));
     }
 
-    private static IEnumerable<Func<IGenericResult>> DataSets(IServiceProvider sp)
+    private static IEnumerable<Func<Result>> DataSets(IServiceProvider sp)
     {
         var domain = sp.GetRequiredService<DataSetConfigurationProvider>();
         yield return () => domain.Register(SimpleDataSetConfiguration.ImplementationName, sp.GetRequiredService<SimpleDataSetConfigurationProvider>());
@@ -78,7 +84,7 @@ internal static class DataDomainRegistrations
         yield return () => domain.Register(GraphDataSetConfiguration.ImplementationName, sp.GetRequiredService<GraphDataSetConfigurationProvider>());
     }
 
-    private static IEnumerable<Func<IGenericResult>> Categories(IServiceProvider sp)
+    private static IEnumerable<Func<Result>> Categories(IServiceProvider sp)
     {
         var domain = sp.GetRequiredService<CategoryConfigurationProvider>();
         yield return () => domain.Register(DataSetCategoryConfiguration.ImplementationName, sp.GetRequiredService<DataSetCategoryConfigurationProvider>());
@@ -86,7 +92,7 @@ internal static class DataDomainRegistrations
         yield return () => domain.Register(GlossaryCategoryConfiguration.ImplementationName, sp.GetRequiredService<GlossaryCategoryConfigurationProvider>());
     }
 
-    private static IEnumerable<Func<IGenericResult>> Transformations(IServiceProvider sp)
+    private static IEnumerable<Func<Result>> Transformations(IServiceProvider sp)
     {
         var domain = sp.GetRequiredService<TransformationConfigurationProvider>();
         yield return () => domain.Register(FieldTransformationConfiguration.ImplementationName, sp.GetRequiredService<FieldTransformationConfigurationProvider>());

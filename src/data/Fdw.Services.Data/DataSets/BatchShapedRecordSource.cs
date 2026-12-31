@@ -12,10 +12,10 @@ namespace Fdw.Services.Data;
 /// A source's cursor shaped into a data set's records a batch at a time (FDW-4911): each batch of the source's rows goes through the same
 /// shaping a page of the data set goes through, so a streamed row and a paged row are the same row. It owns the cursor and disposes it.
 /// </summary>
-internal sealed class BatchShapedRecordSource : IRecordSource<DataRecord>
+internal sealed class BatchShapedRecordSource : IRecordSource<DataRecord>, IDataSetRowBatches
 {
     private readonly IRecordSource<DataRecord> _cursor;
-    private readonly Func<List<Dictionary<string, object?>>, CancellationToken, Task<IGenericResult<IEnumerable<Dictionary<string, object?>>>>> _shape;
+    private readonly Func<List<Dictionary<string, object?>>, CancellationToken, Task<Result<IEnumerable<Dictionary<string, object?>>>>> _shape;
     private readonly int _batchSize;
 
     /// <summary>Initializes a new instance of the <see cref="BatchShapedRecordSource"/> class.</summary>
@@ -26,7 +26,7 @@ internal sealed class BatchShapedRecordSource : IRecordSource<DataRecord>
     public BatchShapedRecordSource(
         RecordSchema schema,
         IRecordSource<DataRecord> cursor,
-        Func<List<Dictionary<string, object?>>, CancellationToken, Task<IGenericResult<IEnumerable<Dictionary<string, object?>>>>> shape,
+        Func<List<Dictionary<string, object?>>, CancellationToken, Task<Result<IEnumerable<Dictionary<string, object?>>>>> shape,
         int batchSize)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
@@ -41,39 +41,56 @@ internal sealed class BatchShapedRecordSource : IRecordSource<DataRecord>
     public RecordSchema Schema { get; }
 
     /// <inheritdoc />
-    public IEnumerable<IGenericResult<DataRecord>> Read() => Read(CancellationToken.None).ToBlockingEnumerable();
+    public bool Continues { get; init; }
 
     /// <inheritdoc />
-    public async IAsyncEnumerable<IGenericResult<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
+    public IEnumerable<Result<DataRecord>> Read() => Read(CancellationToken.None).ToBlockingEnumerable();
+
+    /// <inheritdoc />
+    public async IAsyncEnumerable<Result<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        await foreach (var batch in Batches(cancellationToken).ConfigureAwait(false))
+        {
+            if (!batch.HasSucceeded(out var rows) || rows is null)
+            {
+                yield return batch.PassUp<DataRecord>();
+                yield break;
+            }
+
+            foreach (var row in rows)
+                yield return Result<DataRecord>.Succeeded(RowListRecordSource.Record(Schema, row));
+        }
+    }
+
+    /// <inheritdoc />
+    public async IAsyncEnumerable<Result<IReadOnlyList<Dictionary<string, object?>>>> Batches([EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         var batch = new List<Dictionary<string, object?>>(_batchSize);
         await foreach (var record in _cursor.Read(cancellationToken).ConfigureAwait(false))
         {
-            if (record.IsFailure)
+            if (!record.HasSucceeded(out var recordValue))
             {
-                yield return record;
+                yield return record.PassUp<IReadOnlyList<Dictionary<string, object?>>>();
                 yield break;
             }
 
-            batch.Add(Row(record.Value));
+            batch.Add(Row(recordValue));
             if (batch.Count < _batchSize)
                 continue;
 
-            await foreach (var shaped in Shape(batch, cancellationToken).ConfigureAwait(false))
+            var shaped = await Shape(batch, cancellationToken).ConfigureAwait(false);
+            if (!shaped.IsSuccess)
             {
-                yield return shaped;
-                if (shaped.IsFailure)
-                    yield break;
+                yield return shaped.PassUp<IReadOnlyList<Dictionary<string, object?>>>();
+                yield break;
             }
 
+            yield return shaped;
             batch = new List<Dictionary<string, object?>>(_batchSize);
         }
 
         if (batch.Count > 0)
-        {
-            await foreach (var shaped in Shape(batch, cancellationToken).ConfigureAwait(false))
-                yield return shaped;
-        }
+            yield return await Shape(batch, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -81,6 +98,19 @@ internal sealed class BatchShapedRecordSource : IRecordSource<DataRecord>
 
     /// <inheritdoc />
     public ValueTask DisposeAsync() => _cursor.DisposeAsync();
+
+    /// <summary>What a kind's stream answers with: the rows it opened, or that it cannot be streamed, or why it failed.</summary>
+    /// <param name="opened">What opening the rows gave.</param>
+    /// <returns>The same answer, as a record source.</returns>
+    [ReturnsCodesOfArgument(nameof(opened))]
+    [ReturnsResultCodes(91010)]
+    internal static Result<IRecordSource<DataRecord>?> AsRecordSource(Result<BatchShapedRecordSource?> opened)
+    {
+        if (!opened.HasSucceeded(out var rows))
+            return opened.PassUp<IRecordSource<DataRecord>?>();
+
+        return rows is null ? Result<IRecordSource<DataRecord>?>.NoValue() : Result<IRecordSource<DataRecord>?>.Succeeded(rows);
+    }
 
     /// <summary>A record as the row a data set shapes: its values by field name, without regard to case.</summary>
     /// <param name="record">The record.</param>
@@ -95,17 +125,13 @@ internal sealed class BatchShapedRecordSource : IRecordSource<DataRecord>
     }
 
     // A batch that fails to shape ends the stream with its failure; nothing of it goes out.
-    private async IAsyncEnumerable<IGenericResult<DataRecord>> Shape(
-        List<Dictionary<string, object?>> batch, [EnumeratorCancellation] CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<Dictionary<string, object?>>>> Shape(List<Dictionary<string, object?>> batch, CancellationToken cancellationToken)
     {
         var shaped = await _shape(batch, cancellationToken).ConfigureAwait(false);
-        if (shaped.IsFailure || shaped.Value is not { } rows)
-        {
-            yield return shaped.ToNewResult<DataRecord>();
-            yield break;
-        }
-
-        foreach (var row in rows)
-            yield return GenericResult<DataRecord>.Success(RowListRecordSource.Record(Schema, row));
+        return !shaped.HasSucceeded(out var rows) || rows is null
+            ? shaped.PassUp<IReadOnlyList<Dictionary<string, object?>>>()
+            : Result<IReadOnlyList<Dictionary<string, object?>>>.Succeeded([.. rows]);
     }
 }

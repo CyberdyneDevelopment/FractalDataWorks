@@ -26,19 +26,21 @@ public sealed partial class MsSqlInsertTranslator
     /// <param name="container">The container the rows go into.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The copy plan, or the coded failure that says why the rows cannot be copied.</returns>
-    public static IGenericResult<MsSqlBulkCopyPlan> Plan(IDataCommand command, IStorageContainer container, ILogger logger)
+    [ReturnsResultCodes(21001, 21005, 21030, 91005, 91010)]
+    [ReturnsResultCodeRange(20000, 20001)]
+    public static Result<MsSqlBulkCopyPlan> Plan(IDataCommand command, IStorageContainer container, ILogger<MsSqlInsertTranslator> logger)
     {
         try
         {
             var source = Source(command, container, logger);
-            if (source.IsFailure)
-                return source.ToNewResult<MsSqlBulkCopyPlan>();
+            if (!source.HasSucceeded(out var sourceValue))
+                return source.PassUp<MsSqlBulkCopyPlan>();
 
-            var (dbPath, collection) = source.Value!;
+            var (dbPath, collection) = sourceValue!;
             var insertable = InsertableFields(container);
             if (insertable.Count == 0)
             {
-                MsSqlInsertTranslatorLog.NoInsertableFields(
+                MsSqlInsertTranslatorLog<MsSqlInsertTranslator>.NoInsertableFields(
                     logger, container.Name);
                 throw new InvalidOperationException($"Container {container.Name} has no insertable fields");
             }
@@ -49,35 +51,33 @@ public sealed partial class MsSqlInsertTranslator
             var fields = entities.Count == 0 ? insertable : InsertColumns.Supplied(insertable, entities);
             if (fields.Count == 0)
             {
-                MsSqlInsertTranslatorLog.NoMatchingProperties(
+                MsSqlInsertTranslatorLog<MsSqlInsertTranslator>.NoMatchingProperties(
                     logger, container.Name);
                 throw new InvalidOperationException(
                     $"The rows have no properties matching insertable fields for container {container.Name}");
             }
 
             var table = ConvertToDataTable(entities, fields, container.Name, logger);
-            if (table.IsFailure)
-                return table.ToNewResult<MsSqlBulkCopyPlan>();
+            if (!table.HasSucceeded(out var tableValue))
+                return table.PassUp<MsSqlBulkCopyPlan>();
 
-            var rows = table.Value!;
-            MsSqlInsertTranslatorLog.Planned(
+            var rows = tableValue!;
+            MsSqlInsertTranslatorLog<MsSqlInsertTranslator>.Planned(
                 logger, container.Name, rows.Rows.Count);
 
-            return GenericResult<MsSqlBulkCopyPlan>.Success(
-                new MsSqlBulkCopyPlan(rows, BuildSchemaQualifiedTableName(dbPath), [.. fields.Select(f => f.Name)]));
+            return Result<MsSqlBulkCopyPlan>.Succeeded(new MsSqlBulkCopyPlan(rows, BuildSchemaQualifiedTableName(dbPath), [.. fields.Select(f => f.Name)]));
         }
         catch (Exception ex)
         {
-            MsSqlInsertTranslatorLog.InsertTranslationFailed(
+            MsSqlInsertTranslatorLog<MsSqlInsertTranslator>.InsertTranslationFailed(
                 logger, ex, container.Name, ex.Message);
-            return GenericResult<MsSqlBulkCopyPlan>.Failure(
-                MsSqlDataResultCodes.ByName("InsertTranslationFailed"), logger,
-                ResultDetails.Create("ErrorMessage", ex.Message));
+            return Failure.From(MsSqlDataResultCodes.ByName("InsertTranslationFailed"), logger, ResultDetails.Create("ErrorMessage", ex.Message));
         }
     }
 
     [ConventionOverride(MaxCyclomaticComplexity = 20)]  // DataTable conversion with type inference from field metadata and switch-based type mapping
-    internal static IGenericResult<DataTable> ConvertToDataTable(IEnumerable collection, List<IField> fields, string container, ILogger logger)
+    [ReturnsResultCodes(21030, 91010)]
+    internal static Result<DataTable> ConvertToDataTable(IEnumerable collection, List<IField> fields, string container, ILogger logger)
     {
         var dataTable = new DataTable();
 
@@ -110,17 +110,18 @@ public sealed partial class MsSqlInsertTranslator
         {
             var row = dataTable.NewRow();
             var filled = FillRow(row, entity, fields, container, logger);
-            if (filled.IsFailure)
-                return filled.ToNewResult<DataTable>();
+            if (!filled.IsSuccess)
+                return filled.PassUp<DataTable>();
 
             dataTable.Rows.Add(row);
         }
 
-        return GenericResult<DataTable>.Success(dataTable);
+        return Result<DataTable>.Succeeded(dataTable);
     }
 
     // Each value goes in as its column's type; a value a date column cannot take (text that is not a date) refuses the plan with its own code, naming the column and the kind of value.
-    private static IGenericResult FillRow(DataRow row, object entity, List<IField> fields, string container, ILogger logger)
+    [ReturnsResultCodes(21030)]
+    private static Result FillRow(DataRow row, object entity, List<IField> fields, string container, ILogger logger)
     {
         foreach (var field in fields)
         {
@@ -138,6 +139,6 @@ public sealed partial class MsSqlInsertTranslator
             row[column] = fitted;
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

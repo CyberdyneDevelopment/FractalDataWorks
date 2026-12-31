@@ -43,37 +43,44 @@ public abstract class CreatePolicyEndpointBase : CrudCreateEndpointBase<PolicyPa
     protected override string GetResourceName(PolicyPayload request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<bool>> CheckExists(PolicyPayload request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExists(PolicyPayload request, CancellationToken ct)
     {
         var existing = await _policies.Get(request.Name, ct).ConfigureAwait(false);
-        return existing.IsFailure ? existing.ToNewResult<bool>() : GenericResult<bool>.Success(existing.Value is not null);
+        if (existing.IsNone)
+            return Result<bool>.Succeeded(false);
+
+        return existing.HasSucceeded(out var existingValue) ? Result<bool>.Succeeded(existingValue is not null) : existing.PassUp<bool>();
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<PolicyPayload>> Create(PolicyPayload request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<PolicyPayload>> Create(PolicyPayload request, CancellationToken ct)
     {
         var type = PolicyMapper.TypeOf(request, Logger);
-        if (type.IsFailure || type.Value is not { } policyType)
+        if (!type.HasSucceeded(out var typeValue) || typeValue is not { } policyType)
         {
-            return type.ToNewResult<PolicyPayload>();
+            return type.PassUp<PolicyPayload>();
         }
 
         var built = PolicyMapper.ToConfiguration(request, policyType, Guid.CreateVersion7(), Logger);
-        if (built.IsFailure || built.Value is not { } configuration)
+        if (!built.HasSucceeded(out var builtValue) || builtValue is not { } configuration)
         {
-            return built.ToNewResult<PolicyPayload>();
+            return built.PassUp<PolicyPayload>();
         }
 
         var checkedByType = await policyType.Check(configuration, HttpContext.RequestServices, Logger, ct).ConfigureAwait(false);
-        if (checkedByType.IsFailure)
+        if (!checkedByType.IsSuccess)
         {
-            return checkedByType.ToNewResult<PolicyPayload>();
+            return checkedByType.PassUp<PolicyPayload>();
         }
 
-        PolicyEndpointLog.Creating(Logger, policyType.Name, request.Name);
+        PolicyEndpointLog<CrudCreateEndpointBase<PolicyPayload, PolicyPayload>>.Creating(Logger, policyType.Name, request.Name);
         var saved = await _policies.Create(configuration, PolicyDomain.Name, policyType.Name, request.Name, ct).ConfigureAwait(false);
-        return saved.IsFailure
-            ? saved.ToNewResult<PolicyPayload>()
+        return !saved.IsSuccess
+            ? saved.PassUp<PolicyPayload>()
             : await PolicyReads.Read(_policies, request.Name, Logger, ct).ConfigureAwait(false);
     }
 

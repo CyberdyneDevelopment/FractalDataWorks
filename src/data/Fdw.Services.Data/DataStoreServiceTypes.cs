@@ -71,26 +71,26 @@ public partial class DataStoreServiceTypes : ServiceTypeCollectionBase<
         var initializeOptions = InitializationFunc;
 
         // The data store provider is built on the cross-tenant change policy, which the Settings service type registers (FDW-4459); checked once at Initialize, after every registration.
-        Requires<Fdw.Services.Multitenancy.Abstractions.ICrossTenantChangePolicy>(DataStoreCrossTenantLog.CrossTenantChangePolicyNotRegistered);
+        Requires<Fdw.Services.Multitenancy.Abstractions.ICrossTenantChangePolicy>(DataStoreCrossTenantLog<ServiceRequirement>.CrossTenantChangePolicyNotRegistered);
 
         // The data set (FDW-6121), data store (FDW-6208), category (FDW-6815) and transformation (FDW-6208) providers write each description with the descriptions writer, in the unit of the write: a host that
         // registered this collection without the Descriptions service type is refused here with a coded message, never given a provider that fails on its first save.
-        Requires<Fdw.Services.Descriptions.IDescriptionWriter>(DataSetDescriptionsRegistrationLog.DescriptionWriterNotRegistered);
+        Requires<Fdw.Services.Descriptions.IDescriptionWriter>(DataSetDescriptionsRegistrationLog<ServiceRequirement>.DescriptionWriterNotRegistered);
 
         // The implementation providers are attached to their domain providers after Build, once the options have initialized, so a registration that fails stops the host with
         // a failed result and does not throw out of a singleton factory or pass unseen (FDW-3966).
         Initialization((host, loggerFactory) =>
         {
             var initialized = initializeOptions(host, loggerFactory);
-            if (initialized.IsFailure)
+            if (!initialized.HasSucceeded(out _))
             {
                 return initialized;
             }
 
             var attached = DataDomainRegistrations.Attach(host.Services);
-            if (attached.IsFailure)
+            if (!attached.IsSuccess)
             {
-                return attached.ToNewResult<IHost>();
+                return attached.PassUp<IHost>();
             }
 
             // The data set, data store, container, data view and transformation lists search the descriptions and read each thing's own in their one query
@@ -99,19 +99,19 @@ public partial class DataStoreServiceTypes : ServiceTypeCollectionBase<
             foreach (var table in SearchedTables)
             {
                 var declared = descriptions.DeclaredBeside(ConfigurationConnection, table);
-                if (declared.IsFailure)
+                if (!declared.IsSuccess)
                 {
-                    return declared.ToNewResult<IHost>();
+                    return declared.PassUp<IHost>();
                 }
             }
 
-            return GenericResult<IHost>.Success(host);
+            return Result<IHost>.Succeeded(host);
         });
 
         Registration((builder, loggerFactory) =>
         {
             var registered = collectOptions(builder, loggerFactory);
-            if (registered.IsFailure)
+            if (!registered.HasSucceeded(out _))
                 return registered;
 
             // Why here: the collection owns what there is one of per domain. A provider that
@@ -328,7 +328,8 @@ public partial class DataStoreServiceTypes : ServiceTypeCollectionBase<
                     sp.GetRequiredService<IConfigurationGatewayProvider>(),
                     DataStoreTypes.ConfigurationConnection, "transform", "Transformation",
                     sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionWriter>(),
-                    sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>());
+                    sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>(),
+                    RunContentSaveGateSource.From(sp));
                 return domain;
             });
             builder.Services.TryAddSingleton<ITransformationConfigurationProvider>(
@@ -364,11 +365,11 @@ public partial class DataStoreServiceTypes : ServiceTypeCollectionBase<
             // registration. A host that registers its own FederationSettings first replaces them.
             var federation = FederationSettingsConfiguration.Read(
                 builder, (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<FederationSettings>());
-            if (federation.IsFailure || federation.Value is null)
-                return federation.ToNewResult<IHostApplicationBuilder>();
-            builder.Services.TryAddSingleton(federation.Value);
+            if (!federation.HasSucceeded(out var federationValue) || federationValue is null)
+                return federation.PassUp<IHostApplicationBuilder>();
+            builder.Services.TryAddSingleton(federationValue);
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
     }
 }

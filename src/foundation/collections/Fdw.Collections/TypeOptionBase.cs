@@ -33,7 +33,7 @@ public abstract class TypeOptionBase<TKey, T> : ITypeOption<TKey, T>
     /// <summary>
     /// Gets the category of this type option value.
     /// </summary>
-    public string Category => string.IsNullOrEmpty(_category) ? "NotCategorized" : _category;
+    public string Category => _category;
 
     /// <summary>
     /// Gets the configuration key for this type option value.
@@ -54,7 +54,7 @@ public abstract class TypeOptionBase<TKey, T> : ITypeOption<TKey, T>
     public string Description { get; }
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="TypeOptionBase{TKey, T}"/> class with default category.
+    /// Initializes a new instance of the <see cref="TypeOptionBase{TKey, T}"/> class with no category.
     /// </summary>
     /// <param name="id">The unique identifier for this type option value.</param>
     /// <param name="name">The name of this type option value.</param>
@@ -67,20 +67,20 @@ public abstract class TypeOptionBase<TKey, T> : ITypeOption<TKey, T>
     /// </summary>
     /// <param name="id">The unique identifier for this type option value.</param>
     /// <param name="name">The name of this type option value.</param>
-    /// <param name="category">The category of this type option value. Pass null or empty string for default "NotCategorized".</param>
+    /// <param name="category">The category of this type option value. Null or empty for none.</param>
     protected TypeOptionBase([TypeOptionId] TKey id, string name, string? category)
     {
         Id = id;
         Name = name;
         _category = category ?? string.Empty;
-        ConfigurationKey = $"TypeOptions:{name}";
-        DisplayName = name;
-        Description = $"Type option: {name}";
+        ConfigurationKey = string.Empty;
+        DisplayName = string.Empty;
+        Description = string.Empty;
     }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TypeOptionBase{TKey, T}"/> class with full
-    /// metadata and a derived configuration key.
+    /// metadata and no configuration key.
     /// </summary>
     /// <param name="id">The unique identifier for this type option value.</param>
     /// <param name="name">The name of this type option value.</param>
@@ -92,7 +92,7 @@ public abstract class TypeOptionBase<TKey, T> : ITypeOption<TKey, T>
         Id = id;
         Name = name;
         _category = category ?? string.Empty;
-        ConfigurationKey = $"TypeOptions:{name}";
+        ConfigurationKey = string.Empty;
         DisplayName = displayName;
         Description = description;
     }
@@ -149,7 +149,7 @@ public abstract class TypeOptionBase<TBase> : TypeOptionBase<int, TBase>
     where TBase : ITypeOption<int, TBase>
 {
     /// <summary>
-    /// Initializes a new instance of the <see cref="TypeOptionBase{TBase}"/> class with default category.
+    /// Initializes a new instance of the <see cref="TypeOptionBase{TBase}"/> class with no category.
     /// </summary>
     /// <param name="id">The unique identifier for this type option value.</param>
     /// <param name="name">The name of this type option value.</param>
@@ -163,7 +163,7 @@ public abstract class TypeOptionBase<TBase> : TypeOptionBase<int, TBase>
     /// </summary>
     /// <param name="id">The unique identifier for this type option value.</param>
     /// <param name="name">The name of this type option value.</param>
-    /// <param name="category">The category of this type option value. Pass null or empty string for default "NotCategorized".</param>
+    /// <param name="category">The category of this type option value. Null or empty for none.</param>
     protected TypeOptionBase(int id, string name, string? category) : base(id, name, category)
     {
         _id = id;
@@ -204,7 +204,7 @@ public abstract class TypeOptionBase<TBase> : TypeOptionBase<int, TBase>
     /// deriving its id from the option's fully qualified type name.
     /// </summary>
     /// <param name="name">The name of this type option value.</param>
-    /// <param name="category">The category of this type option value. Pass null or empty string for default "NotCategorized".</param>
+    /// <param name="category">The category of this type option value. Null or empty for none.</param>
     protected TypeOptionBase(string name, string? category) : base(0, name, category)
     {
         _id = null;

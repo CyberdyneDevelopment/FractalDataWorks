@@ -1,3 +1,4 @@
+using Fdw.MessageLogging;
 using Fdw.Services.Abstractions;
 using System;
 using System.Collections.Generic;
@@ -28,147 +29,184 @@ public sealed class WaitEvaluationStore : IWaitEvaluationStore
 
     private readonly IConfigurationGatewayProvider _gateways;
     private readonly IPipelineConfigurationProvider _pipelines;
-    private readonly ILogger _logger;
+    private readonly IPipelineChangeRight _changeRight;
+    private readonly ILogger<WaitEvaluationStore> _logger;
     private readonly WaitEvaluationRows _rows;
 
     /// <summary>Initializes a new instance of the <see cref="WaitEvaluationStore"/> class.</summary>
     /// <param name="gateways">Reaches the configuration database.</param>
     /// <param name="pipelines">Finds the pipelines.</param>
+    /// <param name="changeRight">Judges who may change a pipeline.</param>
     /// <param name="logger">The logger.</param>
-    public WaitEvaluationStore(IConfigurationGatewayProvider gateways, IPipelineConfigurationProvider pipelines, ILogger<WaitEvaluationStore>? logger = null)
+    public WaitEvaluationStore(IConfigurationGatewayProvider gateways, IPipelineConfigurationProvider pipelines, IPipelineChangeRight changeRight, ILogger<WaitEvaluationStore>? logger = null)
     {
         _gateways = gateways;
         _pipelines = pipelines;
+        _changeRight = changeRight;
         _logger = logger ?? NullLogger<WaitEvaluationStore>.Instance;
-        _rows = new WaitEvaluationRows(_logger);
+        _rows = new WaitEvaluationRows(_logger.ForOwner<WaitEvaluationRows>());
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<WaitEvaluationLevelPayload>> Read(string ownerKind, string? ownerName, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<WaitEvaluationLevelPayload>> Read(string ownerKind, string? ownerName, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(ownerKind))
-            return GenericResult<WaitEvaluationLevelPayload>.Failure(WaitEvaluationLog.OwnerKindRequired(_logger));
+            return Failure.From(WaitEvaluationLog<WaitEvaluationStore>.OwnerKindRequired(_logger));
 
         var gateway = _gateways.Get(PipelineTypes.ConfigurationConnection);
-        if (gateway.IsFailure || gateway.Value is null)
+        if (!gateway.HasSucceeded(out var gatewayValue) || gatewayValue is null)
         {
-            return gateway.ToNewResult<WaitEvaluationLevelPayload>();
+            return gateway.PassUp<WaitEvaluationLevelPayload>();
         }
 
-        var exists = await OwnerExists(gateway.Value, ownerKind, ownerName, cancellationToken).ConfigureAwait(false);
-        if (exists.IsFailure)
+        var exists = await OwnerExists(gatewayValue, ownerKind, ownerName, cancellationToken).ConfigureAwait(false);
+        if (!exists.IsSuccess)
         {
-            return exists.ToNewResult<WaitEvaluationLevelPayload>();
+            return exists.PassUp<WaitEvaluationLevelPayload>();
         }
 
-        var levels = await _rows.Levels(gateway.Value, cancellationToken).ConfigureAwait(false);
-        if (levels.IsFailure || levels.Value is null)
+        var levels = await _rows.Levels(gatewayValue, cancellationToken).ConfigureAwait(false);
+        if (!levels.HasSucceeded(out var levelsValue) || levelsValue is null)
         {
-            return levels.ToNewResult<WaitEvaluationLevelPayload>();
+            return levels.PassUp<WaitEvaluationLevelPayload>();
         }
 
-        var level = levels.Value.FirstOrDefault(row => WaitEvaluationRows.Owns(ownerKind, ownerName, row.OwnerKind, row.OwnerName));
-        return GenericResult<WaitEvaluationLevelPayload>.Success(new WaitEvaluationLevelPayload { Mode = level is null ? InheritMode : level.Mode });
+        var level = levelsValue.FirstOrDefault(row => WaitEvaluationRows.Owns(ownerKind, ownerName, row.OwnerKind, row.OwnerName));
+        return Result<WaitEvaluationLevelPayload>.Succeeded(new WaitEvaluationLevelPayload { Mode = level is null ? InheritMode : level.Mode });
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<WaitEvaluationLevelPayload>> Write(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<WaitEvaluationLevelPayload>> Write(
         string ownerKind, string? ownerName, WaitEvaluationLevelPayload level, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(ownerKind))
-            return GenericResult<WaitEvaluationLevelPayload>.Failure(WaitEvaluationLog.OwnerKindRequired(_logger));
+            return Failure.From(WaitEvaluationLog<WaitEvaluationStore>.OwnerKindRequired(_logger));
 
         var judged = WaitEvaluationValidator.Check(ownerKind, level, _logger);
-        if (judged.IsFailure)
+        if (!judged.IsSuccess)
         {
-            return judged.ToNewResult<WaitEvaluationLevelPayload>();
+            return judged.PassUp<WaitEvaluationLevelPayload>();
         }
 
         var gateway = _gateways.Get(PipelineTypes.ConfigurationConnection);
-        if (gateway.IsFailure || gateway.Value is null)
+        if (!gateway.HasSucceeded(out var gatewayValue) || gatewayValue is null)
         {
-            return gateway.ToNewResult<WaitEvaluationLevelPayload>();
+            return gateway.PassUp<WaitEvaluationLevelPayload>();
         }
 
-        var owner = await OwnerExists(gateway.Value, ownerKind, ownerName, cancellationToken).ConfigureAwait(false);
-        if (owner.IsFailure)
+        var owner = await OwnerExists(gatewayValue, ownerKind, ownerName, cancellationToken).ConfigureAwait(false);
+        if (!owner.IsSuccess)
         {
-            return owner.ToNewResult<WaitEvaluationLevelPayload>();
+            return owner.PassUp<WaitEvaluationLevelPayload>();
         }
 
-        var written = await Replace(gateway.Value, ownerKind, ownerName, level, cancellationToken).ConfigureAwait(false);
-        return written.IsFailure
-            ? written.ToNewResult<WaitEvaluationLevelPayload>()
+        // A pipeline's level is a part of the pipeline (FDW-11040).
+        if (string.Equals(ownerKind, WaitEvaluationOwners.Pipeline, StringComparison.Ordinal))
+        {
+            var permitted = await MayChangePipeline(ownerName!, cancellationToken).ConfigureAwait(false);
+            if (!permitted.IsSuccess)
+            {
+                return permitted.PassUp<WaitEvaluationLevelPayload>();
+            }
+        }
+
+        var written = await Replace(gatewayValue, ownerKind, ownerName, level, cancellationToken).ConfigureAwait(false);
+        return !written.IsSuccess
+            ? written.PassUp<WaitEvaluationLevelPayload>()
             : await Read(ownerKind, ownerName, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult> OwnerExists(IConfigurationGateway gateway, string ownerKind, string? ownerName, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> MayChangePipeline(string name, CancellationToken cancellationToken)
+    {
+        var read = await _pipelines.Get(ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
+        if (!read.HasSucceeded(out var pipelines) || pipelines is null) return read.PassUp();
+
+        return pipelines.FirstOrDefault(pipeline => string.Equals(pipeline.Name, name, StringComparison.OrdinalIgnoreCase)) is { } named
+            ? await _changeRight.MayChange(named.Id, named.Name, [named.Implementation], cancellationToken).ConfigureAwait(false)
+            : Failure.From(WaitEvaluationLog<WaitEvaluationStore>.Refused(_logger, "owner", $"there is no pipeline {name}"));
+    }
+
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> OwnerExists(IConfigurationGateway gateway, string ownerKind, string? ownerName, CancellationToken cancellationToken)
     {
         if (string.Equals(ownerKind, WaitEvaluationOwners.Server, StringComparison.Ordinal))
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         if (string.IsNullOrWhiteSpace(ownerName))
         {
-            return GenericResult.Failure(WaitEvaluationLog.Refused(_logger, "owner", $"a {ownerKind} is named"));
+            return Failure.From(WaitEvaluationLog<WaitEvaluationStore>.Refused(_logger, "owner", $"a {ownerKind} is named"));
         }
 
         var names = await OwnerNames(gateway, ownerKind, cancellationToken).ConfigureAwait(false);
-        if (names.IsFailure || names.Value is null)
+        if (!names.HasSucceeded(out var namesValue) || namesValue is null)
         {
-            return names;
+            return names.PassUp();
         }
 
-        return names.Value.Any(name => string.Equals(name, ownerName, StringComparison.OrdinalIgnoreCase))
-            ? GenericResult.Success()
-            : GenericResult.Failure(WaitEvaluationLog.NoSuchOwner(_logger, ownerKind, ownerName));
+        return namesValue.Any(name => string.Equals(name, ownerName, StringComparison.OrdinalIgnoreCase))
+            ? Result.Succeeded()
+            : Failure.From(WaitEvaluationLog<WaitEvaluationStore>.NoSuchOwner(_logger, ownerKind, ownerName));
     }
 
-    private async Task<IGenericResult<IReadOnlyList<string>>> OwnerNames(IConfigurationGateway gateway, string ownerKind, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<string>>> OwnerNames(IConfigurationGateway gateway, string ownerKind, CancellationToken cancellationToken)
     {
         if (string.Equals(ownerKind, WaitEvaluationOwners.Pipeline, StringComparison.Ordinal))
         {
             var pipelines = await _pipelines.Get(ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-            return pipelines.IsFailure || pipelines.Value is null
-                ? pipelines.ToNewResult<IReadOnlyList<string>>()
-                : GenericResult<IReadOnlyList<string>>.Success([.. pipelines.Value.Select(pipeline => pipeline.Name)]);
+            return !pipelines.HasSucceeded(out var pipelinesValue) || pipelinesValue is null
+                ? pipelines.PassUp<IReadOnlyList<string>>()
+                : Result<IReadOnlyList<string>>.Succeeded([.. pipelinesValue.Select(pipeline => pipeline.Name)]);
         }
 
         var schedules = await _rows.Active<ScheduleNameRecord>(gateway, WaitEvaluationRows.SchedulePath, WaitEvaluationRows.ScheduleContainer, cancellationToken).ConfigureAwait(false);
-        return schedules.IsFailure || schedules.Value is null
-            ? schedules.ToNewResult<IReadOnlyList<string>>()
-            : GenericResult<IReadOnlyList<string>>.Success([.. schedules.Value.Select(row => row.Name)]);
+        return !schedules.HasSucceeded(out var schedulesValue) || schedulesValue is null
+            ? schedules.PassUp<IReadOnlyList<string>>()
+            : Result<IReadOnlyList<string>>.Succeeded([.. schedulesValue.Select(row => row.Name)]);
     }
 
     // The owner's old level is replaced: Inherit retires it, any other mode saves the new one over it.
-    private async Task<IGenericResult> Replace(IConfigurationGateway gateway, string ownerKind, string? ownerName, WaitEvaluationLevelPayload level, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Replace(IConfigurationGateway gateway, string ownerKind, string? ownerName, WaitEvaluationLevelPayload level, CancellationToken cancellationToken)
     {
         var levels = await _rows.Levels(gateway, cancellationToken).ConfigureAwait(false);
-        if (levels.IsFailure || levels.Value is null)
+        if (!levels.HasSucceeded(out var levelsValue) || levelsValue is null)
         {
-            return levels;
+            return levels.PassUp();
         }
 
-        var old = levels.Value.FirstOrDefault(row => WaitEvaluationRows.Owns(ownerKind, ownerName, row.OwnerKind, row.OwnerName));
+        var old = levelsValue.FirstOrDefault(row => WaitEvaluationRows.Owns(ownerKind, ownerName, row.OwnerKind, row.OwnerName));
         var saved = await SaveLevel(gateway, ownerKind, ownerName, level, old, cancellationToken).ConfigureAwait(false);
         return saved.IsFailure
-            ? GenericResult.Failure(WaitEvaluationLog.NotWritten(_logger, ownerName is null ? ownerKind : string.Concat(ownerKind, ":", ownerName), saved.CurrentMessage))
+            ? saved.Caused(WaitEvaluationLog<WaitEvaluationStore>.NotWritten(_logger, ownerName is null ? ownerKind : string.Concat(ownerKind, ":", ownerName), saved.CurrentMessage))
             : saved;
     }
 
     // A level that states nothing has no row: Inherit retires the owner's.
-    private static async Task<IGenericResult> SaveLevel(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result> SaveLevel(
         IConfigurationGateway gateway, string ownerKind, string? ownerName, WaitEvaluationLevelPayload level, WaitEvaluationLevelRecord? old, CancellationToken cancellationToken)
     {
         var mode = WaitEvaluationModes.ByName(level.Mode!);
         if (mode.InheritsFromParent)
         {
-            return old is null ? GenericResult.Success() : await WaitEvaluationRows.Retire(gateway, WaitEvaluationRows.LevelContainer, [old.Id], cancellationToken).ConfigureAwait(false);
+            return old is null ? Result.Succeeded() : await WaitEvaluationRows.Retire(gateway, WaitEvaluationRows.LevelContainer, [old.Id], cancellationToken).ConfigureAwait(false);
         }
 
         var row = new WaitEvaluationLevelRecord { Id = old is null ? Guid.CreateVersion7() : old.Id, OwnerKind = ownerKind, OwnerName = ownerName, Mode = mode.Name };
-        return await gateway.Execute<ConfigurationWriteResult>(
-            new ConfigurationSaveCommand<WaitEvaluationLevelRecord>(row, replacesCurrent: true), WaitEvaluationRows.Target(WaitEvaluationRows.LevelContainer), cancellationToken).ConfigureAwait(false);
+        return (await gateway.Execute<ConfigurationWriteResult>(
+            new ConfigurationSaveCommand<WaitEvaluationLevelRecord>(row, replacesCurrent: true), WaitEvaluationRows.Target(WaitEvaluationRows.LevelContainer), cancellationToken).ConfigureAwait(false)).WithoutValue();
     }
 }

@@ -26,5 +26,7 @@ public interface IUserSessionKey
     /// The value, plain ASCII of at most 8000 characters, and an empty one for a person there is nothing to say of; or the failure, which fails the command that needed the
     /// value.
     /// </returns>
-    Task<IGenericResult<string>> ValueOf(Guid userId, Guid? tenantId, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<string>> ValueOf(Guid userId, Guid? tenantId, CancellationToken cancellationToken = default);
 }

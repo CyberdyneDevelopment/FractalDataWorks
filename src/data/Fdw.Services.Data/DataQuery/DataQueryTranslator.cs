@@ -43,7 +43,9 @@ internal sealed class DataQueryTranslator
     /// <param name="dataSetName">The data set queried, for refusals.</param>
     /// <param name="logger">The logger refusals are written to.</param>
     /// <returns>The translator, or a refusal when the data set declares no fields or two fields' names differ only by case.</returns>
-    public static IGenericResult<DataQueryTranslator> Create(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<DataQueryTranslator> Create(
         IEnumerable<DataSetFieldConfiguration> fields, string dataSetName, ILogger logger)
     {
         var declared = fields.ToList();
@@ -56,16 +58,15 @@ internal sealed class DataQueryTranslator
 
         var queryable = declared.Select(f => Queryable(f, dataSetName)).ToList();
         var translator = QueryTranslator.Create(queryable, "this data set", refusals);
-        if (translator.IsFailure) return translator.ToNewResult<DataQueryTranslator>();
+        if (!translator.HasSucceeded(out var translatorValue)) return translator.PassUp<DataQueryTranslator>();
 
         // Why two over the same fields: a plain read plans its filter and sort and may name a calculated field (FDW-1045),
         // which the data route applies after the read; a grouped query is run whole by the store and cannot, so it keeps
         // the translator that refuses a calculated field.
         var planner = QueryTranslator.Create(queryable, "this data set", refusals, allowCalculated: true);
-        return planner.IsFailure
-            ? planner.ToNewResult<DataQueryTranslator>()
-            : GenericResult<DataQueryTranslator>.Success(
-                new DataQueryTranslator(translator.Value!, planner.Value!, declared, new DataQueryGrouping(declared, translator.Value!, refusals)));
+        return !planner.HasSucceeded(out var plannerValue)
+            ? planner.PassUp<DataQueryTranslator>()
+            : Result<DataQueryTranslator>.Succeeded(new DataQueryTranslator(translatorValue!, plannerValue!, declared, new DataQueryGrouping(declared, translatorValue!, refusals)));
     }
 
     // The field as a query sees it: what it takes is DataSetFieldFilters's answer, the same one the field read returns, and an
@@ -107,14 +108,18 @@ internal sealed class DataQueryTranslator
     /// <summary>Refuses a caller's filter that names a field the data set's administrator has not made filterable.</summary>
     /// <param name="filter">The caller's own filter, before any route-added filter is merged into it.</param>
     /// <returns>Success, or <c>DataQueryInvalid</c> naming the field.</returns>
-    public IGenericResult RequireFilterable(QueryFilterNode? filter) => _translator.RequireFilterable(filter);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result RequireFilterable(QueryFilterNode? filter) => _translator.RequireFilterable(filter);
 
     /// <summary>Replaces the calculations a filter names with the values they yield, checked against the fields they are compared with.</summary>
     /// <param name="filter">The whole filter, the route's scope and the caller's.</param>
     /// <param name="calculations">Evaluates the calculations; null for a host that has none.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The filter with literals in place of the calculations, or <c>DataQueryInvalid</c> naming the field and the calculation.</returns>
-    public Task<IGenericResult<QueryFilterNode?>> ResolveCalculations(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<QueryFilterNode?>> ResolveCalculations(
         QueryFilterNode? filter, IFilterCalculations? calculations, CancellationToken cancellationToken = default)
         => _translator.ResolveCalculations(filter, calculations, cancellationToken);
 
@@ -122,17 +127,23 @@ internal sealed class DataQueryTranslator
     /// <param name="request">The request body.</param>
     /// <param name="take">The page size, already resolved against the pagination settings.</param>
     /// <returns>The command, or <c>DataQueryInvalid</c> naming the first thing that did not resolve.</returns>
-    public IGenericResult<QueryCommand<Dictionary<string, object?>>> Translate(DataQueryRequest request, int take)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<QueryCommand<Dictionary<string, object?>>> Translate(DataQueryRequest request, int take)
         => _translator.Translate(request, take);
 
     // A plain read: the store's part of the query and the part applied to the rows after they are read.
-    public IGenericResult<QueryPlan> Plan(DataQueryRequest request, int take, int rowCap)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<QueryPlan> Plan(DataQueryRequest request, int take, int rowCap)
         => _planner.Plan(request, take, rowCap);
 
     /// <summary>Builds the grouped query command, reading one group past the page so a following page can be reported.</summary>
     /// <param name="request">The request body, carrying <c>GroupBy</c> or <c>Aggregates</c>.</param>
     /// <param name="take">The page size, already resolved against the pagination settings.</param>
     /// <returns>The command and the columns its rows carry, or <c>DataQueryInvalid</c> naming the first thing that did not resolve.</returns>
-    internal IGenericResult<GroupedQuery> TranslateGrouped(DataQueryRequest request, int take)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    internal Result<GroupedQuery> TranslateGrouped(DataQueryRequest request, int take)
         => _grouping.Translate(request, take);
 }

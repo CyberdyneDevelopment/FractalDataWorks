@@ -46,21 +46,21 @@ public abstract class ListSessionStateKeysEndpointBase : EndpointWithoutRequest<
     {
         if (CallerClaims.UserId(User) is not { } userId)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SessionStateEndpointLog.ListSessionStateKeysNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SessionStateEndpointLog<ListSessionStateKeysEndpointBase>.ListSessionStateKeysNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        SessionStateEndpointLog.ListingKeys(_logger, userId);
+        SessionStateEndpointLog<ListSessionStateKeysEndpointBase>.ListingKeys(_logger, userId);
 
         var result = await _sessionState.GetAllKeys(userId, ct).ConfigureAwait(false);
 
-        if (!result.IsSuccess)
+        if (!result.HasSucceeded(out var resultValue))
         {
-            SessionStateEndpointLog.OperationFailed(_logger, "ListKeys");
+            SessionStateEndpointLog<ListSessionStateKeysEndpointBase>.OperationFailed(_logger, "ListKeys");
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(new SessionStateKeysResponse { Keys = result.Value! }, ct).ConfigureAwait(false);
+        await Send.OkAsync(new SessionStateKeysResponse { Keys = resultValue! }, ct).ConfigureAwait(false);
     }
 }

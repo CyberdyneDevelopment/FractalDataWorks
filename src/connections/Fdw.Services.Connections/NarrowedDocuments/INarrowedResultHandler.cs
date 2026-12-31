@@ -7,6 +7,8 @@ using Fdw.Results;
 namespace Fdw.Services.Connections.NarrowedDocuments;
 
 /// <summary>Makes the paths of one kind of command result relative to a folder again; the collection is keyed by the result value's type name.</summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface INarrowedResultHandler : ITypeOption<int, INarrowedResultHandler>
 {
     /// <summary>Makes the value's paths relative.</summary>
@@ -14,5 +16,5 @@ public interface INarrowedResultHandler : ITypeOption<int, INarrowedResultHandle
     /// <param name="folder">The folder the paths are made relative to.</param>
     /// <param name="unnarrowable">Makes the message for a value that is not of the type this handler narrows; it logs when called.</param>
     /// <returns>The value with relative paths, or the failure of a path outside the folder.</returns>
-    IGenericResult<object> Narrow(object value, DocumentScope folder, Func<IGenericMessage> unnarrowable);
+    Result<object> Narrow(object value, DocumentScope folder, Func<IGenericMessage> unnarrowable);
 }

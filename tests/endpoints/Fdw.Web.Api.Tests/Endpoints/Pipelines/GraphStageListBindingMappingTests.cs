@@ -40,12 +40,12 @@ public sealed class GraphStageListBindingMappingTests
     {
         var read = GraphPayloadReader.Read(Payload(), System.Guid.NewGuid(), NullLogger.Instance);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        var component = read.Value!.Components.Single();
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        var component = readValue!.Components.Single();
         component.SettingBindings.ShouldHaveSingleItem().SettingName.ShouldBe("distinct");
         component.SettingBindings[0].ParameterName.ShouldBe("Keys");
         component.Stages.ShouldHaveSingleItem().GroupByFields.ShouldBeEmpty();
-        read.Value.Parameters.ShouldHaveSingleItem().IsList.ShouldBeTrue();
+        readValue.Parameters.ShouldHaveSingleItem().IsList.ShouldBeTrue();
     }
 
     [Fact]
@@ -55,7 +55,7 @@ public sealed class GraphStageListBindingMappingTests
     {
         var read = GraphPayloadReader.Read(Payload(), System.Guid.NewGuid(), NullLogger.Instance);
 
-        var written = GraphPayloadWriter.Write(read.Value!).Components.Single();
+        var written = GraphPayloadWriter.Write(read.ShouldHaveSucceeded()!).Components.Single();
 
         written.Settings["distinct"].ShouldBeOfType<System.Collections.Generic.Dictionary<string, object?>>()["parameter"].ShouldBe("Keys");
     }
@@ -82,11 +82,11 @@ public sealed class GraphStageListBindingMappingTests
 
         var read = GraphPayloadReader.Read(payload, System.Guid.NewGuid(), NullLogger.Instance);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        var component = read.Value!.Components.Single();
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        var component = readValue!.Components.Single();
         component.SettingBindings.ShouldHaveSingleItem().SettingName.ShouldBe("sort");
         component.Stages.ShouldHaveSingleItem().SortFields.ShouldBeEmpty();
-        var written = GraphPayloadWriter.Write(read.Value).Components.Single();
+        var written = GraphPayloadWriter.Write(readValue).Components.Single();
         written.Settings["sort"].ShouldBeOfType<System.Collections.Generic.Dictionary<string, object?>>()["parameter"].ShouldBe("Order");
     }
 }

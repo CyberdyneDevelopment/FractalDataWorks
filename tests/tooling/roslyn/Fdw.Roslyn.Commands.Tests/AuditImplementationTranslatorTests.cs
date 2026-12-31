@@ -13,7 +13,7 @@ namespace Fdw.Roslyn.Commands.Tests;
 /// </summary>
 public sealed class AuditImplementationTranslatorTests
 {
-    private static Task<Fdw.Results.IGenericResult<QueryResult<AuditImplementationData>>> Run(
+    private static Task<Fdw.Results.Result<QueryResult<AuditImplementationData>>> Run(
         AuditImplementationCommand command,
         params string[] references) =>
         new AuditImplementationTranslator().Translate(
@@ -30,8 +30,8 @@ public sealed class AuditImplementationTranslatorTests
 
         var result = await Run(new AuditImplementationCommand { GuidesPath = folder, ProjectName = "Acme.Impl" }, "legacy");
 
-        result.IsSuccess.ShouldBeTrue();
-        var finding = result.Value!.Data.Findings.ShouldHaveSingleItem();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var finding = resultValue!.Data.Findings.ShouldHaveSingleItem();
         finding.Kind.ShouldBe(AuditFindingKinds.ForbiddenReference);
         finding.Subject.ShouldBe("Acme.Legacy.Registration");
         finding.Cite.ShouldBe("acme/Impl.csproj:9");
@@ -46,7 +46,7 @@ public sealed class AuditImplementationTranslatorTests
 
         var result = await Run(new AuditImplementationCommand { GuidesPath = folder, ProjectName = "Acme.Impl" });
 
-        var data = result.Value!.Data;
+        var data = result.ShouldHaveSucceeded()!.Data;
         data.Findings.ShouldBeEmpty();
         data.GuideCount.ShouldBe(1);
         data.ManualChecks.Count.ShouldBe(2);
@@ -63,7 +63,7 @@ public sealed class AuditImplementationTranslatorTests
 
         var result = await Run(new AuditImplementationCommand { GuidesPath = folder, ProjectName = "Acme.Impl" }, "legacy");
 
-        result.Value!.Data.Findings.ShouldBeEmpty();
+        result.ShouldHaveSucceeded()!.Data.Findings.ShouldBeEmpty();
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public sealed class AuditImplementationTranslatorTests
 
         var result = await Run(new AuditImplementationCommand { GuidesPath = folder, ProjectName = "Acme.Impl" });
 
-        var finding = result.Value!.Data.Findings.ShouldHaveSingleItem();
+        var finding = result.ShouldHaveSucceeded()!.Data.Findings.ShouldHaveSingleItem();
         finding.Kind.ShouldBe(AuditFindingKinds.MissingReference);
         finding.Subject.ShouldBe("Acme.Absent");
     }
@@ -96,7 +96,7 @@ public sealed class AuditImplementationTranslatorTests
             TypeName = "Gadget"
         });
 
-        var finding = result.Value!.Data.Findings.ShouldHaveSingleItem();
+        var finding = result.ShouldHaveSucceeded()!.Data.Findings.ShouldHaveSingleItem();
         finding.Kind.ShouldBe(AuditFindingKinds.UnimplementedMember);
         finding.Cite.ShouldBeNull();
     }
@@ -108,7 +108,7 @@ public sealed class AuditImplementationTranslatorTests
     {
         var result = await Run(new AuditImplementationCommand { GuidesPath = GuideTestWorld.GuidesFolder() });
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe("ProjectNameRequired");
     }
 
@@ -123,7 +123,7 @@ public sealed class AuditImplementationTranslatorTests
             ProjectName = "Acme.Unrelated"
         });
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe("NoImplementationGuide");
     }
 }

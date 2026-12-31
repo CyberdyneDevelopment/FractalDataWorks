@@ -38,11 +38,11 @@ namespace Fdw.Services.Data.Caching;
 /// </remarks>
 public sealed class CacheChangePoller : BackgroundService, ICacheChangeObserver
 {
-    private readonly Func<IGenericResult<IConfigurationGateway>> _gateway;
+    private readonly Func<Result<IConfigurationGateway>> _gateway;
     private readonly IAuthenticationContextAccessor _authenticationContextAccessor;
     private readonly ICacheInvalidator? _invalidator;
     private readonly DataStoreTarget _target;
-    private readonly Func<CancellationToken, Task<IGenericResult<TimeSpan>>>? _intervalRead;
+    private readonly Func<CancellationToken, Task<Result<TimeSpan>>>? _intervalRead;
     private TimeSpan? _interval;
     private readonly ILogger<CacheChangePoller> _logger;
 
@@ -59,7 +59,7 @@ public sealed class CacheChangePoller : BackgroundService, ICacheChangeObserver
     /// <param name="interval">How often to look; null only when the host keeps no cache.</param>
     /// <param name="logger">Optional logger.</param>
     public CacheChangePoller(
-        Func<IGenericResult<IConfigurationGateway>> gateway,
+        Func<Result<IConfigurationGateway>> gateway,
         IAuthenticationContextAccessor authenticationContextAccessor,
         ICacheInvalidator? invalidator,
         DataStoreTarget target,
@@ -83,12 +83,12 @@ public sealed class CacheChangePoller : BackgroundService, ICacheChangeObserver
 
     // A poller whose interval is read from the settings as the host starts (StartAsync), where the read can be awaited.
     private CacheChangePoller(
-        Func<IGenericResult<IConfigurationGateway>> gateway,
+        Func<Result<IConfigurationGateway>> gateway,
         IAuthenticationContextAccessor authenticationContextAccessor,
         ICacheInvalidator invalidator,
         DataStoreTarget target,
         ILogger<CacheChangePoller> logger,
-        Func<CancellationToken, Task<IGenericResult<TimeSpan>>> intervalRead)
+        Func<CancellationToken, Task<Result<TimeSpan>>> intervalRead)
     {
         _gateway = gateway;
         _authenticationContextAccessor = authenticationContextAccessor;
@@ -115,12 +115,12 @@ public sealed class CacheChangePoller : BackgroundService, ICacheChangeObserver
     {
         var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger<CacheChangePoller>();
         var accessor = services.GetRequiredService<IAuthenticationContextAccessor>();
-        IGenericResult<IConfigurationGateway> Gateway()
+        Result<IConfigurationGateway> Gateway()
             => services.GetRequiredService<IConfigurationGatewayProvider>().Get(ConfigurationGatewayTypes.ConfigurationConnection);
 
         if (!ConfigurationGatewayTypes.PublishesCacheChanges)
         {
-            CacheChangeLog.PlatformIsServerTier(logger, ConfigurationGatewayTypes.ConfigurationConnection);
+            CacheChangeLog<CacheChangePoller>.PlatformIsServerTier(logger, ConfigurationGatewayTypes.ConfigurationConnection);
             return new CacheChangePoller(Gateway, accessor, null, CacheChangeTokens.Target, null, logger);
         }
 
@@ -144,7 +144,9 @@ public sealed class CacheChangePoller : BackgroundService, ICacheChangeObserver
         if (_intervalRead is { } read)
         {
             var interval = await read(cancellationToken).ConfigureAwait(false);
-            _interval = interval.IsSuccess ? interval.Value : throw new InvalidOperationException(string.Concat(interval.CurrentMessage));
+            _interval = interval.HasSucceeded(out var intervalValue)
+                ? intervalValue
+                : throw new InvalidOperationException(string.Concat(interval.CurrentMessage), new UnsuccessfulResultException(interval.PassUp()));
         }
 
         await base.StartAsync(cancellationToken).ConfigureAwait(false);
@@ -156,7 +158,9 @@ public sealed class CacheChangePoller : BackgroundService, ICacheChangeObserver
     /// <remarks>Looks are made one at a time; a look asked for while another runs waits for it and then makes its own.</remarks>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The tags dropped by this look, none on the first look; the read's own failure when the tokens could not be read (logged).</returns>
-    public async Task<IGenericResult<IReadOnlyList<string>>> Observe(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<string>>> Observe(CancellationToken cancellationToken = default)
     {
         await _looking.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -176,21 +180,23 @@ public sealed class CacheChangePoller : BackgroundService, ICacheChangeObserver
         base.Dispose();
     }
 
-    private async Task<IGenericResult<IReadOnlyList<string>>> Look(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<string>>> Look(CancellationToken cancellationToken)
     {
         var tokens = await Read(cancellationToken).ConfigureAwait(false);
-        if (tokens.IsFailure)
-            return tokens.ToNewResult<IReadOnlyList<string>>();
+        if (!tokens.HasSucceeded(out var tokensValue))
+            return tokens.PassUp<IReadOnlyList<string>>();
 
         var now = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
-        foreach (var token in tokens.Value!)
+        foreach (var token in tokensValue!)
             now[token.Tag] = token.Token;
 
         if (_seen is null)
         {
             _seen = now;
-            CacheChangeLog.FirstLook(_logger, now.Count);
-            return GenericResult<IReadOnlyList<string>>.Success([]);
+            CacheChangeLog<CacheChangePoller>.FirstLook(_logger, now.Count);
+            return Result<IReadOnlyList<string>>.Succeeded([]);
         }
 
         var changed = now
@@ -200,11 +206,11 @@ public sealed class CacheChangePoller : BackgroundService, ICacheChangeObserver
 
         _seen = now;
         if (changed.Count == 0 || _invalidator is null)
-            return GenericResult<IReadOnlyList<string>>.Success(changed);
+            return Result<IReadOnlyList<string>>.Succeeded(changed);
 
         _invalidator.InvalidateByTags(changed);
-        CacheChangeLog.ChangesApplied(_logger, changed.Count, string.Join(", ", changed));
-        return GenericResult<IReadOnlyList<string>>.Success(changed);
+        CacheChangeLog<CacheChangePoller>.ChangesApplied(_logger, changed.Count, string.Join(", ", changed));
+        return Result<IReadOnlyList<string>>.Succeeded(changed);
     }
 
     /// <inheritdoc/>
@@ -212,11 +218,11 @@ public sealed class CacheChangePoller : BackgroundService, ICacheChangeObserver
     {
         if (_invalidator is null || _interval is not { } interval)
         {
-            CacheChangeLog.NoCache(_logger);
+            CacheChangeLog<CacheChangePoller>.NoCache(_logger);
             return;
         }
 
-        CacheChangeLog.PollerStarted(_logger, interval);
+        CacheChangeLog<CacheChangePoller>.PollerStarted(_logger, interval);
         using var timer = new PeriodicTimer(interval);
         try
         {
@@ -227,39 +233,44 @@ public sealed class CacheChangePoller : BackgroundService, ICacheChangeObserver
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
-            CacheChangeLog.PollerStopped(_logger);
+            CacheChangeLog<CacheChangePoller>.PollerStopped(_logger);
         }
     }
 
     // The tokens, or the failure of their read (logged; the timer's look goes on at the next tick, a caller's look passes it up, FDW-8238).
-    private async Task<IGenericResult<IReadOnlyList<CacheChangeToken>>> Read(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<CacheChangeToken>>> Read(CancellationToken cancellationToken)
     {
         try
         {
             var gateway = _gateway();
-            if (gateway.IsFailure)
+            if (!gateway.HasSucceeded(out var gatewayValue))
             {
-                CacheChangeLog.ReadFailed(_logger, gateway.FailureReason().Message);
-                return gateway.ToNewResult<IReadOnlyList<CacheChangeToken>>();
+                // A cancel passes up whole; only a failure is logged with its reason (FDW070).
+                if (gateway.IsFailure)
+                    CacheChangeLog<CacheChangePoller>.ReadFailed(_logger, gateway.FailureReason().Message);
+                return gateway.PassUp<IReadOnlyList<CacheChangeToken>>();
             }
 
-            if (gateway.Value is not { } store)
-                return GenericResult<IReadOnlyList<CacheChangeToken>>.Failure(CacheChangeLog.ReadFailed(_logger, gateway.NoValueReason().Message));
+            if (gatewayValue is not { } store)
+                return Failure.From(CacheChangeLog<CacheChangePoller>.ReadFailed(_logger, gateway.NoValueReason().Message));
 
             using var system = new SystemAuthenticationContextScope(_authenticationContextAccessor);
             var read = await store.Execute<IEnumerable<CacheChangeToken>>(
                 new QueryCommand<CacheChangeToken>(), _target, useCache: false, cancellationToken).ConfigureAwait(false);
-            if (read.IsFailure)
+            if (!read.HasSucceeded(out var readValue) || readValue is null)
             {
-                CacheChangeLog.ReadFailed(_logger, read.FailureReason().Message);
-                return read.ToNewResult<IReadOnlyList<CacheChangeToken>>();
+                if (read.IsFailure)
+                    CacheChangeLog<CacheChangePoller>.ReadFailed(_logger, read.FailureReason().Message);
+                return read.PassUp<IReadOnlyList<CacheChangeToken>>();
             }
 
-            return GenericResult<IReadOnlyList<CacheChangeToken>>.Success([.. read.Value ?? []]);
+            return Result<IReadOnlyList<CacheChangeToken>>.Succeeded([.. readValue]);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return GenericResult<IReadOnlyList<CacheChangeToken>>.Failure(CacheChangeLog.ReadThrew(_logger, ex));
+            return Failure.From(CacheChangeLog<CacheChangePoller>.ReadThrew(_logger, ex));
         }
     }
 }

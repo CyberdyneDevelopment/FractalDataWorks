@@ -33,7 +33,7 @@ public sealed class JoinKeyComparisonTests
 
         var result = await new FlowExecutor().Run(graph, Options(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         (rows.Count, await SqliteStoreJoin.Matches(leftType, leftKey, rightType, rightKey)).ShouldBe((inMemory, inStore), keys);
     }
 
@@ -65,7 +65,7 @@ public sealed class JoinKeyComparisonTests
 
         var result = await new FlowExecutor().Run(graph, Options(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         (rows.Count, await SqliteStoreJoin.Matches(leftType, leftKey, rightType, rightKey)).ShouldBe((inMemory, inStore), keys);
     }
 }

@@ -44,7 +44,8 @@ internal sealed class CalculationValidationContext : ICalculationScope
     }
 
     // Counts a node and refuses the array when the node count or the nesting depth passes a stated limit.
-    public IGenericResult Enter(CalculationNode node, int depth)
+    [ReturnsResultCodes(22017)]
+    public Result Enter(CalculationNode node, int depth)
     {
         _nodes++;
         if (_nodes > _limits.MaxNodes)
@@ -54,12 +55,11 @@ internal sealed class CalculationValidationContext : ICalculationScope
 
         return depth > _limits.MaxDepth
             ? Exceeded(node, $"a tree is nested deeper than {_limits.MaxDepth}")
-            : GenericResult.Success();
+            : Result.Succeeded();
     }
 
-    private IGenericResult Exceeded(CalculationNode node, string reason) =>
-        GenericResult.Failure(
-            CalculationTreeResultCodes.ByName("LimitExceeded"),
-            Logger,
+    [ReturnsResultCodes(22017)]
+    private Result Exceeded(CalculationNode node, string reason) =>
+        Failure.From(CalculationTreeResultCodes.ByName("LimitExceeded"), Logger,
             ResultDetails.Create("node", node.Describe(), "reason", reason));
 }

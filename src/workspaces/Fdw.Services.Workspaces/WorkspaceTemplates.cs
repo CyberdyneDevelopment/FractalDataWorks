@@ -37,29 +37,33 @@ public sealed class WorkspaceTemplates : IWorkspaceTemplates
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyList<IWorkspaceTemplateImplementationConfiguration>>> Of(Guid tenantId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<IWorkspaceTemplateImplementationConfiguration>>> Of(Guid tenantId, CancellationToken cancellationToken = default)
     {
         var read = await _templates.Get(cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } all) return read;
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } all) return read;
 
         var own = all.Where(template => template.TenantId == tenantId).ToList();
         var ownNames = own.Select(template => template.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var shared = all.Where(template => IsShared(template) && template.TenantId != tenantId && !ownNames.Contains(template.Name));
-        return GenericResult<IReadOnlyList<IWorkspaceTemplateImplementationConfiguration>>.Success(
+        return Result<IReadOnlyList<IWorkspaceTemplateImplementationConfiguration>>.Succeeded(
             [.. own.Concat(shared).OrderBy(template => template.Name, StringComparer.OrdinalIgnoreCase)]);
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IWorkspaceTemplateImplementationConfiguration>> Choose(WorkspaceTemplateRequest request, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IWorkspaceTemplateImplementationConfiguration>> Choose(WorkspaceTemplateRequest request, CancellationToken cancellationToken = default)
     {
         var read = await Of(request.TenantId, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } templates) return read.ToNewResult<IWorkspaceTemplateImplementationConfiguration>();
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } templates) return read.PassUp<IWorkspaceTemplateImplementationConfiguration>();
 
         var chosen = string.IsNullOrWhiteSpace(request.Template) ? Default(request, templates) : Named(request, request.Template, templates);
-        if (chosen.IsFailure || chosen.Value is not { } template) return chosen;
+        if (!chosen.HasSucceeded(out var chosenValue) || chosenValue is not { } template) return chosen;
 
         var allowed = await _limit.Check(request.WorkspaceName, request.TenantId, [.. ItemTypes(template)], cancellationToken).ConfigureAwait(false);
-        return allowed.IsFailure ? allowed.ToNewResult<IWorkspaceTemplateImplementationConfiguration>() : chosen;
+        return !allowed.IsSuccess ? allowed.PassUp<IWorkspaceTemplateImplementationConfiguration>() : chosen;
     }
 
     /// <inheritdoc/>
@@ -93,19 +97,21 @@ public sealed class WorkspaceTemplates : IWorkspaceTemplates
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IWorkspaceTemplateImplementationConfiguration>> Save(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IWorkspaceTemplateImplementationConfiguration>> Save(
         Guid tenantId, StatedTemplate template, CancellationToken cancellationToken = default)
     {
         var valid = Check(template);
-        if (valid.IsFailure) return valid.ToNewResult<IWorkspaceTemplateImplementationConfiguration>();
+        if (!valid.IsSuccess) return valid.PassUp<IWorkspaceTemplateImplementationConfiguration>();
 
         var read = await _templates.Get(cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } all) return read.ToNewResult<IWorkspaceTemplateImplementationConfiguration>();
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } all) return read.PassUp<IWorkspaceTemplateImplementationConfiguration>();
 
         var own = all.Where(known => known.TenantId == tenantId).ToList();
         var existing = own.FirstOrDefault(known => string.Equals(known.Name, template.Name, StringComparison.OrdinalIgnoreCase));
         var single = OneDefault(template, own, existing);
-        if (single.IsFailure) return single.ToNewResult<IWorkspaceTemplateImplementationConfiguration>();
+        if (!single.IsSuccess) return single.PassUp<IWorkspaceTemplateImplementationConfiguration>();
 
         var record = existing is null
             ? new WorkspaceTemplateConfiguration
@@ -122,28 +128,32 @@ public sealed class WorkspaceTemplates : IWorkspaceTemplates
         var saved = existing is null
             ? await _templates.Create(record, DomainName, record.Implementation, record.Name, cancellationToken).ConfigureAwait(false)
             : await _templates.Update(record, DomainName, record.Implementation, record.Name, cancellationToken).ConfigureAwait(false);
-        return saved.IsFailure
-            ? saved.ToNewResult<IWorkspaceTemplateImplementationConfiguration>()
-            : GenericResult<IWorkspaceTemplateImplementationConfiguration>.Success(record);
+        return !saved.IsSuccess
+            ? saved.PassUp<IWorkspaceTemplateImplementationConfiguration>()
+            : Result<IWorkspaceTemplateImplementationConfiguration>.Succeeded(record);
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> Remove(Guid tenantId, string name, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Remove(Guid tenantId, string name, CancellationToken cancellationToken = default)
     {
         var read = await _templates.Get(cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } all) return read;
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } all) return read.PassUp();
 
         var own = all.FirstOrDefault(known => known.TenantId == tenantId && string.Equals(known.Name, name, StringComparison.OrdinalIgnoreCase));
         return own is null
-            ? GenericResult.Failure(WorkspacesResultCodes.ByName("WorkspaceTemplateNotFound"), _logger, ResultDetails.Create("name", name))
+            ? Failure.From(WorkspacesResultCodes.ByName("WorkspaceTemplateNotFound"), _logger, ResultDetails.Create("name", name))
             : await _templates.Delete(own.Id, cancellationToken).ConfigureAwait(false);
     }
 
-    private IGenericResult Check(StatedTemplate template)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result Check(StatedTemplate template)
     {
         if (string.IsNullOrWhiteSpace(template.Name) || string.IsNullOrWhiteSpace(template.SingularName) || string.IsNullOrWhiteSpace(template.PluralName))
         {
-            return GenericResult.Failure(
+            return Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceTemplateInvalid"), _logger,
                 ResultDetails.Create("name", template.Name, "reason", "it needs a name, and what one and what several of its workspaces are called"));
         }
@@ -151,29 +161,31 @@ public sealed class WorkspaceTemplates : IWorkspaceTemplates
         foreach (var itemType in template.ItemTypes)
         {
             var known = WorkspaceContentRules.ItemType(template.Name, itemType, _logger);
-            if (known.IsFailure) return known;
+            if (!known.IsSuccess) return known.PassUp();
         }
 
         var twice = template.ItemTypes.GroupBy(itemType => itemType, StringComparer.Ordinal).FirstOrDefault(group => group.Count() > 1);
         return twice is null
             ? Roles(template)
-            : GenericResult.Failure(
+            : Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceItemTypeStatedWrongly"), _logger,
                 ResultDetails.Create("name", template.Name, "itemType", twice.Key, "reason", "it is stated more than once"));
     }
 
-    private IGenericResult Roles(StatedTemplate template)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result Roles(StatedTemplate template)
     {
         foreach (var role in template.Roles)
         {
             var valid = WorkspaceContentRules.Role(template.Name, role, _logger);
-            if (valid.IsFailure) return valid;
+            if (!valid.IsSuccess) return valid;
         }
 
         var twice = template.Roles.GroupBy(role => role.Name, StringComparer.OrdinalIgnoreCase).FirstOrDefault(group => group.Count() > 1);
         return twice is null
-            ? GenericResult.Success()
-            : GenericResult.Failure(
+            ? Result.Succeeded()
+            : Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceRoleInvalid"), _logger,
                 ResultDetails.Create("name", template.Name, "role", twice.Key, "reason", "it is stated more than once"));
     }
@@ -213,35 +225,41 @@ public sealed class WorkspaceTemplates : IWorkspaceTemplates
     }
 
     // A tenant has one default of its own at most; the index on the table holds the same rule for two saves at once.
-    private IGenericResult OneDefault(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result OneDefault(
         StatedTemplate template, IReadOnlyList<IWorkspaceTemplateImplementationConfiguration> own, IWorkspaceTemplateImplementationConfiguration? existing)
     {
         var other = template.IsDefault ? own.FirstOrDefault(known => known.IsDefault && !ReferenceEquals(known, existing)) : null;
         return other is null
-            ? GenericResult.Success()
-            : GenericResult.Failure(
+            ? Result.Succeeded()
+            : Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceTemplateDefaultTaken"), _logger, ResultDetails.Create("name", template.Name, "other", other.Name));
     }
 
-    private IGenericResult<IWorkspaceTemplateImplementationConfiguration> Named(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result<IWorkspaceTemplateImplementationConfiguration> Named(
         WorkspaceTemplateRequest request, string name, IReadOnlyList<IWorkspaceTemplateImplementationConfiguration> templates)
     {
         var named = templates.FirstOrDefault(template => string.Equals(template.Name, name, StringComparison.OrdinalIgnoreCase));
         return named is null || (request.OfferedOnly && !named.IsOffered)
-            ? GenericResult<IWorkspaceTemplateImplementationConfiguration>.Failure(
+            ? Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceTemplateUnknown"), _logger, ResultDetails.Create("name", request.WorkspaceName, "template", name))
-            : GenericResult<IWorkspaceTemplateImplementationConfiguration>.Success(named);
+            : Result<IWorkspaceTemplateImplementationConfiguration>.Succeeded(named);
     }
 
-    private IGenericResult<IWorkspaceTemplateImplementationConfiguration> Default(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result<IWorkspaceTemplateImplementationConfiguration> Default(
         WorkspaceTemplateRequest request, IReadOnlyList<IWorkspaceTemplateImplementationConfiguration> templates)
     {
         var defaults = templates.Where(template => template.IsDefault).ToList();
         var own = defaults.Where(template => template.TenantId == request.TenantId).ToList();
         var standing = own.Count > 0 ? own : defaults;
         return standing.Count == 1
-            ? GenericResult<IWorkspaceTemplateImplementationConfiguration>.Success(standing[0])
-            : GenericResult<IWorkspaceTemplateImplementationConfiguration>.Failure(
+            ? Result<IWorkspaceTemplateImplementationConfiguration>.Succeeded(standing[0])
+            : Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceTemplateDefaultUnclear"), _logger,
                 ResultDetails.Create(
                     "name", request.WorkspaceName,

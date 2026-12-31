@@ -4,7 +4,7 @@ using Fdw.Collections.Attributes;
 namespace Fdw.Schema;
 
 /// <summary>A physical key the database assigns: RowId and the *RowId columns that point at one.</summary>
-/// <remarks>Formerly PropertyRoles.Surrogate. It means nothing outside the database, so it is never displayed, and a data command returns it only to server-side code that includes keys (a configuration read that joins or re-versions a row).</remarks>
+/// <remarks>Formerly PropertyRoles.Surrogate. It means nothing outside the database, so it is never displayed, and a data command returns it only when it states this datum type (a configuration read that joins or re-versions a row).</remarks>
 [TypeOption(typeof(DatumTypes), "DbKey")]
 [ExcludeFromCodeCoverage]
 public sealed class DbKeyDatumType : DatumTypeBase
@@ -28,6 +28,5 @@ public sealed class DbKeyDatumType : DatumTypeBase
     }
 
     /// <inheritdoc />
-    /// <remarks>Only when the query includes keys, which only server-side reads do; it is still never displayed.</remarks>
-    public override bool IsReturned(bool includeMetadata, bool includeDescriptions, bool includeKeys, bool includePrivileged) => includeKeys;
+    public override bool IsDefaultResult => false;
 }

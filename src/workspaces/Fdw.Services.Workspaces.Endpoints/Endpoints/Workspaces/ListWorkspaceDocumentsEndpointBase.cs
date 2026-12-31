@@ -56,39 +56,44 @@ public abstract class ListWorkspaceDocumentsEndpointBase : CrudGetEndpointBase<L
     protected override string GetResourceIdentifier(ListWorkspaceDocumentsRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<WorkspaceDocumentListResponse?>> FindByIdentifier(ListWorkspaceDocumentsRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<WorkspaceDocumentListResponse?>> FindByIdentifier(ListWorkspaceDocumentsRequest request, CancellationToken ct)
     {
         // A filter that is half sent is refused, never ignored: a kind that matched every document would answer a different question. The notes route refuses it
         // the same way, through the same judgement (FDW-8984).
         var stated = WorkspaceSubjectFilter.Stated(request.Name, request.SubjectKind, request.SubjectId, Logger);
-        if (stated.IsFailure) return stated.ToNewResult<WorkspaceDocumentListResponse?>();
+        if (!stated.HasSucceeded(out var statedValue)) return stated.PassUp<WorkspaceDocumentListResponse?>();
 
         var workspace = await WorkspaceDocumentAccess.ToRead(_workspaces, _access, request.Name, Logger, ct).ConfigureAwait(false);
-        if (workspace.IsFailure || workspace.Value is not { } readable)
-            return workspace.ToNewResult<WorkspaceDocumentListResponse?>();
+        if (!workspace.HasSucceeded(out var readable) || readable is null)
+            return workspace.PassUp<WorkspaceDocumentListResponse?>();
 
-        var subject = stated.Value ? new WorkspaceDocumentSubject(request.SubjectKind!, request.SubjectId!.Value) : null;
-        var workspaces = stated.Value
+        var subject = statedValue ? new WorkspaceDocumentSubject(request.SubjectKind!, request.SubjectId!.Value) : null;
+        var workspaces = statedValue
             ? await WithPromotionSources(readable, subject!, ct).ConfigureAwait(false)
-            : GenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Success([readable]);
-        if (workspaces.IsFailure) return workspaces.ToNewResult<WorkspaceDocumentListResponse?>();
+            : Result<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Succeeded([readable]);
+        if (!workspaces.HasSucceeded(out var workspacesValue)) return workspaces.PassUp<WorkspaceDocumentListResponse?>();
 
-        var listed = await Resolve<IWorkspaceDocuments>().List(workspaces.Value!, subject, ct).ConfigureAwait(false);
-        return listed.IsFailure || listed.Value is not { } items
-            ? listed.ToNewResult<WorkspaceDocumentListResponse?>()
-            : GenericResult<WorkspaceDocumentListResponse?>.Success(new WorkspaceDocumentListResponse { Items = [.. items.Select(WorkspaceDocumentResponse.From)] });
+        var listed = await Resolve<IWorkspaceDocuments>().List(workspacesValue!, subject, ct).ConfigureAwait(false);
+        if (!listed.HasSucceeded(out var items) || items is null)
+            return listed.PassUp<WorkspaceDocumentListResponse?>();
+
+        return Result<WorkspaceDocumentListResponse?>.Succeeded(new WorkspaceDocumentListResponse { Items = [.. items.Select(WorkspaceDocumentResponse.From)] });
     }
 
     // The workspace and the ones the thing was promoted out of that the caller may view AND read the documents of. A source the caller may not read is left out; a
     // decision that could not be made is passed up as it was given, never read as a refusal.
-    private async Task<IGenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>> WithPromotionSources(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<IWorkspaceImplementationConfiguration>>> WithPromotionSources(
         IWorkspaceImplementationConfiguration workspace, WorkspaceDocumentSubject subject, CancellationToken ct)
     {
         var sources = await Resolve<IPromotionSources>().ViewableSources(workspace, subject.Kind, subject.Id, ct).ConfigureAwait(false);
-        if (sources.IsFailure) return sources.ToNewResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>();
+        if (!sources.HasSucceeded(out var sourcesValue)) return sources.PassUp<IReadOnlyList<IWorkspaceImplementationConfiguration>>();
 
         List<IWorkspaceImplementationConfiguration> readable = [workspace];
-        foreach (var source in sources.Value!)
+        foreach (var source in sourcesValue!)
         {
             var permitted = await _access.MayReadItems(source, DocumentItemType.KindName, ct).ConfigureAwait(false);
             if (permitted.IsSuccess)
@@ -97,12 +102,12 @@ public abstract class ListWorkspaceDocumentsEndpointBase : CrudGetEndpointBase<L
                 continue;
             }
 
-            if (WorkspaceAccessRefusals.IsUndetermined(permitted))
-                return permitted.ToNewResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>();
+            if (permitted.IsCancelled || WorkspaceAccessRefusals.IsUndetermined(permitted))
+                return permitted.PassUp<IReadOnlyList<IWorkspaceImplementationConfiguration>>();
 
-            PromotionReadLog.SourceLeftOut(Logger, source.Name, $"{subject.Kind} '{subject.Id:D}' (documents)");
+            PromotionReadLog<CrudGetEndpointBase<ListWorkspaceDocumentsRequest, WorkspaceDocumentListResponse>>.SourceLeftOut(Logger, source.Name, $"{subject.Kind} '{subject.Id:D}' (documents)");
         }
 
-        return GenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Success(readable);
+        return Result<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Succeeded(readable);
     }
 }

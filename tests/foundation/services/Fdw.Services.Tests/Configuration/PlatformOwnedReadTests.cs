@@ -43,7 +43,7 @@ public sealed class PlatformOwnedReadTests
         var read = await provider.PlatformOwnedId(Named, TestContext.Current.CancellationToken);
 
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldBe(PlatformRow);
+        read.ShouldHaveSucceeded().ShouldBe(PlatformRow);
     }
 
     [Theory]
@@ -65,7 +65,7 @@ public sealed class PlatformOwnedReadTests
         var read = await provider.PlatformOwnedId(Named, TestContext.Current.CancellationToken);
 
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldBe(PlatformRow);
+        read.ShouldHaveSucceeded().ShouldBe(PlatformRow);
     }
 
     [Fact]
@@ -80,7 +80,7 @@ public sealed class PlatformOwnedReadTests
         var read = await provider.PlatformOwnedId(Named, TestContext.Current.CancellationToken);
 
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldBe(PlatformRow);
+        read.ShouldHaveSucceeded().ShouldBe(PlatformRow);
     }
 
     [Fact]
@@ -92,8 +92,7 @@ public sealed class PlatformOwnedReadTests
 
         var read = await provider.GetPlatformOwned(Named, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldBeNull();
+        read.IsNone.ShouldBeTrue();
     }
 
     [Fact]
@@ -103,8 +102,7 @@ public sealed class PlatformOwnedReadTests
     {
         var read = await Provider().GetPlatformOwned(Named, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldBeNull();
+        read.IsNone.ShouldBeTrue();
     }
 
     [Fact]
@@ -142,20 +140,20 @@ public sealed class PlatformOwnedReadTests
         var gateway = new Mock<IConfigurationGateway>();
         gateway.SetupGet(g => g.DataStores).Returns([StoredChangeRefusalTests.Store(true, "TestDualConfig")]);
         gateway.Setup(g => g.Execute<IEnumerable<DomainConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken __) => GenericResult<IEnumerable<DomainConfiguration>>.Success(
+            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken __) => Result<IEnumerable<DomainConfiguration>>.Succeeded(
                 ConditionsOf(command).FirstOrDefault(condition => condition.PropertyName == "Id")?.Value is Guid id
                     ? domainRows.Where(row => row.Id == id).ToList()
                     : domainRows));
         gateway.Setup(g => g.Execute<IEnumerable<TestDualConfig>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IEnumerable<TestDualConfig>>.Success([new TestDualConfig { Description = "as stored" }]));
+            .ReturnsAsync(() => Result<IEnumerable<TestDualConfig>>.Succeeded([new TestDualConfig { Description = "as stored" }]));
         gateway.Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken __) => GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(
+            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken __) => Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(
                 ConditionsOf(command).Any(condition => condition.PropertyName == "Name")
                     ? rows.Select(row => StoredChangeRefusalTests.Row(("Id", row.Id), ("Name", Named), ("TenantId", row.Tenant), ("RowId", 7))).ToList()
                     : [StoredChangeRefusalTests.Row(("RowId", 7))]));
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways.SetupGet(g => g.KeyChunkSize).Returns(1000);
-        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         var provider = new StoredChangeRefusalTests.DualProvider(gateways.Object);
         provider.Register("Default", new StoredChangeRefusalTests.DualImplementationProvider(gateways.Object));
         return provider;

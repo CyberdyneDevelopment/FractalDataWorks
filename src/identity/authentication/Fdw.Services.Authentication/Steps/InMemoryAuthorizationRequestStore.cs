@@ -28,34 +28,37 @@ public sealed class InMemoryAuthorizationRequestStore : IAuthorizationRequestSto
         => _logger = logger ?? NullLogger<InMemoryAuthorizationRequestStore>.Instance;
 
     /// <inheritdoc />
-    public IGenericResult Store(string state, AuthorizationRequest request)
+    [ReturnsResultCodes(21220, 41222, 91221)]
+    public Result Store(string state, AuthorizationRequest request)
     {
         if (string.IsNullOrWhiteSpace(state))
-            return GenericResult.Failure(RequestStoreLog.StateMissing(_logger));
+            return Failure.From(RequestStoreLog<InMemoryAuthorizationRequestStore>.StateMissing(_logger));
 
         if (request is null)
-            return GenericResult.Failure(RequestStoreLog.RequestMissing(_logger));
+            return Failure.From(RequestStoreLog<InMemoryAuthorizationRequestStore>.RequestMissing(_logger));
 
         if (!_requests.TryAdd(state, request))
-            return GenericResult.Failure(RequestStoreLog.StateReused(_logger));
+            return Failure.From(RequestStoreLog<InMemoryAuthorizationRequestStore>.StateReused(_logger));
 
-        RequestStoreLog.Stored(_logger, request.Issuer);
-        return GenericResult.Success();
+        RequestStoreLog<InMemoryAuthorizationRequestStore>.Stored(_logger, request.Issuer);
+        return Result.Succeeded();
     }
 
-    private IGenericResult<AuthorizationRequest> Consume(string state)
+    [ReturnsResultCodes(21223)]
+    private Result<AuthorizationRequest> Consume(string state)
     {
         if (!_requests.TryRemove(state, out var request))
-            return GenericResult<AuthorizationRequest>.Failure(RequestStoreLog.NoSuchRequest(_logger));
+            return Failure.From(RequestStoreLog<InMemoryAuthorizationRequestStore>.NoSuchRequest(_logger));
 
-        RequestStoreLog.Consumed(_logger, request.Issuer);
-        return GenericResult<AuthorizationRequest>.Success(request);
+        RequestStoreLog<InMemoryAuthorizationRequestStore>.Consumed(_logger, request.Issuer);
+        return Result<AuthorizationRequest>.Succeeded(request);
     }
 
     /// <inheritdoc />
-    public IGenericResult<AuthorizationRequest> TryConsume(string state)
+    [ReturnsResultCodes(21220, 21223)]
+    public Result<AuthorizationRequest> TryConsume(string state)
         => string.IsNullOrWhiteSpace(state)
-            ? GenericResult<AuthorizationRequest>.Failure(RequestStoreLog.StateMissing(_logger))
+            ? Failure.From(RequestStoreLog<InMemoryAuthorizationRequestStore>.StateMissing(_logger))
             // TryRemove, so consuming is one operation. A check-then-act pair is a window two
             // concurrent callbacks both pass through, which is the replay this prevents.
             : Consume(state);

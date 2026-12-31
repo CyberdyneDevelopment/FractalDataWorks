@@ -89,7 +89,7 @@ public sealed class ConnectionRequestAliasTests
             ConnectionRequestBody.ForCreate(new CreateConnectionRequest { Name = "partner", ServiceType = "Sftp", Server = "files.example.com" }),
             NullLogger.Instance);
 
-        var sftp = bound.Value.ShouldBeOfType<SftpTestConfiguration>();
+        var sftp = bound.ShouldHaveSucceeded().ShouldBeOfType<SftpTestConfiguration>();
         sftp.Host.ShouldBe("files.example.com");
         // The flat request's SQL Server port (1433) is not written, so the type's own default stands.
         sftp.Port.ShouldBe(22);
@@ -106,15 +106,15 @@ public sealed class ConnectionRequestAliasTests
         type.SetupGet(t => t.EndpointBehavior).Returns(behavior);
         // The test's configuration names no authentication method, so the type cannot say which credential fields it has.
         type.Setup(t => t.CredentialSlots(It.IsAny<IConnectionImplementationConfiguration>(), It.IsAny<ILogger>()))
-            .Returns(GenericResult<ConnectionCredentialSlots>.Failure(Mock.Of<IGenericMessage>()));
+            .Returns(Failure.From(Mock.Of<IGenericMessage>()));
         var created = new DateTimeOffset(2026, 3, 1, 8, 0, 0, TimeSpan.Zero);
         var modified = new DateTimeOffset(2026, 4, 2, 9, 30, 0, TimeSpan.Zero);
         var sftp = new SftpTestConfiguration { Id = Guid.NewGuid(), Name = "partner", Host = "files.example.com", Port = 2222, SecretKeyName = "k", CreateDate = created, ModifyDate = modified };
 
         var detail = ConnectionDetailMapper.Map(type.Object, sftp, NullLogger.Instance);
 
-        detail.IsSuccess.ShouldBeTrue();
-        var shown = detail.Value!;
+        detail.HasSucceeded(out var detailValue).ShouldBeTrue();
+        var shown = detailValue!;
         shown.ServiceType.ShouldBe("Sftp");
         shown.Name.ShouldBe("partner");
         shown.CreatedAt.ShouldBe(created);
@@ -138,16 +138,16 @@ public sealed class ConnectionRequestAliasTests
         type.SetupGet(t => t.Name).Returns("Sftp");
         type.SetupGet(t => t.EndpointBehavior).Returns(new ConnectionEndpointBehavior(typeof(SftpTestConfiguration)));
         type.Setup(t => t.CredentialSlots(It.IsAny<IConnectionImplementationConfiguration>(), It.IsAny<ILogger>()))
-            .Returns(GenericResult<ConnectionCredentialSlots>.Failure(Mock.Of<IGenericMessage>()));
+            .Returns(Failure.From(Mock.Of<IGenericMessage>()));
         var sftp = new SftpTestConfiguration { Id = Guid.NewGuid(), Name = "partner", Host = "files.example.com", Description = "The partner drop", Environment = "Staging" };
 
         var detail = ConnectionDetailMapper.Map(type.Object, sftp, NullLogger.Instance);
 
-        detail.IsSuccess.ShouldBeTrue();
-        detail.Value!.Description.ShouldBe("The partner drop");
-        detail.Value.Environment.ShouldBe("Staging");
-        detail.Value.Configuration!.AsObject().ContainsKey("description").ShouldBeFalse();
-        detail.Value.Configuration!.AsObject().ContainsKey("environment").ShouldBeFalse();
+        detail.HasSucceeded(out var detailValue).ShouldBeTrue();
+        detailValue!.Description.ShouldBe("The partner drop");
+        detailValue.Environment.ShouldBe("Staging");
+        detailValue.Configuration!.AsObject().ContainsKey("description").ShouldBeFalse();
+        detailValue.Configuration!.AsObject().ContainsKey("environment").ShouldBeFalse();
     }
 
     [Fact]
@@ -158,12 +158,12 @@ public sealed class ConnectionRequestAliasTests
         type.SetupGet(t => t.Name).Returns("Sftp");
         type.SetupGet(t => t.EndpointBehavior).Returns(new ConnectionEndpointBehavior(typeof(SftpTestConfiguration)));
         type.Setup(t => t.CredentialSlots(It.IsAny<IConnectionImplementationConfiguration>(), It.IsAny<ILogger>()))
-            .Returns(GenericResult<ConnectionCredentialSlots>.Failure(Mock.Of<IGenericMessage>()));
+            .Returns(Failure.From(Mock.Of<IGenericMessage>()));
         var sftp = new SftpTestConfiguration { Id = Guid.NewGuid(), Name = "partner", Host = "files.example.com" };
 
         var detail = ConnectionDetailMapper.Map(type.Object, sftp, NullLogger.Instance);
 
-        detail.Value!.Description.ShouldBeNull();
-        detail.Value.Environment.ShouldBeNull();
+        detail.ShouldHaveSucceeded()!.Description.ShouldBeNull();
+        detail.ShouldHaveSucceeded().Environment.ShouldBeNull();
     }
 }

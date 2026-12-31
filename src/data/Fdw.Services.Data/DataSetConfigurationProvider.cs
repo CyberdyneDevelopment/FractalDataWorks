@@ -54,10 +54,11 @@ public sealed class DataSetConfigurationProvider
     private readonly IDescriptionQueries _queries;
     private readonly ITransformationAttachmentProvider _attachments;
     private readonly Lazy<IDataStoreConfigurationProvider> _dataStores;
-    private readonly ILogger _logger;
+    private readonly ILogger<DataSetConfigurationProvider> _logger;
 
-    // The records whose columns Prepare checked, each waiting for its write; a record written without passing through Prepare is refused (FDW-8596).
-    private readonly ConditionalWeakTable<IDataSetImplementationConfiguration, object> _checked = new();
+    // The records whose columns Prepare checked, each waiting for its write; a record written without passing through Prepare is refused (FDW-8596). Each holds the
+    // workspace that stops owning the data set with this write, or null (FDW-11068).
+    private readonly ConditionalWeakTable<IDataSetImplementationConfiguration, StrongBox<Guid?>> _checked = new();
 
     /// <summary>Initializes a new instance of the <see cref="DataSetConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>
@@ -130,11 +131,15 @@ public sealed class DataSetConfigurationProvider
     /// of them casts to it with <c>as</c>. A provider that implemented only <see cref="IDataSetRecordProvider"/> would make that cast fail, and the caller would
     /// see a silent null where it expects a provider.
     /// </remarks>
-    async Task<IGenericResult<ConfigurationPage<DomainConfiguration>>> IDomainRecordProvider<DomainConfiguration>.Get(DomainQuery query, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    async Task<Result<ConfigurationPage<DomainConfiguration>>> IDomainRecordProvider<DomainConfiguration>.Get(DomainQuery query, CancellationToken ct)
         => PlainRecords.Of(await Get(query, ct).ConfigureAwait(false), ct);
 
     /// <inheritdoc />
-    async Task<IGenericResult<IReadOnlyList<DomainConfiguration>>> IDomainRecordProvider<DomainConfiguration>.Get(IReadOnlyCollection<Guid> ids, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    async Task<Result<IReadOnlyList<DomainConfiguration>>> IDomainRecordProvider<DomainConfiguration>.Get(IReadOnlyCollection<Guid> ids, CancellationToken ct)
         => PlainRecords.Of(await Get(ids, ct).ConfigureAwait(false));
 
     /// <inheritdoc />
@@ -181,27 +186,24 @@ public sealed class DataSetConfigurationProvider
     /// holds loses its description. A field is described by the Id it was saved under, and its owner is the data set. The fields are kept in step with one
     /// <see cref="IDescriptionWriter.DescribeOwned"/> (FDW-6589): one read of what the data set holds, and a write only for a field whose text or name changed.
     /// </remarks>
-    public async Task<IGenericResult> Written(IDataSetImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Written(IDataSetImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
         // The columns are checked before a unit opens (FDW-8596); a record that reached the write without that check was written into a unit the caller opened.
-        if (!_checked.TryGetValue(record, out _))
-            return GenericResult.Failure(DataSetSourceColumnsLog.NotChecked(_logger, record.Name));
+        if (!_checked.TryGetValue(record, out var ownedBefore))
+            return Failure.From(DataSetSourceColumnsLog<DataSetConfigurationProvider>.NotChecked(_logger, record.Name));
         _checked.Remove(record);
 
-        // A data set whose owner is a workspace lives in it, in the unit that writes the data set (FDW-8785): the workspace's owning link is made to agree with the owner the
-        // write states, and left alone when it already does. An owner that is a user or an organization asks nothing of the placement.
-        if (record is IOwnedDataSetConfiguration && record.WorkspaceOwnerOrNone() is { } workspaceId)
-        {
-            var reowned = await Placement.Reown(new PlacementRequest(PlacementKind, record.Id, record.Name), workspaceId, unit, cancellationToken).ConfigureAwait(false);
-            if (reowned.IsFailure) return reowned;
-        }
+        var placed = await KeepOwnership(record, ownedBefore.Value, unit, cancellationToken).ConfigureAwait(false);
+        if (!placed.IsSuccess) return placed;
 
         var language = await _descriptions.Language(cancellationToken).ConfigureAwait(false);
-        if (language.IsFailure || language.Value is not { } tag) return language;
+        if (!language.HasSucceeded(out var languageValue) || languageValue is not { } tag) return language.PassUp();
 
         var described = await Describe(
             new DescriptionKey(DataSetType, DescriptionSubType, record.Id, tag), record.Name, null, record.Description, unit, cancellationToken).ConfigureAwait(false);
-        if (described.IsFailure) return described;
+        if (!described.IsSuccess) return described;
 
         // Why the owner and not only the field's Id: the descriptions of a data set's fields are found, replaced and removed by the data set's Id, so a field the
         // saved list no longer holds loses its description in the same unit. Since FDW-6200 a field keeps its Id across an update, so a field whose text did not
@@ -210,14 +212,14 @@ public sealed class DataSetConfigurationProvider
         var fields = await _descriptions.DescribeOwned(
             FieldType, DescriptionSubType, owner,
             [.. record.Fields.Select(field => new OwnedDescription(field.Id, field.Name, field.Description))], unit, cancellationToken).ConfigureAwait(false);
-        if (fields.IsFailure) return fields;
+        if (!fields.IsSuccess) return fields;
 
         // The aggregates and joins of the data set are its children in the same way (FDW-6208): each is described by the Id the save gave it, owned by the data set, so a
         // save that holds fewer of them removes the descriptions of the ones it dropped. A kind that has none writes nothing and removes what an earlier kind left.
         var aggregates = await _descriptions.DescribeOwned(
             AggregateType, DescriptionSubType, owner,
             [.. record.AggregatesOrNone().Select(aggregate => new OwnedDescription(aggregate.Id, aggregate.AggregateColumnName, aggregate.Description))], unit, cancellationToken).ConfigureAwait(false);
-        if (aggregates.IsFailure) return aggregates;
+        if (!aggregates.IsSuccess) return aggregates;
 
         return await _descriptions.DescribeOwned(
             JoinType, DescriptionSubType, owner,
@@ -228,15 +230,55 @@ public sealed class DataSetConfigurationProvider
     /// <remarks>
     /// Each source that states a data store and a container is checked against the container a read opens (FDW-8596): a column the container does not have,
     /// and a join pair whose columns are of unlike portable types, refuse the save with their own codes before any unit opens. The containers are read
-    /// here, on the data store domain's connection, because a read inside the unit would wait on the rows the unit holds.
+    /// here, on the data store domain's connection, because a read inside the unit would wait on the rows the unit holds. The workspace that stops owning the data set
+    /// with this write is read here too, while the stored record still states it (FDW-11068).
     /// </remarks>
-    public async Task<IGenericResult> Prepare(IDataSetImplementationConfiguration record, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Prepare(IDataSetImplementationConfiguration record, CancellationToken cancellationToken = default)
     {
         var checkedColumns = await DataSetSourceColumns.Check(record, _dataStores.Value, _logger, cancellationToken).ConfigureAwait(false);
-        if (checkedColumns.IsFailure) return checkedColumns;
+        if (!checkedColumns.IsSuccess) return checkedColumns;
 
-        _checked.AddOrUpdate(record, record);
+        var formerly = await FormerWorkspace(record, cancellationToken).ConfigureAwait(false);
+        if (!formerly.HasSucceeded(out var workspaceId)) return formerly.PassUp();
+
+        _checked.AddOrUpdate(record, new StrongBox<Guid?>(workspaceId));
         return checkedColumns;
+    }
+
+    // The workspace that owns the stored data set when the write states no workspace as its owner. A data set with no Id is new, and one that a workspace owns after the
+    // write is put there by Reown, so neither is read.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<Guid?>> FormerWorkspace(IDataSetImplementationConfiguration record, CancellationToken cancellationToken)
+    {
+        if (record is not IOwnedDataSetConfiguration || record.Id == Guid.Empty || record.WorkspaceOwnerOrNone() is not null)
+            return Result<Guid?>.NoValue();
+
+        var stored = await Get(record.Id, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
+        if (!stored.HasSucceeded(out var held)) return stored.PassUp<Guid?>();
+
+        return held?.WorkspaceOwnerOrNone() is { } workspaceId ? Result<Guid?>.Succeeded(workspaceId) : Result<Guid?>.NoValue();
+    }
+
+    // The owning link agrees with the owner the write states, in the unit that writes the data set. A workspace owner has the data set live in it (FDW-8785); nothing changes
+    // when it already does. Any other owner ends the ownership of the workspace that had it (FDW-11068): its members read the rows through that link.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> KeepOwnership(
+        IDataSetImplementationConfiguration record, Guid? formerWorkspaceId, ConfigurationWriteScope unit, CancellationToken cancellationToken)
+    {
+        if (record is not IOwnedDataSetConfiguration)
+            return Result.Succeeded();
+
+        var request = new PlacementRequest(PlacementKind, record.Id, record.Name);
+        if (record.WorkspaceOwnerOrNone() is { } workspaceId)
+            return await Placement.Reown(request, workspaceId, unit, cancellationToken).ConfigureAwait(false);
+
+        return formerWorkspaceId is { } formerId
+            ? await Placement.Disown(request, formerId, unit, cancellationToken).ConfigureAwait(false)
+            : Result.Succeeded();
     }
 
     // A join has no name of its own, so its description is filed under what it joins and how. Its column pairs are left out: a join states any
@@ -253,11 +295,13 @@ public sealed class DataSetConfigurationProvider
     /// The texts of the fields are read only for the data sets whose records hold fields: a record-only read, as a list page makes, carries none, and a read of
     /// field texts for it would fetch rows that nothing receives (FDW-6124).
     /// </remarks>
-    public async Task<IGenericResult> Read(IReadOnlyList<IDataSetImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Read(IReadOnlyList<IDataSetImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)
     {
         List<(IDataSetImplementationConfiguration Record, IKeepsItsOwnFields? Keeper)> holders = [.. records.Select(record => (record, KeeperOf(record)))];
         var fieldTexts = await FieldTexts([.. holders.Where(holder => HeldFields(holder.Record, holder.Keeper).Count > 0).Select(holder => holder.Record.Id)], cancellationToken).ConfigureAwait(false);
-        if (fieldTexts.IsFailure || fieldTexts.Value is not { } fieldsRead) return fieldTexts;
+        if (!fieldTexts.HasSucceeded(out var fieldTextsValue) || fieldTextsValue is not { } fieldsRead) return fieldTexts.PassUp();
 
         foreach ((IDataSetImplementationConfiguration record, IKeepsItsOwnFields? keeper) in holders)
         {
@@ -271,28 +315,30 @@ public sealed class DataSetConfigurationProvider
         }
 
         var aggregates = await FillOwned(AggregateType, records, record => record.AggregatesOrNone(), aggregate => aggregate.Id, (aggregate, text) => aggregate.Description = text, cancellationToken).ConfigureAwait(false);
-        return aggregates.IsFailure
+        return !aggregates.IsSuccess
             ? aggregates
             : await FillOwned(JoinType, records, record => record.JoinsOrNone(), join => join.Id, (join, text) => join.Description = text, cancellationToken).ConfigureAwait(false);
     }
 
     // The texts of one kind of child of the data sets read, in one read of the descriptions the data sets own; no read at all when none of them holds one (FDW-6124's rule).
-    private async Task<IGenericResult> FillOwned<TChild>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> FillOwned<TChild>(
         string type, IReadOnlyList<IDataSetImplementationConfiguration> records, Func<IDataSetImplementationConfiguration, IReadOnlyList<TChild>> childrenOf,
         Func<TChild, Guid> idOf, Action<TChild, string> fill, CancellationToken cancellationToken)
     {
         var owners = records.Where(record => childrenOf(record).Count > 0).Select(record => record.Id).ToList();
-        if (owners.Count == 0) return GenericResult.Success();
+        if (owners.Count == 0) return Result.Succeeded();
 
         var texts = await _reader.ReadOwnedBy(type, DescriptionSubType, owners, cancellationToken).ConfigureAwait(false);
-        if (texts.IsFailure || texts.Value is not { } held) return texts;
+        if (!texts.HasSucceeded(out var textsValue) || textsValue is not { } held) return texts.PassUp();
 
         foreach (var child in records.SelectMany(childrenOf))
         {
             if (held.TryGetValue(idOf(child), out var text)) fill(child, text.Text);
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // The kind that keeps its fields apart, when the record's kind is one.
@@ -303,9 +349,11 @@ public sealed class DataSetConfigurationProvider
         => keeper is null ? [.. record.Fields] : keeper.FieldsOf(record);
 
     // The texts of the fields of the data sets named, in one read; no read at all when none of them holds a field.
-    private async Task<IGenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>> FieldTexts(IReadOnlyCollection<Guid> ownerIds, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyDictionary<Guid, DescriptionEntry>>> FieldTexts(IReadOnlyCollection<Guid> ownerIds, CancellationToken cancellationToken)
         => ownerIds.Count == 0
-            ? GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Success(new Dictionary<Guid, DescriptionEntry>())
+            ? Result<IReadOnlyDictionary<Guid, DescriptionEntry>>.Succeeded(new Dictionary<Guid, DescriptionEntry>())
             : await _reader.ReadOwnedBy(FieldType, DescriptionSubType, ownerIds, cancellationToken).ConfigureAwait(false);
 
     /// <inheritdoc />
@@ -314,32 +362,36 @@ public sealed class DataSetConfigurationProvider
     /// <see cref="IConfigurationReadObserver{TImplementationConfiguration}"/> (FDW-6777). Its fields are filled here with the
     /// same read, the descriptions the data set owns, by each field's Id; an aggregate or join read the same way is filled the same way (FDW-6208). Children of any other type are left as read.
     /// </remarks>
-    public async Task<IGenericResult> ReadChildren<TChild>(Guid memberId, IReadOnlyList<TChild> children, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> ReadChildren<TChild>(Guid memberId, IReadOnlyList<TChild> children, CancellationToken cancellationToken = default)
     {
         var fields = await FillChildren(FieldType, memberId, [.. children.OfType<DataSetFieldConfiguration>()], field => field.Id, (field, text) => field.Description = text, cancellationToken).ConfigureAwait(false);
-        if (fields.IsFailure) return fields;
+        if (!fields.IsSuccess) return fields;
 
         var aggregates = await FillChildren(AggregateType, memberId, [.. children.OfType<DataSetAggregateConfiguration>()], aggregate => aggregate.Id, (aggregate, text) => aggregate.Description = text, cancellationToken).ConfigureAwait(false);
-        return aggregates.IsFailure
+        return !aggregates.IsSuccess
             ? aggregates
             : await FillChildren(JoinType, memberId, [.. children.OfType<DataSetJoinConfiguration>()], join => join.Id, (join, text) => join.Description = text, cancellationToken).ConfigureAwait(false);
     }
 
     // The children of one type that a child read returned, filled with one read of the descriptions the data set owns; nothing is read when it returned none.
-    private async Task<IGenericResult> FillChildren<TChild>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> FillChildren<TChild>(
         string type, Guid memberId, IReadOnlyList<TChild> children, Func<TChild, Guid> idOf, Action<TChild, string> fill, CancellationToken cancellationToken)
     {
-        if (children.Count == 0) return GenericResult.Success();
+        if (children.Count == 0) return Result.Succeeded();
 
         var texts = await _reader.ReadOwnedBy(type, DescriptionSubType, [memberId], cancellationToken).ConfigureAwait(false);
-        if (texts.IsFailure || texts.Value is not { } held) return texts;
+        if (!texts.HasSucceeded(out var textsValue) || textsValue is not { } held) return texts.PassUp();
 
         foreach (var child in children)
         {
             if (held.TryGetValue(idOf(child), out var text)) fill(child, text.Text);
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>Keeps the description of one sample of a data set in step with the sample the sample route has just written (FDW-6208).</summary>
@@ -356,19 +408,21 @@ public sealed class DataSetConfigurationProvider
     /// <param name="replacedSampleId">The Id of the sample this one replaced, whose description goes; null when it replaced none.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success, or the reason the language was not stated, a part of the key was refused or the write failed.</returns>
-    public async Task<IGenericResult> DescribeSample(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> DescribeSample(
         Guid dataSetId, string dataSetName, Guid sampleId, string sampleName, string? text, Guid? replacedSampleId, CancellationToken cancellationToken = default)
     {
         var language = await _descriptions.Language(cancellationToken).ConfigureAwait(false);
-        if (language.IsFailure || language.Value is not { } tag) return language;
+        if (!language.HasSucceeded(out var languageValue) || languageValue is not { } tag) return language.PassUp();
 
         var begun = await BeginWriteScope(cancellationToken).ConfigureAwait(false);
-        if (begun.IsFailure || begun.Value is not { } unit) return begun;
+        if (!begun.HasSucceeded(out var begunValue) || begunValue is not { } unit) return begun.PassUp();
 
         await using (unit.ConfigureAwait(false))
         {
             var described = await DescribeSampleIn(dataSetId, dataSetName, sampleId, sampleName, text, replacedSampleId, tag, unit, cancellationToken).ConfigureAwait(false);
-            if (described.IsFailure)
+            if (!described.IsSuccess)
             {
                 await unit.Rollback(cancellationToken).ConfigureAwait(false);
                 return described;
@@ -379,13 +433,15 @@ public sealed class DataSetConfigurationProvider
     }
 
     // The replaced sample's description goes, then the new sample's text is saved; both in the one unit. Internal so a test passes the writer a unit it never touches.
-    internal async Task<IGenericResult> DescribeSampleIn(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal async Task<Result> DescribeSampleIn(
         Guid dataSetId, string dataSetName, Guid sampleId, string sampleName, string? text, Guid? replacedSampleId, string language, ConfigurationWriteScope unit, CancellationToken cancellationToken)
     {
         if (replacedSampleId is { } replaced)
         {
             var removed = await _descriptions.Delete(new DescriptionKey(SampleType, DescriptionSubType, replaced, language), unit, cancellationToken).ConfigureAwait(false);
-            if (removed.IsFailure) return removed;
+            if (!removed.IsSuccess) return removed;
         }
 
         return await Describe(
@@ -396,36 +452,42 @@ public sealed class DataSetConfigurationProvider
     /// <param name="dataSetId">The logical Id of the data set.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The text of each sample that has one, by the sample's Id; a sample with none has no entry. Or the reason the read failed.</returns>
-    public async Task<IGenericResult<IReadOnlyDictionary<Guid, string>>> SampleDescriptions(Guid dataSetId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyDictionary<Guid, string>>> SampleDescriptions(Guid dataSetId, CancellationToken cancellationToken = default)
     {
         var read = await _reader.ReadOwnedBy(SampleType, DescriptionSubType, [dataSetId], cancellationToken).ConfigureAwait(false);
-        return read.IsFailure || read.Value is not { } entries
-            ? read.ToNewResult<IReadOnlyDictionary<Guid, string>>()
-            : GenericResult<IReadOnlyDictionary<Guid, string>>.Success(entries.ToDictionary(entry => entry.Key, entry => entry.Value.Text));
+        return !read.HasSucceeded(out var readValue) || readValue is not { } entries
+            ? read.PassUp<IReadOnlyDictionary<Guid, string>>()
+            : Result<IReadOnlyDictionary<Guid, string>>.Succeeded(entries.ToDictionary(entry => entry.Key, entry => entry.Value.Text));
     }
 
     /// <summary>Reads every stored version of the description of a data set field, oldest first, for the field's history.</summary>
     /// <param name="fieldId">The logical Id of the field.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The versions, or the reason the read failed.</returns>
-    public Task<IGenericResult<IReadOnlyList<DescriptionVersion>>> FieldDescriptionVersions(Guid fieldId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<DescriptionVersion>>> FieldDescriptionVersions(Guid fieldId, CancellationToken cancellationToken = default)
         => _reader.Versions(FieldType, DescriptionSubType, fieldId, cancellationToken);
 
     /// <inheritdoc />
     /// <remarks>The descriptions of a data set and of its fields, aggregates, joins and samples name it, so they go with it, in every language, before it is retired (FDW-5222, FDW-6121, FDW-6208).</remarks>
-    public async Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
         var about = await _descriptions.DeleteAbout(DataSetType, memberId, unit, cancellationToken).ConfigureAwait(false);
-        if (about.IsFailure) return about;
+        if (!about.IsSuccess) return about;
 
         var fields = await _descriptions.DeleteOwnedBy(FieldType, memberId, unit, cancellationToken).ConfigureAwait(false);
-        if (fields.IsFailure) return fields;
+        if (!fields.IsSuccess) return fields;
 
         var aggregates = await _descriptions.DeleteOwnedBy(AggregateType, memberId, unit, cancellationToken).ConfigureAwait(false);
-        if (aggregates.IsFailure) return aggregates;
+        if (!aggregates.IsSuccess) return aggregates;
 
         var joins = await _descriptions.DeleteOwnedBy(JoinType, memberId, unit, cancellationToken).ConfigureAwait(false);
-        return joins.IsFailure
+        return !joins.IsSuccess
             ? joins
             : await _descriptions.DeleteOwnedBy(DataSetSampleDescriptionType.OptionName, memberId, unit, cancellationToken).ConfigureAwait(false);
     }
@@ -439,12 +501,16 @@ public sealed class DataSetConfigurationProvider
     /// attachments are the Transformation domain's rows, so that domain closes them in this write's unit, and a transformation only that mapping
     /// used can be deleted (FDW-8006).
     /// </remarks>
-    public Task<IGenericResult> Removed(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Removed(
         Type childType, IReadOnlyCollection<Guid> childIds, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => _attachments.Detach(childIds, unit, cancellationToken);
 
     // A text is saved, and no text removes the description the thing had: no description is invented and none is left behind.
-    private Task<IGenericResult> Describe(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result> Describe(
         DescriptionKey key, string thingName, DescriptionOwner? owner, string? text, ConfigurationWriteScope unit, CancellationToken cancellationToken)
         => string.IsNullOrWhiteSpace(text)
             ? _descriptions.Delete(key, unit, cancellationToken)

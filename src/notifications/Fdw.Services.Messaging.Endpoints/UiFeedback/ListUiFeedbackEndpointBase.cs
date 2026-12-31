@@ -19,7 +19,7 @@ public abstract class ListUiFeedbackEndpointBase : Endpoint<ListUiFeedbackEndpoi
     /// </summary>
     /// <param name="feedback">The UI comment service.</param>
     /// <param name="logger">The logger of the concrete endpoint.</param>
-    protected ListUiFeedbackEndpointBase(IUiFeedbackService feedback, ILogger logger)
+    protected ListUiFeedbackEndpointBase(IUiFeedbackService feedback, ILogger<ListUiFeedbackEndpointBase> logger)
     {
         Feedback = feedback;
         EndpointLogger = logger;
@@ -29,7 +29,7 @@ public abstract class ListUiFeedbackEndpointBase : Endpoint<ListUiFeedbackEndpoi
     protected IUiFeedbackService Feedback { get; }
 
     /// <summary>Gets the logger of the concrete endpoint.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<ListUiFeedbackEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -50,11 +50,11 @@ public abstract class ListUiFeedbackEndpointBase : Endpoint<ListUiFeedbackEndpoi
     /// <inheritdoc/>
     public override async Task HandleAsync(ListUiFeedbackEndpointRequest req, CancellationToken ct)
     {
-        MessagingEndpointLog.TraceUiFeedbackEndpoint(EndpointLogger, "list");
+        MessagingEndpointLog<ListUiFeedbackEndpointBase>.TraceUiFeedbackEndpoint(EndpointLogger, "list");
 
         if (req.Sort is not null && !string.Equals(req.Sort, "urgency", StringComparison.OrdinalIgnoreCase))
         {
-            await Send.ResultAsync(MessagingFailures.Of(GenericResult.Failure(MessagingEndpointLog.UiFeedbackSortUnknown(EndpointLogger, req.Sort)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(MessagingFailures.Of(Failure.From(MessagingEndpointLog<ListUiFeedbackEndpointBase>.UiFeedbackSortUnknown(EndpointLogger, req.Sort)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -73,9 +73,9 @@ public abstract class ListUiFeedbackEndpointBase : Endpoint<ListUiFeedbackEndpoi
             },
             ct).ConfigureAwait(false);
 
-        if (!listed.IsSuccess || listed.Value is not { } comments)
+        if (!listed.HasSucceeded(out var listedValue) || listedValue is not { } comments)
         {
-            await Send.ResultAsync(MessagingFailures.Of(listed, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(MessagingFailures.Of(listed.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 

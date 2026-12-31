@@ -99,17 +99,15 @@ internal sealed class WorkspaceDocumentsRig
         var records = new Mock<IDocumentRecordStores>();
         records.Setup(r => r.For(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => RecordsAssigned
-                ? GenericResult<IDocumentRecordStore>.Success(store.Object)
-                : GenericResult.Failure(DocumentRecordResultCodes.ByName("DocumentRecordNotFound"), ResultDetails.Create("OrganizationId", OrganizationId, "Entity", "assignment", "Id", Guid.Empty))
-                    .ToNewResult<IDocumentRecordStore>());
+                ? Result<IDocumentRecordStore>.Succeeded(store.Object)
+                : Failure.From(DocumentRecordResultCodes.ByName("DocumentRecordNotFound"), ResultDetails.Create("OrganizationId", OrganizationId, "Entity", "assignment", "Id", Guid.Empty)));
 
         var files = new Mock<IDocumentStores>();
         files.Setup(f => f.For(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => FilesAssigned
-                ? GenericResult<IDocumentStore>.Success(Files)
-                : GenericResult.Failure(DocumentRecordResultCodes.ByName("DocumentRecordNotFound"), ResultDetails.Create("OrganizationId", OrganizationId, "Entity", "assignment", "Id", Guid.Empty))
-                    .ToNewResult<IDocumentStore>());
-        files.Setup(f => f.Stored(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IDocumentStore>.Success(Files));
+                ? Result<IDocumentStore>.Succeeded(Files)
+                : Failure.From(DocumentRecordResultCodes.ByName("DocumentRecordNotFound"), ResultDetails.Create("OrganizationId", OrganizationId, "Entity", "assignment", "Id", Guid.Empty)));
+        files.Setup(f => f.Stored(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<IDocumentStore>.Succeeded(Files));
         return (records.Object, files.Object);
     }
 
@@ -154,7 +152,7 @@ internal sealed class WorkspaceDocumentsRig
 
         public IReadOnlyCollection<IDocumentCapability> Capabilities { get; set; } = [];
 
-        public async Task<IGenericResult<T>> Execute<T>(IDocumentCommand<T> command, CancellationToken cancellationToken = default)
+        public async Task<Result<T>> Execute<T>(IDocumentCommand<T> command, CancellationToken cancellationToken = default)
         {
             switch (command)
             {
@@ -163,7 +161,7 @@ internal sealed class WorkspaceDocumentsRig
                     {
                         await upload.Content.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
                         Stored[upload.Path.Value] = buffer.ToArray();
-                        return (IGenericResult<T>)(object)GenericResult<DocumentInfo>.Success(
+                        return (Result<T>)(object)Result<DocumentInfo>.Succeeded(
                             new DocumentInfo(upload.Path, buffer.Length, upload.ContentType, DateTimeOffset.UnixEpoch, null, null, upload.Metadata));
                     }
 
@@ -171,11 +169,11 @@ internal sealed class WorkspaceDocumentsRig
                     var bytes = Stored[download.Path.Value];
                     var slice = download.Range is { } range ? bytes.Skip((int)range.Offset).Take((int)range.Length).ToArray() : bytes;
                     var info = new DocumentInfo(download.Path, bytes.Length, "application/pdf", DateTimeOffset.UnixEpoch, null, null, new Dictionary<string, string>());
-                    return (IGenericResult<T>)(object)GenericResult<DocumentContent>.Success(new DocumentContent(info, new MemoryStream(slice)));
+                    return (Result<T>)(object)Result<DocumentContent>.Succeeded(new DocumentContent(info, new MemoryStream(slice)));
 
                 case DeleteCommand delete:
                     Deleted.Add(delete.Path.Value);
-                    return (IGenericResult<T>)(object)GenericResult<bool>.Success(Stored.Remove(delete.Path.Value));
+                    return (Result<T>)(object)Result<bool>.Succeeded(Stored.Remove(delete.Path.Value));
 
                 default:
                     throw new InvalidOperationException("The in-memory file store was given a command it does not know: " + command.GetType().Name);
@@ -193,15 +191,15 @@ internal sealed class WorkspaceDocumentsRig
         /// <summary>Gets or sets what another writer does between the revision being read and the save being made.</summary>
         public Action? BeforeSave { get; set; }
 
-        public Task<IGenericResult<IDocumentRecord>> Get(Guid organizationId, Guid id, CancellationToken cancellationToken = default) =>
+        public Task<Result<IDocumentRecord>> Get(Guid organizationId, Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult(Rows.TryGetValue(id, out var found)
-                ? GenericResult<IDocumentRecord>.Success(found)
-                : NotFound(organizationId, id).ToNewResult<IDocumentRecord>());
+                ? Result<IDocumentRecord>.Succeeded(found)
+                : NotFound(organizationId, id).PassUp<IDocumentRecord>());
 
-        public Task<IGenericResult<IReadOnlyList<IDocumentRecord>>> List(Guid organizationId, string documentType, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult<IReadOnlyList<IDocumentRecord>>.Success([.. Rows.Values.Where(row => string.Equals(row.DocumentType, documentType, StringComparison.OrdinalIgnoreCase))]));
+        public Task<Result<IReadOnlyList<IDocumentRecord>>> List(Guid organizationId, string documentType, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<IDocumentRecord>>.Succeeded([.. Rows.Values.Where(row => string.Equals(row.DocumentType, documentType, StringComparison.OrdinalIgnoreCase))]));
 
-        public Task<IGenericResult<long>> Save(Guid organizationId, IDocumentRecord document, long expectedRevision, CancellationToken cancellationToken = default)
+        public Task<Result<long>> Save(Guid organizationId, IDocumentRecord document, long expectedRevision, CancellationToken cancellationToken = default)
         {
             Attempts++;
             BeforeSave?.Invoke();
@@ -210,7 +208,7 @@ internal sealed class WorkspaceDocumentsRig
 
             Rows[document.Id] = document;
             written.Add(string.Concat("Save ", document.State, " at ", expectedRevision));
-            return Task.FromResult(GenericResult<long>.Success(++state.Revision));
+            return Task.FromResult(Result<long>.Succeeded(++state.Revision));
         }
     }
 
@@ -218,17 +216,17 @@ internal sealed class WorkspaceDocumentsRig
     {
         public List<IStoredMedia> Rows { get; } = [];
 
-        public Task<IGenericResult<IReadOnlyList<IStoredMedia>>> List(Guid organizationId, Guid documentId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult<IReadOnlyList<IStoredMedia>>.Success([.. Rows.Where(row => row.DocumentId == documentId)]));
+        public Task<Result<IReadOnlyList<IStoredMedia>>> List(Guid organizationId, Guid documentId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<IStoredMedia>>.Succeeded([.. Rows.Where(row => row.DocumentId == documentId)]));
 
-        public Task<IGenericResult<long>> Add(Guid organizationId, IStoredMedia media, long expectedRevision, CancellationToken cancellationToken = default)
+        public Task<Result<long>> Add(Guid organizationId, IStoredMedia media, long expectedRevision, CancellationToken cancellationToken = default)
         {
             if (expectedRevision != state.Revision)
                 return Task.FromResult(Conflict(organizationId, state.Revision, expectedRevision));
 
             Rows.Add(media);
             written.Add("Media at " + expectedRevision);
-            return Task.FromResult(GenericResult<long>.Success(++state.Revision));
+            return Task.FromResult(Result<long>.Succeeded(++state.Revision));
         }
     }
 
@@ -237,18 +235,18 @@ internal sealed class WorkspaceDocumentsRig
     {
         public List<IDocumentLink> Rows { get; } = [];
 
-        public Task<IGenericResult<IReadOnlyList<IDocumentLink>>> From(Guid organizationId, Guid documentId, CancellationToken cancellationToken = default) =>
+        public Task<Result<IReadOnlyList<IDocumentLink>>> From(Guid organizationId, Guid documentId, CancellationToken cancellationToken = default) =>
             Task.FromResult(new ListLinksFromCommand(organizationId, documentId).FirstProblem() is { } problem
                 ? Refused<IReadOnlyList<IDocumentLink>>("ListLinksFrom", problem)
-                : GenericResult<IReadOnlyList<IDocumentLink>>.Success([.. Rows.Where(row => row.DocumentId == documentId)]));
+                : Result<IReadOnlyList<IDocumentLink>>.Succeeded([.. Rows.Where(row => row.DocumentId == documentId)]));
 
-        public Task<IGenericResult<IReadOnlyList<IDocumentLink>>> To(Guid organizationId, string targetKind, Guid targetId, CancellationToken cancellationToken = default) =>
+        public Task<Result<IReadOnlyList<IDocumentLink>>> To(Guid organizationId, string targetKind, Guid targetId, CancellationToken cancellationToken = default) =>
             Task.FromResult(new ListLinksToCommand(organizationId, targetKind, targetId).FirstProblem() is { } problem
                 ? Refused<IReadOnlyList<IDocumentLink>>("ListLinksTo", problem)
-                : GenericResult<IReadOnlyList<IDocumentLink>>.Success(
+                : Result<IReadOnlyList<IDocumentLink>>.Succeeded(
                     [.. Rows.Where(row => string.Equals(row.TargetKind, targetKind, StringComparison.OrdinalIgnoreCase) && row.TargetId == targetId)]));
 
-        public Task<IGenericResult<long>> Add(Guid organizationId, IDocumentLink link, long expectedRevision, CancellationToken cancellationToken = default)
+        public Task<Result<long>> Add(Guid organizationId, IDocumentLink link, long expectedRevision, CancellationToken cancellationToken = default)
         {
             if (new AddDocumentLinkCommand(organizationId, link, expectedRevision).FirstProblem() is { } problem)
                 return Task.FromResult(Refused<long>("AddDocumentLink", problem));
@@ -258,19 +256,19 @@ internal sealed class WorkspaceDocumentsRig
 
             Rows.Add(link);
             written.Add(string.Concat("Link ", link.LinkKind, " at ", expectedRevision));
-            return Task.FromResult(GenericResult<long>.Success(++state.Revision));
+            return Task.FromResult(Result<long>.Succeeded(++state.Revision));
         }
 
-        public Task<IGenericResult<long>> Remove(Guid organizationId, Guid id, long expectedRevision, CancellationToken cancellationToken = default) =>
+        public Task<Result<long>> Remove(Guid organizationId, Guid id, long expectedRevision, CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("A workspace document never removes a link.");
     }
 
     internal sealed class InMemoryRevisions(OrganizationState state) : IOrganizationRevisions
     {
-        public Task<IGenericResult<IOrganizationRevision>> Current(Guid organizationId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult<IOrganizationRevision>.Success(new StoredRevision(organizationId, state.Revision)));
+        public Task<Result<IOrganizationRevision>> Current(Guid organizationId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IOrganizationRevision>.Succeeded(new StoredRevision(organizationId, state.Revision)));
 
-        public Task<IGenericResult<IOrganizationRevision>> Start(Guid organizationId, CancellationToken cancellationToken = default) =>
+        public Task<Result<IOrganizationRevision>> Start(Guid organizationId, CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("Nothing starts an organization's records but the operator.");
     }
 
@@ -278,11 +276,11 @@ internal sealed class WorkspaceDocumentsRig
     {
         public HashSet<(string Kind, Guid Id)> Known { get; } = [];
 
-        public Task<IGenericResult<IReadOnlyList<string>>> Kinds(Guid organizationId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult<IReadOnlyList<string>>.Success(["Workspace", "DataSet"]));
+        public Task<Result<IReadOnlyList<string>>> Kinds(Guid organizationId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<string>>.Succeeded(["Workspace", "DataSet"]));
 
-        public Task<IGenericResult<bool>> Exists(Guid organizationId, string targetKind, Guid targetId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult<bool>.Success(Known.Contains((targetKind, targetId))));
+        public Task<Result<bool>> Exists(Guid organizationId, string targetKind, Guid targetId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<bool>.Succeeded(Known.Contains((targetKind, targetId))));
     }
 
     internal sealed class InMemoryDefinitions<T> : IDocumentDefinitions<T>
@@ -290,39 +288,37 @@ internal sealed class WorkspaceDocumentsRig
     {
         public List<T> Items { get; set; } = [];
 
-        public Task<IGenericResult<IReadOnlyList<T>>> Rows(Guid tenantId, Guid? organizationId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult<IReadOnlyList<T>>.Success([.. Items]));
+        public Task<Result<IReadOnlyList<T>>> Rows(Guid tenantId, Guid? organizationId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<T>>.Succeeded([.. Items]));
 
         // The workspace document service never saves or removes a definition; these keep the double whole, replacing by id and refusing an id the level does not hold.
-        public Task<IGenericResult> Save(T definition, CancellationToken cancellationToken = default)
+        public Task<Result> Save(T definition, CancellationToken cancellationToken = default)
         {
             Items.RemoveAll(item => item.Id == definition.Id);
             Items.Add(definition);
-            return Task.FromResult(GenericResult.Success());
+            return Task.FromResult(Result.Succeeded());
         }
 
-        public Task<IGenericResult> Remove(Guid tenantId, Guid? organizationId, Guid definitionId, CancellationToken cancellationToken = default) =>
+        public Task<Result> Remove(Guid tenantId, Guid? organizationId, Guid definitionId, CancellationToken cancellationToken = default) =>
             Task.FromResult(Items.RemoveAll(item => item.Id == definitionId && item.TenantId == tenantId && item.OrganizationId == organizationId) > 0
-                ? GenericResult.Success()
-                : GenericResult.Failure(
+                ? Result.Succeeded()
+                : Failure.From(
                     DocumentRecordResultCodes.ByName("DocumentDefinitionNotFound"),
                     ResultDetails.Create("Kind", typeof(T).Name, "DefinitionId", definitionId, "TenantId", tenantId)));
     }
 
-    private static IGenericResult<T> Refused<T>(string command, string reason) =>
-        GenericResult.Failure(
-                DocumentRecordResultCodes.ByName("DocumentRecordCommandRefused"),
-                ResultDetails.Create("Command", command, "Reason", reason, "OrganizationId", OrganizationId))
-            .ToNewResult<T>();
+    private static Result<T> Refused<T>(string command, string reason) =>
+        Failure.From(
+            DocumentRecordResultCodes.ByName("DocumentRecordCommandRefused"),
+            ResultDetails.Create("Command", command, "Reason", reason, "OrganizationId", OrganizationId));
 
-    private static IGenericResult NotFound(Guid organizationId, Guid id) =>
-        GenericResult.Failure(DocumentRecordResultCodes.ByName("DocumentRecordNotFound"), ResultDetails.Create("OrganizationId", organizationId, "Entity", "DocumentRecord", "Id", id));
+    private static Result NotFound(Guid organizationId, Guid id) =>
+        Failure.From(DocumentRecordResultCodes.ByName("DocumentRecordNotFound"), ResultDetails.Create("OrganizationId", organizationId, "Entity", "DocumentRecord", "Id", id));
 
-    private static IGenericResult<long> Conflict(Guid organizationId, long current, long expected) =>
-        GenericResult.Failure(
-                DocumentRecordResultCodes.ByName("DocumentRevisionConflict"),
-                ResultDetails.Create("OrganizationId", organizationId, "Current", current, "Expected", expected))
-            .ToNewResult<long>();
+    private static Result<long> Conflict(Guid organizationId, long current, long expected) =>
+        Failure.From(
+            DocumentRecordResultCodes.ByName("DocumentRevisionConflict"),
+            ResultDetails.Create("OrganizationId", organizationId, "Current", current, "Expected", expected));
 
     private sealed record StoredRevision(Guid OrganizationId, long Revision) : IOrganizationRevision;
 

@@ -1,3 +1,4 @@
+using Fdw.Abstractions;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -25,7 +26,9 @@ public abstract class SqlStatementHandlerBase : TypeOptionBase<SqlStatementHandl
     public Type StatementType { get; }
 
     /// <inheritdoc/>
-    public abstract Task<IGenericResult<SqlStatementOutcome>> Execute(TSqlStatement statement, SqlExecutionContext context, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<SqlStatementOutcome>> Execute(TSqlStatement statement, SqlExecutionContext context, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -43,7 +46,9 @@ public abstract class SqlStatementHandlerBase<TStatement> : SqlStatementHandlerB
     }
 
     /// <inheritdoc/>
-    public sealed override Task<IGenericResult<SqlStatementOutcome>> Execute(TSqlStatement statement, SqlExecutionContext context, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public sealed override Task<Result<SqlStatementOutcome>> Execute(TSqlStatement statement, SqlExecutionContext context, CancellationToken cancellationToken = default)
     {
         return Run((TStatement)statement, context, cancellationToken);
     }
@@ -53,17 +58,23 @@ public abstract class SqlStatementHandlerBase<TStatement> : SqlStatementHandlerB
     /// <param name="context">The request.</param>
     /// <param name="cancellationToken">A token the client's attention signal cancels.</param>
     /// <returns>How it ended, or the refusal.</returns>
-    protected abstract Task<IGenericResult<SqlStatementOutcome>> Run(TStatement statement, SqlExecutionContext context, CancellationToken cancellationToken);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<SqlStatementOutcome>> Run(TStatement statement, SqlExecutionContext context, CancellationToken cancellationToken);
 
     /// <summary>Answers that the statement ran and returned no rows.</summary>
     /// <returns>The outcome.</returns>
-    protected static Task<IGenericResult<SqlStatementOutcome>> Ran()
-        => Task.FromResult(GenericResult<SqlStatementOutcome>.Success(SqlStatementOutcome.Ran()));
+    [ReturnsResultCodes]
+    [RunsToCompletion("Answers a completed task; there is no work a cancel could stop")]
+    protected static Task<Result<SqlStatementOutcome>> Ran()
+        => Task.FromResult(Result<SqlStatementOutcome>.Succeeded(SqlStatementOutcome.Ran()));
 
     /// <summary>Refuses the statement with a SQL Server error.</summary>
     /// <param name="message">The error.</param>
     /// <param name="context">The request.</param>
     /// <returns>The refusal.</returns>
-    protected static Task<IGenericResult<SqlStatementOutcome>> Refuse(Fdw.Protocols.Tds.SqlServerMessage message, SqlExecutionContext context)
+    [ReturnsResultCodes(20001)]
+    [RunsToCompletion("Answers a completed task; there is no work a cancel could stop")]
+    protected static Task<Result<SqlStatementOutcome>> Refuse(Fdw.Protocols.Tds.SqlServerMessage message, SqlExecutionContext context)
         => Task.FromResult(SqlRefusal.Refuse<SqlStatementOutcome>(message, context.Logger));
 }

@@ -50,8 +50,8 @@ public sealed class PermissionHoldersTests
 
         var result = await holders.Get(Permission, TenantA, Ct);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe([Ana]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe([Ana]);
     }
 
     [Fact]
@@ -63,7 +63,7 @@ public sealed class PermissionHoldersTests
 
         var result = await holders.Get(Permission, TenantA, Ct);
 
-        result.Value.ShouldBe([Cy]);
+        result.ShouldHaveSucceeded().ShouldBe([Cy]);
     }
 
     [Fact]
@@ -76,8 +76,8 @@ public sealed class PermissionHoldersTests
         var inA = await holders.Get(Permission, TenantA, Ct);
         var inB = await holders.Get(Permission, TenantB, Ct);
 
-        inA.Value.ShouldBe([Ana]);
-        inB.Value.ShouldBe([Ben]);
+        inA.ShouldHaveSucceeded().ShouldBe([Ana]);
+        inB.ShouldHaveSucceeded().ShouldBe([Ben]);
     }
 
     [Fact]
@@ -93,7 +93,7 @@ public sealed class PermissionHoldersTests
 
         var result = await holders.Get(Permission, TenantA, Ct);
 
-        result.Value.ShouldBe([Ana]);
+        result.ShouldHaveSucceeded().ShouldBe([Ana]);
     }
 
     [Fact]
@@ -105,7 +105,7 @@ public sealed class PermissionHoldersTests
 
         var result = await holders.Get(Permission, TenantA, Ct);
 
-        result.Value.ShouldBe([Ana]);
+        result.ShouldHaveSucceeded().ShouldBe([Ana]);
     }
 
     [Fact]
@@ -117,7 +117,7 @@ public sealed class PermissionHoldersTests
 
         var result = await holders.Get(Permission, TenantA, Ct);
 
-        result.Value.ShouldBe([Ana]);
+        result.ShouldHaveSucceeded().ShouldBe([Ana]);
     }
 
     [Fact]
@@ -129,8 +129,8 @@ public sealed class PermissionHoldersTests
 
         var result = await holders.GetOnPlatform(Permission, Ct);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe([Ben]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe([Ben]);
     }
 
     [Fact]
@@ -187,8 +187,8 @@ public sealed class PermissionHoldersTests
 
         var result = await holders.GetInOrganization(Permission, TenantA, finance, Ct);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe([Ana]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe([Ana]);
     }
 
     [Fact]
@@ -201,7 +201,7 @@ public sealed class PermissionHoldersTests
 
         var result = await holders.GetInOrganization(Permission, TenantA, finance, Ct);
 
-        result.Value.ShouldBe([Ben]);
+        result.ShouldHaveSucceeded().ShouldBe([Ben]);
     }
 
     [Fact]
@@ -214,7 +214,7 @@ public sealed class PermissionHoldersTests
 
         var result = await holders.GetInOrganization(Permission, TenantA, finance, Ct);
 
-        result.Value.ShouldBeEmpty();
+        result.ShouldHaveSucceeded().ShouldBeEmpty();
     }
 
     [Fact]
@@ -270,9 +270,8 @@ public sealed class PermissionHoldersTests
         var access = new Mock<TenantOrgAccessConfigurationProvider>(Mock.Of<IConfigurationGatewayProvider>(), NullLogger<TenantOrgAccessConfigurationProvider>.Instance);
         access.Setup(a => a.Members(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid tenant, Guid organization, CancellationToken _) => organizationReadable
-                ? GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Success(
-                    [.. (organizationRows ?? []).Where(row => row.TenantId == tenant && row.OrgId == organization)])
-                : GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Failure(new GenericMessage("the access rows are unreadable")));
+                ? Result<IReadOnlyList<TenantOrgAccessConfiguration>>.Succeeded([.. (organizationRows ?? []).Where(row => row.TenantId == tenant && row.OrgId == organization)])
+                : Failure.From(new GenericMessage("the access rows are unreadable")));
 
         var roles = new List<IRoleImplementationConfiguration>
         {
@@ -303,8 +302,8 @@ public sealed class PermissionHoldersTests
         var tenants = new Mock<ITenantProvider>();
         tenants.Setup(t => t.Get(It.IsAny<CancellationToken>()))
             .ReturnsAsync(tenantsReadable
-                ? GenericResult<IEnumerable<ITenant>>.Success(Tenants(globalTenants))
-                : GenericResult<IEnumerable<ITenant>>.Failure(new GenericMessage("the tenants are unreadable")));
+                ? Result<IEnumerable<ITenant>>.Succeeded(Tenants(globalTenants))
+                : Failure.From(new GenericMessage("the tenants are unreadable")));
 
         return new PermissionHolders(
             ConfigurationCatalog.Roles(roles),

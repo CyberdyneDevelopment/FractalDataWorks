@@ -39,17 +39,20 @@ public static class WebMcpRouteTemplate
         // nesting, so a pattern buys nothing and brings a ReDoS surface with it.
         while (cursor < route.Length)
         {
-            var open = route.IndexOf('{', cursor);
-            if (open < 0)
+            var openAt = route.AsSpan(cursor).IndexOf('{');
+            if (openAt < 0)
             {
                 break;
             }
 
-            var close = route.IndexOf('}', open + 1);
-            if (close < 0)
+            var open = cursor + openAt;
+            var closeAt = route.AsSpan(open + 1).IndexOf('}');
+            if (closeAt < 0)
             {
                 break;
             }
+
+            var close = open + 1 + closeAt;
 
             var raw = route[(open + 1)..close];
             cursor = close + 1;

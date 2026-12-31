@@ -44,7 +44,7 @@ public sealed class FlowLoadDestinationStageTests
 
         public IReadOnlyList<string> ErrorOutputs { get; } = ["errors"];
 
-        public async Task<IGenericResult> Run(IFlowPorts ports, CancellationToken cancellationToken = default)
+        public async Task<Result> Run(IFlowPorts ports, CancellationToken cancellationToken = default)
         {
             var input = ports.Input("input");
             while (await input.Read(cancellationToken) is { } batch)
@@ -57,7 +57,7 @@ public sealed class FlowLoadDestinationStageTests
                     await ports.Output("errors").Write(new FlowBatch(bad), cancellationToken);
             }
 
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
     }
 
@@ -94,24 +94,24 @@ public sealed class FlowLoadDestinationStageTests
         return LoadUnit.ForContainer("graph destination 'dst'", LoadStepKinds.ByName("Upsert"), row, "Store", "dbo", "Customers").WithStageKey(StageKey);
     }
 
-    private (PipelineLoadExecutor Executor, RecordingConnection Connection) Executor(Guid stageConnection, string? failVerb = null)
+    private (PipelineLoadExecutor Executor, RecordingConnection Connection) Executor(Guid stageConnection, string? failVerb = null, string? cancelVerb = null, int cancelOccurrence = 1)
     {
-        var connection = new RecordingConnection("db", _events, failVerb);
+        var connection = new RecordingConnection("db", _events, failVerb, cancelVerb: cancelVerb, cancelOccurrence: cancelOccurrence);
         var dataStores = DataStoreProviderOf(
             ("Store", "dbo", "Customers", Container("Customers", _db)),
             ("Store", "dbo", "CustomersStage", Stage(stageConnection, "Code", "StageKey")));
         var type = ConnectionType(["SoftDelete", "UnitOfWork", "KeyStage"]);
         var types = new TypeResolver(new Dictionary<Guid, IConnectionType> { [_db] = type, [_other] = type });
-        return (new PipelineLoadExecutor(new LoadTargetResolver(null, dataStores.Object), ConnectionProviderOf((_db, connection.Connection)).Object, types, NullLogger.Instance), connection);
+        return (new PipelineLoadExecutor(new LoadTargetResolver(null, dataStores.Object), ConnectionProviderOf((_db, connection.Connection)).Object, types, NullLogger<PipelineLoadExecutor>.Instance), connection);
     }
 
     private static IDictionary<string, object?> Customer(string code, string name) => Fields(("Code", code), ("Name", name));
 
-    private async Task<(FlowLoadDestination Destination, RecordingConnection Connection, IGenericResult Ran)> Load(
-        string rule, IDictionary<string, object?>[] rows, bool split = false, Guid? stageConnection = null, string? failVerb = null)
+    private async Task<(FlowLoadDestination Destination, RecordingConnection Connection, Result Ran)> Load(
+        string rule, IDictionary<string, object?>[] rows, bool split = false, Guid? stageConnection = null, string? failVerb = null, string? cancelVerb = null, int cancelOccurrence = 1)
     {
-        var (executor, connection) = Executor(stageConnection ?? _db, failVerb);
-        var destination = new FlowLoadDestination("dst", executor, "load", Unit(rule), null, new Dictionary<string, object?>(), Now, TimeSpan.Zero);
+        var (executor, connection) = Executor(stageConnection ?? _db, failVerb, cancelVerb, cancelOccurrence);
+        var destination = new FlowLoadDestination("dst", executor, "load", Unit(rule), null, Now, TimeSpan.Zero);
         var graph = split
             ? Graph([FromRows("src", rows), new Splitter("split"), destination], [Link("src", "split"), Link("split", "dst")], new FlowDroppedOutput("split", "errors"))
             : Graph([FromRows("src", rows), destination], [Link("src", "dst")]);
@@ -124,6 +124,22 @@ public sealed class FlowLoadDestinationStageTests
 
     private static IEnumerable<DeleteCommand> Sweeps(RecordingConnection connection) =>
         connection.Commands.OfType<DeleteCommand>().Where(delete => delete.SoftDelete?.AbsentFromStage is not null);
+
+    // FDW-6952: a sweep whose options the command layer refuses answers that coded message whole, with the load's message after it.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ASweepTheCommandLayerRefusesAnswersItsCode()
+    {
+        var (executor, connection) = Executor(_db);
+
+        var swept = await executor.Sweep("run", Unit("Refuse"), 0, TestContext.Current.CancellationToken);
+
+        swept.HasSucceeded(out _).ShouldBeFalse();
+        swept.Messages[0].Code.ShouldBe("CMDDATA-22094");
+        swept.Messages[^1].Code.ShouldBe("PIPELINERUN-20224");
+        Sweeps(connection).ShouldBeEmpty();
+    }
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -176,6 +192,24 @@ public sealed class FlowLoadDestinationStageTests
         var (_, connection, ran) = await Load("Refuse", [Customer("A", "Ann"), Customer("B", "Bo"), Customer("C", "Cy")], failVerb: "BulkUpsert");
 
         ran.IsFailure.ShouldBeTrue();
+        Sweeps(connection).ShouldBeEmpty();
+        IsStageClear(connection.Commands[^1]).ShouldBeTrue();
+        _events.ShouldContain("rollback:db");
+    }
+
+    // FDW-6067: a load cancelled part way never reaches the sweep. The stage holds the keys of the batches that arrived only, and a sweep on them would flag
+    // every row of the batches that did not; before the fix a cancel read as not failed and the sweep ran. The destination's cancel also stops the run and
+    // ends it cancelled, not failed and not succeeded (FlowExecutor, FDW-6067).
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ACancelledLoadNeverSweepsAndTheStageIsStillCleared()
+    {
+        var (_, connection, ran) = await Load("Refuse", [Customer("A", "Ann"), Customer("B", "Bo"), Customer("C", "Cy")], cancelVerb: "BulkUpsert", cancelOccurrence: 2);
+
+        ran.IsCancelled.ShouldBeTrue(ran.CurrentMessage);
+        ran.IsFailure.ShouldBeFalse();
+        connection.Commands.Count(command => command is BulkUpsertCommand<IDictionary<string, object?>>).ShouldBe(2);
         Sweeps(connection).ShouldBeEmpty();
         IsStageClear(connection.Commands[^1]).ShouldBeTrue();
         _events.ShouldContain("rollback:db");

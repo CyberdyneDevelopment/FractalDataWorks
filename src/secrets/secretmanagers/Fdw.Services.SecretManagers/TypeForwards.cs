@@ -6,5 +6,5 @@ using System.Runtime.CompilerServices;
 [assembly: TypeForwardedTo(typeof(Fdw.Services.SecretManagers.SecretValue))]
 [assembly: TypeForwardedTo(typeof(Fdw.Services.SecretManagers.Commands.SecretManagerCommandBase))]
 [assembly: TypeForwardedTo(typeof(Fdw.Services.SecretManagers.Commands.GetSecretManagerCommand))]
-[assembly: TypeForwardedTo(typeof(Fdw.Services.SecretManagers.Logging.GetSecretManagerCommandLog))]
-[assembly: TypeForwardedTo(typeof(Fdw.Services.SecretManagers.Logging.SecretManagerCommandBaseLog))]
+[assembly: TypeForwardedTo(typeof(Fdw.Services.SecretManagers.Logging.GetSecretManagerCommandLog<>))]
+[assembly: TypeForwardedTo(typeof(Fdw.Services.SecretManagers.Logging.SecretManagerCommandBaseLog<>))]

@@ -26,7 +26,8 @@ public sealed class ContainerSourceFlowComponentBuilder : FlowComponentBuilderBa
     }
 
     /// <inheritdoc />
-    public override IGenericResult<IFlowComponent> Create(PipelineComponentConfiguration component, FlowBuildContext context)
+    [ReturnsResultCodes(20956, 91010)]
+    public override Result<IFlowComponent> Create(PipelineComponentConfiguration component, FlowBuildContext context)
     {
         if (component.DataStoreName is not { } dataStore || component.ContainerName is not { } container || component.BatchSize is not { } batchSize)
         {
@@ -48,28 +49,28 @@ public sealed class ContainerSourceFlowComponentBuilder : FlowComponentBuilderBa
 
         return files
             ? CreateFiles(component, dataStore, container, batchSize, context)
-            : GenericResult<IFlowComponent>.Success(
-                FlowGatewaySource.ForContainer(
+            : Result<IFlowComponent>.Succeeded(FlowGatewaySource.ForContainer(
                     component.Name, context.Gateway, dataStore, component.PathName, container, batchSize, context.Logger, context.Test?.MaxRowsPerSource,
                     component.PhysicalPath, component.PhysicalName));
     }
 
-    private static IGenericResult<IFlowComponent> CreateFiles(
+    [ReturnsResultCodes(20956, 91010)]
+    private static Result<IFlowComponent> CreateFiles(
         PipelineComponentConfiguration component, string dataStore, string container, int batchSize, FlowBuildContext context)
     {
         var names = FileNames(component, context);
-        return names.IsFailure || names.Value is null
-            ? names.ToNewResult<IFlowComponent>()
-            : GenericResult<IFlowComponent>.Success(
-                FlowGatewaySource.ForContainerFiles(
-                    component.Name, context.Gateway, dataStore, component.PathName, container, batchSize, names.Value, component.PhysicalPath, context.Logger,
+        return !names.HasSucceeded(out var namesValue) || namesValue is null
+            ? names.PassUp<IFlowComponent>()
+            : Result<IFlowComponent>.Succeeded(FlowGatewaySource.ForContainerFiles(
+                    component.Name, context.Gateway, dataStore, component.PathName, container, batchSize, namesValue, component.PhysicalPath, context.Logger,
                     context.Test?.MaxRowsPerSource));
     }
 
     // The names come from a list run parameter the run was started with, or from a list variable in scope when the stage starts (the batch of a round of
     // a for each, FDW-3194). A list that is missing, holds text or a single value, is empty, or has an item that is no name fails the run; nothing is
     // treated as a list of one and no file is skipped.
-    private static IGenericResult<IReadOnlyList<string>> FileNames(PipelineComponentConfiguration component, FlowBuildContext context)
+    [ReturnsResultCodes(20956)]
+    private static Result<IReadOnlyList<string>> FileNames(PipelineComponentConfiguration component, FlowBuildContext context)
     {
         if (component.FilesList is not { } list)
         {
@@ -100,12 +101,14 @@ public sealed class ContainerSourceFlowComponentBuilder : FlowComponentBuilderBa
 
         return names.Count == 0
             ? Failed(component, context, $"its filesList '{list}' is empty, so there is no file to read")
-            : GenericResult<IReadOnlyList<string>>.Success(names);
+            : Result<IReadOnlyList<string>>.Succeeded(names);
     }
 
-    private static IGenericResult<IReadOnlyList<string>> Failed(PipelineComponentConfiguration component, FlowBuildContext context, string reason) =>
-        GenericResult<IReadOnlyList<string>>.Failure(GraphLog.ComponentInvalid(context.Logger, component.Name, component.ComponentType, reason));
+    [ReturnsResultCodes(20956)]
+    private static Result<IReadOnlyList<string>> Failed(PipelineComponentConfiguration component, FlowBuildContext context, string reason) =>
+        Failure.From(GraphLog<FlowBuildContext>.ComponentInvalid(context.Logger, component.Name, component.ComponentType, reason));
 
-    private static IGenericResult<IFlowComponent> Invalid(PipelineComponentConfiguration component, FlowBuildContext context, string reason) =>
-        GenericResult<IFlowComponent>.Failure(GraphLog.ComponentInvalid(context.Logger, component.Name, component.ComponentType, reason));
+    [ReturnsResultCodes(20956)]
+    private static Result<IFlowComponent> Invalid(PipelineComponentConfiguration component, FlowBuildContext context, string reason) =>
+        Failure.From(GraphLog<FlowBuildContext>.ComponentInvalid(context.Logger, component.Name, component.ComponentType, reason));
 }

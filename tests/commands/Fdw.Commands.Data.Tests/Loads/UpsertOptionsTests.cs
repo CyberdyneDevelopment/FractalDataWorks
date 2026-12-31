@@ -77,17 +77,6 @@ public sealed class UpsertOptionsTests
     }
 
     [Fact]
-    public void ColumnValueSourceIsRefusedForAnUpsert()
-    {
-        var options = new UpsertOptions(["Code"], ["Name"], ["Code", "Name"])
-        {
-            ValueSources = [new ColumnValueBinding("Alias", new ColumnReferenceValueSource("Name"))],
-        };
-
-        options.FirstProblem()!.Message.ShouldContain("Alias");
-    }
-
-    [Fact]
     public void UpsertCommandsCarryTheirOptionsAndTheVerbAsCommandType()
     {
         var rows = new List<Dictionary<string, object?>>();

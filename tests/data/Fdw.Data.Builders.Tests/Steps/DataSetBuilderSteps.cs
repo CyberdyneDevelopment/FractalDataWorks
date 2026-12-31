@@ -14,7 +14,7 @@ internal sealed class DataSetBuilderSteps
 
     public DataSetBuilderSteps(BuilderScenario scenario) => _scenario = scenario;
 
-    private SimpleDataSetConfiguration Built => _scenario.DataSetResult.ShouldNotBeNull().Value!;
+    private SimpleDataSetConfiguration Built => _scenario.DataSetResult.ShouldNotBeNull().ShouldHaveSucceeded()!;
 
     [Given("a data set builder with the name {string}, a record type, the key field {string} and the field {string}")]
     public void AValidDataSetBuilder(string name, string keyField, string field) =>
@@ -42,6 +42,9 @@ internal sealed class DataSetBuilderSteps
     [Given("a data set builder with {string}")]
     public void ADataSetBuilderWith(string situation) => _scenario.DataSet = BuilderFor(situation);
 
+    [Given("the field {string} of type {string} is added, marked as key")]
+    public void AFieldIsAddedThatIsKey(string name, string typeName) => _scenario.DataSet.AddField(name, typeName, isKey: true, isRequired: false);
+
     [Given("the field {string} of type {string} is added, not marked as key and not required")]
     [When("the field {string} of type {string} is added, not marked as key and not required")]
     public void AFieldIsAddedThatIsNotKeyAndNotRequired(string name, string typeName) =>
@@ -65,7 +68,7 @@ internal sealed class DataSetBuilderSteps
 
     [When("no field-building function is added")]
     public void NoFieldBuildingFunctionIsAdded() =>
-        _scenario.DataSet.AddField((Func<DataSetFieldConfigurationBuilder, IGenericResult<DataSetFieldConfiguration>>)null!);
+        _scenario.DataSet.AddField((Func<DataSetFieldConfigurationBuilder, Result<DataSetFieldConfiguration>>)null!);
 
     [When("no list of fields is added")]
     public void NoListOfFieldsIsAdded() => _scenario.DataSet.AddFields(null!);
@@ -114,6 +117,19 @@ internal sealed class DataSetBuilderSteps
     [When("a field-building function whose field has no name is added")]
     public void AFieldBuildingFunctionWhoseFieldHasNoNameIsAdded() =>
         _scenario.DataSet.AddField(builder => builder.WithTypeName("Int32").AsOptional().Build());
+
+    [When("a field-building function that answers a cancel is added")]
+    public void AFieldBuildingFunctionThatAnswersACancelIsAdded() =>
+        _scenario.DataSet.AddField(_ => Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult<DataSetFieldConfiguration>());
+
+    [Then("the build ends cancelled and is not a failure")]
+    public void TheBuildEndsCancelled()
+    {
+        // A cancel is not a failure (FDW-6067): the builder passes the field's cancel up whole, and never refuses it as an absent field.
+        var result = _scenario.Last.ShouldNotBeNull();
+        result.IsCancelled.ShouldBeTrue();
+        result.IsFailure.ShouldBeFalse();
+    }
 
     [When("the data set builder is reset")]
     public void TheDataSetBuilderIsReset() => _scenario.DataSet.Reset();

@@ -31,12 +31,13 @@ public sealed class FindTypeOptionsTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<TypeOptionsData>>> Translate(
+    [ReturnsResultCodes]
+    public override async Task<Result<QueryResult<TypeOptionsData>>> Translate(
         FindTypeOptionsCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        FindTypeOptionsTranslatorLog.Scanning(Logger, command.CollectionName ?? RoslynReportPlaceholders.All);
+        FindTypeOptionsTranslatorLog<RoslynCommandTranslatorBase>.Scanning(Logger, command.CollectionName ?? RoslynReportPlaceholders.All);
 
         var typeOptions = new List<TypeOptionInfo>();
 
@@ -105,8 +106,8 @@ public sealed class FindTypeOptionsTranslator
             $"Found {typeOptions.Count} TypeOptions for {displayName}",
             data);
 
-        FindTypeOptionsTranslatorLog.Found(Logger, typeOptions.Count);
+        FindTypeOptionsTranslatorLog<RoslynCommandTranslatorBase>.Found(Logger, typeOptions.Count);
 
-        return GenericResult<QueryResult<TypeOptionsData>>.Success(result);
+        return Result<QueryResult<TypeOptionsData>>.Succeeded(result);
     }
 }

@@ -33,8 +33,8 @@ public sealed class IssuedAuthorizationDetailsTests
     {
         var issued = await Issue([Larosai, Cyberdyne]);
 
-        issued.IsSuccess.ShouldBeTrue(issued.CurrentMessage);
-        using var payload = JsonDocument.Parse(Base64UrlEncoder.Decode(issued.Value!.AccessToken.Split('.')[1]));
+        issued.HasSucceeded(out var issuedValue).ShouldBeTrue(issued.CurrentMessage);
+        using var payload = JsonDocument.Parse(Base64UrlEncoder.Decode(issuedValue!.AccessToken.Split('.')[1]));
         var details = payload.RootElement.GetProperty(ClaimDefinitions.authorization_details.Name);
         details.ValueKind.ShouldBe(JsonValueKind.Array);
         details.EnumerateArray().Select(detail => detail.GetRawText()).ShouldBe([Larosai, Cyberdyne]);
@@ -46,7 +46,7 @@ public sealed class IssuedAuthorizationDetailsTests
     {
         var issued = await Issue([Larosai]);
 
-        using var payload = JsonDocument.Parse(Base64UrlEncoder.Decode(issued.Value!.AccessToken.Split('.')[1]));
+        using var payload = JsonDocument.Parse(Base64UrlEncoder.Decode(issued.ShouldHaveSucceeded().AccessToken.Split('.')[1]));
         payload.RootElement.GetProperty(ClaimDefinitions.authorization_details.Name).ValueKind.ShouldBe(JsonValueKind.Array);
     }
 
@@ -56,11 +56,11 @@ public sealed class IssuedAuthorizationDetailsTests
     {
         var issued = await Issue([Larosai, Cyberdyne]);
 
-        var principal = new ClaimsPrincipal(new ClaimsIdentity(new JsonWebToken(issued.Value!.AccessToken).Claims, "test"));
-        var read = AuthorizationDetailClaims.Read(principal, NullLogger.Instance);
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(new JsonWebToken(issued.ShouldHaveSucceeded().AccessToken).Claims, "test"));
+        var read = AuthorizationDetailClaims.Read(principal, NullLogger<IssuedAuthorizationDetailsTests>.Instance);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value!.Select(detail => AuthorizationDetailsJson.WriteDetail(detail)).ShouldBe([Larosai, Cyberdyne]);
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue!.Select(detail => AuthorizationDetailsJson.WriteDetail(detail)).ShouldBe([Larosai, Cyberdyne]);
     }
 
     [Fact]
@@ -69,7 +69,7 @@ public sealed class IssuedAuthorizationDetailsTests
     {
         var issued = await Issue([]);
 
-        using var payload = JsonDocument.Parse(Base64UrlEncoder.Decode(issued.Value!.AccessToken.Split('.')[1]));
+        using var payload = JsonDocument.Parse(Base64UrlEncoder.Decode(issued.ShouldHaveSucceeded().AccessToken.Split('.')[1]));
         payload.RootElement.TryGetProperty(ClaimDefinitions.authorization_details.Name, out _).ShouldBeFalse();
     }
 
@@ -86,7 +86,7 @@ public sealed class IssuedAuthorizationDetailsTests
         issued.CurrentMessage.ShouldNotBeNull().ShouldContain("authorization_details");
     }
 
-    private static Task<IGenericResult<IssuedToken>> Issue(string[] details)
+    private static Task<Result<IssuedToken>> Issue(string[] details)
         => new JwtTokenIssuer(new JwtTokenIssuerConfiguration { Issuer = "https://fdw.test", Lifetime = TimeSpan.FromMinutes(15) }, new FixedKey())
             .Issue(new IssuanceRequest
             {
@@ -104,7 +104,7 @@ public sealed class IssuedAuthorizationDetailsTests
             new RsaSecurityKey(RSA.Create(2048)) { KeyId = "test-key" },
             SecurityAlgorithms.RsaSha256);
 
-        public Task<IGenericResult<SigningCredentials>> Current(CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult<SigningCredentials>.Success(_credentials));
+        public Task<Result<SigningCredentials>> Current(CancellationToken cancellationToken = default)
+            => Task.FromResult(Result<SigningCredentials>.Succeeded(_credentials));
     }
 }

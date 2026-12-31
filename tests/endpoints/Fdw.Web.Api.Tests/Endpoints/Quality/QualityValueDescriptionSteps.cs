@@ -21,7 +21,7 @@ internal sealed class QualityValueDescriptionSteps
     private readonly QualityValueDescriptionStore _store;
     private readonly Dictionary<string, Guid> _valueIds = new(StringComparer.Ordinal);
     private IReadOnlyList<string> _found = [];
-    private IGenericResult? _read;
+    private Result? _read;
 
     public QualityValueDescriptionSteps(QualityEvaluationWorld world, QualityValueDescriptionStore store)
     {
@@ -69,7 +69,7 @@ internal sealed class QualityValueDescriptionSteps
         var held = InReferenceSet(rule);
         var built = QualityEvaluationWorld.Build("QualityInReferenceSet", held.Id, held.Name, held.Severity, $"FieldName={held.FieldName}; Values={values}");
         Assert.True(built.IsSuccess, built.CurrentMessage);
-        var changed = Assert.IsAssignableFrom<IEvaluationImplementationConfiguration>(built.Value);
+        var changed = built.ShouldHaveSucceeded();
 
         // As the replace route does: a value the change keeps keeps its Id, and so its description.
         Assert.IsAssignableFrom<IDescribesItsChildren>(QualityEvaluationWorld.Type("QualityInReferenceSet")).KeepChildren(changed, held);
@@ -105,7 +105,7 @@ internal sealed class QualityValueDescriptionSteps
     [Then("the read fails with the store's refusal")]
     public void TheReadFails()
     {
-        var read = Assert.IsAssignableFrom<IGenericResult>(_read);
+        var read = Assert.IsAssignableFrom<Result>(_read);
         Assert.Equal((true, _store.ReadRefusal.Message), (read.IsFailure, read.CurrentMessage));
     }
 

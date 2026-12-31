@@ -59,7 +59,7 @@ public sealed class SingleTenantMultitenancyType : MultitenancyTypeBase<ISingleT
             // The check that a pipeline's organization exists, belongs to a tenant and is active reads it here (FDW-4573).
             RegisterOrganizations(builder.Services, _ => new ConfigurationPlace(MultitenancyTypes.ConfigurationConnection, TenantPath));
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
         // Every container the option reads has to be declared, and a gap stops the host with the container named, in one pass (FDW-6528). The tenant lookup reads
@@ -81,8 +81,8 @@ public sealed class SingleTenantMultitenancyType : MultitenancyTypeBase<ISingleT
                     OrganizationTypes.DomainContainer, .. OrganizationTypes.All().Values.Select(type => type.Container)
                 ])
                 .Where(name => !declared.Contains(name, StringComparer.OrdinalIgnoreCase))
-                .Select(name => TenantLookupLog.ContainerNotDeclared(logger, MultitenancyTypes.ConfigurationConnection, TenantPath, name))];
-            return gaps.Count == 0 ? GenericResult<IHost>.Success(host) : GenericResult<IHost>.Failure(gaps);
+                .Select(name => TenantLookupLog<SingleTenantMultitenancyType>.ContainerNotDeclared(logger, MultitenancyTypes.ConfigurationConnection, TenantPath, name))];
+            return gaps.Count == 0 ? Result<IHost>.Succeeded(host) : Failure.From(gaps);
         });
     }
 

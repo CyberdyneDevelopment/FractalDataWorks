@@ -20,7 +20,10 @@ public abstract class LoadStepCommandBuilderBase : TypeOptionBase<LoadStepComman
     }
 
     /// <inheritdoc/>
-    public abstract IGenericResult<IReadOnlyList<IDataCommand>> Build(LoadCommandInput input);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result<IReadOnlyList<IDataCommand>> Build(LoadCommandInput input);
 
     /// <inheritdoc/>
     public abstract IReadOnlyList<string> RequiredCapabilities(PipelineLoadStepConfiguration row);
@@ -35,12 +38,14 @@ public abstract class LoadStepCommandBuilderBase : TypeOptionBase<LoadStepComman
     /// <summary>Wraps commands as a successful build.</summary>
     /// <param name="commands">The commands.</param>
     /// <returns>The result.</returns>
-    protected static IGenericResult<IReadOnlyList<IDataCommand>> Built(params IDataCommand[] commands)
-        => GenericResult<IReadOnlyList<IDataCommand>>.Success(commands);
+    [ReturnsResultCodes]
+    protected static Result<IReadOnlyList<IDataCommand>> Built(params IDataCommand[] commands)
+        => Result<IReadOnlyList<IDataCommand>>.Succeeded(commands);
 
     /// <summary>Wraps commands as a successful build.</summary>
     /// <param name="commands">The commands.</param>
     /// <returns>The result.</returns>
-    protected static IGenericResult<IReadOnlyList<IDataCommand>> Built(IReadOnlyList<IDataCommand> commands)
-        => GenericResult<IReadOnlyList<IDataCommand>>.Success(commands);
+    [ReturnsResultCodes]
+    protected static Result<IReadOnlyList<IDataCommand>> Built(IReadOnlyList<IDataCommand> commands)
+        => Result<IReadOnlyList<IDataCommand>>.Succeeded(commands);
 }

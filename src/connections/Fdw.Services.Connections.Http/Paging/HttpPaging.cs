@@ -14,26 +14,30 @@ public static class HttpPaging
     /// <param name="style">The connection's PagingStyle.</param>
     /// <param name="settings">The connection's paging settings, for the messages.</param>
     /// <returns>The style; or the refusal when the connection names none, or one no option answers to.</returns>
-    public static IGenericResult<HttpPagingStyleBase> StyleOf(string? style, HttpPagingSettings settings)
+    [ReturnsResultCodeRange(21010, 21011)]
+    public static Result<HttpPagingStyleBase> StyleOf(string? style, HttpPagingSettings settings)
     {
         if (string.IsNullOrWhiteSpace(style))
-            return GenericResult<HttpPagingStyleBase>.Failure(HttpPagingLog.PagingStyleNotStated(settings.Logger, settings.ConnectionName));
+            return Failure.From(HttpPagingLog<HttpPagingSettings>.PagingStyleNotStated(settings.Logger, settings.ConnectionName));
 
         var found = HttpPagingStyles.ByName(style.Trim());
         return found.IsEmpty
-            ? GenericResult<HttpPagingStyleBase>.Failure(HttpPagingLog.PagingStyleUnknown(settings.Logger, settings.ConnectionName, style))
-            : GenericResult<HttpPagingStyleBase>.Success(found);
+            ? Failure.From(HttpPagingLog<HttpPagingSettings>.PagingStyleUnknown(settings.Logger, settings.ConnectionName, style))
+            : Result<HttpPagingStyleBase>.Succeeded(found);
     }
 
     /// <summary>
     /// Works out the paging a read of a container follows (FDW-5562): the container's own style and settings, which reach its runtime metadata
     /// (<see cref="ContainerPagingMetadata"/>), laid over the connection's by <see cref="HttpPagingSettings.For"/>, the one place that is done.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="connection">The HTTP connection the container belongs to.</param>
     /// <param name="container">The container read, or null for a read that is not of a container.</param>
     /// <param name="logger">The logger refusals are written to.</param>
     /// <returns>The resolved paging, or the refusal: no style at either level, a style no option answers to, or a container setting its style does not read.</returns>
-    public static IGenericResult<HttpResolvedPaging> ResolveFor(HttpConnectionConfigurationBase connection, IStorageContainer? container, ILogger logger)
+    [ReturnsResultCodes(21019, 91010)]
+    [ReturnsResultCodeRange(21010, 21011)]
+    public static Result<HttpResolvedPaging> ResolveFor<TOwner>(HttpConnectionConfigurationBase connection, IStorageContainer? container, ILogger<TOwner> logger)
     {
         var (style, settings) = PagingOf(container);
         return HttpPagingSettings.For(
@@ -65,10 +69,13 @@ public static class HttpPaging
     /// <param name="settings">The connection's paging settings.</param>
     /// <param name="window">The rows the read returns.</param>
     /// <returns>The plan, or the refusal naming what is missing.</returns>
-    public static IGenericResult<HttpPagingPlan> PlanFor(string? style, HttpPagingSettings settings, HttpReadWindow window)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<HttpPagingPlan> PlanFor(string? style, HttpPagingSettings settings, HttpReadWindow window)
     {
         var resolved = StyleOf(style, settings);
-        return resolved.IsFailure ? resolved.ToNewResult<HttpPagingPlan>() : resolved.Value!.Plan(settings, window);
+        return !resolved.HasSucceeded(out var resolvedValue) ? resolved.PassUp<HttpPagingPlan>() : resolvedValue!.Plan(settings, window);
     }
 
     /// <summary>Writes a query's window into one request in the style a connection names.</summary>
@@ -77,9 +84,12 @@ public static class HttpPaging
     /// <param name="skip">The rows the query skips.</param>
     /// <param name="take">The most rows the query returns; null for all.</param>
     /// <returns>How the request asks for the window, or the refusal.</returns>
-    public static IGenericResult<HttpPagingWindow> WindowFor(string? style, HttpPagingSettings settings, int skip, int? take)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<HttpPagingWindow> WindowFor(string? style, HttpPagingSettings settings, int skip, int? take)
     {
         var resolved = StyleOf(style, settings);
-        return resolved.IsFailure ? resolved.ToNewResult<HttpPagingWindow>() : resolved.Value!.Window(settings, skip, take);
+        return !resolved.HasSucceeded(out var resolvedValue) ? resolved.PassUp<HttpPagingWindow>() : resolvedValue!.Window(settings, skip, take);
     }
 }

@@ -19,8 +19,8 @@ public sealed class PublicIdsTests
 
         var result = PublicIds.Check(id, "Document", NullLogger.Instance);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldBe(id);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldBe(id);
     }
 
     [Theory]
@@ -33,7 +33,7 @@ public sealed class PublicIdsTests
     {
         var result = PublicIds.Check(Guid.Parse(text), "StoredMedia", NullLogger.Instance);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldBeSameAs(DocumentRecordResultCodes.ByName("PublicIdInvalid"));
     }
 

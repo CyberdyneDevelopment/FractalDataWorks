@@ -32,27 +32,25 @@ public sealed class InlineVariableTranslator : RoslynCommandTranslatorBase<Inlin
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<MutationResult>> Translate(
+    [ReturnsResultCodes(21019, 21022, 31001, 91003, 91009)]
+    public override async Task<Result<MutationResult>> Translate(
         InlineVariableCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        InlineVariableTranslatorLog.Inlining(Logger, command.FilePath, command.Line, command.Column);
+        InlineVariableTranslatorLog<RoslynCommandTranslatorBase>.Inlining(Logger, command.FilePath, command.Line, command.Column);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
-                Logger,
-                ResultDetails.Create().With("FilePath", command.FilePath));
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger, ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -61,8 +59,7 @@ public sealed class InlineVariableTranslator : RoslynCommandTranslatorBase<Inlin
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -71,8 +68,7 @@ public sealed class InlineVariableTranslator : RoslynCommandTranslatorBase<Inlin
 
         if (symbol is not ILocalSymbol localSymbol)
         {
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("SymbolNotLocalVariable"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("SymbolNotLocalVariable"), Logger);
         }
 
         var variableName = localSymbol.Name;
@@ -84,8 +80,7 @@ public sealed class InlineVariableTranslator : RoslynCommandTranslatorBase<Inlin
 
         if (declarator?.Initializer is null)
         {
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("VariableMustHaveInitializerToBeInlined"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("VariableMustHaveInitializerToBeInlined"), Logger);
         }
 
         var initializerExpression = declarator.Initializer.Value;
@@ -140,10 +135,9 @@ public sealed class InlineVariableTranslator : RoslynCommandTranslatorBase<Inlin
             }
         };
 
-        InlineVariableTranslatorLog.Inlined(Logger, variableName, referenceLocations.Count);
+        InlineVariableTranslatorLog<RoslynCommandTranslatorBase>.Inlined(Logger, variableName, referenceLocations.Count);
 
-        return GenericResult<MutationResult>.Success(
-            new MutationResult(
+        return Result<MutationResult>.Succeeded(new MutationResult(
                 $"Inlined variable '{variableName}' at {referenceLocations.Count} locations",
                 newSolution,
                 fileChanges));

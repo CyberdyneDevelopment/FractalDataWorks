@@ -15,14 +15,15 @@ internal sealed class RowsRecordSource(IReadOnlyList<string> fields, IReadOnlyLi
 
     public RecordSchema Schema { get; } = new([.. fields.Select(name => Mock.Of<IDataField>(field => field.Name == name))]);
 
-    public IEnumerable<IGenericResult<DataRecord>> Read() =>
-        rows.Select(row => GenericResult<DataRecord>.Success(new DataRecord(Schema, row)));
+    public IEnumerable<Result<DataRecord>> Read() =>
+        rows.Select(row => Result<DataRecord>.Succeeded(new DataRecord(Schema, row)));
 
-    public async IAsyncEnumerable<IGenericResult<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
+    public async IAsyncEnumerable<Result<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         foreach (var record in Read())
         {
             await Task.Yield();
+            cancellationToken.ThrowIfCancellationRequested();
             yield return record;
         }
     }

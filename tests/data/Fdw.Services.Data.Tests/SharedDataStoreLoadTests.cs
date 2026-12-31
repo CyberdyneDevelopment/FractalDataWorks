@@ -55,6 +55,25 @@ public sealed class SharedDataStoreLoadTests
         fixture.Builds.ShouldBe(1);
     }
 
+    // FDW-10708: the gateway's own stores cannot be ruled out, so the store is not looked for elsewhere.
+    [Fact]
+    [Trait("Priority", "P1")]
+    public async Task AGatewayThatCannotBeHadFailsTheReadOfAStoreWithItsOwnMessage()
+    {
+        _ = PlatformConnection.Declare(Connection);
+        var fixture = new Fixture(cacheEnabled: true) { GatewayFailure = Failure.From(new GenericMessage("no gateway")) };
+        var provider = fixture.Provider();
+
+        var store = await provider.Get(Store, TestContext.Current.CancellationToken);
+        var reference = await provider.GetReference(Store, TestContext.Current.CancellationToken);
+
+        store.IsFailure.ShouldBeTrue();
+        store.Messages.Select(message => message.Message).ShouldContain("no gateway");
+        reference.IsFailure.ShouldBeTrue();
+        reference.Messages.Select(message => message.Message).ShouldContain("no gateway");
+        fixture.Builds.ShouldBe(0);
+    }
+
     [Fact]
     [Trait("Priority", "P1")]
     public async Task WithTheResultCacheOffEveryRequestBuilds()
@@ -110,10 +129,10 @@ public sealed class SharedDataStoreLoadTests
         var secondSees = await secondAsks;
 
         // Each list holds the caller's own store and the store the host's schema declares.
-        var firstNames = firstSees.Value.ShouldNotBeNull().Select(store => store.Name).ToArray();
+        var firstNames = firstSees.ShouldHaveSucceeded().ShouldNotBeNull().Select(store => store.Name).ToArray();
         firstNames.ShouldBe(["FirstDb", Connection]);
         firstNames.ShouldNotContain("SecondDb");
-        var secondNames = secondSees.Value.ShouldNotBeNull().Select(store => store.Name).ToArray();
+        var secondNames = secondSees.ShouldHaveSucceeded().ShouldNotBeNull().Select(store => store.Name).ToArray();
         secondNames.ShouldBe(["SecondDb", Connection]);
         secondNames.ShouldNotContain("FirstDb");
         fixture.Builds.ShouldBe(2);
@@ -122,7 +141,7 @@ public sealed class SharedDataStoreLoadTests
         fixture.ActAs(first);
         var again = await provider.Get(TestContext.Current.CancellationToken);
 
-        var againNames = again.Value.ShouldNotBeNull().Select(store => store.Name).ToArray();
+        var againNames = again.ShouldHaveSucceeded().ShouldNotBeNull().Select(store => store.Name).ToArray();
         againNames.ShouldBe(["FirstDb", Connection]);
         againNames.ShouldNotContain("SecondDb");
         fixture.Builds.ShouldBe(2);
@@ -178,7 +197,7 @@ public sealed class SharedDataStoreLoadTests
         var second = await provider.Get(TestContext.Current.CancellationToken);
 
         first.IsSuccess.ShouldBeTrue(first.CurrentMessage);
-        second.Value.ShouldNotBeNull().ShouldNotContain(store => store.Name == BrokenStore);
+        second.ShouldHaveSucceeded().ShouldNotBeNull().ShouldNotContain(store => store.Name == BrokenStore);
         fixture.Builds.ShouldBe(1);
 
         // What leaves a store out is its stored configuration, so a write of it is what has to build again.
@@ -201,21 +220,21 @@ public sealed class SharedDataStoreLoadTests
         {
             var fail = new TaskCompletionSource();
             var builds = 0;
-            Task<IGenericResult<string>>? other = null;
+            Task<Result<string>>? other = null;
             var otherEnded = false;
 
-            async Task<IGenericResult<string>> Failing()
+            async Task<Result<string>> Failing()
             {
                 await fixture.ReadStoreRows().ConfigureAwait(false);
                 await fail.Task.ConfigureAwait(false);
-                return GenericResult<string>.Failure(new GenericMessage("the first build broke"));
+                return Failure.From(new GenericMessage("the first build broke"));
             }
 
-            async Task<IGenericResult<string>> Building()
+            async Task<Result<string>> Building()
             {
                 _ = Interlocked.Increment(ref builds);
                 await fixture.ReadStoreRows().ConfigureAwait(false);
-                return GenericResult<string>.Success("built");
+                return Result<string>.Succeeded("built");
             }
 
             var first = fixture.Gateway.Derive("model", Failing, _ => true, CancellationToken.None);
@@ -232,7 +251,7 @@ public sealed class SharedDataStoreLoadTests
 
             otherEnded.ShouldBeTrue();
             (await first.ConfigureAwait(false)).IsSuccess.ShouldBeFalse();
-            late.Value.ShouldBe("built");
+            late.ShouldHaveSucceeded().ShouldBe("built");
             builds.ShouldBe(1);
         }, TestContext.Current.CancellationToken);
     }
@@ -252,7 +271,7 @@ public sealed class SharedDataStoreLoadTests
             _withAStoreThatCannotBeBuilt = withAStoreThatCannotBeBuilt;
             _connection
                 .Setup(c => c.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<IDataContainer>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(
+                .ReturnsAsync(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(
                     [new Dictionary<string, object?>(StringComparer.Ordinal) { ["Name"] = Store }]));
 
             _caller.SetupGet(c => c.IsAuthenticated).Returns(true);
@@ -283,6 +302,8 @@ public sealed class SharedDataStoreLoadTests
 
         public ConfigurationGateway Gateway => _gateway;
 
+        public Failure? GatewayFailure { get; init; }
+
         public void ActAs(Guid person)
         {
             _person = person;
@@ -307,7 +328,7 @@ public sealed class SharedDataStoreLoadTests
                     var row = Row(_seen.TryGetValue(_person, out var own) ? own : Store);
                     names[row.Id] = row.Name;
                     await ReadStoreRows();
-                    return GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success(
+                    return Result<IReadOnlyList<IDataStoreImplementationConfiguration>>.Succeeded(
                         _withAStoreThatCannotBeBuilt ? [row, broken] : [row]);
                 });
             configuration
@@ -315,7 +336,7 @@ public sealed class SharedDataStoreLoadTests
                 .Returns(async (string name, CancellationToken _) =>
                 {
                     await ReadStoreRows();
-                    return GenericResult<IDataStoreImplementationConfiguration>.Success(Row(name));
+                    return Result<IDataStoreImplementationConfiguration>.Succeeded(Row(name));
                 });
 
             // The load of all stores reads each listed row again by its Id.
@@ -324,21 +345,22 @@ public sealed class SharedDataStoreLoadTests
                 .Returns(async (Guid id, CancellationToken _) =>
                 {
                     await ReadStoreRows();
-                    return GenericResult<IDataStoreImplementationConfiguration>.Success(Row(names[id]));
+                    return Result<IDataStoreImplementationConfiguration>.Succeeded(Row(names[id]));
                 });
 
             configuration
                 .Setup(p => p.Get(broken.Id, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(broken));
+                .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(broken));
 
             var selector = new Mock<IDataStoreBuilderSelector>();
             selector.Setup(s => s.Select(It.IsAny<IDataStoreImplementationConfiguration>(), It.IsAny<ILogger?>()))
-                .Returns((IDataStoreImplementationConfiguration cfg, ILogger? _) => GenericResult<IDataStoreBuilder>.Success(BuilderOf(cfg.Name)));
+                .Returns((IDataStoreImplementationConfiguration cfg, ILogger? _) => Result<IDataStoreBuilder>.Succeeded(BuilderOf(cfg.Name)));
             selector.Setup(s => s.Select(broken, It.IsAny<ILogger?>()))
-                .Returns(GenericResult<IDataStoreBuilder>.Failure(new GenericMessage("the stored configuration cannot be built")));
+                .Returns(Failure.From(new GenericMessage("the stored configuration cannot be built")));
 
             var gateways = new Mock<IConfigurationGatewayProvider>();
-            gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(_gateway));
+            gateways.Setup(g => g.Get(It.IsAny<string>()))
+                .Returns(GatewayFailure is { } failure ? (Result<IConfigurationGateway>)failure : Result<IConfigurationGateway>.Succeeded(_gateway));
 
             return new ConfigurationGatewayDataStoreProvider(
                 NullLogger<ConfigurationGatewayDataStoreProvider>.Instance,
@@ -350,18 +372,18 @@ public sealed class SharedDataStoreLoadTests
         private static DataStoreImplementationConfiguration Row(string name) => new()
         {
             Id = Guid.NewGuid(), Name = name,
-            Paths = [new DataPathConfiguration { Name = "chat", Containers = [new DataContainerConfiguration { Name = "Message" }] }],
+            Paths = [new DataPathConfiguration { Name = "chat", PathValue = "chat", Containers = [new DataContainerConfiguration { Name = "Message" }] }],
         };
 
         private IDataStoreBuilder BuilderOf(string storeName)
         {
             var builder = new Mock<IDataStoreBuilder>();
-            builder.Setup(b => b.Configure(It.IsAny<IGenericConfiguration>())).Returns(GenericResult.Success());
+            builder.Setup(b => b.Configure(It.IsAny<IGenericConfiguration>())).Returns(Result.Succeeded());
             builder.Setup(b => b.Build(It.IsAny<CancellationToken>())).Returns(async () =>
             {
                 _ = Interlocked.Increment(ref _builds);
                 await Release.Task;
-                return GenericResult<IDataStore>.Success(Tree(storeName, "chat", "Message"));
+                return Result<IDataStore>.Succeeded(Tree(storeName, "chat", "Message"));
             });
             return builder.Object;
         }
@@ -374,11 +396,11 @@ public sealed class SharedDataStoreLoadTests
             _ = Read.TrySetResult();
         }
 
-        public Task<IGenericResult<IGenericConnection>> Create(IConnectionImplementationConfiguration configuration, CancellationToken cancellationToken = default)
-            => Task.FromResult<IGenericResult<IGenericConnection>>(GenericResult<IGenericConnection>.Success(_connection.Object));
+        public Task<Result<IGenericConnection>> Create(IConnectionImplementationConfiguration configuration, CancellationToken cancellationToken = default)
+            => Task.FromResult(Result<IGenericConnection>.Succeeded(_connection.Object));
 
-        public Task<IGenericResult<Fdw.Abstractions.IGenericService>> Create(IImplementationConfiguration configuration, CancellationToken cancellationToken = default)
-            => Task.FromResult<IGenericResult<Fdw.Abstractions.IGenericService>>(GenericResult<Fdw.Abstractions.IGenericService>.Success(_connection.Object));
+        public Task<Result<Fdw.Abstractions.IGenericService>> Create(IImplementationConfiguration configuration, CancellationToken cancellationToken = default)
+            => Task.FromResult(Result<Fdw.Abstractions.IGenericService>.Succeeded(_connection.Object));
 
         private static IDataStore Tree(string storeName, string pathName, string containerName)
         {
@@ -390,10 +412,10 @@ public sealed class SharedDataStoreLoadTests
             container.SetupGet(c => c.Parent).Returns(path.Object);
             path.SetupGet(p => p.Name).Returns(pathName);
             path.SetupGet(p => p.Containers).Returns([container.Object]);
-            path.Setup(p => p.Container(containerName)).Returns(GenericResult<IDataContainer>.Success(container.Object));
+            path.Setup(p => p.Container(containerName)).Returns(Result<IDataContainer>.Succeeded(container.Object));
             store.SetupGet(s => s.Name).Returns(storeName);
             store.SetupGet(s => s.Paths).Returns([path.Object]);
-            store.Setup(s => s.Path(pathName)).Returns(GenericResult<IDataNodePath>.Success(path.Object));
+            store.Setup(s => s.Path(pathName)).Returns(Result<IDataNodePath>.Succeeded(path.Object));
             return store.Object;
         }
     }

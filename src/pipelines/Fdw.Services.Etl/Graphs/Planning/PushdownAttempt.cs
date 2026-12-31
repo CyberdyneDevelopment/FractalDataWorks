@@ -1,3 +1,4 @@
+using Fdw.Results;
 using Fdw.Services.Etl.Flow;
 
 namespace Fdw.Services.Etl.Graphs.Planning;
@@ -25,4 +26,10 @@ public sealed record PushdownAttempt(PushdownSide? Side, string Reason, Pushdown
     /// <param name="reason">Why.</param>
     /// <returns>The answer.</returns>
     public static PushdownAttempt Stays(string reason) => new(null, reason, null, null);
+
+    /// <summary>Makes the answer of a component that runs in memory because of a failure.</summary>
+    /// <param name="reason">Why.</param>
+    /// <param name="refusal">The failure, whose message follows the reason.</param>
+    /// <returns>The answer.</returns>
+    public static PushdownAttempt Stays(string reason, Result refusal) => Stays($"{reason}: {refusal.CurrentMessage}");
 }

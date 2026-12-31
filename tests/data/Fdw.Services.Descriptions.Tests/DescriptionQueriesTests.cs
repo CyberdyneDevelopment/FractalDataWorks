@@ -33,8 +33,8 @@ public sealed class DescriptionQueriesTests
     private DescriptionQueries Queries(string? language = "en-US", bool authorization = true)
     {
         _writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(language is null
-            ? GenericResult<string>.Failure(new GenericMessage("no language stated"))
-            : GenericResult<string>.Success(language));
+            ? Failure.From(new GenericMessage("no language stated"))
+            : Result<string>.Succeeded(language));
         var services = new ServiceCollection();
         // As the Settings service type registers it: built on IOrganizationScope, which only the authorization service type registers.
         services.AddScoped(provider =>
@@ -51,16 +51,15 @@ public sealed class DescriptionQueriesTests
 
     private void Stated(params string[] values) => _settings
         .Setup(s => s.InForce(It.IsAny<SettingScope>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-        .ReturnsAsync(GenericResult<IReadOnlyList<EffectiveSetting>>.Success(
-            [.. values.Select(value => new EffectiveSetting(SettingDefinitions.DescriptionSearchReach, "String", null, value, SettingScope.PlatformLevel, null))]));
+        .ReturnsAsync(Result<IReadOnlyList<EffectiveSetting>>.Succeeded([.. values.Select(value => new EffectiveSetting(SettingDefinitions.DescriptionSearchReach, "String", null, value, SettingScope.PlatformLevel, null))]));
 
-    private static Task<IGenericResult<IReadOnlyList<IFilterNode>>> Matching(DescriptionQueries queries, string match = "Contains") =>
+    private static Task<Result<IReadOnlyList<IFilterNode>>> Matching(DescriptionQueries queries, string match = "Contains") =>
         queries.Matching("Id", "DataSet", ["DataSetField"], new DomainSearch("premium", FilterOperators.ByName(match)), TestContext.Current.CancellationToken);
 
     private static bool Named(FilterCondition condition, string column) => string.Equals(condition.PropertyName, column, StringComparison.Ordinal);
 
-    private static IReadOnlyList<string> ThingColumns(IGenericResult<IReadOnlyList<IFilterNode>> matched) =>
-        [.. matched.Value!.Cast<IRelatedRowsFilter>().Select(node => node.KeyConditions.Single().RightField)];
+    private static IReadOnlyList<string> ThingColumns(Result<IReadOnlyList<IFilterNode>> matched) =>
+        [.. matched.ShouldHaveSucceeded()!.Cast<IRelatedRowsFilter>().Select(node => node.KeyConditions.Single().RightField)];
 
     [Theory]
     [Trait("Priority", "P0")]
@@ -73,7 +72,7 @@ public sealed class DescriptionQueriesTests
 
         var matched = await Matching(Queries());
 
-        matched.IsSuccess.ShouldBeTrue(matched.CurrentMessage);
+        matched.HasSucceeded(out _).ShouldBeTrue(matched.CurrentMessage);
         string.Join(",", ThingColumns(matched)).ShouldBe(columns);
     }
 
@@ -94,7 +93,7 @@ public sealed class DescriptionQueriesTests
     {
         _settings
             .Setup(s => s.InForce(It.IsAny<SettingScope>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<EffectiveSetting>>.Failure(new GenericMessage("store unreachable")));
+            .ReturnsAsync(Failure.From(new GenericMessage("store unreachable")));
 
         var matched = await Matching(Queries());
 
@@ -142,7 +141,7 @@ public sealed class DescriptionQueriesTests
         store.Setup(s => s.Paths).Returns([path.Object]);
         var gateway = new Mock<IConfigurationGateway>();
         gateway.Setup(g => g.DataStores).Returns([store.Object]);
-        _gateways.Setup(g => g.Get("PlatformConfiguration")).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        _gateways.Setup(g => g.Get("PlatformConfiguration")).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
     }
 
     [Fact]
@@ -192,7 +191,7 @@ public sealed class DescriptionQueriesTests
     {
         var described = await Queries(authorization: false).Describing("Id", "Role", new DomainSearch("premium", FilterOperators.ByName(match)), TestContext.Current.CancellationToken);
 
-        var node = described.Value.ShouldBeAssignableTo<IRelatedRowsFilter>().ShouldNotBeNull();
+        var node = described.ShouldHaveSucceeded().ShouldBeAssignableTo<IRelatedRowsFilter>().ShouldNotBeNull();
         node.Negated.ShouldBeFalse();
         node.KeyConditions.ShouldBe(new[] { ("Id", "ThingId") });
         var conditions = node.TargetFilter.ShouldBeOfType<FilterGroup>().Nodes;
@@ -227,7 +226,7 @@ public sealed class DescriptionQueriesTests
     public async Task ARowReadWithoutTheGatheredColumnsFailsInPlaceOfShowingNoDescription()
     {
         var queries = Queries();
-        var join = (await queries.OwnText("DataSet", "Id", TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
+        var join = (await queries.OwnText("DataSet", "Id", TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull();
 
         var taken = await queries.Take(new Dictionary<string, object?>(StringComparer.Ordinal), join, "DataSet", Guid.NewGuid(), _ => { }, TestContext.Current.CancellationToken);
 

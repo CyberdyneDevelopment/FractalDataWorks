@@ -50,17 +50,19 @@ public abstract class ListServerSettingsEndpointBase : CrudListEndpointBase<Serv
     protected override bool Searchable => true;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<List<ServerSettingSummaryDto>>> LoadItems(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<List<ServerSettingSummaryDto>>> LoadItems(CancellationToken ct)
     {
-        SettingsEndpointLog.ListingServerSettings(Logger);
+        SettingsEndpointLog<CrudListEndpointBase<ServerSettingSummaryDto>>.ListingServerSettings(Logger);
 
         // The settings the search selects, searched in the one query that reads them (FDW-8147). The provider reads no text with its rows: the descriptions
         // service reads the description language through these settings, so the texts are read once below for the settings listed.
         var allResult = await _provider.ReadEvery(
             Search.Ids, Search.Search, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.Whole, ct).ConfigureAwait(false);
-        if (allResult.IsFailure || allResult.Value is not { } selected)
+        if (!allResult.HasSucceeded(out var all) || all is not { } selected)
         {
-            return allResult.ToNewResult<List<ServerSettingSummaryDto>>();
+            return allResult.PassUp<List<ServerSettingSummaryDto>>();
         }
 
         var items = selected
@@ -78,24 +80,27 @@ public abstract class ListServerSettingsEndpointBase : CrudListEndpointBase<Serv
         // the list still answers, carrying the notice that says the descriptions could not be read, so the console shows the settings when the server states no description
         // language (FDW-10803); a search over descriptions keeps failing at the read above, because that search cannot be done without the language.
         var filled = await _reader.Fill(ServerSettingDescriptionType.OptionName, DescriptionTextSubType.OptionName, items, item => item.Id, (item, text) => item.Description = text, ct).ConfigureAwait(false);
+        // A cancelled request passes up as cancelled, not as a list with a notice: nothing stands in for a cancellation.
+        if (filled.IsCancelled)
+        {
+            return filled.PassUp<List<ServerSettingSummaryDto>>();
+        }
+
         if (filled.IsFailure)
         {
-            // A cancelled request passes up as cancelled, not as a list with a notice: nothing stands in for a cancellation.
-            ct.ThrowIfCancellationRequested();
-
             // A search keeps failing: the read above was given the same Search.Search, so a search asked (Search.Search is not null, which a blank or absent q is not)
             // already did what it could; it cannot be answered with a notice. No search reaches the notice below.
             if (Search.Search is not null)
             {
-                return filled.ToNewResult<List<ServerSettingSummaryDto>>();
+                return filled.PassUp<List<ServerSettingSummaryDto>>();
             }
 
             var cause = filled.FailureReason();
-            return GenericResult<List<ServerSettingSummaryDto>>.Success(
+            return Result<List<ServerSettingSummaryDto>>.Succeeded(
                 items,
-                new ListNoticeMessage(((IClientMessage)SettingsEndpointLog.DescriptionsNotReadForList(Logger, cause.Message)).ClientText, cause.Code));
+                new ListNoticeMessage(((IClientMessage)SettingsEndpointLog<CrudListEndpointBase<ServerSettingSummaryDto>>.DescriptionsNotReadForList(Logger, cause.Message)).ClientText, cause.Code));
         }
 
-        return GenericResult<List<ServerSettingSummaryDto>>.Success(items);
+        return Result<List<ServerSettingSummaryDto>>.Succeeded(items);
     }
 }

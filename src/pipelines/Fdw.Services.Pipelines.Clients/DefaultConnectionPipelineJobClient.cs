@@ -22,21 +22,25 @@ public sealed class DefaultConnectionPipelineJobClient : IPipelineJobClient
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<TriggerPipelineResponse>> Trigger(TriggerPipelineRequest request, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<TriggerPipelineResponse>> Trigger(TriggerPipelineRequest request, CancellationToken cancellationToken = default)
     {
         var client = await _clients.GetDefault(cancellationToken).ConfigureAwait(false);
-        if (client.IsFailure || client.Value is not { } job)
-            return client.ToNewResult<TriggerPipelineResponse>();
+        if (!client.HasSucceeded(out var clientValue) || clientValue is not { } job)
+            return client.PassUp<TriggerPipelineResponse>();
 
         return await job.Trigger(request, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<TriggerPipelineResponse>> GetStatus(Guid executionId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<TriggerPipelineResponse>> GetStatus(Guid executionId, CancellationToken cancellationToken = default)
     {
         var client = await _clients.GetDefault(cancellationToken).ConfigureAwait(false);
-        if (client.IsFailure || client.Value is not { } job)
-            return client.ToNewResult<TriggerPipelineResponse>();
+        if (!client.HasSucceeded(out var clientValue) || clientValue is not { } job)
+            return client.PassUp<TriggerPipelineResponse>();
 
         return await job.GetStatus(executionId, cancellationToken).ConfigureAwait(false);
     }

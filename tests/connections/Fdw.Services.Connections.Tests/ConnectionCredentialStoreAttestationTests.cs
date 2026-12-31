@@ -41,8 +41,8 @@ public sealed class ConnectionCredentialStoreAttestationTests
             "Warehouse", before: null, beforeStatedBy: Forged, Slots("MsSqlSecrets", Minted), statedByRequest: true,
             callerIsPlatformAdmin: true, Admin, NullLogger.Instance);
 
-        stamp.IsSuccess.ShouldBeTrue(stamp.CurrentMessage);
-        stamp.Value.ShouldBeNull();
+        stamp.HasSucceeded(out var stampValue).ShouldBeTrue(stamp.CurrentMessage);
+        stampValue.ShouldBeNull();
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public sealed class ConnectionCredentialStoreAttestationTests
             "Warehouse", before: null, beforeStatedBy: null, Slots(Manager, External), statedByRequest: true,
             callerIsPlatformAdmin: true, Admin, NullLogger.Instance);
 
-        stamp.Value.ShouldBe(Admin);
+        stamp.ShouldHaveSucceeded().ShouldBe(Admin);
     }
 
     [Fact]
@@ -66,7 +66,7 @@ public sealed class ConnectionCredentialStoreAttestationTests
             "Warehouse", Slots(Manager, External), beforeStatedBy: Earlier, Slots(Manager, OtherExternal), statedByRequest: true,
             callerIsPlatformAdmin: true, Admin, NullLogger.Instance);
 
-        stamp.Value.ShouldBe(Admin);
+        stamp.ShouldHaveSucceeded().ShouldBe(Admin);
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public sealed class ConnectionCredentialStoreAttestationTests
             "Warehouse", Slots(Manager, External), beforeStatedBy: null, Slots(Manager, External), statedByRequest: true,
             callerIsPlatformAdmin: true, Admin, NullLogger.Instance);
 
-        stamp.Value.ShouldBe(Admin);
+        stamp.ShouldHaveSucceeded().ShouldBe(Admin);
     }
 
     [Fact]
@@ -90,8 +90,8 @@ public sealed class ConnectionCredentialStoreAttestationTests
             "Warehouse", Slots(Manager, External), beforeStatedBy: null, Slots(Manager, External), statedByRequest: false,
             callerIsPlatformAdmin: true, Admin, NullLogger.Instance);
 
-        stamp.IsSuccess.ShouldBeTrue(stamp.CurrentMessage);
-        stamp.Value.ShouldBeNull();
+        stamp.HasSucceeded(out var stampValue).ShouldBeTrue(stamp.CurrentMessage);
+        stampValue.ShouldBeNull();
     }
 
     [Fact]
@@ -103,7 +103,7 @@ public sealed class ConnectionCredentialStoreAttestationTests
             "Warehouse", Slots(Manager, External), beforeStatedBy: Earlier, Slots(Manager, External), statedByRequest: false,
             callerIsPlatformAdmin: false, Admin, NullLogger.Instance);
 
-        stamp.Value.ShouldBe(Earlier);
+        stamp.ShouldHaveSucceeded().ShouldBe(Earlier);
     }
 
     [Fact]
@@ -115,8 +115,8 @@ public sealed class ConnectionCredentialStoreAttestationTests
             "Warehouse", Slots(Manager, External), beforeStatedBy: null, Slots(Manager, External), statedByRequest: true,
             callerIsPlatformAdmin: false, Forged, NullLogger.Instance);
 
-        stamp.IsSuccess.ShouldBeTrue(stamp.CurrentMessage);
-        stamp.Value.ShouldBeNull();
+        stamp.HasSucceeded(out var stampValue).ShouldBeTrue(stamp.CurrentMessage);
+        stampValue.ShouldBeNull();
     }
 
     [Fact]
@@ -169,7 +169,7 @@ public sealed class ConnectionCredentialStoreAttestationTests
         connection.SetupGet(c => c.Name).Returns("Warehouse");
         var type = new Mock<IConnectionType>();
         type.Setup(t => t.CredentialSlots(connection.Object, It.IsAny<ILogger>()))
-            .Returns(GenericResult<ConnectionCredentialSlots>.Success(Slots(Manager, External)));
+            .Returns(Result<ConnectionCredentialSlots>.Succeeded(Slots(Manager, External)));
 
         var stamped = ConnectionCredentialStore.Stamp(
             "Warehouse", type.Object, Slots(Manager, External), beforeStatedBy: Earlier, connection.Object, statedByRequest: false,
@@ -189,7 +189,7 @@ public sealed class ConnectionCredentialStoreAttestationTests
         connection.SetupGet(c => c.Name).Returns("Warehouse");
         var type = new Mock<IConnectionType>();
         type.Setup(t => t.CredentialSlots(connection.Object, It.IsAny<ILogger>()))
-            .Returns(GenericResult<ConnectionCredentialSlots>.Success(Slots(Manager, External)));
+            .Returns(Result<ConnectionCredentialSlots>.Succeeded(Slots(Manager, External)));
 
         var stamped = ConnectionCredentialStore.Stamp(
             "Warehouse", type.Object, before: null, beforeStatedBy: null, connection.Object, statedByRequest: true,

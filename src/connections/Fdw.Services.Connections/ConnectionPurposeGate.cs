@@ -90,111 +90,142 @@ public sealed class ConnectionPurposeGate : IConnectionPurposeGate, IConnectionN
 
     /// <inheritdoc/>
     /// <remarks>A schema that does not declare <c>conn.Connection</c> has no stored connection to refuse, so nothing is asked of it.</remarks>
-    public IGenericResult Declared()
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Result Declared()
     {
         var gateway = _gateways.Get(_dataStoreName);
-        if (gateway.IsFailure || gateway.Value is not { } store)
+        if (!gateway.HasSucceeded(out var store) || store is null)
         {
-            return gateway;
+            return gateway.PassUp();
         }
 
         var paths = Paths(store);
         return !Holds(paths, ConnectionPath, ConnectionContainer) || Holds(paths, GrantPath, GrantContainer)
-            ? GenericResult.Success()
-            : GenericResult.Failure(ConnectionPurposeLog.GrantsNotDeclared(_logger, _dataStoreName));
+            ? Result.Succeeded()
+            : Failure.From(ConnectionPurposeLog<ConnectionPurposeGate>.GrantsNotDeclared(_logger, _dataStoreName));
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> Admit(string connectionName, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Admit(string connectionName, CancellationToken cancellationToken = default)
     {
         var purpose = await Purpose(connectionName, useCache: true, cancellationToken).ConfigureAwait(false);
-        return purpose.IsFailure || string.IsNullOrEmpty(purpose.Value)
-            ? purpose
-            : GenericResult.Failure(
+        if (!purpose.HasSucceeded(out var served))
+        {
+            return purpose.PassUp();
+        }
+
+        return string.IsNullOrEmpty(served)
+            ? Result.Succeeded()
+            : Failure.From(
                 ConnectionsResultCodes.ByName("ConnectionServesPurpose"),
                 _logger,
-                ResultDetails.Create("name", connectionName, "purpose", purpose.Value));
+                ResultDetails.Create("name", connectionName, "purpose", served));
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> AdmitRename(string connectionName, string newName, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> AdmitRename(string connectionName, string newName, CancellationToken cancellationToken = default)
     {
         var purpose = await Purpose(connectionName, useCache: false, cancellationToken).ConfigureAwait(false);
-        return purpose.IsFailure || string.IsNullOrEmpty(purpose.Value)
-            ? purpose
-            : GenericResult.Failure(
+        if (!purpose.HasSucceeded(out var served))
+        {
+            return purpose.PassUp();
+        }
+
+        return string.IsNullOrEmpty(served)
+            ? Result.Succeeded()
+            : Failure.From(
                 ConnectionsResultCodes.ByName("ConnectionKeepsItsName"),
                 _logger,
-                ResultDetails.Create("name", connectionName, "purpose", purpose.Value, "newName", newName));
+                ResultDetails.Create("name", connectionName, "purpose", served, "newName", newName));
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> AdmitName(string connectionName, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> AdmitName(string connectionName, CancellationToken cancellationToken = default)
     {
         var purpose = await Granted(connectionName, useCache: false, cancellationToken).ConfigureAwait(false);
-        return purpose.IsFailure || string.IsNullOrEmpty(purpose.Value)
-            ? purpose
-            : GenericResult.Failure(
+        if (!purpose.HasSucceeded(out var granted))
+        {
+            return purpose.PassUp();
+        }
+
+        return string.IsNullOrEmpty(granted)
+            ? Result.Succeeded()
+            : Failure.From(
                 ConnectionsResultCodes.ByName("ConnectionNameGranted"),
                 _logger,
-                ResultDetails.Create("name", connectionName, "purpose", purpose.Value));
+                ResultDetails.Create("name", connectionName, "purpose", granted));
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> Admit(Guid connectionId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Admit(Guid connectionId, CancellationToken cancellationToken = default)
     {
         var rows = await Current<ConnectionNameConfiguration>(
             ConnectionPath, ConnectionContainer, nameof(ConnectionNameConfiguration.Id), connectionId, useCache: true, cancellationToken).ConfigureAwait(false);
-        if (rows.IsFailure || rows.Value is not { } found)
+        if (!rows.HasSucceeded(out var found) || found is null)
         {
-            return rows;
+            return rows.PassUp();
         }
 
         return found.Count == 0
-            ? GenericResult.Success()
+            ? Result.Succeeded()
             : await Admit(found[0].Name, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<bool>> HoldsPlatformRows(Guid connectionId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<bool>> HoldsPlatformRows(Guid connectionId, CancellationToken cancellationToken = default)
     {
         var serving = await PlatformStoresOn(connectionId, cancellationToken).ConfigureAwait(false);
-        return serving.IsFailure || serving.Value is not { } stores
-            ? serving.ToNewResult<bool>()
-            : GenericResult<bool>.Success(stores.Count > 0);
+        return !serving.HasSucceeded(out var stores) || stores is null
+            ? serving.PassUp<bool>()
+            : Result<bool>.Succeeded(stores.Count > 0);
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> AdmitOwnData(Guid connectionId, Guid? dataStoreId = null, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> AdmitOwnData(Guid connectionId, Guid? dataStoreId = null, CancellationToken cancellationToken = default)
     {
         var serving = await PlatformStoresOn(connectionId, cancellationToken).ConfigureAwait(false);
-        if (serving.IsFailure || serving.Value is not { } stores)
+        if (!serving.HasSucceeded(out var stores) || stores is null)
         {
-            return serving;
+            return serving.PassUp();
         }
 
         if (stores.Count == 0 || stores.Any(store => store.Id == dataStoreId))
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         var names = await Current<ConnectionNameConfiguration>(
             ConnectionPath, ConnectionContainer, nameof(ConnectionNameConfiguration.Id), connectionId, useCache: true, cancellationToken).ConfigureAwait(false);
-        return names.IsFailure || names.Value is not { } found
-            ? names
-            : GenericResult.Failure(
+        return !names.HasSucceeded(out var found) || found is null
+            ? names.PassUp()
+            : Failure.From(
                 ConnectionsResultCodes.ByName("ConnectionHoldsPlatformRows"),
                 _logger,
                 ResultDetails.Create("name", found.Count == 0 ? $"{connectionId:D}" : found[0].Name));
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>> PlatformConnections(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<IConnectionImplementationConfiguration>>> PlatformConnections(CancellationToken cancellationToken = default)
     {
         var serving = await PlatformStores("asked for", cancellationToken).ConfigureAwait(false);
-        if (serving.IsFailure || serving.Value is not { } stores)
+        if (!serving.HasSucceeded(out var stores) || stores is null)
         {
-            return serving.ToNewResult<IReadOnlyList<IConnectionImplementationConfiguration>>();
+            return serving.PassUp<IReadOnlyList<IConnectionImplementationConfiguration>>();
         }
 
         List<IConnectionImplementationConfiguration> held = [.. _hostConnections.Declared];
@@ -203,50 +234,64 @@ public sealed class ConnectionPurposeGate : IConnectionPurposeGate, IConnectionN
             using var system = new SystemAuthenticationContextScope(_accessor);
             var read = await _connections.Value.Get(
                 connectionId, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-            if (read.IsFailure || read.Value is not { } connection)
+            if (read.IsCancelled)
             {
-                return GenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>.Failure(
-                    ConnectionPurposeLog.OperationalStoresNotRead(_logger, $"{connectionId:D}", read.NoValueReason().Message));
+                return read.PassUp<IReadOnlyList<IConnectionImplementationConfiguration>>();
+            }
+
+            if (!read.HasSucceeded(out var connection) || connection is null)
+            {
+                return read.Caused(ConnectionPurposeLog<ConnectionPurposeGate>.OperationalStoresNotRead(_logger, $"{connectionId:D}", read.NoValueReason().Message))
+                    .PassUp<IReadOnlyList<IConnectionImplementationConfiguration>>();
             }
 
             held.Add(connection);
         }
 
-        return GenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>.Success(held);
+        return Result<IReadOnlyList<IConnectionImplementationConfiguration>>.Succeeded(held);
     }
 
     // The platform's data stores that the connection serves.
-    private async Task<IGenericResult<IReadOnlyList<DataStoreConnectionConfiguration>>> PlatformStoresOn(Guid connectionId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<DataStoreConnectionConfiguration>>> PlatformStoresOn(Guid connectionId, CancellationToken cancellationToken)
     {
         var stores = await PlatformStores($"{connectionId:D}", cancellationToken).ConfigureAwait(false);
-        return stores.IsFailure || stores.Value is not { } found
+        return !stores.HasSucceeded(out var found) || found is null
             ? stores
-            : GenericResult<IReadOnlyList<DataStoreConnectionConfiguration>>.Success([.. found.Where(row => row.ConnectionId == connectionId)]);
+            : Result<IReadOnlyList<DataStoreConnectionConfiguration>>.Succeeded([.. found.Where(row => row.ConnectionId == connectionId)]);
     }
 
     // The platform's stored data stores. The refusal of a read that failed tells which connection was asked for.
-    private async Task<IGenericResult<IReadOnlyList<DataStoreConnectionConfiguration>>> PlatformStores(string asked, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<DataStoreConnectionConfiguration>>> PlatformStores(string asked, CancellationToken cancellationToken)
     {
         var gateway = _gateways.Get(_dataStoreName);
-        if (gateway.IsFailure || gateway.Value is not { } store)
+        if (!gateway.HasSucceeded(out var store) || store is null)
         {
-            return gateway.ToNewResult<IReadOnlyList<DataStoreConnectionConfiguration>>();
+            return gateway.PassUp<IReadOnlyList<DataStoreConnectionConfiguration>>();
         }
 
         // A schema that does not declare data.DataStore has no stored data store, and a store the host declares has no stored connection.
         if (_operational.Count == 0 || !Holds(Paths(store), DataStorePath, DataStoreContainer))
         {
-            return GenericResult<IReadOnlyList<DataStoreConnectionConfiguration>>.Success([]);
+            return Result<IReadOnlyList<DataStoreConnectionConfiguration>>.Succeeded([]);
         }
 
         var serving = new List<DataStoreConnectionConfiguration>();
         foreach (var part in _operational)
         {
             var names = await NamesOf(part, cancellationToken).ConfigureAwait(false);
-            if (names.IsFailure || names.Value is not { } stored)
+            if (names.IsCancelled)
             {
-                return GenericResult<IReadOnlyList<DataStoreConnectionConfiguration>>.Failure(
-                    ConnectionPurposeLog.OperationalStoresNotRead(_logger, asked, names.NoValueReason().Message));
+                return names.PassUp<IReadOnlyList<DataStoreConnectionConfiguration>>();
+            }
+
+            if (!names.HasSucceeded(out var stored) || stored is null)
+            {
+                return names.Caused(ConnectionPurposeLog<ConnectionPurposeGate>.OperationalStoresNotRead(_logger, asked, names.NoValueReason().Message))
+                    .PassUp<IReadOnlyList<DataStoreConnectionConfiguration>>();
             }
 
             foreach (var name in stored.Where(given => !store.DataStores.Any(
@@ -254,9 +299,9 @@ public sealed class ConnectionPurposeGate : IConnectionPurposeGate, IConnectionN
             {
                 var rows = await Current<DataStoreConnectionConfiguration>(
                     DataStorePath, DataStoreContainer, nameof(DataStoreConnectionConfiguration.Name), name, useCache: true, cancellationToken).ConfigureAwait(false);
-                if (rows.IsFailure || rows.Value is not { } found)
+                if (!rows.HasSucceeded(out var found) || found is null)
                 {
-                    return rows;
+                    return rows.PassUp<IReadOnlyList<DataStoreConnectionConfiguration>>();
                 }
 
                 var platform = found.Where(row => PlatformTenants.Owns(row.TenantId)).ToList();
@@ -264,10 +309,12 @@ public sealed class ConnectionPurposeGate : IConnectionPurposeGate, IConnectionN
             }
         }
 
-        return GenericResult<IReadOnlyList<DataStoreConnectionConfiguration>>.Success(serving);
+        return Result<IReadOnlyList<DataStoreConnectionConfiguration>>.Succeeded(serving);
     }
 
-    private async Task<IGenericResult<IReadOnlyList<string>>> NamesOf(IOperationalStores part, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<string>>> NamesOf(IOperationalStores part, CancellationToken cancellationToken)
     {
         using var system = new SystemAuthenticationContextScope(_accessor);
         return await part.Names(cancellationToken).ConfigureAwait(false);
@@ -284,35 +331,46 @@ public sealed class ConnectionPurposeGate : IConnectionPurposeGate, IConnectionN
             && declared.Containers.Any(held => string.Equals(held.Name, container, StringComparison.Ordinal)));
 
     // The purposes a connection serves, or the empty text when it serves none.
-    private async Task<IGenericResult<string>> Purpose(string connectionName, bool useCache, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<string>> Purpose(string connectionName, bool useCache, CancellationToken cancellationToken)
     {
         if (_declared.ServesDocumentRecords(connectionName))
         {
-            return GenericResult<string>.Success(ConnectionPurposes.ByName("DocumentRecords").Name);
+            return Result<string>.Succeeded(ConnectionPurposes.ByName("DocumentRecords").Name);
         }
 
         return await Granted(connectionName, useCache, cancellationToken).ConfigureAwait(false);
     }
 
     // The purposes the current grants of a connection's name give it, or the empty text when there is no such grant.
-    private async Task<IGenericResult<string>> Granted(string connectionName, bool useCache, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<string>> Granted(string connectionName, bool useCache, CancellationToken cancellationToken)
     {
         var grants = await Current<ConnectionGrantPurposeConfiguration>(
             GrantPath, GrantContainer, nameof(ConnectionGrantPurposeConfiguration.ConnectionName), connectionName, useCache, cancellationToken).ConfigureAwait(false);
-        return grants.IsFailure || grants.Value is not { } granted
-            ? grants.ToNewResult<string>()
-            : GenericResult<string>.Success(string.Join(", ", granted.Select(grant => grant.Purpose).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)));
+        return !grants.HasSucceeded(out var granted) || granted is null
+            ? grants.PassUp<string>()
+            : Result<string>.Succeeded(string.Join(", ", granted.Select(grant => grant.Purpose).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)));
     }
 
     // The current rows of a container whose field equals the value, read as the system.
-    private async Task<IGenericResult<IReadOnlyList<TRow>>> Current<TRow>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<TRow>>> Current<TRow>(
         string path, string container, string field, object value, bool useCache, CancellationToken cancellationToken)
         where TRow : class
     {
         var gateway = _gateways.Get(_dataStoreName);
-        if (gateway.IsFailure || gateway.Value is not { } store)
+        if (gateway.IsCancelled)
         {
-            return GenericResult<IReadOnlyList<TRow>>.Failure(ConnectionPurposeLog.ReadFailed(_logger, $"{value}", gateway.NoValueReason().Message));
+            return gateway.PassUp<IReadOnlyList<TRow>>();
+        }
+
+        if (!gateway.HasSucceeded(out var store) || store is null)
+        {
+            return gateway.Caused(ConnectionPurposeLog<ConnectionPurposeGate>.ReadFailed(_logger, $"{value}", gateway.NoValueReason().Message)).PassUp<IReadOnlyList<TRow>>();
         }
 
         var command = new QueryCommand<TRow>
@@ -335,8 +393,13 @@ public sealed class ConnectionPurposeGate : IConnectionPurposeGate, IConnectionN
 
         using var system = new SystemAuthenticationContextScope(_accessor);
         var rows = await store.Execute<IEnumerable<TRow>>(command, new DataStoreTarget(_dataStoreName, path, container), useCache, cancellationToken).ConfigureAwait(false);
-        return rows.IsSuccess && rows.Value is { } read
-            ? GenericResult<IReadOnlyList<TRow>>.Success([.. read])
-            : GenericResult<IReadOnlyList<TRow>>.Failure(ConnectionPurposeLog.ReadFailed(_logger, $"{value}", rows.NoValueReason().Message));
+        if (rows.IsCancelled)
+        {
+            return rows.PassUp<IReadOnlyList<TRow>>();
+        }
+
+        return rows.HasSucceeded(out var read) && read is not null
+            ? Result<IReadOnlyList<TRow>>.Succeeded([.. read])
+            : rows.Caused(ConnectionPurposeLog<ConnectionPurposeGate>.ReadFailed(_logger, $"{value}", rows.NoValueReason().Message)).PassUp<IReadOnlyList<TRow>>();
     }
 }

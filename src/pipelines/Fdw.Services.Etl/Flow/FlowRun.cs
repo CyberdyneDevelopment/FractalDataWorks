@@ -21,8 +21,8 @@ internal sealed class FlowRun
     {
     }
 
-    /// <summary>Gets the first failure any component reported; null while none has.</summary>
-    public IGenericResult? Failure => Volatile.Read(ref _stopped)?.Failure;
+    /// <summary>Gets the first failure (or cancel) any component reported; a success while none has.</summary>
+    public Result Failure => Volatile.Read(ref _stopped) is { } stopped ? stopped.Failure : Result.Succeeded();
 
     /// <summary>Gets the component whose failure was the first reported; null while none has failed.</summary>
     public string? FailedComponent => Volatile.Read(ref _stopped)?.Component;
@@ -119,10 +119,10 @@ internal sealed class FlowRun
     /// <summary>Records a failure; the first one recorded is the run's.</summary>
     /// <param name="component">The component that failed.</param>
     /// <param name="failure">The failure.</param>
-    public void Fail(string component, IGenericResult failure) => Interlocked.CompareExchange(ref _stopped, new Stopped(component, failure), null);
+    public void Fail(string component, Result failure) => Interlocked.CompareExchange(ref _stopped, new Stopped(component, failure), null);
 
     // Why one object: the failure and the component that caused it are set together by whichever component fails first.
-    private sealed record Stopped(string Component, IGenericResult Failure);
+    private sealed record Stopped(string Component, Result Failure);
 
     private List<FlowLinkState> LinksOf(
         FlowGraph graph, string component, string output, Dictionary<(string, string), FlowInputState> inputs)

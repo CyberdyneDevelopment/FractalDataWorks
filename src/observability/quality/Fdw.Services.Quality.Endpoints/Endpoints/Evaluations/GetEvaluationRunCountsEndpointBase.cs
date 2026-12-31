@@ -28,7 +28,7 @@ public abstract class GetEvaluationRunCountsEndpointBase : EndpointWithoutReques
     private IDataGateway Gateway => _dataGateways.ByName(DataGatewayNames.HostServices);
 
     /// <summary>Initializes a new instance of the <see cref="GetEvaluationRunCountsEndpointBase"/> class.</summary>
-    protected GetEvaluationRunCountsEndpointBase(ILogger logger, IQualityChecks checks, IDataGatewayProvider dataGateways)
+    protected GetEvaluationRunCountsEndpointBase(ILogger<GetEvaluationRunCountsEndpointBase> logger, IQualityChecks checks, IDataGatewayProvider dataGateways)
     {
         Logger = logger;
         _checks = checks;
@@ -39,7 +39,7 @@ public abstract class GetEvaluationRunCountsEndpointBase : EndpointWithoutReques
     protected virtual string ReadPolicy => "datasets:read";
 
     /// <summary>Gets the logger.</summary>
-    protected new ILogger Logger { get; }
+    protected new ILogger<GetEvaluationRunCountsEndpointBase> Logger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -61,14 +61,14 @@ public abstract class GetEvaluationRunCountsEndpointBase : EndpointWithoutReques
     public override async Task HandleAsync(CancellationToken ct)
     {
         var tenant = EvaluationRuns.CallerTenant(User, Logger);
-        if (tenant.IsFailure)
+        if (!tenant.HasSucceeded(out var tenantValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(tenant, HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var read = await _checks.Every(ct).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } targets)
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } targets)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(read, HttpContext)).ConfigureAwait(false);
             return;
@@ -78,8 +78,8 @@ public abstract class GetEvaluationRunCountsEndpointBase : EndpointWithoutReques
         foreach (var target in targets)
         {
             var runs = await EvaluationRuns.ForEvaluation(
-                Gateway, Resolve<IHostPipelineRuns>().OperationalConnection, tenant.Value, target.Configuration.Id, target.DataSetName, 1, Logger, ct).ConfigureAwait(false);
-            if (runs.IsFailure || runs.Value is not { } rows)
+                Gateway, Resolve<IHostPipelineRuns>().OperationalConnection, tenantValue, target.Configuration.Id, target.DataSetName, 1, Logger, ct).ConfigureAwait(false);
+            if (!runs.HasSucceeded(out var runsValue) || runsValue is not { } rows)
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(runs, HttpContext)).ConfigureAwait(false);
                 return;

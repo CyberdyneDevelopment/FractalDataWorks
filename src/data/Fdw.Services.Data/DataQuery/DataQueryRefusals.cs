@@ -21,8 +21,13 @@ internal sealed class DataQueryRefusals : IQueryRefusals
     }
 
     /// <inheritdoc/>
-    public IGenericResult<T> Invalid<T>(string reason)
-        => GenericResult<T>.Failure(
-            DataServiceResultCodes.ByName("DataQueryInvalid"), _logger,
-            ResultDetails.Create("dataSet", _dataSetName, "reason", reason));
+    [ReturnsResultCodes(20003)]
+    public Result<T> Invalid<T>(string reason)
+        => Failure.From(DataServiceResultCodes.ByName("DataQueryInvalid"), _logger, ResultDetails.Create("dataSet", _dataSetName, "reason", reason));
+
+    /// <inheritdoc/>
+    [ReturnsResultCodes(20003, 91010)]
+    [ReturnsCodesOfArgument(nameof(cause))]
+    public Result<T> Invalid<T>(string reason, Result cause)
+        => cause.Chain(DataServiceResultCodes.ByName("DataQueryInvalid"), _logger, ResultDetails.Create("dataSet", _dataSetName, "reason", reason)).PassUp<T>();
 }

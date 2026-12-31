@@ -25,7 +25,7 @@ public sealed class DataTestSuiteConfigurationProvider
     /// <summary>The domain and implementation name of a data test suite.</summary>
     public const string SuiteName = "DataTestSuite";
 
-    private readonly ILogger _logger;
+    private readonly ILogger<DataTestSuiteConfigurationProvider> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="DataTestSuiteConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>
@@ -45,19 +45,21 @@ public sealed class DataTestSuiteConfigurationProvider
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<DataTestUndefinedStep>>> SaveSuite(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<DataTestUndefinedStep>>> SaveSuite(
         IDataTestSuiteImplementationConfiguration suite, CancellationToken cancellationToken = default)
     {
         var read = DataTestSuiteText.Read(suite, _logger);
-        if (read.IsFailure)
-            return read.ToNewResult<IReadOnlyList<DataTestUndefinedStep>>();
+        if (!read.HasSucceeded(out var readValue))
+            return read.PassUp<IReadOnlyList<DataTestUndefinedStep>>();
 
         var saved = await Save(suite, SuiteName, SuiteName, suite.Name, cancellationToken).ConfigureAwait(false);
-        return saved.IsFailure
-            ? saved.ToNewResult<IReadOnlyList<DataTestUndefinedStep>>()
-            : GenericResult<IReadOnlyList<DataTestUndefinedStep>>.Success(
+        return !saved.IsSuccess
+            ? saved.PassUp<IReadOnlyList<DataTestUndefinedStep>>()
+            : Result<IReadOnlyList<DataTestUndefinedStep>>.Succeeded(
                 [
-                    .. read.Value!.Pickles.SelectMany(pickle => pickle.Steps.Where(step => step.IsUndefined).Select(
+                    .. readValue!.Pickles.SelectMany(pickle => pickle.Steps.Where(step => step.IsUndefined).Select(
                         step => new DataTestUndefinedStep(pickle.Name, step.Line, step.PickleStep.Text, step.Reason?.Message ?? string.Empty))),
                 ]);
     }
@@ -66,14 +68,17 @@ public sealed class DataTestSuiteConfigurationProvider
     /// <param name="record">The suite about to be written.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success once the cases are set; otherwise why the text cannot be read, and nothing is written.</returns>
-    public Task<IGenericResult> Prepare(IDataTestSuiteImplementationConfiguration record, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Task<Result> Prepare(IDataTestSuiteImplementationConfiguration record, CancellationToken cancellationToken = default)
     {
         var read = DataTestSuiteText.Read(record, _logger);
-        if (read.IsFailure)
-            return Task.FromResult<IGenericResult>(read);
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } document)
+            return Task.FromResult(read.PassUp());
 
-        record.Cases = DataTestSuiteText.Cases(read.Value!);
-        return Task.FromResult(GenericResult.Success());
+        record.Cases = DataTestSuiteText.Cases(document);
+        return Task.FromResult(Result.Succeeded());
     }
 
     /// <summary>Refuses a write whose cases are not those of its text: a write into a caller's own unit runs no preparer.</summary>
@@ -81,16 +86,19 @@ public sealed class DataTestSuiteConfigurationProvider
     /// <param name="unit">The unit of the write.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success, or the refusal that rolls the write back.</returns>
-    public Task<IGenericResult> Written(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Task<Result> Written(
         IDataTestSuiteImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
         var read = DataTestSuiteText.Read(record, _logger);
-        if (read.IsFailure)
-            return Task.FromResult<IGenericResult>(read);
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } document)
+            return Task.FromResult(read.PassUp());
 
-        var made = DataTestSuiteText.Cases(read.Value!).Select(c => (c.Name, c.Ordinal));
+        var made = DataTestSuiteText.Cases(document).Select(c => (c.Name, c.Ordinal));
         return Task.FromResult(record.Cases.Select(c => (c.Name, c.Ordinal)).SequenceEqual(made)
-            ? GenericResult.Success()
-            : GenericResult.Failure(DataTestSuiteLog.CasesNotOfText(_logger, record.Name)));
+            ? Result.Succeeded()
+            : Failure.From(DataTestSuiteLog<DataTestSuiteConfigurationProvider>.CasesNotOfText(_logger, record.Name)));
     }
 }

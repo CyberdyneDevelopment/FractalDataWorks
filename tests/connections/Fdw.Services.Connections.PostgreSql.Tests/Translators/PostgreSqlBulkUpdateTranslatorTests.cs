@@ -50,7 +50,7 @@ public sealed class PostgreSqlBulkUpdateTranslatorTests
             .Select(i => new Dictionary<string, object?> { ["code"] = $"C{i}", ["name"] = $"Name {i}" })
             .ToList();
 
-    private Task<IGenericResult<NpgsqlCommand>> Run(IEnumerable<Dictionary<string, object?>> rows, BulkUpdateOptions options, SoftDeleteOptions? soft = null)
+    private Task<Result<NpgsqlCommand>> Run(IEnumerable<Dictionary<string, object?>> rows, BulkUpdateOptions options, SoftDeleteOptions? soft = null)
         => _sut.Translate(
             new BulkUpdateCommand<Dictionary<string, object?>>(rows, options) { SoftDelete = soft },
             Container("code", "name", "is_deleted", "status"),
@@ -66,14 +66,14 @@ public sealed class PostgreSqlBulkUpdateTranslatorTests
         var result = await Run(Rows(500), new BulkUpdateOptions(["Code"], ["Name"]));
 
         // Assert
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var sql = resultValue!.CommandText;
         Regex.Matches(sql, @"\bUPDATE\b", RegexOptions.None, TimeSpan.FromSeconds(1)).Count.ShouldBe(1);
         sql.ShouldBe("UPDATE \"public\".\"customers\" AS t SET \"name\" = s.\"name\" "
             + "FROM json_populate_recordset(NULL::\"public\".\"customers\", @fdw_rows) AS s WHERE t.\"code\" = s.\"code\"");
-        result.Value.Parameters.Count.ShouldBe(1);
-        result.Value.Parameters[0].NpgsqlDbType.ShouldBe(NpgsqlDbType.Json);
-        ((string)result.Value.Parameters[0].Value!).ShouldContain("\"name\":\"Name 500\"");
+        resultValue.Parameters.Count.ShouldBe(1);
+        resultValue.Parameters[0].NpgsqlDbType.ShouldBe(NpgsqlDbType.Json);
+        ((string)resultValue.Parameters[0].Value!).ShouldContain("\"name\":\"Name 500\"");
     }
 
     [Fact]
@@ -87,7 +87,7 @@ public sealed class PostgreSqlBulkUpdateTranslatorTests
             new Dictionary<string, object?> { ["code"] = "A", ["name"] = "last" },
         };
 
-        var json = (string)(await Run(rows, new BulkUpdateOptions(["code"], ["name"]))).Value!.Parameters[0].Value!;
+        var json = (string)(await Run(rows, new BulkUpdateOptions(["code"], ["name"]))).ShouldHaveSucceeded()!.Parameters[0].Value!;
 
         json.ShouldContain("last");
         json.ShouldNotContain("first");
@@ -100,7 +100,7 @@ public sealed class PostgreSqlBulkUpdateTranslatorTests
     {
         var result = await Run(Rows(1), new BulkUpdateOptions(["code"], ["missing"]));
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("missing");
     }
 
@@ -113,6 +113,6 @@ public sealed class PostgreSqlBulkUpdateTranslatorTests
 
         var result = await Run(Rows(1), new BulkUpdateOptions(["code"], ["name"]), soft);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 }

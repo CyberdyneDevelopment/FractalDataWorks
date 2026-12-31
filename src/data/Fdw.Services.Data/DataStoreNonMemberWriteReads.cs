@@ -13,7 +13,7 @@ namespace Fdw.Services.Data;
 /// <param name="setting">Reads the setting for a tenant.</param>
 internal sealed class DataStoreNonMemberWriteReads(DataStoreNonMemberWriteSetting setting)
 {
-    private readonly Dictionary<Guid, IGenericResult<IDataStoreNonMemberWrite>> _read = [];
+    private readonly Dictionary<Guid, Result<IDataStoreNonMemberWrite>> _read = [];
 
     /// <summary>Gets whether a read of the setting failed, so a failed decision is never answered as "may not".</summary>
     internal bool Failed { get; private set; }
@@ -22,7 +22,9 @@ internal sealed class DataStoreNonMemberWriteReads(DataStoreNonMemberWriteSettin
     /// <param name="tenantId">The tenant of the owner.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The value that applies; a failure when it cannot be read or is none of the choices.</returns>
-    internal async Task<IGenericResult<IDataStoreNonMemberWrite>> For(Guid tenantId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal async Task<Result<IDataStoreNonMemberWrite>> For(Guid tenantId, CancellationToken cancellationToken = default)
     {
         if (_read.TryGetValue(tenantId, out var known)) return known;
 

@@ -22,6 +22,8 @@ namespace Fdw.Services.Data.Abstractions;
 /// or setting takes effect for the next run.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IDataStoreRunWrites
 {
     /// <summary>Judges every owned item among what a run writes and, when each passes, records the entries the decisions ask for.</summary>
@@ -33,6 +35,6 @@ public interface IDataStoreRunWrites
     /// Success when the run may write them all; otherwise the first refusal or failure, with nothing recorded. A record that cannot be kept is a
     /// failure: the run must not be admitted.
     /// </returns>
-    Task<IGenericResult> Admit(
+    Task<Result> Admit(
         IAuthenticationContext runner, string pipelineName, IReadOnlyList<DataStoreRunTarget> targets, CancellationToken cancellationToken = default);
 }

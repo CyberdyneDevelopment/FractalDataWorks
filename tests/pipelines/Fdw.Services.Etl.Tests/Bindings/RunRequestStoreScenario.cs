@@ -79,13 +79,13 @@ internal sealed class RunRequestStoreScenario
     public List<(IDataCommand Command, DataStoreTarget Target)> Calls { get; } = [];
 
     /// <summary>Gets what each step's call of the store answered, by the run it was for.</summary>
-    public Dictionary<string, IGenericResult> Answers { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, Result> Answers { get; } = new(StringComparer.Ordinal);
 
     /// <summary>Gets or sets what the store's recovery answered.</summary>
-    public IGenericResult<PipelineRunRecovery>? Recovery { get; set; }
+    public Result<PipelineRunRecovery>? Recovery { get; set; }
 
     /// <summary>Gets or sets what the last start-again answered.</summary>
-    public IGenericResult<PipelineExecutionRequest>? StartedAgain { get; set; }
+    public Result<PipelineExecutionRequest>? StartedAgain { get; set; }
 
     /// <summary>Gets the store, built once the host is known.</summary>
     public PipelineRunRequestStore Store => _store!;
@@ -104,7 +104,7 @@ internal sealed class RunRequestStoreScenario
         var environment = new Mock<IHostEnvironment>();
         environment.SetupGet(e => e.ApplicationName).Returns(hostName);
         HostRowIs(ThisHost);
-        Tracker.Setup(t => t.GetEvents(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<IExecutionEvent>>.Success([]));
+        Tracker.Setup(t => t.GetEvents(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<IReadOnlyList<IExecutionEvent>>.Succeeded([]));
         Logger.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
         var services = new ServiceCollection().AddSingleton(gateways.Object).AddSingleton(Tracker.Object).AddSingleton(Transactions()).AddSingleton(new PipelineRunControl()).AddSingleton(accessor.Object)
             .AddSingleton(Mock.Of<IEffectiveSettingsProvider>())
@@ -117,7 +117,7 @@ internal sealed class RunRequestStoreScenario
     /// <summary>The Host row the hosts provider answers for the host's application name.</summary>
     public void HostRowIs(Guid id) => Hosts
         .Setup(h => h.Get(_hostName, It.IsAny<CancellationToken>()))
-        .ReturnsAsync(GenericResult<IHostImplementationConfiguration>.Success(new HostImplementationConfiguration { Id = id, Name = _hostName }));
+        .ReturnsAsync(Result<IHostImplementationConfiguration>.Succeeded(new HostImplementationConfiguration { Id = id, Name = _hostName }));
 
     /// <summary>The run of the given name: the one the scenario spoke of before, or a new one of the scenario's tenant with "Size" 5.</summary>
     public PipelineExecutionRequest Run(string name)
@@ -157,15 +157,15 @@ internal sealed class RunRequestStoreScenario
     public Guid IdOf(string run) => Guid.TryParse(run, out var id) ? id : Run(run).ExecutionId;
 
     /// <summary>The writes (insert, update, delete) answer in turn, then succeed with one row; every call is noted.</summary>
-    public void WritesReturn(params IGenericResult<int>[] results)
+    public void WritesReturn(params Result<int>[] results)
     {
-        var next = new Queue<IGenericResult<int>>(results);
+        var next = new Queue<Result<int>>(results);
         Gateway
             .Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Returns((IDataCommand command, DataStoreTarget target, CancellationToken token) =>
             {
                 Calls.Add((command, target));
-                return Task.FromResult(next.Count > 0 ? next.Dequeue() : GenericResult<int>.Success(1));
+                return Task.FromResult(next.Count > 0 ? next.Dequeue() : Result<int>.Succeeded(1));
             });
     }
 
@@ -177,7 +177,7 @@ internal sealed class RunRequestStoreScenario
             .Returns((IDataCommand command, DataStoreTarget target, CancellationToken token) =>
             {
                 Calls.Add((command, target));
-                return Task.FromResult<IGenericResult<IEnumerable<EtlPipelineRunRequestRecord>>>(GenericResult<IEnumerable<EtlPipelineRunRequestRecord>>.Success(rows));
+                return Task.FromResult<Result<IEnumerable<EtlPipelineRunRequestRecord>>>(Result<IEnumerable<EtlPipelineRunRequestRecord>>.Succeeded(rows));
             });
         Gateway
             .Setup(g => g.Execute<IEnumerable<EtlPipelineRunRequestKey>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
@@ -185,7 +185,7 @@ internal sealed class RunRequestStoreScenario
             {
                 Calls.Add((command, target));
                 IEnumerable<EtlPipelineRunRequestKey> keys = [.. rows.Select(row => new EtlPipelineRunRequestKey { ExecutionId = row.ExecutionId, HostId = row.HostId }), .. _otherKeys];
-                return Task.FromResult<IGenericResult<IEnumerable<EtlPipelineRunRequestKey>>>(GenericResult<IEnumerable<EtlPipelineRunRequestKey>>.Success(keys));
+                return Task.FromResult<Result<IEnumerable<EtlPipelineRunRequestKey>>>(Result<IEnumerable<EtlPipelineRunRequestKey>>.Succeeded(keys));
             });
     }
 
@@ -197,7 +197,7 @@ internal sealed class RunRequestStoreScenario
     {
         ExecutionId = request.ExecutionId,
         TenantId = Tenant,
-        Request = PipelineRunRequestJson.Write(request, NullLogger.Instance).Value!,
+        Request = PipelineRunRequestJson.Write(request, NullLogger<PipelineRunRequestStore>.Instance).ShouldHaveSucceeded(),
         HeldUntil = heldUntil,
         HostId = ThisHost,
         Restarts = restarts,
@@ -211,7 +211,7 @@ internal sealed class RunRequestStoreScenario
         item.SetupGet(i => i.State).Returns(state);
         item.SetupGet(i => i.CreatedAt).Returns(Created.AddMinutes(-minutesOld));
         _items[id] = item;
-        Tracker.Setup(t => t.GetItem(id, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IExecutionItem>.Success(item.Object));
+        Tracker.Setup(t => t.GetItem(id, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IExecutionItem>.Succeeded(item.Object));
     }
 
     /// <summary>Sets the parent of the run's record.</summary>
@@ -220,28 +220,28 @@ internal sealed class RunRequestStoreScenario
     /// <summary>No unstarted record is listed.</summary>
     public void NoUnstartedRecordsWithoutRow() => Tracker
         .Setup(t => t.ListExecutions(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<IExecutionItemType?>(), It.IsAny<IExecutionStateType?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
-        .ReturnsAsync(GenericResult<IPagedResponse<IExecutionItem>>.Success(new PagedResponse<IExecutionItem>([], 1, 100, 0)));
+        .ReturnsAsync(Result<IPagedResponse<IExecutionItem>>.Succeeded(new PagedResponse<IExecutionItem>([], 1, 100, 0)));
 
     /// <summary>The unstarted records of the state that the recovery's list reads.</summary>
     public void Listed(IExecutionStateType state, IReadOnlyList<Guid> ids) => Tracker
         .Setup(t => t.ListExecutions(1, 100, ExecutionItemTypes.Job, state, null, null, It.IsAny<CancellationToken>()))
-        .ReturnsAsync(GenericResult<IPagedResponse<IExecutionItem>>.Success(new PagedResponse<IExecutionItem>([.. ids.Select(ListedItem)], 1, 100, ids.Count)));
+        .ReturnsAsync(Result<IPagedResponse<IExecutionItem>>.Succeeded(new PagedResponse<IExecutionItem>([.. ids.Select(ListedItem)], 1, 100, ids.Count)));
 
     /// <summary>The tracker answers every run as an open run with no record under it.</summary>
     public void RunsAreOpen()
     {
         Tracker
             .Setup(t => t.Close(It.IsAny<Guid>(), It.IsAny<IExecutionStateType>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         Tracker
             .Setup(t => t.GetChildren(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IExecutionItem>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<IExecutionItem>>.Succeeded([]));
         Tracker
             .Setup(t => t.GetItem(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid id, CancellationToken _) => GenericResult<IExecutionItem>.Success(Item(id, ExecutionStateTypes.Running)));
+            .ReturnsAsync((Guid id, CancellationToken _) => Result<IExecutionItem>.Succeeded(Item(id, ExecutionStateTypes.Running)));
         Tracker
             .Setup(t => t.Hold(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid id, CancellationToken _) => GenericResult<HeldExecutionItem>.Success(new HeldExecutionItem(Item(id, ExecutionStateTypes.Running), Tenant, null)));
+            .ReturnsAsync((Guid id, CancellationToken _) => Result<HeldExecutionItem>.Succeeded(new HeldExecutionItem(Item(id, ExecutionStateTypes.Running), Tenant, null)));
     }
 
     /// <summary>The tracker answers one record, in the state, under the run.</summary>
@@ -249,10 +249,10 @@ internal sealed class RunRequestStoreScenario
     {
         Tracker
             .Setup(t => t.GetChildren(run, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IExecutionItem>>.Success([Item(record, state)]));
+            .ReturnsAsync(Result<IReadOnlyList<IExecutionItem>>.Succeeded([Item(record, state)]));
         Tracker
             .Setup(t => t.Hold(record, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<HeldExecutionItem>.Success(new HeldExecutionItem(Item(record, state), Tenant, null)));
+            .ReturnsAsync(Result<HeldExecutionItem>.Succeeded(new HeldExecutionItem(Item(record, state), Tenant, null)));
     }
 
     /// <summary>The run is running, with one stage whose events are the given committed loads.</summary>
@@ -266,10 +266,10 @@ internal sealed class RunRequestStoreScenario
         stage.SetupGet(i => i.State).Returns(ExecutionStateTypes.Running);
         Tracker
             .Setup(t => t.ListExecutions(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<IExecutionItemType?>(), It.IsAny<IExecutionStateType?>(), It.IsAny<string?>(), run, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPagedResponse<IExecutionItem>>.Success(new PagedResponse<IExecutionItem>([stage.Object], 1, 200, 1)));
+            .ReturnsAsync(Result<IPagedResponse<IExecutionItem>>.Succeeded(new PagedResponse<IExecutionItem>([stage.Object], 1, 200, 1)));
         Tracker
             .Setup(t => t.GetEvents(stage.Object.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IExecutionEvent>>.Success([.. committed.Select(data =>
+            .ReturnsAsync(Result<IReadOnlyList<IExecutionEvent>>.Succeeded([.. committed.Select(data =>
             {
                 var recorded = new Mock<IExecutionEvent>();
                 recorded.SetupGet(r => r.EventType).Returns(Fdw.Services.Etl.Graphs.ExecutionFlowReporter.DestinationCommittedEvent);
@@ -317,15 +317,15 @@ internal sealed class RunRequestStoreScenario
             .Returns((IDataCommand command, DataStoreTarget target, CancellationToken token) => Gateway.Object.Execute<int>(command, target, token));
         var transactions = new Mock<IExecutionItemTransactions>();
         transactions
-            .Setup(t => t.Write(It.IsAny<IReadOnlyList<ExecutionItemWrite>>(), It.IsAny<Func<IDataGatewayTransaction, CancellationToken, Task<IGenericResult>>>(), It.IsAny<CancellationToken>()))
-            .Returns(async (IReadOnlyList<ExecutionItemWrite> writes, Func<IDataGatewayTransaction, CancellationToken, Task<IGenericResult>> rows, CancellationToken token) =>
+            .Setup(t => t.Write(It.IsAny<IReadOnlyList<ExecutionItemWrite>>(), It.IsAny<Func<IDataGatewayTransaction, CancellationToken, Task<Result>>>(), It.IsAny<CancellationToken>()))
+            .Returns(async (IReadOnlyList<ExecutionItemWrite> writes, Func<IDataGatewayTransaction, CancellationToken, Task<Result>> rows, CancellationToken token) =>
             {
                 var own = await rows(unit.Object, token);
-                if (own.IsFailure)
-                    return own.ToNewResult<IReadOnlyList<HeldExecutionItem>>();
+                if (!own.IsSuccess)
+                    return own.PassUp<IReadOnlyList<HeldExecutionItem>>();
 
                 Written.AddRange(writes);
-                return GenericResult<IReadOnlyList<HeldExecutionItem>>.Success([]);
+                return Result<IReadOnlyList<HeldExecutionItem>>.Succeeded([]);
             });
         return transactions.Object;
     }

@@ -20,14 +20,14 @@ public abstract class PipelineEventEndpointBase : Endpoint<PipelineEventRequest,
     private readonly IPipelineStatusBroadcaster _broadcaster;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineEventEndpointBase"/> class.</summary>
-    protected PipelineEventEndpointBase(IPipelineStatusBroadcaster broadcaster, ILogger logger)
+    protected PipelineEventEndpointBase(IPipelineStatusBroadcaster broadcaster, ILogger<PipelineEventEndpointBase> logger)
     {
         _broadcaster = broadcaster;
         EndpointLogger = logger;
     }
 
     /// <summary>Gets the logger.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<PipelineEventEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc />
     public override void Configure()
@@ -46,17 +46,17 @@ public abstract class PipelineEventEndpointBase : Endpoint<PipelineEventRequest,
         var kind = PipelineEventKinds.ByName(req.Kind);
         if (kind == PipelineEventKinds.NotFound)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(PipelineEventLog.UnknownKind(EndpointLogger, req.Kind)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(PipelineEventLog<PipelineEventEndpointBase>.UnknownKind(EndpointLogger, req.Kind)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         if (!await kind.Relay(_broadcaster, req, ct).ConfigureAwait(false))
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(PipelineEventLog.BodyMissing(EndpointLogger, kind.Name)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(PipelineEventLog<PipelineEventEndpointBase>.BodyMissing(EndpointLogger, kind.Name)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        PipelineEventLog.Relayed(EndpointLogger, kind.Name);
+        PipelineEventLog<PipelineEventEndpointBase>.Relayed(EndpointLogger, kind.Name);
         await Send.OkAsync(new PipelineEventResponse { Kind = kind.Name }, ct).ConfigureAwait(false);
     }
 }

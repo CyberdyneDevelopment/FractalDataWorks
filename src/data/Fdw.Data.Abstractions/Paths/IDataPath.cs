@@ -106,7 +106,9 @@ public interface IDataPath
     /// A result indicating whether the parameters are valid, with specific
     /// error messages for any validation failures.
     /// </returns>
-    IGenericResult ValidateParameters(IDictionary<string, object> parameters, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result ValidateParameters(IDictionary<string, object> parameters, ILogger logger);
 
     /// <summary>
     /// Gets the parent path if this path is hierarchical.

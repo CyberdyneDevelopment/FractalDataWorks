@@ -49,8 +49,8 @@ public sealed class JoinedToGraphTests
     {
         var converted = JoinedToGraph.Convert(OrdersCustomers("Inner"), 100, NoChains, NullLogger.Instance);
 
-        converted.IsSuccess.ShouldBeTrue(converted.CurrentMessage);
-        var graph = converted.Value!;
+        converted.HasSucceeded(out var convertedValue).ShouldBeTrue(converted.CurrentMessage);
+        var graph = convertedValue!;
         var join = graph.Components.Single(c => string.Equals(c.ComponentType, "MergeJoin", StringComparison.Ordinal));
         join.JoinKind.ShouldBe("Inner");
         join.RightPrefix.ShouldBe("Customers_");
@@ -72,8 +72,8 @@ public sealed class JoinedToGraphTests
 
         var converted = JoinedToGraph.Convert(orders, 100, NoChains, NullLogger.Instance);
 
-        converted.IsSuccess.ShouldBeTrue(converted.CurrentMessage);
-        var graph = converted.Value!;
+        converted.HasSucceeded(out var convertedValue).ShouldBeTrue(converted.CurrentMessage);
+        var graph = convertedValue!;
         var filter = graph.Components.Single(c => string.Equals(c.ComponentType, "Filter", StringComparison.Ordinal));
         filter.Stages.ShouldHaveSingleItem().FilterExpression.ShouldBe("Customers_CustomerName startswith \"A\"", "the right side's field carries the join's prefix");
         graph.Links.ShouldContain(l => string.Equals(l.FromComponent, "join1", StringComparison.Ordinal) && string.Equals(l.ToComponent, GraphFilters.ComponentName, StringComparison.Ordinal));
@@ -108,11 +108,11 @@ public sealed class JoinedToGraphTests
 
         var converted = JoinedToGraph.Convert(data, 100, NoChains, NullLogger.Instance);
 
-        converted.IsSuccess.ShouldBeTrue(converted.CurrentMessage);
-        var second = converted.Value!.Components.Single(c => string.Equals(c.Name, "join2", StringComparison.Ordinal));
+        converted.HasSucceeded(out var convertedValue).ShouldBeTrue(converted.CurrentMessage);
+        var second = convertedValue!.Components.Single(c => string.Equals(c.Name, "join2", StringComparison.Ordinal));
         second.Columns.Single(c => string.Equals(c.SettingName, "leftKeys", StringComparison.Ordinal)).ColumnName.ShouldBe("Customers_RegionCode");
-        converted.Value.Links.ShouldContain(l => string.Equals(l.FromComponent, "join1", StringComparison.Ordinal) && string.Equals(l.ToComponent, "join2", StringComparison.Ordinal) && string.Equals(l.ToInput, "left", StringComparison.Ordinal));
-        converted.Value.FieldsOutComponent.ShouldBe("join2");
+        convertedValue.Links.ShouldContain(l => string.Equals(l.FromComponent, "join1", StringComparison.Ordinal) && string.Equals(l.ToComponent, "join2", StringComparison.Ordinal) && string.Equals(l.ToInput, "left", StringComparison.Ordinal));
+        convertedValue.FieldsOutComponent.ShouldBe("join2");
     }
 
     [Fact]
@@ -131,13 +131,13 @@ public sealed class JoinedToGraphTests
         };
         var converted = JoinedToGraph.Convert(union, 100, NoChains, NullLogger.Instance);
 
-        converted.IsSuccess.ShouldBeTrue(converted.CurrentMessage);
-        var all = converted.Value!.Components.Single(c => string.Equals(c.ComponentType, "UnionAll", StringComparison.Ordinal));
-        converted.Value.Links.Count(l => string.Equals(l.ToComponent, "union", StringComparison.Ordinal)).ShouldBe(2);
+        converted.HasSucceeded(out var convertedValue).ShouldBeTrue(converted.CurrentMessage);
+        var all = convertedValue!.Components.Single(c => string.Equals(c.ComponentType, "UnionAll", StringComparison.Ordinal));
+        convertedValue.Links.Count(l => string.Equals(l.ToComponent, "union", StringComparison.Ordinal)).ShouldBe(2);
         all.Fields.Single(f => string.Equals(f.InputName, "Archive", StringComparison.Ordinal)).SourceField.ShouldBe("order_no");
-        converted.Value.FederationStrategy.ShouldBe("Sequential", "a Federated data set's stated strategy becomes the Graph data set's");
-        converted.Value.FederationOptions.ShouldHaveSingleItem().OptionName.ShouldBe("OrdersSources");
-        converted.Value.GraphFields.ShouldHaveSingleItem().FedByField.ShouldBe("OrderId");
+        convertedValue.FederationStrategy.ShouldBe("Sequential", "a Federated data set's stated strategy becomes the Graph data set's");
+        convertedValue.FederationOptions.ShouldHaveSingleItem().OptionName.ShouldBe("OrdersSources");
+        convertedValue.GraphFields.ShouldHaveSingleItem().FedByField.ShouldBe("OrderId");
     }
 
     [Fact]
@@ -154,8 +154,8 @@ public sealed class JoinedToGraphTests
 
         var converted = JoinedToGraph.Convert(data, 100, NoChains, NullLogger.Instance);
 
-        converted.IsSuccess.ShouldBeTrue(converted.CurrentMessage);
-        var join = converted.Value!.Components.Single(c => string.Equals(c.ComponentType, "MergeJoin", StringComparison.Ordinal));
+        converted.HasSucceeded(out var convertedValue).ShouldBeTrue(converted.CurrentMessage);
+        var join = convertedValue!.Components.Single(c => string.Equals(c.ComponentType, "MergeJoin", StringComparison.Ordinal));
         join.Columns.Select(c => (c.SettingName, c.Ordinal, c.ColumnName)).ShouldBe(
             [("leftKeys", 0, "OrderId"), ("rightKeys", 0, "CustomerName"), ("leftKeys", 1, "CustomerCode"), ("rightKeys", 1, "CustomerCode")]);
     }
@@ -246,7 +246,7 @@ public sealed class JoinedToGraphTests
     {
         var converted = JoinedToGraph.Convert(SharingTheKey(type), 100, NoChains, NullLogger.Instance);
 
-        converted.IsSuccess.ShouldBeTrue(converted.CurrentMessage);
-        converted.Value!.GraphFields.Single(f => string.Equals(f.Name, "CustomerCode", StringComparison.Ordinal)).FedByField.ShouldBe("CustomerCode");
+        converted.HasSucceeded(out var convertedValue).ShouldBeTrue(converted.CurrentMessage);
+        convertedValue!.GraphFields.Single(f => string.Equals(f.Name, "CustomerCode", StringComparison.Ordinal)).FedByField.ShouldBe("CustomerCode");
     }
 }

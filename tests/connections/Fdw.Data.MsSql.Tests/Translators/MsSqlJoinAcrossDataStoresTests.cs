@@ -37,10 +37,10 @@ public sealed class MsSqlJoinAcrossDataStoresTests
             IDataNodePath parent,
             IReadOnlyList<IDataField> fields,
             IReadOnlyList<IContainerKey> keys,
-            IGenericResult<IReadOnlyList<ReferencingKeyBinding>> referencingKeys)
+            Result<IReadOnlyList<ReferencingKeyBinding>> referencingKeys)
             => new MsSqlTableContainer(
                 containerCfg.Name, containerCfg.Description, parent, fields.OfType<IMsSqlDataField>().ToList(), keys, referencingKeys,
-                new DatabasePath(null, parent.Name, containerCfg.Name), FormatTypes.Tabular, new Dictionary<string, object>(StringComparer.Ordinal));
+                new DatabasePath(null, PhysicalPathOf(parent), containerCfg.Name), FormatTypes.Tabular, new Dictionary<string, object>(StringComparer.Ordinal));
     }
 
     private static DataStoreImplementationConfiguration Store(string name, Guid connection, params (string Schema, string Table)[] tables) => new()
@@ -52,6 +52,7 @@ public sealed class MsSqlJoinAcrossDataStoresTests
         {
             Id = Guid.NewGuid(),
             Name = schema.Key,
+            PathValue = schema.Key,
             Containers = [.. schema.Select(table => new DataContainerConfiguration
             {
                 Id = Guid.NewGuid(),
@@ -74,16 +75,16 @@ public sealed class MsSqlJoinAcrossDataStoresTests
         builder.DeclareSiblings([.. others]);
         var built = await builder.Build(TestContext.Current.CancellationToken);
         built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
-        return built.Value!.Path("sales").Value!.Container("Orders").Value!;
+        return built.ShouldHaveSucceeded().Path("sales").ShouldHaveSucceeded().Container("Orders").ShouldHaveSucceeded();
     }
 
-    private static Task<IGenericResult<Microsoft.Data.SqlClient.SqlCommand>> JoinRegion(IDataContainer orders, string? pathName = null)
+    private static Task<Result<Microsoft.Data.SqlClient.SqlCommand>> JoinRegion(IDataContainer orders, string? pathName = null)
         => new MsSqlQueryTranslator().Translate(
             new QueryCommand<Dictionary<string, object?>>
             {
                 Joins = [new JoinExpression { TargetContainerName = "Region", TargetPathName = pathName, JoinType = "Inner", JoinConditions = [("RegionId", "Id")] }],
             },
-            orders, NullLogger.Instance, TestContext.Current.CancellationToken);
+            orders, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -95,8 +96,8 @@ public sealed class MsSqlJoinAcrossDataStoresTests
         var result = await JoinRegion(orders);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.CommandText.ShouldContain("FROM [sales].[Orders]");
-        result.Value.CommandText.ShouldContain("JOIN [ref].[Region]");
+        result.ShouldHaveSucceeded().CommandText.ShouldContain("FROM [sales].[Orders]");
+        result.ShouldHaveSucceeded().CommandText.ShouldContain("JOIN [ref].[Region]");
     }
 
     [Fact]
@@ -109,7 +110,7 @@ public sealed class MsSqlJoinAcrossDataStoresTests
         var result = await JoinRegion(orders);
 
         result.IsFailure.ShouldBeTrue();
-        result.Messages[^1].Code.ShouldEndWith("-21030");
+        result.Messages[^1].Code.ShouldBe("MSSQLTRANSLATOR-21030");
     }
 
     [Fact]
@@ -125,7 +126,7 @@ public sealed class MsSqlJoinAcrossDataStoresTests
         var result = await JoinRegion(orders);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.CommandText.ShouldContain("JOIN [ref].[Region]");
+        result.ShouldHaveSucceeded().CommandText.ShouldContain("JOIN [ref].[Region]");
     }
 
     [Fact]
@@ -140,7 +141,7 @@ public sealed class MsSqlJoinAcrossDataStoresTests
         var result = await JoinRegion(orders);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.CommandText.ShouldContain("JOIN [ref].[Region]");
+        result.ShouldHaveSucceeded().CommandText.ShouldContain("JOIN [ref].[Region]");
     }
 
     [Fact]
@@ -156,7 +157,7 @@ public sealed class MsSqlJoinAcrossDataStoresTests
         var result = await JoinRegion(orders);
 
         result.IsFailure.ShouldBeTrue();
-        result.Messages[^1].Code.ShouldEndWith("-21030");
+        result.Messages[^1].Code.ShouldBe("MSSQLTRANSLATOR-21030");
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("geo (data store Geography), ref (data store Reference)");
     }
 
@@ -173,7 +174,7 @@ public sealed class MsSqlJoinAcrossDataStoresTests
         var result = await JoinRegion(orders, "geo");
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.CommandText.ShouldContain("JOIN [geo].[Region]");
+        result.ShouldHaveSucceeded().CommandText.ShouldContain("JOIN [geo].[Region]");
     }
 
     [Fact]
@@ -189,10 +190,71 @@ public sealed class MsSqlJoinAcrossDataStoresTests
                 Projection = new ProjectionExpression { Fields = [new ProjectionField { PropertyName = "Id", Alias = "Id" }] },
                 Unions = [new UnionBranch { ContainerName = "OldOrders", Fields = [new ProjectionField { PropertyName = "Id", Alias = "Id" }] }],
             },
-            orders, NullLogger.Instance, TestContext.Current.CancellationToken);
+            orders, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.CommandText.ShouldContain("UNION ALL");
-        result.Value.CommandText.ShouldContain("[hist].[OldOrders]");
+        result.ShouldHaveSucceeded().CommandText.ShouldContain("UNION ALL");
+        result.ShouldHaveSucceeded().CommandText.ShouldContain("[hist].[OldOrders]");
+    }
+
+    // FDW-9471: one data store, two paths that each hold a table KindSameRef. Neither path's name is its schema, so a read at the name would fail on the server.
+    private static DataStoreImplementationConfiguration TwoPaths()
+    {
+        var store = Store("Same", Connection, ("dbo", "KindSameRef"), ("dbo", "KindSamePrice"), ("NflDataTwo", "KindSameRef"));
+        foreach (var path in store.Paths)
+        {
+            path.Name = string.Equals(path.PathValue, "dbo", StringComparison.Ordinal) ? "ScenarioPath" : "SameNameTwo";
+        }
+
+        return store;
+    }
+
+    private static async Task<IDataContainer> OfTheFirstPath(string table)
+    {
+        var builder = new TableStoreBuilder();
+        builder.Configure(TwoPaths()).IsSuccess.ShouldBeTrue();
+        var built = await builder.Build(TestContext.Current.CancellationToken);
+        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
+        return built.ShouldHaveSucceeded().Path("ScenarioPath").ShouldHaveSucceeded().Container(table).ShouldHaveSucceeded();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AJoinToTheReferencesOfTheSecondPathReadsThatPathsSchema()
+    {
+        var prices = await OfTheFirstPath("KindSamePrice");
+
+        var result = await new MsSqlQueryTranslator().Translate(
+            new QueryCommand<Dictionary<string, object?>>
+            {
+                Joins = [new JoinExpression { TargetContainerName = "KindSameRef", TargetPathName = "SameNameTwo", JoinType = "Inner", JoinConditions = [("RegionId", "Id")] }],
+            },
+            prices, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.ShouldHaveSucceeded().CommandText.ShouldContain("JOIN [NflDataTwo].[KindSameRef]");
+        result.ShouldHaveSucceeded().CommandText.ShouldNotContain("[SameNameTwo]");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AUnionOfTheReferencesOfBothPathsReadsBothSchemas()
+    {
+        var references = await OfTheFirstPath("KindSameRef");
+
+        var result = await new MsSqlQueryTranslator().Translate(
+            new QueryCommand<Dictionary<string, object?>>
+            {
+                Projection = new ProjectionExpression { Fields = [new ProjectionField { PropertyName = "Id", Alias = "Id" }] },
+                Unions = [new UnionBranch { ContainerName = "KindSameRef", PathName = "SameNameTwo", Fields = [new ProjectionField { PropertyName = "Id", Alias = "Id" }] }],
+            },
+            references, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.ShouldHaveSucceeded().CommandText.ShouldContain("[dbo].[KindSameRef]");
+        result.ShouldHaveSucceeded().CommandText.ShouldContain("UNION ALL");
+        result.ShouldHaveSucceeded().CommandText.ShouldContain("[NflDataTwo].[KindSameRef]");
     }
 }

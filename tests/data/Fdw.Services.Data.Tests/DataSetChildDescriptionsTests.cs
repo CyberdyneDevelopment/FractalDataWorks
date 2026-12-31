@@ -37,9 +37,8 @@ public sealed class DataSetChildDescriptionsTests
 
     private DataSetConfigurationProvider Provider()
     {
-        var gateways = new Mock<IConfigurationGatewayProvider>();
         return new DataSetConfigurationProvider(
-            NullLogger<DataSetConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "data", "DataSet", new UnavailablePlacement(), _writer.Object, _reader.Object,
+            NullLogger<DataSetConfigurationProvider>.Instance, HeldDataSet.Gateways(), "PlatformConfiguration", "data", "DataSet", new UnavailablePlacement(), _writer.Object, _reader.Object,
             new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object,
             new Mock<Fdw.Services.Data.Transformations.ITransformationAttachmentProvider>(MockBehavior.Strict).Object,
             new global::System.Lazy<global::Fdw.Services.Data.IDataStoreConfigurationProvider>(() => new Mock<global::Fdw.Services.Data.IDataStoreConfigurationProvider>(MockBehavior.Strict).Object), new Fdw.Services.Configuration.UnavailableAppLinks());
@@ -65,21 +64,21 @@ public sealed class DataSetChildDescriptionsTests
 
     private void LanguageIs(string? language)
         => _writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(language is null
-            ? GenericResult<string>.Failure(new Fdw.Messages.GenericMessage("language not stated"))
-            : GenericResult<string>.Success(language));
+            ? Failure.From(new Fdw.Messages.GenericMessage("language not stated"))
+            : Result<string>.Succeeded(language));
 
     private void WritesSucceed()
     {
         _writer
             .Setup(w => w.Save(It.IsAny<DescriptionKey>(), It.IsAny<string>(), It.IsAny<DescriptionOwner?>(), It.IsAny<string>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         _writer
             .Setup(w => w.Delete(It.IsAny<DescriptionKey>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         _writer
             .Setup(w => w.DescribeOwned(
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DescriptionOwner>(), It.IsAny<IReadOnlyList<OwnedDescription>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
     }
 
     private void ReaderHolds(string type, params (Guid Id, string Text)[] texts)
@@ -88,11 +87,11 @@ public sealed class DataSetChildDescriptionsTests
             t => t.Id, t => new DescriptionEntry(new DescriptionKey(type, "Text", t.Id, Language), "thing", new DescriptionOwner(DataSetId, "Orders"), t.Text));
         _reader
             .Setup(r => r.ReadOwnedBy(type, "Text", It.Is<IReadOnlyCollection<Guid>>(ids => ids.SequenceEqual(new[] { DataSetId })), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Success(held));
+            .ReturnsAsync(Result<IReadOnlyDictionary<Guid, DescriptionEntry>>.Succeeded(held));
     }
 
     // The unit is passed through to the writer and never touched here, so a stand-in needs none.
-    private async Task<IGenericResult> Written(IDataSetImplementationConfiguration dataSet)
+    private async Task<Result> Written(IDataSetImplementationConfiguration dataSet)
     {
         // Every save prepares the record before its unit opens (FDW-8596); this data set states no store, so the check reads none.
         var provider = Provider();
@@ -165,7 +164,7 @@ public sealed class DataSetChildDescriptionsTests
         _writer
             .Setup(w => w.DescribeOwned(
                 "DataSetAggregate", It.IsAny<string>(), It.IsAny<DescriptionOwner>(), It.IsAny<IReadOnlyList<OwnedDescription>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("aggregate description refused")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("aggregate description refused")));
 
         var written = await Written(Simple((AggregateA, "TotalSales", "Sales summed by state")));
 
@@ -179,10 +178,10 @@ public sealed class DataSetChildDescriptionsTests
     [Trait("Priority", "P0")]
     public async Task DeletingADataSetRemovesTheDescriptionsOfItsAggregatesJoinsAndSamplesToo()
     {
-        _writer.Setup(w => w.DeleteAbout("DataSet", DataSetId, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _writer.Setup(w => w.DeleteAbout("DataSet", DataSetId, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         foreach (var type in new[] { "DataSetField", "DataSetAggregate", "DataSetJoin", "DataSetSample" })
         {
-            _writer.Setup(w => w.DeleteOwnedBy(type, DataSetId, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+            _writer.Setup(w => w.DeleteOwnedBy(type, DataSetId, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         }
 
         var removed = await Provider().RemoveReferences(DataSetId, null!, TestContext.Current.CancellationToken);
@@ -229,7 +228,7 @@ public sealed class DataSetChildDescriptionsTests
     {
         _reader
             .Setup(r => r.ReadOwnedBy("DataSetAggregate", "Text", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         var failed = await Provider().Read([Simple((AggregateA, "TotalSales", null))], null, TestContext.Current.CancellationToken);
 
@@ -274,7 +273,7 @@ public sealed class DataSetChildDescriptionsTests
     {
         _writer
             .Setup(w => w.Delete(It.IsAny<DescriptionKey>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("removal refused")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("removal refused")));
 
         var described = await Provider().DescribeSampleIn(DataSetId, "Orders", SampleNew, "happy-path", "The rows people mean", SampleOld, Language, null!, TestContext.Current.CancellationToken);
 
@@ -304,8 +303,8 @@ public sealed class DataSetChildDescriptionsTests
 
         var read = await Provider().SampleDescriptions(DataSetId, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        var texts = read.Value.ShouldNotBeNull();
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        var texts = readValue.ShouldNotBeNull();
         texts.Count.ShouldBe(1);
         texts[SampleNew].ShouldBe("The rows people mean");
         _reader.VerifyAll();
@@ -317,7 +316,7 @@ public sealed class DataSetChildDescriptionsTests
     {
         _reader
             .Setup(r => r.ReadOwnedBy("DataSetSample", "Text", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         var read = await Provider().SampleDescriptions(DataSetId, TestContext.Current.CancellationToken);
 

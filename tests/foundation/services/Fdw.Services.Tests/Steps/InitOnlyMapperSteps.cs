@@ -12,7 +12,7 @@ namespace Fdw.Services.Tests.Steps;
 internal sealed class InitOnlyMapperSteps
 {
     private readonly InitOnlyDomainRecord _row = new();
-    private readonly List<IGenericResult> _answers = [];
+    private readonly List<Result> _answers = [];
     private IReadOnlyList<string>? _names;
 
     [When("the mapper of a type with an init-only property is asked to set that property")]

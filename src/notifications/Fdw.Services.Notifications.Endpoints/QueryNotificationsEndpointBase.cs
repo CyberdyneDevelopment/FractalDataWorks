@@ -19,7 +19,7 @@ public abstract class QueryNotificationsEndpointBase : QueryDomainEndpointBase<N
     /// <summary>Initializes a new instance of the <see cref="QueryNotificationsEndpointBase"/> class.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="notificationProvider">Reads the page from the notifications domain table.</param>
-    protected QueryNotificationsEndpointBase(ILogger logger, IDomainRecordProvider<NotificationDomainConfiguration> notificationProvider)
+    protected QueryNotificationsEndpointBase(ILogger<QueryNotificationsEndpointBase> logger, IDomainRecordProvider<NotificationDomainConfiguration> notificationProvider)
         : base(logger, notificationProvider)
     {
     }

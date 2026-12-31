@@ -21,11 +21,13 @@ public sealed class BeginEndBlockHandler : SqlStatementHandlerBase<BeginEndBlock
     }
 
     /// <inheritdoc/>
-    protected override async Task<IGenericResult<SqlStatementOutcome>> Run(BeginEndBlockStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<SqlStatementOutcome>> Run(BeginEndBlockStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
     {
         var ran = await SqlBatchRunner.Run(statement.StatementList.Statements, context, cancellationToken).ConfigureAwait(false);
-        return ran.IsFailure
-            ? ran.ToNewResult<SqlStatementOutcome>()
-            : GenericResult<SqlStatementOutcome>.Success(SqlStatementOutcome.Block());
+        return !ran.IsSuccess
+            ? ran.PassUp<SqlStatementOutcome>()
+            : Result<SqlStatementOutcome>.Succeeded(SqlStatementOutcome.Block());
     }
 }

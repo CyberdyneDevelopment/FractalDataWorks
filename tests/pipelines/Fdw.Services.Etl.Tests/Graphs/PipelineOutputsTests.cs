@@ -27,7 +27,7 @@ public sealed class PipelineOutputsTests
     private static PipelineOutputConfiguration Output(string name, string variable, string dataType) => new() { Name = name, VariableName = variable, DataType = dataType };
 
     private static string[] Reasons(GraphPipelineConfiguration graph) =>
-        [.. GraphComponentValidator.Problems(graph, [], NullLogger.Instance).Where(problem => problem.Path.Count > 0 && problem.Path[0] == "outputs").Select(problem => problem.Reason)];
+        [.. GraphComponentValidator.Problems(graph, [], NullLogger<PipelineOutputsTests>.Instance).Where(problem => problem.Path.Count > 0 && problem.Path[0] == "outputs").Select(problem => problem.Reason)];
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -74,10 +74,10 @@ public sealed class PipelineOutputsTests
         variables.Declare("Total", 42, "Int32");
         variables.Declare("Label", null, "String");
 
-        var collected = GraphRunOutputs.Collect(Graph(Output("total", "Total", "Int32"), Output("label", "Label", "String")), variables, NullLogger.Instance);
+        var collected = GraphRunOutputs.Collect(Graph(Output("total", "Total", "Int32"), Output("label", "Label", "String")), variables, NullLogger<PipelineOutputsTests>.Instance);
 
-        collected.IsSuccess.ShouldBeTrue(collected.CurrentMessage);
-        collected.Value!.Select(output => (output.Name, output.DataType, output.Text)).ToArray()
+        collected.HasSucceeded(out var collectedValue).ShouldBeTrue(collected.CurrentMessage);
+        collectedValue!.Select(output => (output.Name, output.DataType, output.Text)).ToArray()
             .ShouldBe([("total", "Int32", "42"), ("label", "String", (string?)null)]);
     }
 
@@ -89,7 +89,7 @@ public sealed class PipelineOutputsTests
         var variables = new FlowVariables();
         variables.Declare("Total", "forty-two", "Int32");
 
-        var collected = GraphRunOutputs.Collect(Graph(Output("total", "Total", "Int32")), variables, NullLogger.Instance);
+        var collected = GraphRunOutputs.Collect(Graph(Output("total", "Total", "Int32")), variables, NullLogger<PipelineOutputsTests>.Instance);
 
         collected.IsFailure.ShouldBeTrue();
         collected.CurrentMessage.ShouldNotBeNull().ShouldContain("'total'");
@@ -100,9 +100,9 @@ public sealed class PipelineOutputsTests
     [Trait("Category", "Etl")]
     public void AGraphThatDeclaresNoOutputsGivesNone()
     {
-        var collected = GraphRunOutputs.Collect(Graph(), new FlowVariables(), NullLogger.Instance);
+        var collected = GraphRunOutputs.Collect(Graph(), new FlowVariables(), NullLogger<PipelineOutputsTests>.Instance);
 
-        collected.IsSuccess.ShouldBeTrue();
-        collected.Value.ShouldBeEmpty();
+        collected.HasSucceeded(out var collectedValue).ShouldBeTrue();
+        collectedValue.ShouldBeEmpty();
     }
 }

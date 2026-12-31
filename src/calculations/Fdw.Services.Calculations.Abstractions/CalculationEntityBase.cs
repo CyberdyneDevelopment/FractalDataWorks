@@ -35,15 +35,19 @@ public abstract class CalculationEntityBase<TConfiguration> : CalculationEntityT
                configuration.GetSection($"Calculations:{Name}"));
 
     /// <inheritdoc />
-    public sealed override IGenericResult ValidateConfiguration(IGenericConfiguration configuration, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public sealed override Result ValidateConfiguration(IGenericConfiguration configuration, ILogger logger)
     {
         if (configuration is not TConfiguration typed)
-            return GenericResult.Failure(CalculationEntityResultCodes.ByName("ConfigurationTypeMismatch"), logger);
+            return Failure.From(CalculationEntityResultCodes.ByName("ConfigurationTypeMismatch"), logger);
         return ValidateTypedConfiguration(typed);
     }
 
     /// <inheritdoc />
-    public sealed override Task<IGenericResult<string>> Execute(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public sealed override Task<Result<string>> Execute(
         ICalculationEntity entity,
         IReadOnlyList<ResolvedCalculationInput> inputs,
         ICalculationContext context,
@@ -53,12 +57,16 @@ public abstract class CalculationEntityBase<TConfiguration> : CalculationEntityT
     /// <summary>
     /// Validates the strongly-typed configuration for this calculation entity.
     /// </summary>
-    protected abstract IGenericResult ValidateTypedConfiguration(TConfiguration config);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected abstract Result ValidateTypedConfiguration(TConfiguration config);
 
     /// <summary>
     /// Executes the calculation with resolved inputs and typed context.
     /// </summary>
-    protected abstract Task<IGenericResult<string>> ExecuteTyped(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<string>> ExecuteTyped(
         ICalculationEntity entity,
         IReadOnlyList<ResolvedCalculationInput> inputs,
         ICalculationContext context,

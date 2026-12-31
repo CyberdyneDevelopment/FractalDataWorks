@@ -20,6 +20,8 @@ namespace Fdw.Services.Configuration;
 /// provider's save of a changed record needs this, so a provider that never takes part in one need not
 /// carry it -- and the test doubles that implement the write contract do not have to grow a member.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 internal interface IConfigurationSupersedeParticipant<TContract> : IConfigurationWriteParticipant<TContract>
     where TContract : IImplementationConfiguration
 {
@@ -29,7 +31,7 @@ internal interface IConfigurationSupersedeParticipant<TContract> : IConfiguratio
     /// <param name="unit">The unit of work the domain provider opened.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success, or the failure that stopped it.</returns>
-    Task<IGenericResult> Supersede(
+    Task<Result> Supersede(
         IDataContainer domain,
         IReadOnlyDictionary<string, object?> domainKeyValues,
         ConfigurationWriteScope unit,

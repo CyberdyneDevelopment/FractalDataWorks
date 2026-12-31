@@ -17,4 +17,7 @@ public sealed class ComponentEvaluationSubjectKind : EvaluationSubjectKindBase
 
     /// <inheritdoc />
     public override Citation Cites => Citation.Uncited("a component is a node of a pipeline graph, not a row of a domain a check can ask");
+
+    /// <inheritdoc />
+    public override bool ChangeTakesARight => true;
 }

@@ -4,6 +4,7 @@ using Fdw.ServiceTypes;
 using Fdw.Services.Workspaces;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -34,7 +35,7 @@ public class GlossaryTermVersionEndpointTests
 {
     // The most versions one read holds, as the place option's registration registers it (FDW-7104); the endpoint reads it from the services.
     private static readonly Action<DefaultHttpContext> WithVersionLimits =
-        ctx => ctx.AddTestServices(services => services.AddSingleton(new PlaceVersionLimits(DeclaredSetting.Count(new DefaultPlaceServiceType(), nameof(PlaceVersionLimits.MaxVersions), null).Value)));
+        ctx => ctx.AddTestServices(services => services.AddSingleton(new PlaceVersionLimits(DeclaredSetting.Count<GlossaryTermVersionEndpointTests>(new DefaultPlaceServiceType(), nameof(PlaceVersionLimits.MaxVersions), null).ShouldHaveSucceeded())));
 
     private static readonly Guid Tenant = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001");
     private static readonly Guid OtherTenant = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000002");
@@ -128,38 +129,36 @@ public class GlossaryTermVersionEndpointTests
 
         setup.Terms.Setup(t => t.Get(TermId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(termExists
-                ? GenericResult<IGlossaryTermImplementationConfiguration>.Success(Term())
-                : GenericResult<IGlossaryTermImplementationConfiguration>.Success(default!));
+                ? Result<IGlossaryTermImplementationConfiguration>.Succeeded(Term())
+                : Result<IGlossaryTermImplementationConfiguration>.NoValue());
 
         setup.Versions.Setup(v => v.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DomainQuery query, CancellationToken _) => GenericResult<ConfigurationPage<GlossaryTermVersionDomainConfiguration>>.Success(
-                new ConfigurationPage<GlossaryTermVersionDomainConfiguration>(query.Skip, query.Take, false, _ => Stream(held))));
+            .ReturnsAsync((DomainQuery query, CancellationToken _) => Result<ConfigurationPage<GlossaryTermVersionDomainConfiguration>>.Succeeded(new ConfigurationPage<GlossaryTermVersionDomainConfiguration>(query.Skip, query.Take, false, _ => Stream(held))));
         setup.Versions.Setup(v => v.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string name, CancellationToken _) => GenericResult<IGlossaryTermVersionImplementationConfiguration>.Success(
-                Existing(held.FirstOrDefault(row => row.Name == name))!));
+            .ReturnsAsync((string name, CancellationToken _) => (Existing(held.FirstOrDefault(row => row.Name == name)) is { } existing ? Result<IGlossaryTermVersionImplementationConfiguration>.Succeeded(existing) : Result<IGlossaryTermVersionImplementationConfiguration>.NoValue()));
         setup.Versions.Setup(v => v.Save(It.IsAny<IGlossaryTermVersionImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Callback((IGlossaryTermVersionImplementationConfiguration saved, string _, string _, string _, CancellationToken _) => setup.Saved = saved)
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         setup.Versions.Setup(v => v.Delete(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Callback((string name, CancellationToken _) => setup.Deleted.Add(name))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
-        setup.Ancestry.Setup(a => a.Get(PlaceKinds.Organization, Finance, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<PlaceStep>>.Success(InOrganization()));
-        setup.Ancestry.Setup(a => a.Get(PlaceKinds.Workspace, Workspace, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<PlaceStep>>.Success(InWorkspace()));
+        setup.Ancestry.Setup(a => a.Get(PlaceKinds.Organization, Finance, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IReadOnlyList<PlaceStep>>.Succeeded(InOrganization()));
+        setup.Ancestry.Setup(a => a.Get(PlaceKinds.Workspace, Workspace, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IReadOnlyList<PlaceStep>>.Succeeded(InWorkspace()));
         setup.Ancestry.Setup(a => a.Get(PlaceKinds.Tenant, Tenant, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<PlaceStep>>.Success([new PlaceStep(PlaceKinds.Tenant, Tenant, 0)]));
+            .ReturnsAsync(Result<IReadOnlyList<PlaceStep>>.Succeeded([new PlaceStep(PlaceKinds.Tenant, Tenant, 0)]));
         setup.Ancestry.Setup(a => a.Get(PlaceKinds.Organization, Legal, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<PlaceStep>>.Success([new PlaceStep(PlaceKinds.Organization, Legal, 0), new PlaceStep(PlaceKinds.Tenant, OtherTenant, 1)]));
+            .ReturnsAsync(Result<IReadOnlyList<PlaceStep>>.Succeeded([new PlaceStep(PlaceKinds.Organization, Legal, 0), new PlaceStep(PlaceKinds.Tenant, OtherTenant, 1)]));
 
         setup.Authority.Setup(a => a.May(It.IsAny<string>(), It.IsAny<ThingScope>(), It.IsAny<CancellationToken>()))
             .Callback((string _, ThingScope scope, CancellationToken _) => setup.Asked.Add(scope))
             .ReturnsAsync((string _, ThingScope scope, CancellationToken _) => allowed(scope)
-                ? GenericResult.Success()
-                : GenericResult.Failure(new GenericMessage("the caller does not hold the right there")));
+                ? Result.Succeeded()
+                : Failure.From(new GenericMessage("the caller does not hold the right there")));
 
-        setup.Names.Setup(n => n.Get(PlaceKinds.Organization, Finance, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<string>.Success("Finance"));
-        setup.Names.Setup(n => n.Get(PlaceKinds.Organization, Legal, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<string>.Success("Legal"));
-        setup.Names.Setup(n => n.Get(PlaceKinds.Workspace, Workspace, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<string>.Success("Desk"));
+        setup.Names.Setup(n => n.Get(PlaceKinds.Organization, Finance, It.IsAny<CancellationToken>())).ReturnsAsync(Result<string>.Succeeded("Finance"));
+        setup.Names.Setup(n => n.Get(PlaceKinds.Organization, Legal, It.IsAny<CancellationToken>())).ReturnsAsync(Result<string>.Succeeded("Legal"));
+        setup.Names.Setup(n => n.Get(PlaceKinds.Workspace, Workspace, It.IsAny<CancellationToken>())).ReturnsAsync(Result<string>.Succeeded("Desk"));
 
         var context = new Mock<IAuthenticationContext>();
         context.SetupGet(c => c.IsAuthenticated).Returns(signedIn);
@@ -277,7 +276,7 @@ public class GlossaryTermVersionEndpointTests
     {
         var setup = Create();
         setup.Ancestry.Setup(a => a.Get(PlaceKinds.Workspace, Workspace, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<PlaceStep>>.Success([new PlaceStep(PlaceKinds.Workspace, Workspace, 0), new PlaceStep(PlaceKinds.Tenant, OtherTenant, 1)]));
+            .ReturnsAsync(Result<IReadOnlyList<PlaceStep>>.Succeeded([new PlaceStep(PlaceKinds.Workspace, Workspace, 0), new PlaceStep(PlaceKinds.Tenant, OtherTenant, 1)]));
         var endpoint = Factory.Create<ListVersions>(WithVersionLimits, setup.Terms.Object, setup.Versions.Object, setup.Ancestry.Object, setup.Authority.Object, setup.Context.Object, setup.Names.Object);
 
         await endpoint.HandleAsync(new GlossaryTermVersionsRequest { Id = TermId, WorkspaceId = Workspace }, CancellationToken.None);
@@ -390,6 +389,36 @@ public class GlossaryTermVersionEndpointTests
         await endpoint.HandleAsync(Request(), CancellationToken.None);
 
         endpoint.HttpContext.Response.StatusCode.ShouldBeGreaterThanOrEqualTo(400);
+        setup.Saved.ShouldBeNull();
+    }
+
+    // FDW-6637: each reason a version is refused answers its own code; lengths of 0 are empty text, and the limits are 2000, 256 and 1000 characters.
+    [Theory]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Api")]
+    [InlineData(0, 5, 0, 0, "CATALOG-22742")]
+    [InlineData(2001, 5, 0, 0, "CATALOG-22743")]
+    [InlineData(5, 0, 0, 0, "CATALOG-22744")]
+    [InlineData(5, 257, 0, 0, "CATALOG-22745")]
+    [InlineData(5, 5, 1001, 0, "CATALOG-22746")]
+    [InlineData(5, 5, 0, 257, "CATALOG-22747")]
+    public async Task EachReasonAVersionIsRefusedAnswersItsOwnCode(int definition, int owner, int formula, int steward, string code)
+    {
+        var setup = Create();
+        var endpoint = Factory.Create<SaveVersion>(
+            context => context.Response.Body = new MemoryStream(),
+            setup.Terms.Object, setup.Versions.Object, setup.Ancestry.Object, setup.Authority.Object, setup.Context.Object);
+        var request = new SaveGlossaryTermVersionRequest
+        {
+            Id = TermId, PlaceKind = "Organization", PlaceId = Finance, Definition = new string('d', definition), Owner = new string('o', owner),
+            Formula = formula == 0 ? null : new string('f', formula), Steward = steward == 0 ? null : new string('s', steward),
+        };
+
+        await endpoint.HandleAsync(request, CancellationToken.None);
+
+        endpoint.HttpContext.Response.StatusCode.ShouldBe(400);
+        endpoint.HttpContext.Response.Body.Position = 0;
+        (await new StreamReader(endpoint.HttpContext.Response.Body).ReadToEndAsync(CancellationToken.None)).ShouldContain(code);
         setup.Saved.ShouldBeNull();
     }
 

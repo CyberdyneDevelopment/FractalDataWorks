@@ -15,11 +15,13 @@ namespace Fdw.Services.Etl.Graphs.Building;
 public static class GraphRunOutputs
 {
     /// <summary>Collects the outputs of a run that ended.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="graph">The stored graph.</param>
     /// <param name="variables">The run's variables, as the run left them.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The outputs in the order the graph declares them (none when it declares none), or the failure naming the output whose value is not of its type.</returns>
-    public static IGenericResult<IReadOnlyList<PipelineOutputValue>> Collect(IGraphPipelineConfiguration graph, FlowVariables variables, ILogger logger)
+    [ReturnsResultCodes(20900)]
+    public static Result<IReadOnlyList<PipelineOutputValue>> Collect<TOwner>(IGraphPipelineConfiguration graph, FlowVariables variables, ILogger<TOwner> logger)
     {
         var values = new List<PipelineOutputValue>();
         foreach (var output in graph.Outputs)
@@ -27,7 +29,7 @@ public static class GraphRunOutputs
             var type = DataTypes.ByName(output.DataType);
             if (ReferenceEquals(type, DataTypes.NotFound) || !variables.TryGet(output.VariableName, out var held))
             {
-                return GenericResult<IReadOnlyList<PipelineOutputValue>>.Failure(PipelineOutputLog.OutputInvalid(logger, graph.Name, output.Name, output.DataType));
+                return Failure.From(PipelineOutputLog<TOwner>.OutputInvalid(logger, graph.Name, output.Name, output.DataType));
             }
 
             if (held is null)
@@ -38,13 +40,13 @@ public static class GraphRunOutputs
 
             if (!type.Reads(held, out var converted))
             {
-                return GenericResult<IReadOnlyList<PipelineOutputValue>>.Failure(PipelineOutputLog.OutputInvalid(logger, graph.Name, output.Name, output.DataType));
+                return Failure.From(PipelineOutputLog<TOwner>.OutputInvalid(logger, graph.Name, output.Name, output.DataType));
             }
 
             values.Add(new PipelineOutputValue(output.Name, output.DataType, type.Format(converted)));
         }
 
-        return GenericResult<IReadOnlyList<PipelineOutputValue>>.Success(values);
+        return Result<IReadOnlyList<PipelineOutputValue>>.Succeeded(values);
     }
 
     /// <summary>Reads a recorded output back as the typed value its stated type holds.</summary>

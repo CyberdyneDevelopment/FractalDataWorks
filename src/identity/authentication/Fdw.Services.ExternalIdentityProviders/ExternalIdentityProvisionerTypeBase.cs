@@ -13,12 +13,12 @@ namespace Fdw.Services.ExternalIdentityProviders;
 /// provisioners are a security-mechanism selector, not an identity-provider configuration.
 /// </summary>
 /// <remarks>
-/// Lives in the concrete <c>Fdw.Services.ExternalIdentityProviders</c> package (net10.0), not
+/// Lives in the concrete <c>Fdw.Services.ExternalIdentityProviders</c> package (net11.0), not
 /// <c>Fdw.Services.ExternalIdentityProviders.Abstractions</c> (netstandard2.0). This class closes
 /// <c>TProvider</c> to
 /// <c>IDomainServiceProvider&lt;IExternalIdentityProvisioner, ExternalIdentityProvisionerConfiguration&gt;</c>,
 /// and <c>IExternalIdentityProvisionerImplementationConfiguration</c> is only available from this package (its
-/// <c>[GenerateMapper]</c>/<c>[ManagedConfiguration]</c> source generators are net10.0-only), so the
+/// <c>[GenerateMapper]</c>/<c>[ManagedConfiguration]</c> source generators are net11.0-only), so the
 /// base class cannot live in Abstractions without breaking the package boundary.
 /// </remarks>
 /// <typeparam name="TService">The external identity provisioner service type.</typeparam>

@@ -67,9 +67,9 @@ public class KeptMapSourcesTests
     public async Task AFailedReadFailsTheWalkAndIsNotKept()
     {
         var stores = new Mock<IDataStoreConfigurationProvider>();
-        var failure = GenericResult.Failure(WorkspacesResultCodes.ByName("MapRequestInvalid"), ResultDetails.Create("reason", "the stores could not be read"));
+        Result<ConfigurationPage<IDataStoreImplementationConfiguration>> failure = Failure.From(WorkspacesResultCodes.ByName("MapRequestInvalid"), ResultDetails.Create("reason", "the stores could not be read"));
         stores.SetupSequence(s => s.Get(0, MapSources.PageSize, ConfigurationLevels.RecordOnly, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(failure.ToNewResult<ConfigurationPage<IDataStoreImplementationConfiguration>>())
+            .ReturnsAsync(failure)
             .ReturnsAsync(Page(Store("Warehouse")));
         var gateways = Gateways(new KeepingGateway(keepsEmpty: true));
 
@@ -107,21 +107,19 @@ public class KeptMapSourcesTests
     {
         var stores = new Mock<IDataStoreConfigurationProvider>();
         stores.Setup(s => s.Get("Warehouse", 2, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(Store("Warehouse")));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(Store("Warehouse")));
         stores.Setup(s => s.Get("Gone", 2, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(null!));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.NoValue());
         var sources = Sources(stores).KeptBy(Gateways(new KeepingGateway(keepsEmpty)));
         var ct = TestContext.Current.CancellationToken;
 
-        (await sources.Store("Warehouse", 2, ct)).Value.ShouldNotBeNull().Name.ShouldBe("Warehouse");
-        (await sources.Store("Warehouse", 2, ct)).Value.ShouldNotBeNull().Name.ShouldBe("Warehouse");
+        (await sources.Store("Warehouse", 2, ct)).ShouldHaveSucceeded().ShouldNotBeNull().Name.ShouldBe("Warehouse");
+        (await sources.Store("Warehouse", 2, ct)).ShouldHaveSucceeded().ShouldNotBeNull().Name.ShouldBe("Warehouse");
         var gone = await sources.Store("Gone", 2, ct);
         var goneAgain = await sources.Store("Gone", 2, ct);
 
-        gone.IsSuccess.ShouldBeTrue();
-        gone.Value.ShouldBeNull();
-        goneAgain.IsSuccess.ShouldBeTrue();
-        goneAgain.Value.ShouldBeNull();
+        gone.IsNone.ShouldBeTrue(gone.CurrentMessage);
+        goneAgain.IsNone.ShouldBeTrue(goneAgain.CurrentMessage);
         stores.Verify(s => s.Get("Warehouse", 2, It.IsAny<CancellationToken>()), Times.Once);
         stores.Verify(s => s.Get("Gone", 2, It.IsAny<CancellationToken>()), Times.Exactly(reads));
     }
@@ -146,8 +144,8 @@ public class KeptMapSourcesTests
         return stores;
     }
 
-    private static IGenericResult<ConfigurationPage<IDataStoreImplementationConfiguration>> Page(params IDataStoreImplementationConfiguration[] held)
-        => GenericResult<ConfigurationPage<IDataStoreImplementationConfiguration>>.Success(
+    private static Result<ConfigurationPage<IDataStoreImplementationConfiguration>> Page(params IDataStoreImplementationConfiguration[] held)
+        => Result<ConfigurationPage<IDataStoreImplementationConfiguration>>.Succeeded(
             new ConfigurationPage<IDataStoreImplementationConfiguration>(0, MapSources.PageSize, hasMore: false, _ => held.ToAsyncEnumerable()));
 
     private static IDataStoreImplementationConfiguration Store(string name)
@@ -160,7 +158,7 @@ public class KeptMapSourcesTests
     private static IConfigurationGatewayProvider Gateways(IConfigurationGateway gateway)
     {
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(g => g.Get(PlatformConnection.Name)).Returns(GenericResult<IConfigurationGateway>.Success(gateway));
+        gateways.Setup(g => g.Get(PlatformConnection.Name)).Returns(Result<IConfigurationGateway>.Succeeded(gateway));
         return gateways.Object;
     }
 
@@ -180,37 +178,37 @@ public class KeptMapSourcesTests
         /// <inheritdoc/>
         public Guid? ActiveTenant => null;
 
-        public async Task<IGenericResult<T>> Derive<T>(
-            string name, Func<Task<IGenericResult<T>>> build, Func<T, bool> isWorthKeeping, CancellationToken cancellationToken = default)
+        public async Task<Result<T>> Derive<T>(
+            string name, Func<Task<Result<T>>> build, Func<T, bool> isWorthKeeping, CancellationToken cancellationToken = default)
         {
-            if (_kept.TryGetValue((name, typeof(T)), out var kept)) return (IGenericResult<T>)kept;
+            if (_kept.TryGetValue((name, typeof(T)), out var kept)) return (Result<T>)kept;
 
-            var built = await build();
-            if (built.IsSuccess && (keepsEmpty || built.Value is not IEnumerable<object> list || list.Any()) && isWorthKeeping(built.Value!)) _kept[(name, typeof(T))] = built;
+            var built = await build().WaitAsync(cancellationToken);
+            if (built.HasSucceeded(out var builtValue) && (keepsEmpty || builtValue is not IEnumerable<object> list || list.Any()) && isWorthKeeping(builtValue!)) _kept[(name, typeof(T))] = built;
             return built;
         }
 
         public void InvalidateCachedResults(DataStoreTarget target) => throw new NotSupportedException();
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<T>> Execute<T>(IDataCommand command, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<T>> Execute<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-        public Task<IGenericResult> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-        public Task<IGenericResult<IEnumerable<object>>> Execute(IDataCommand command, DataStoreTarget target, Type rowType, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<IEnumerable<object>>> Execute(IDataCommand command, DataStoreTarget target, Type rowType, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-        public Task<IGenericResult<IRecordSource<DataRecord>>> OpenRecordSource(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<IRecordSource<DataRecord>>> OpenRecordSource(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-        public Task<IGenericResult<IRecordSource<DataRecord>>> OpenRecordSource(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<IRecordSource<DataRecord>>> OpenRecordSource(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-        public Task<IGenericResult<T>> Execute<T>(IVectorizedDataCommand<T> command, DataStoreTarget target, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<T>> Execute<T>(IVectorizedDataCommand<T> command, DataStoreTarget target, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-        public Task<IGenericResult<IDataGatewayTransaction>> BeginTransaction(string connectionName, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<IDataGatewayTransaction>> BeginTransaction(string connectionName, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
         string IPlatformService.Id => nameof(KeepingGateway);
 
@@ -218,8 +216,8 @@ public class KeptMapSourcesTests
 
         bool IPlatformService.IsAvailable => true;
 
-        Task<IGenericResult<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken) => throw new NotSupportedException();
+        Task<Result<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken) => throw new NotSupportedException();
 
-        Task<IGenericResult> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken) => throw new NotSupportedException();
+        Task<Result> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 }

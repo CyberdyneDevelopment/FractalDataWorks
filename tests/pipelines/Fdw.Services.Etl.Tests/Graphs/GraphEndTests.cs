@@ -15,7 +15,7 @@ public sealed class GraphEndTests
     {
         var graph = Graph([DataSetSource("src")], []);
 
-        var problems = GraphShapeValidator.Problems(graph, NullLogger.Instance);
+        var problems = GraphShapeValidator.Problems(graph, NullLogger<GraphEndTests>.Instance);
 
         problems.Select(p => string.Join('/', p.Path)).ShouldContain("components/src/outputs/output");
     }
@@ -27,7 +27,7 @@ public sealed class GraphEndTests
     {
         var graph = Graph([DataSetSource("src")], []);
 
-        var problems = GraphShapeValidator.Problems(graph, new GraphEnd("src", "output"), NullLogger.Instance);
+        var problems = GraphShapeValidator.Problems(graph, new GraphEnd("src", "output"), NullLogger<GraphEndTests>.Instance);
 
         problems.ShouldBeEmpty();
     }
@@ -39,7 +39,7 @@ public sealed class GraphEndTests
     {
         var graph = Graph([DataSetSource("src"), DataSetSource("other")], []);
 
-        var problems = GraphShapeValidator.Problems(graph, new GraphEnd("src", "output"), NullLogger.Instance);
+        var problems = GraphShapeValidator.Problems(graph, new GraphEnd("src", "output"), NullLogger<GraphEndTests>.Instance);
 
         problems.Select(p => string.Join('/', p.Path)).ShouldBe(["components/other/outputs/output"]);
     }
@@ -51,7 +51,7 @@ public sealed class GraphEndTests
     {
         var graph = Graph([DataSetSource("src")], []);
 
-        var problems = GraphShapeValidator.Problems(graph, new GraphEnd("nothere", "output"), NullLogger.Instance);
+        var problems = GraphShapeValidator.Problems(graph, new GraphEnd("nothere", "output"), NullLogger<GraphEndTests>.Instance);
 
         problems.Select(p => string.Join('/', p.Path)).ShouldContain("fieldsOutComponent");
     }
@@ -63,7 +63,7 @@ public sealed class GraphEndTests
     {
         var graph = Graph([DataSetSource("src")], []);
 
-        var problems = GraphShapeValidator.Problems(graph, new GraphEnd("src", "nope"), NullLogger.Instance);
+        var problems = GraphShapeValidator.Problems(graph, new GraphEnd("src", "nope"), NullLogger<GraphEndTests>.Instance);
 
         problems.Select(p => string.Join('/', p.Path)).ShouldContain("fieldsOutOutput");
         problems.Select(p => string.Join('/', p.Path)).ShouldNotContain(path => path.StartsWith("links", System.StringComparison.Ordinal));
@@ -76,7 +76,7 @@ public sealed class GraphEndTests
     {
         var graph = Graph([DataSetSource("src"), Split()], [Link("src", "split")]);
 
-        var problems = GraphShapeValidator.Problems(graph, new GraphEnd("split", "rest"), NullLogger.Instance);
+        var problems = GraphShapeValidator.Problems(graph, new GraphEnd("split", "rest"), NullLogger<GraphEndTests>.Instance);
 
         problems.Select(p => string.Join('/', p.Path)).ShouldBe(["components/split/outputs/big"]);
     }
@@ -88,7 +88,7 @@ public sealed class GraphEndTests
     {
         var graph = Graph([DataSetSource("src"), Split()], [Link("src", "split")], Dropped("split", "big"));
 
-        var problems = GraphShapeValidator.Problems(graph, new GraphEnd("split", "rest"), NullLogger.Instance);
+        var problems = GraphShapeValidator.Problems(graph, new GraphEnd("split", "rest"), NullLogger<GraphEndTests>.Instance);
 
         problems.ShouldBeEmpty();
     }
@@ -100,7 +100,7 @@ public sealed class GraphEndTests
     {
         var graph = Graph([DataSetSource("src")], [], Dropped("src"));
 
-        var problems = GraphShapeValidator.Problems(graph, new GraphEnd("src", "output"), NullLogger.Instance);
+        var problems = GraphShapeValidator.Problems(graph, new GraphEnd("src", "output"), NullLogger<GraphEndTests>.Instance);
 
         problems.Select(p => string.Join('/', p.Path)).ShouldContain("components/src/outputs/output");
     }

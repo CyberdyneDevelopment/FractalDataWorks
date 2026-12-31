@@ -1,5 +1,7 @@
 using System;
 using System.Threading.RateLimiting;
+using Fdw.MessageLogging;
+using Fdw.Results;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
@@ -110,7 +112,7 @@ public static class RateLimitingServiceExtensions
         ILoggerFactory loggerFactory,
         Action<RateLimiterOptions>? configure = null)
     {
-        var logger = loggerFactory?.CreateLogger(typeof(RateLimitingServiceExtensions));
+        var logger = loggerFactory?.CreateLogger(typeof(RateLimitingServiceExtensions)).ForOwner<RateLimitPolicyBase>();
 
         services.AddRateLimiter(options =>
         {
@@ -122,13 +124,13 @@ public static class RateLimitingServiceExtensions
 
                 if (logger != null)
                 {
-                    RateLimitLog.PolicyRegistered(logger, policy.Name);
+                    RateLimitLog<RateLimitPolicyBase>.PolicyRegistered(logger, policy.Name);
                 }
             }
 
             if (logger != null)
             {
-                RateLimitLog.AllPoliciesRegistered(logger, policies.Count);
+                RateLimitLog<RateLimitPolicyBase>.AllPoliciesRegistered(logger, policies.Count);
             }
 
             // Apply any additional configuration
@@ -176,10 +178,12 @@ public static class RateLimitingServiceExtensions
     /// <param name="httpContext">The request.</param>
     /// <returns>The request's bucket.</returns>
     /// <exception cref="InvalidOperationException">
-    /// Thrown when the allowance was not read for the request (the pipeline lacks <see cref="UseFrameworkRateLimiter"/>), when the policy's allowance cannot be read from its settings (a setting that is not set, or holds a value the
-    /// limiter cannot use; the message names it), or when the request has no identity the policy's partitioning needs. It is
+    /// Thrown when the allowance was not read for the request (the pipeline lacks <see cref="UseFrameworkRateLimiter"/>), or when the request has no identity the policy's partitioning needs. It is
     /// never given a made-up allowance or a bucket everyone shares: the limiter runs after authentication, so either is a fault
     /// to find, not a case to absorb.
+    /// </exception>
+    /// <exception cref="UnsuccessfulResultException">
+    /// The policy's allowance cannot be read from its settings: a setting that is not set, or a value the limiter cannot use.
     /// </exception>
     /// <remarks>
     /// <para>
@@ -198,12 +202,12 @@ public static class RateLimitingServiceExtensions
     public static RateLimitPartition<string> PartitionFor(IRateLimitPolicy policy, HttpContext httpContext)
     {
         var allowance = RateLimitAllowanceMiddleware.Of(httpContext, policy);
-        if (allowance.IsFailure)
+        if (!allowance.HasSucceeded(out var allowanceValue))
         {
-            throw new InvalidOperationException(allowance.CurrentMessage);
+            throw new UnsuccessfulResultException(allowance.WithoutValue());
         }
 
-        var held = allowance.Value!;
+        var held = allowanceValue!;
         return RateLimitPartition.Get(
             held.Fingerprint + "|" + held.Partitioning.KeyOf(policy, httpContext.User, httpContext.Connection.RemoteIpAddress),
             _ => held.Algorithm.CreateLimiter(held));

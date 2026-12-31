@@ -37,49 +37,58 @@ internal sealed class WorkspaceDocumentJudgement
     /// <param name="plan">The upload.</param>
     /// <param name="cancellationToken">Cancels the judgement.</param>
     /// <returns>Success, or the first refusal.</returns>
-    public async Task<IGenericResult> Judge(WorkspaceDocumentUploadPlan plan, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Judge(WorkspaceDocumentUploadPlan plan, CancellationToken cancellationToken = default)
     {
         var tenant = plan.TenantId;
         var organization = plan.Workspace.OrganizationId;
         var types = await plan.Records.DocumentTypes.Rows(tenant, organization, cancellationToken).ConfigureAwait(false);
         var type = InForce(types, tenant, organization, _settings.DocumentType);
-        if (type.IsFailure)
-            return type;
+        if (!type.IsSuccess)
+            return type.PassUp();
 
         var stages = await plan.Records.WorkflowStages.Rows(tenant, organization, cancellationToken).ConfigureAwait(false);
+        if (stages.IsCancelled)
+            return stages.WithoutValue();
+
         var started = Stage(stages, tenant, organization, _settings.DocumentState);
-        if (started.IsFailure)
+        if (!started.IsSuccess)
             return started;
 
         var removed = Stage(stages, tenant, organization, _settings.RemovedDocumentState);
-        if (removed.IsFailure)
+        if (!removed.IsSuccess)
             return removed;
 
         return await Links(plan, cancellationToken).ConfigureAwait(false);
     }
 
-    private IGenericResult<T> InForce<T>(IGenericResult<IReadOnlyList<T>> rows, Guid tenantId, Guid organizationId, string code)
+    [ReturnsResultCodes(30452, 40453, 91010)]
+    [ReturnsCodesOfArgument(nameof(rows))]
+    private Result<T> InForce<T>(Result<IReadOnlyList<T>> rows, Guid tenantId, Guid organizationId, string code)
         where T : IScopedDefinition
     {
-        if (rows.IsFailure || rows.Value is not { } found)
-            return rows.ToNewResult<T>();
+        if (!rows.HasSucceeded(out var rowsValue) || rowsValue is not { } found)
+            return rows.PassUp<T>();
 
         var effective = ScopedDefinitions.Effective(found, tenantId, organizationId, code, _logger);
-        return effective.IsFailure || effective.Value is not { } inForce
-            ? effective.ToNewResult<T>()
-            : GenericResult<T>.Success(inForce.Definition);
+        return !effective.HasSucceeded(out var effectiveValue) || effectiveValue is not { } inForce
+            ? effective.PassUp<T>()
+            : Result<T>.Succeeded(inForce.Definition);
     }
 
     // A stage is in force for the document type only when it states that type: a stage of another type is not one of this type's stages, however its code reads.
-    private IGenericResult Stage(IGenericResult<IReadOnlyList<IWorkflowStageDefinition>> rows, Guid tenantId, Guid organizationId, string code)
+    [ReturnsResultCodes(30452, 40453, 90002, 91010)]
+    [ReturnsCodesOfArgument(nameof(rows))]
+    private Result Stage(Result<IReadOnlyList<IWorkflowStageDefinition>> rows, Guid tenantId, Guid organizationId, string code)
     {
         var stage = InForce(rows, tenantId, organizationId, code);
-        if (stage.IsFailure || stage.Value is not { } definition)
-            return stage;
+        if (!stage.HasSucceeded(out var stageValue) || stageValue is not { } definition)
+            return stage.PassUp();
 
         return string.Equals(definition.DocumentType, _settings.DocumentType, StringComparison.OrdinalIgnoreCase)
-            ? GenericResult.Success()
-            : GenericResult.Failure(
+            ? Result.Succeeded()
+            : Failure.From(
                 DocumentRecordResultCodes.ByName("DocumentDefinitionNotConfigured"), _logger,
                 ResultDetails.Create(
                     "Kind", "workflow stage of the document type '" + _settings.DocumentType + "'",
@@ -87,19 +96,22 @@ internal sealed class WorkspaceDocumentJudgement
                     "Scope", "organization '" + organizationId.ToString("D", CultureInfo.InvariantCulture) + "'"));
     }
 
-    private async Task<IGenericResult> Links(WorkspaceDocumentUploadPlan plan, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Links(WorkspaceDocumentUploadPlan plan, CancellationToken cancellationToken)
     {
         var kinds = await plan.Records.LinkKinds.Rows(plan.TenantId, plan.Workspace.OrganizationId, cancellationToken).ConfigureAwait(false);
-        if (kinds.IsFailure || kinds.Value is not { } rows)
-            return kinds;
+        if (!kinds.HasSucceeded(out var kindsValue) || kindsValue is not { } rows)
+            return kinds.PassUp();
 
         foreach (var link in plan.Links)
         {
             var judged = await DocumentLinkRule.Check(link, plan.TenantId, rows, plan.Records.Targets, _logger, cancellationToken).ConfigureAwait(false);
-            if (judged.IsFailure)
+            if (!judged.IsSuccess)
                 return judged;
+
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

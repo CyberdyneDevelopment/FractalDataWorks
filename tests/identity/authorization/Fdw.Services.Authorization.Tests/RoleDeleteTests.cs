@@ -45,27 +45,25 @@ public sealed class RoleDeleteTests
         // The unit resolves the domain container from the loaded store before it retires anything.
         var container = new Mock<IDataContainer>();
         var path = new Mock<IDataNodePath>();
-        path.Setup(p => p.Container(It.IsAny<string>())).Returns(GenericResult<IDataContainer>.Success(container.Object));
+        path.Setup(p => p.Container(It.IsAny<string>())).Returns(Result<IDataContainer>.Succeeded(container.Object));
         var store = new Mock<IDataStore>();
         store.SetupGet(s => s.Name).Returns("TestStore");
-        store.Setup(s => s.Path(It.IsAny<string>())).Returns(GenericResult<IDataNodePath>.Success(path.Object));
+        store.Setup(s => s.Path(It.IsAny<string>())).Returns(Result<IDataNodePath>.Succeeded(path.Object));
         _gateway.SetupGet(g => g.DataStores).Returns([store.Object]);
 
         // The role's domain row, found by its Id, and its key values.
         _gateway
             .Setup(g => g.Execute<IEnumerable<RoleDomainConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<RoleDomainConfiguration>>.Success(
-                [new RoleDomainConfiguration { Id = RoleId, Name = "Analyst", Domain = "Role", Implementation = "Role" }]));
+            .ReturnsAsync(Result<IEnumerable<RoleDomainConfiguration>>.Succeeded([new RoleDomainConfiguration { Id = RoleId, Name = "Analyst", Domain = "Role", Implementation = "Role" }]));
         _gateway
             .Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success([new Dictionary<string, object?>(StringComparer.Ordinal) { ["RowId"] = 7 }]));
+            .ReturnsAsync(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded([new Dictionary<string, object?>(StringComparer.Ordinal) { ["RowId"] = 7 }]));
 
         // The retire of the role's domain row, the last write of the delete.
         _gateway
             .Setup(g => g.Execute<ConfigurationWriteResult>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback(() => _steps.Add("role row"))
-            .ReturnsAsync(GenericResult<ConfigurationWriteResult>.Success(
-                new ConfigurationWriteResult([new Dictionary<string, object?>(StringComparer.Ordinal) { ["RowId"] = 7 }], null)));
+            .ReturnsAsync(Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult([new Dictionary<string, object?>(StringComparer.Ordinal) { ["RowId"] = 7 }], null)));
 
         // The stand-in states the configuration type the real implementation provider saves, so the domain's attach check walks it (FDW-8314).
         _roleBody.SetupGet(p => p.ConfigurationType).Returns(typeof(RoleImplementationConfiguration));
@@ -76,10 +74,10 @@ public sealed class RoleDeleteTests
                 _steps.Add("role body");
                 _units.Add(unit);
             })
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
-        Assignments(GenericResult<int>.Success(2));
-        Grants(GenericResult<int>.Success(3));
+        Assignments(Result<int>.Succeeded(2));
+        Grants(Result<int>.Succeeded(3));
 
         // The role's own descriptions, retired by RemoveReferences in the delete's unit (scn5, FDW-9475: after the role's rows, the order a save writes them in).
         _descriptions
@@ -89,18 +87,18 @@ public sealed class RoleDeleteTests
                 _steps.Add($"descriptions {type} {thing:D}");
                 _units.Add(unit);
             })
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways.SetupGet(p => p.KeyChunkSize).Returns(1000);
-        gateways.Setup(p => p.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(_gateway.Object));
+        gateways.Setup(p => p.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(_gateway.Object));
 
         _roles = new RoleConfigurationProvider(
             NullLogger<RoleConfigurationProvider>.Instance, gateways.Object, "TestStore", "authz", "Role", _userRoles.Object, _rolePermissions.Object, _descriptions.Object, new NoDescriptions(), new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object);
         _roles.Register("Role", _roleBody.Object).IsSuccess.ShouldBeTrue();
     }
 
-    private void Assignments(IGenericResult<int> answer)
+    private void Assignments(Result<int> answer)
         => _userRoles
             .Setup(p => p.RemoveAssignmentsOf(It.IsAny<Guid>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .Callback((Guid _, ConfigurationWriteScope unit, CancellationToken _) =>
@@ -110,7 +108,7 @@ public sealed class RoleDeleteTests
             })
             .ReturnsAsync(answer);
 
-    private void Grants(IGenericResult<int> answer)
+    private void Grants(Result<int> answer)
         => _rolePermissions
             .Setup(p => p.RemoveGrantsOf(It.IsAny<Guid>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .Callback((Guid _, ConfigurationWriteScope unit, CancellationToken _) =>
@@ -140,7 +138,7 @@ public sealed class RoleDeleteTests
     [Trait("Priority", "P1")]
     public async Task WhenTheAssignmentsCannotBeRemovedTheRoleStaysAndNothingCommits()
     {
-        Assignments(GenericResult<int>.Failure(new GenericMessage("the assignments could not be read")));
+        Assignments(Failure.From(new GenericMessage("the assignments could not be read")));
 
         var deleted = await _roles.Delete(RoleId, TestContext.Current.CancellationToken);
 
@@ -154,7 +152,7 @@ public sealed class RoleDeleteTests
     [Trait("Priority", "P1")]
     public async Task WhenTheGrantsCannotBeRemovedTheRoleStaysAndTheAssignmentsRollBack()
     {
-        Grants(GenericResult<int>.Failure(new GenericMessage("a grant could not be retired")));
+        Grants(Failure.From(new GenericMessage("a grant could not be retired")));
 
         var deleted = await _roles.Delete(RoleId, TestContext.Current.CancellationToken);
 
@@ -169,7 +167,7 @@ public sealed class RoleDeleteTests
     {
         _gateway
             .Setup(g => g.Execute<IEnumerable<RoleDomainConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<RoleDomainConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IEnumerable<RoleDomainConfiguration>>.Succeeded([]));
 
         var deleted = await _roles.Delete(RoleId, TestContext.Current.CancellationToken);
 

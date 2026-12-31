@@ -1,6 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <OutputType>Exe</OutputType>
@@ -21,6 +20,7 @@
     <ProjectReference Include="..\..\..\src\apps\Fdw.Services.Apps\Fdw.Services.Apps.csproj" />
     <ProjectReference Include="..\..\..\src\connections\Fdw.Services.Connections.Sqlite\Fdw.Services.Connections.Sqlite.csproj" />
     <ProjectReference Include="..\..\..\src\identity\multitenancy\Fdw.Services.Multitenancy\Fdw.Services.Multitenancy.csproj" />
+    <ProjectReference Include="..\..\..\src\configuration\Fdw.Configuration.Endpoints\Fdw.Configuration.Endpoints.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Reqnroll.xunit.v3" />
@@ -92,6 +92,7 @@
     <None Include="..\..\..\src\connections\Fdw.Services.Connections\Database\tenant.ConnectionGrantConfiguration.sql" Link="ScopedTables\tenant.ConnectionGrantConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
     <!-- The tables RealMsSqlScopedProviderTests writes a data set and a pipeline to are the ones their packages ship (FDW-10410). -->
     <None Include="..\..\..\src\data\Fdw.Services.Data\Database\transform.Transformation.sql" Link="ScopedTables\transform.Transformation.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\data\Fdw.Services.Data\Database\transform.FilterTransformationConfiguration.sql" Link="ScopedTables\transform.FilterTransformationConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\..\src\data\Fdw.Services.Descriptions\Database\catalog.Description.sql" Link="ScopedTables\catalog.Description.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\..\src\data\Fdw.Services.Data\Database\data.CompoundDataSetConfiguration.sql" Link="ScopedTables\data.CompoundDataSetConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\..\src\data\Fdw.Services.Data\Database\data.FederatedDataSetConfiguration.sql" Link="ScopedTables\data.FederatedDataSetConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
@@ -131,6 +132,14 @@
     <None Include="..\..\..\src\pipelines\Fdw.Services.Etl\Database\pipe.PipelineTransformGroupByField.sql" Link="ScopedTables\pipe.PipelineTransformGroupByField.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\..\src\pipelines\Fdw.Services.Etl\Database\pipe.PipelineTransformLookup.sql" Link="ScopedTables\pipe.PipelineTransformLookup.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\..\src\pipelines\Fdw.Services.Etl\Database\pipe.PipelineTransformSortField.sql" Link="ScopedTables\pipe.PipelineTransformSortField.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Operations\Database\workflow.sql" Link="ScopedTables\workflow.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Operations\Database\workflow.Evaluation.sql" Link="ScopedTables\workflow.Evaluation.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Operations\Database\workflow.EvaluationRule.sql" Link="ScopedTables\workflow.EvaluationRule.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Operations\Database\workflow.EvaluationFilterGroup.sql" Link="ScopedTables\workflow.EvaluationFilterGroup.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Operations\Database\workflow.EvaluationFilterCondition.sql" Link="ScopedTables\workflow.EvaluationFilterCondition.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Operations\Database\workflow.ScheduleFailsEvaluationConfiguration.sql" Link="ScopedTables\workflow.ScheduleFailsEvaluationConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Services.Etl\Database\pipe.PipelineEvaluation.sql" Link="ScopedTables\pipe.PipelineEvaluation.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\pipelines\Fdw.Operations\Database\pipe.PipelineComponentEvaluation.sql" Link="ScopedTables\pipe.PipelineComponentEvaluation.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\..\src\data\Fdw.Services.Data\Database\transform.sql" Link="ScopedTables\transform.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\..\src\identity\multitenancy\Fdw.Services.Multitenancy.Database\Database\catalog.sql" Link="ScopedTables\catalog.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\..\src\apps\Fdw.Services.Apps\Database\app.sql" Link="ScopedTables\app.sql" CopyToOutputDirectory="PreserveNewest" />

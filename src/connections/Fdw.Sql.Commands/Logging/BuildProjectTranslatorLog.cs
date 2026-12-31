@@ -5,8 +5,9 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Sql.Commands.Logging;
 
 /// <summary>Message logging for <see cref="Fdw.Sql.Commands.Build.Translators.BuildProjectTranslator"/>.</summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("SQL")]
-public static partial class BuildProjectTranslatorLog
+public static partial class BuildProjectTranslatorLog<T>
 {
     /// <summary>Logs translator entry.</summary>
     [MessageLogging(
@@ -14,7 +15,7 @@ public static partial class BuildProjectTranslatorLog
         Level = LogLevel.Trace,
         Message = "BuildProjectTranslator translating {commandType}")]
     public static partial IGenericMessage Translating(
-        ILogger logger,
+        ILogger<T> logger,
         string commandType);
 
     /// <summary>Logs that the translator is registered but its implementation is not yet written.</summary>
@@ -23,6 +24,6 @@ public static partial class BuildProjectTranslatorLog
         Level = LogLevel.Error,
         Message = "BuildProjectTranslator for {commandType} is registered but not yet implemented")]
     public static partial IGenericMessage NotYetImplemented(
-        ILogger logger,
+        ILogger<T> logger,
         string commandType);
 }

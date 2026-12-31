@@ -41,9 +41,9 @@ public sealed class MsSqlUnmatchedKeysTranslatorTests
 
         var result = await new MsSqlBulkUpdateTranslator().Translate(command, Customers(), NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        ShouldReport(result.Value!.CommandText, "UPDATE t SET");
-        result.Value.Parameters["@fdw_unmatched_sample"].Value.ShouldBe(5);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        ShouldReport(resultValue!.CommandText, "UPDATE t SET");
+        resultValue.Parameters["@fdw_unmatched_sample"].Value.ShouldBe(5);
     }
 
     [Fact]
@@ -55,9 +55,9 @@ public sealed class MsSqlUnmatchedKeysTranslatorTests
 
         var result = await new MsSqlBulkDeleteTranslator().Translate(command, TestContainers.Table("Customers", TestContainers.Columns("Code")).Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        ShouldReport(result.Value!.CommandText, "DELETE t");
-        result.Value.CommandText.ShouldContain("IF @fdw_own = 1 BEGIN TRANSACTION;");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        ShouldReport(resultValue!.CommandText, "DELETE t");
+        resultValue.CommandText.ShouldContain("IF @fdw_own = 1 BEGIN TRANSACTION;");
     }
 
     [Fact]
@@ -69,9 +69,9 @@ public sealed class MsSqlUnmatchedKeysTranslatorTests
 
         var result = await new MsSqlBulkDeleteTranslator().Translate(command, TestContainers.Table("Customers", TestContainers.Columns("Code")).Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.CommandText.ShouldNotContain("fdw_unmatched");
-        result.Value.CommandText.ShouldNotContain("BEGIN TRANSACTION");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.CommandText.ShouldNotContain("fdw_unmatched");
+        resultValue.CommandText.ShouldNotContain("BEGIN TRANSACTION");
     }
 
     [Fact]

@@ -99,70 +99,80 @@ public sealed class DocumentRecordStores : IDocumentRecordStores
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IDocumentRecordStore>> For(Guid organizationId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IDocumentRecordStore>> For(Guid organizationId, CancellationToken cancellationToken = default)
     {
         var assignment = await AssignmentsInForce.For(_assignments, organizationId, Purpose, _logger, cancellationToken).ConfigureAwait(false);
-        if (assignment.IsFailure || assignment.Value is not { } assigned)
+        if (assignment.IsCancelled)
         {
-            return assignment.IsFailure
-                ? assignment.ToNewResult<IDocumentRecordStore>()
-                : GenericResult<IDocumentRecordStore>.Failure(DocumentStoreLog.NothingAssigned(_logger, organizationId, Purpose));
+            return assignment.PassUp<IDocumentRecordStore>();
+        }
+
+        if (!assignment.HasSucceeded(out var assigned) || assigned is null)
+        {
+            return assignment.IsNone
+                ? Failure.From(DocumentStoreLog<DocumentRecordStores>.NothingAssigned(_logger, organizationId, Purpose))
+                : assignment.PassUp<IDocumentRecordStore>();
         }
 
         // A failed read is passed up with its own code; only a grant that is not there answers GrantMissing (FDW-8952).
         var grant = (await _grants.Get(assigned.GrantId, cancellationToken).ConfigureAwait(false)).WhenAbsent(
-            () => GenericResult<IConnectionGrantImplementationConfiguration>.Failure(
-                DocumentStoreLog.GrantMissing(_logger, organizationId, Purpose, assigned.GrantId)));
-        if (grant.IsFailure)
+            () => Failure.From(
+                DocumentStoreLog<DocumentRecordStores>.GrantMissing(_logger, organizationId, Purpose, assigned.GrantId)));
+        if (!grant.HasSucceeded(out var grantValue))
         {
-            return grant.ToNewResult<IDocumentRecordStore>();
+            return grant.PassUp<IDocumentRecordStore>();
         }
 
-        var granted = grant.Value!;
+        var granted = grantValue!;
 
         var connection = await Open(granted.ConnectionName, cancellationToken).ConfigureAwait(false);
-        if (connection.IsFailure || connection.Value is not { } opened)
+        if (!connection.HasSucceeded(out var opened) || opened is null)
         {
-            return connection.ToNewResult<IDocumentRecordStore>();
+            return connection.PassUp<IDocumentRecordStore>();
         }
 
         // Checked again at use, not only when granted: a connection's capabilities are its implementation's, and that can change after the grant.
         if (PurposeLookup.Named(Purpose) is not { } purpose)
         {
-            return GenericResult<IDocumentRecordStore>.Failure(DocumentStoreLog.RecordConnectionUnfit(
+            return Failure.From(DocumentStoreLog<DocumentRecordStores>.RecordConnectionUnfit(
                 _logger, organizationId, granted.ConnectionName, Purpose, $"the purpose '{Purpose}' is not registered on this host"));
         }
 
         if (purpose.Unfit(opened) is { } reason)
         {
-            return GenericResult<IDocumentRecordStore>.Failure(
-                DocumentStoreLog.RecordConnectionUnfit(_logger, organizationId, granted.ConnectionName, Purpose, reason));
+            return Failure.From(
+                DocumentStoreLog<DocumentRecordStores>.RecordConnectionUnfit(_logger, organizationId, granted.ConnectionName, Purpose, reason));
         }
 
-        DocumentStoreLog.RecordStoreFound(_logger, organizationId, granted.ConnectionName);
-        return GenericResult<IDocumentRecordStore>.Success(new ConnectionDocumentRecordStore(
+        DocumentStoreLog<DocumentRecordStores>.RecordStoreFound(_logger, organizationId, granted.ConnectionName);
+        return Result<IDocumentRecordStore>.Succeeded(new ConnectionDocumentRecordStore(
             opened, organizationId, granted.GranteeTenantId, _linkTargetSources,
             _loggerFactory is null ? NullLogger<ConnectionDocumentRecordStore>.Instance : _loggerFactory.CreateLogger<ConnectionDocumentRecordStore>()));
     }
 
     // The declared connection of this name, else the stored one. A declared one's refusal is passed up with its own code, and the stored one is not tried.
-    private async Task<IGenericResult<IDocumentRecordConnection>> Open(string connectionName, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IDocumentRecordConnection>> Open(string connectionName, CancellationToken cancellationToken)
     {
         if (_declared is not null && _declared.Declares(connectionName))
         {
             var declared = await _declared.Get(connectionName, cancellationToken).ConfigureAwait(false);
-            if (declared.IsFailure || declared.Value is not null)
-            {
-                return declared;
-            }
-
-            return GenericResult<IDocumentRecordConnection>.Failure(
-                DocumentStoreLog.ConnectionNotOpened(_logger, connectionName, Purpose, declared.CurrentMessage));
+            return !declared.HasSucceeded(out var records) || records is not null
+                ? declared
+                : Failure.From(DocumentStoreLog<DocumentRecordStores>.ConnectionNotOpened(_logger, connectionName, Purpose, declared.CurrentMessage));
         }
 
         var stored = await _connections.Get(connectionName, cancellationToken).ConfigureAwait(false);
-        return stored.IsFailure || stored.Value is null
-            ? GenericResult<IDocumentRecordConnection>.Failure(DocumentStoreLog.ConnectionNotOpened(_logger, connectionName, Purpose, stored.CurrentMessage))
+        if (stored.IsCancelled)
+        {
+            return stored;
+        }
+
+        return !stored.HasSucceeded(out var opened) || opened is null
+            ? stored.Caused(DocumentStoreLog<DocumentRecordStores>.ConnectionNotOpened(_logger, connectionName, Purpose, stored.CurrentMessage)).PassUp<IDocumentRecordConnection>()
             : stored;
     }
 }

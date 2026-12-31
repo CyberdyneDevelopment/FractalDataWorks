@@ -27,28 +27,32 @@ internal static class DataSetAnnotationTags
     private const string DataSetKind = "DataSet";
 
     /// <summary>Reads the tag names of the data set an annotation names.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="tags">The Tags service.</param>
     /// <param name="dataSets">Finds the data set by name.</param>
     /// <param name="dataSetName">The annotation's data set name.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The tag names; a failure when the data set is not there or the tags cannot be read.</returns>
-    internal static async Task<IGenericResult<IList<string>>> Read(
-        ITagService tags, IDataSetConfigurationProvider dataSets, string dataSetName, ILogger logger, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<IList<string>>> Read<TOwner>(
+        ITagService tags, IDataSetConfigurationProvider dataSets, string dataSetName, ILogger<TOwner> logger, CancellationToken cancellationToken)
     {
         var dataSetId = await Find(dataSets, dataSetName, logger, cancellationToken).ConfigureAwait(false);
-        if (dataSetId.IsFailure)
+        if (!dataSetId.HasSucceeded(out var dataSetIdValue))
         {
-            return dataSetId.ToNewResult<IList<string>>();
+            return dataSetId.PassUp<IList<string>>();
         }
 
-        var names = await tags.TagsOf(DataSetKind, dataSetId.Value, cancellationToken).ConfigureAwait(false);
-        return names.IsFailure || names.Value is null
-            ? names.ToNewResult<IList<string>>()
-            : GenericResult<IList<string>>.Success([.. names.Value]);
+        var names = await tags.TagsOf(DataSetKind, dataSetIdValue, cancellationToken).ConfigureAwait(false);
+        return !names.HasSucceeded(out var namesValue) || namesValue is null
+            ? names.PassUp<IList<string>>()
+            : Result<IList<string>>.Succeeded([.. namesValue]);
     }
 
     /// <summary>Makes the tags of the data set an annotation names equal to a list.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="tags">The Tags service.</param>
     /// <param name="dataSets">Finds the data set by name.</param>
     /// <param name="authentication">The caller's authentication context: the tenant a new tag is made in.</param>
@@ -57,56 +61,60 @@ internal static class DataSetAnnotationTags
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success; the first failure otherwise. The steps already made stay made, each is safe to repeat.</returns>
-    internal static async Task<IGenericResult> Replace(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result> Replace<TOwner>(
         ITagService tags,
         IDataSetConfigurationProvider dataSets,
         IAuthenticationContextAccessor authentication,
         string dataSetName,
         IEnumerable<string>? wanted,
-        ILogger logger,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken)
     {
         if (authentication.Current is not { ActiveTenantId: { } tenantId })
         {
-            return GenericResult.Failure(DataSetAnnotationLog.TagsCallerHasNoTenant(logger, dataSetName));
+            return Failure.From(DataSetAnnotationLog<TOwner>.TagsCallerHasNoTenant(logger, dataSetName));
         }
 
         var dataSetId = await Find(dataSets, dataSetName, logger, cancellationToken).ConfigureAwait(false);
-        if (dataSetId.IsFailure)
+        if (!dataSetId.HasSucceeded(out var dataSetIdValue))
         {
-            return dataSetId;
+            return dataSetId.PassUp();
         }
 
-        var current = await tags.TagsOf(DataSetKind, dataSetId.Value, cancellationToken).ConfigureAwait(false);
-        if (current.IsFailure || current.Value is null)
+        var current = await tags.TagsOf(DataSetKind, dataSetIdValue, cancellationToken).ConfigureAwait(false);
+        if (!current.HasSucceeded(out var currentValue) || currentValue is null)
         {
-            return current;
+            return current.PassUp();
         }
 
         var texts = (wanted ?? []).Select(text => text.Trim()).Where(text => text.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        foreach (var name in current.Value.Where(name => !texts.Contains(name, StringComparer.OrdinalIgnoreCase)))
+        foreach (var name in currentValue.Where(name => !texts.Contains(name, StringComparer.OrdinalIgnoreCase)))
         {
-            var removed = await tags.Unlink(DataSetKind, dataSetId.Value, name, cancellationToken).ConfigureAwait(false);
-            if (removed.IsFailure)
+            var removed = await tags.Unlink(DataSetKind, dataSetIdValue, name, cancellationToken).ConfigureAwait(false);
+            if (!removed.IsSuccess)
             {
                 return removed;
             }
         }
 
-        foreach (var text in texts.Where(text => !current.Value.Contains(text, StringComparer.OrdinalIgnoreCase)))
+        foreach (var text in texts.Where(text => !currentValue.Contains(text, StringComparer.OrdinalIgnoreCase)))
         {
-            var put = await Put(tags, tenantId, dataSetId.Value, text, cancellationToken).ConfigureAwait(false);
-            if (put.IsFailure)
+            var put = await Put(tags, tenantId, dataSetIdValue, text, cancellationToken).ConfigureAwait(false);
+            if (!put.IsSuccess)
             {
                 return put;
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // Puts a tag on the data set, making it first as a tenant tag when the tenant has none of that name.
-    private static async Task<IGenericResult> Put(ITagService tags, Guid tenantId, Guid dataSetId, string name, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result> Put(ITagService tags, Guid tenantId, Guid dataSetId, string name, CancellationToken cancellationToken)
     {
         var linked = await tags.Link(DataSetKind, dataSetId, name, cancellationToken).ConfigureAwait(false);
         if (linked.IsSuccess || linked.Code is not TagNotFoundCode)
@@ -115,21 +123,23 @@ internal static class DataSetAnnotationTags
         }
 
         var made = await tags.Create(name, TagOwnerKinds.Tenant.Name, tenantId, null, cancellationToken).ConfigureAwait(false);
-        return made.IsFailure
-            ? made
+        return !made.HasSucceeded(out _)
+            ? made.PassUp()
             : await tags.Link(DataSetKind, dataSetId, name, cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task<IGenericResult<Guid>> Find(IDataSetConfigurationProvider dataSets, string dataSetName, ILogger logger, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<Guid>> Find<TOwner>(IDataSetConfigurationProvider dataSets, string dataSetName, ILogger<TOwner> logger, CancellationToken cancellationToken)
     {
         var read = await dataSets.Get(dataSetName, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
+        if (!read.HasSucceeded(out var readValue))
         {
-            return read.ToNewResult<Guid>();
+            return read.PassUp<Guid>();
         }
 
-        return read.Value is { } dataSet
-            ? GenericResult<Guid>.Success(dataSet.Id)
-            : GenericResult<Guid>.Failure(DataSetAnnotationLog.TagsDataSetNotFound(logger, dataSetName));
+        return readValue is { } dataSet
+            ? Result<Guid>.Succeeded(dataSet.Id)
+            : Failure.From(DataSetAnnotationLog<TOwner>.TagsDataSetNotFound(logger, dataSetName));
     }
 }

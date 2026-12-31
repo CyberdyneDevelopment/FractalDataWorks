@@ -38,10 +38,10 @@ internal static class SqlServerRows
     /// <param name="container">The container the rows are of.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The rows, or why one could not be mapped.</returns>
-    internal static async Task<IGenericResult<T>> ReadAs<T>(SqlDataReader reader, IDataContainer container, CancellationToken cancellationToken)
+    internal static async Task<Result<T>> ReadAs<T>(SqlDataReader reader, IDataContainer container, CancellationToken cancellationToken)
     {
         if (typeof(T).IsAssignableFrom(typeof(List<Dictionary<string, object?>>)))
-            return GenericResult<T>.Success((T)(object)await Read(reader, cancellationToken));
+            return Result<T>.Succeeded((T)(object)await Read(reader, cancellationToken));
 
         var mapper = PocoMapperCollection.ByName(typeof(T).GetGenericArguments()[0].Name);
         mapper.ShouldNotBe(PocoMapperCollection.NotFound);
@@ -50,12 +50,12 @@ internal static class SqlServerRows
         while (await reader.ReadAsync(cancellationToken))
         {
             var record = mapper.MapFromReader(reader, container, NullLogger.Instance);
-            if (record.IsFailure)
-                return record.ToNewResult<T>();
+            if (!record.HasSucceeded(out var mapped))
+                return record.PassUp<T>();
 
-            records.Add(record.Value);
+            records.Add(mapped!);
         }
 
-        return GenericResult<T>.Success((T)records);
+        return Result<T>.Succeeded((T)records);
     }
 }

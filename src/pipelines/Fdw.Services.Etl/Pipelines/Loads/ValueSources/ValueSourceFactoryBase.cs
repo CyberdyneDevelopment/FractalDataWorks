@@ -30,7 +30,10 @@ public abstract class ValueSourceFactoryBase : TypeOptionBase<ValueSourceFactory
     public bool InsertOnly { get; }
 
     /// <inheritdoc/>
-    public abstract IGenericResult<ColumnValueSource> Create(PipelineLoadValueSourceConfiguration source, string owner, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result<ColumnValueSource> Create(PipelineLoadValueSourceConfiguration source, string owner, ILogger logger);
 
     /// <inheritdoc/>
     public virtual Func<object?> RowValueProducer(ColumnValueSource source, DateTimeOffset now) => throw new InvalidOperationException(

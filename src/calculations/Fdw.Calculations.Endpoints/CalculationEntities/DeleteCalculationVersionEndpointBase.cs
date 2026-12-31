@@ -1,6 +1,7 @@
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.MessageLogging;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Calculations;
@@ -51,12 +52,12 @@ public abstract class DeleteCalculationVersionEndpointBase : Endpoint<Calculatio
     {
         if (_authContext.Current is not { IsAuthenticated: true, ActiveTenantId: { } tenantId })
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(CalculationsAnswerLog.DeleteCalculationVersionNotSignedIn(Logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(CalculationsAnswerLog<DeleteCalculationVersionEndpointBase>.DeleteCalculationVersionNotSignedIn(Logger.ForOwner<DeleteCalculationVersionEndpointBase>())), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var deleted = await CalculationVersionWrite.Delete(_services, req, tenantId, WritePolicy, Logger, ct).ConfigureAwait(false);
-        if (deleted.IsFailure)
+        var deleted = await CalculationVersionWrite.Delete(_services, req, tenantId, WritePolicy, Logger.ForOwner<DeleteCalculationVersionEndpointBase>(), ct).ConfigureAwait(false);
+        if (!deleted.IsSuccess)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(deleted, HttpContext)).ConfigureAwait(false);
             return;

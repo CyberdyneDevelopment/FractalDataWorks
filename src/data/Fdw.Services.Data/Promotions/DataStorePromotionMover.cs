@@ -18,30 +18,32 @@ namespace Fdw.Services.Data.Promotions;
 internal sealed class DataStorePromotionMover : IWorkspaceResourceMover
 {
     private readonly DataStoreConfigurationProvider _stores;
-    private readonly ILogger _logger;
+    private readonly ILogger<DataStorePromotionMover> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="DataStorePromotionMover"/> class.</summary>
     /// <param name="stores">Reads the data store and holds its placement.</param>
     /// <param name="logger">The logger.</param>
-    internal DataStorePromotionMover(DataStoreConfigurationProvider stores, ILogger? logger)
+    internal DataStorePromotionMover(DataStoreConfigurationProvider stores, ILogger<DataStorePromotionMover>? logger)
     {
         _stores = stores;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<DataStorePromotionMover>.Instance;
     }
 
     /// <inheritdoc />
     public IWorkspaceItemType Kind => WorkspaceItemTypes.ByName(DataStoreItemType.KindName);
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IPreparedMove>> Prepare(PromotionMoveRequest request, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IPreparedMove>> Prepare(PromotionMoveRequest request, CancellationToken cancellationToken = default)
     {
-        WorkspacePromotionMoverLog.PreparingDataStore(_logger, request.ItemId, request.Target.Name);
+        WorkspacePromotionMoverLog<DataStorePromotionMover>.PreparingDataStore(_logger, request.ItemId, request.Target.Name);
         var read = await _stores.Get(request.ItemId, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
-            return read.ToNewResult<IPreparedMove>();
+        if (read.IsFailure || read.IsCancelled)
+            return read.PassUp<IPreparedMove>();
 
-        return read.Value is not { } store
-            ? GenericResult<IPreparedMove>.Failure(WorkspacePromotionMoverLog.ItemNotRead(_logger, Kind.Name, request.ItemId))
-            : GenericResult<IPreparedMove>.Success(new PreparedDataStoreMove(_stores, store, request, _logger));
+        return !read.HasSucceeded(out var storeValue) || storeValue is not { } store
+            ? Failure.From(WorkspacePromotionMoverLog<DataStorePromotionMover>.ItemNotRead(_logger, Kind.Name, request.ItemId))
+            : Result<IPreparedMove>.Succeeded(new PreparedDataStoreMove(_stores, store, request, _logger));
     }
 }

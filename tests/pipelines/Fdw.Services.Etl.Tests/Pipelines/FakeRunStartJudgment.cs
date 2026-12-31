@@ -18,10 +18,10 @@ internal sealed class FakeRunStartJudgment : IPipelineRunStartJudgment
     public List<(PipelineRunStart Start, IPipelineImplementationConfiguration Pipeline)> Judged { get; } = [];
 
     /// <summary>Gets or sets what the judgment answers.</summary>
-    public IGenericResult Answer { get; set; } = GenericResult.Success();
+    public Result Answer { get; set; } = Result.Succeeded();
 
     /// <inheritdoc />
-    public Task<IGenericResult> Judge(PipelineRunStart start, IPipelineImplementationConfiguration pipeline, CancellationToken cancellationToken = default)
+    public Task<Result> Judge(PipelineRunStart start, IPipelineImplementationConfiguration pipeline, CancellationToken cancellationToken = default)
     {
         Judged.Add((start, pipeline));
         return Task.FromResult(Answer);

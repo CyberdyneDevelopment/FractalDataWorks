@@ -43,7 +43,7 @@ public sealed class ConnectionGrantDatabaseFixture : ScratchTablesFixture
                 containers.Add(await Container(tables.Key, table, [Key($"PK_{table}", "Physical", "RowId"), Key($"PK_{table}_Logical", "Logical", "Id"), .. owners]));
             }
 
-            paths.Add(new DataPathConfiguration { Name = tables.Key, Containers = containers });
+            paths.Add(new DataPathConfiguration { Name = tables.Key, PathValue = tables.Key, Containers = containers });
         }
 
         var builder = new UsersTableStoreBuilder();
@@ -58,6 +58,6 @@ public sealed class ConnectionGrantDatabaseFixture : ScratchTablesFixture
 
         var store = await builder.Build(TestContext.Current.CancellationToken);
         store.IsSuccess.ShouldBeTrue(store.CurrentMessage);
-        return store.Value.ShouldNotBeNull();
+        return store.ShouldHaveSucceeded().ShouldNotBeNull();
     }
 }

@@ -16,8 +16,8 @@ public sealed class ComponentSettingsTests
     [Trait("Category", "DataIntegrity")]
     public void AComponentThatStatesWhatItsKindRequiresPasses()
     {
-        ComponentSettings.Check(DataSetSource("src"), NullLogger.Instance).IsSuccess.ShouldBeTrue();
-        ComponentSettings.Check(Mapped("map", ("A", "B")), NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        ComponentSettings.Check(DataSetSource("src"), NullLogger<ComponentSettingsTests>.Instance).IsSuccess.ShouldBeTrue();
+        ComponentSettings.Check(Mapped("map", ("A", "B")), NullLogger<ComponentSettingsTests>.Instance).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -28,7 +28,7 @@ public sealed class ComponentSettingsTests
         var component = DataSetSource("src");
         component.BatchSize = null;
 
-        var result = ComponentSettings.Check(component, NullLogger.Instance);
+        var result = ComponentSettings.Check(component, NullLogger<ComponentSettingsTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("src");
@@ -43,7 +43,7 @@ public sealed class ComponentSettingsTests
         var component = DataSetSource("src");
         component.JoinKind = "Inner";
 
-        var result = ComponentSettings.Check(component, NullLogger.Instance);
+        var result = ComponentSettings.Check(component, NullLogger<ComponentSettingsTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("joinKind");
@@ -57,7 +57,7 @@ public sealed class ComponentSettingsTests
         var component = DataSetSource("src");
         component.ComponentType = "Teleport";
 
-        var result = ComponentSettings.Check(component, NullLogger.Instance);
+        var result = ComponentSettings.Check(component, NullLogger<ComponentSettingsTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("Teleport");
@@ -71,7 +71,7 @@ public sealed class ComponentSettingsTests
         var component = Mapped("map", ("A", "B"));
         component.Columns.Add(new PipelineComponentColumnConfiguration { SettingName = "leftKeys", Ordinal = 0, ColumnName = "Id" });
 
-        var result = ComponentSettings.Check(component, NullLogger.Instance);
+        var result = ComponentSettings.Check(component, NullLogger<ComponentSettingsTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("leftKeys");

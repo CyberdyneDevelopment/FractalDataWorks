@@ -1,3 +1,4 @@
+using System;
 using System.Globalization;
 using Fdw.Messages;
 using Fdw.Results;
@@ -17,16 +18,16 @@ public sealed class MessageCodeStatusTests
     private static int StatusOf(IGenericMessage message)
     {
         var code = message.Code.ShouldNotBeNull();
-        return ResultCategories.ById(int.Parse(code[(code.LastIndexOf('-') + 1)..], NumberStyles.None, CultureInfo.InvariantCulture) / 10000).HttpStatus;
+        return ResultCategories.ById(int.Parse(code[(code.AsSpan().LastIndexOf('-') + 1)..], NumberStyles.None, CultureInfo.InvariantCulture) / 10000).HttpStatus;
     }
 
     [Fact]
     [Trait("Priority", "P1")]
     public void ADeclaredRoleTheCatalogueLacksAnswersServerError()
-        => StatusOf(AuthorizationLog.RoleNameUnknown(NullLogger.Instance, "Ghost")).ShouldBe(500);
+        => StatusOf(AuthorizationLog<MessageCodeStatusTests>.RoleNameUnknown(NullLogger<MessageCodeStatusTests>.Instance, "Ghost")).ShouldBe(500);
 
     [Fact]
     [Trait("Priority", "P1")]
     public void AnAssignmentToARoleThatNoLongerExistsAnswersConflictNotServerError()
-        => StatusOf(UserRolesHeldLog.AssignedRoleMissing(NullLogger.Instance, "0a1b2c3d-0000-0000-0000-00000000000a", "bbbbbbbb-0000-0000-0000-000000000001")).ShouldBe(409);
+        => StatusOf(UserRolesHeldLog<MessageCodeStatusTests>.AssignedRoleMissing(NullLogger<MessageCodeStatusTests>.Instance, "0a1b2c3d-0000-0000-0000-00000000000a", "bbbbbbbb-0000-0000-0000-000000000001")).ShouldBe(409);
 }

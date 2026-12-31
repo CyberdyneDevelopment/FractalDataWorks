@@ -78,11 +78,13 @@ public sealed class AlertPolicyType : PolicyTypeOptionBase<AlertPolicy, AlertPol
 
     /// <summary>Admits each recipient of each level against the outbound address and recipient domain policies (FDW-9223), as the escalation service did before 1.9.</summary>
     /// <inheritdoc/>
-    public override async Task<IGenericResult> Check(IPolicyImplementationConfiguration configuration, IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result> Check(IPolicyImplementationConfiguration configuration, IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default)
     {
         if (configuration is not IAlertPolicyConfiguration alert)
         {
-            return GenericResult.Failure(
+            return Failure.From(
                 OperationsResultCodes.ByName("PolicyConfigurationInvalid"), logger, ResultDetails.Create().With("Policy", configuration.Name).With("Reason", "it is not an Alert policy's configuration"));
         }
 
@@ -99,7 +101,8 @@ public sealed class AlertPolicyType : PolicyTypeOptionBase<AlertPolicy, AlertPol
         return await EscalationRecipientAdmission.Admit(new EscalationPolicyRecord(alert), addresses, domains, logger, cancellationToken).ConfigureAwait(false);
     }
 
-    private IGenericResult Missing(IPolicyImplementationConfiguration configuration, string service, ILogger logger)
-        => GenericResult.Failure(
+    [ReturnsResultCodes(60014)]
+    private Result Missing(IPolicyImplementationConfiguration configuration, string service, ILogger logger)
+        => Failure.From(
             OperationsResultCodes.ByName("PolicyServiceMissing"), logger, ResultDetails.Create().With("Service", service).With("PolicyType", Name).With("Policy", configuration.Name));
 }

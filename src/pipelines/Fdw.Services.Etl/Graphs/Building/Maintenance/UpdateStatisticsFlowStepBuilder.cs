@@ -16,7 +16,8 @@ public sealed class UpdateStatisticsFlowStepBuilder : MaintenanceFlowStepBuilder
     }
 
     /// <inheritdoc />
-    protected override IGenericResult<IMaintenanceCommand> Make(
-        PipelineComponentConfiguration component, string? destination, MaintenanceTimeout timeout, ILogger logger) =>
-        GenericResult<IMaintenanceCommand>.Success(new UpdateStatisticsCommand(component.AllTables is true, TablesOf(component), timeout));
+    [ReturnsResultCodes]
+    protected override Result<IMaintenanceCommand> Make(
+        PipelineComponentConfiguration component, string? destination, MaintenanceTimeout timeout, ILogger<FlowBuildContext> logger) =>
+        Result<IMaintenanceCommand>.Succeeded(new UpdateStatisticsCommand(component.AllTables is true, TablesOf(component), timeout));
 }

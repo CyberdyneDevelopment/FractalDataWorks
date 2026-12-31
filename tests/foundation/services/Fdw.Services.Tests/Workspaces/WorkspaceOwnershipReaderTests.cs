@@ -32,11 +32,11 @@ public sealed class WorkspaceOwnershipReaderTests
         var workspace = Workspace();
         var organization = new OrganizationImplementationConfiguration { Id = Organization, Name = "AFC", TenantId = Tenant, DefaultWorkspaceId = workspace.Id };
 
-        var result = await WorkspaceOwnershipReader.Read(Organizations(organization), workspace, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await WorkspaceOwnershipReader.Read(Organizations(organization), workspace, NullLogger<WorkspaceOwnershipReaderTests>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.TenantId.ShouldBe(Tenant);
-        result.Value.DefaultFor.ShouldBeSameAs(organization);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.TenantId.ShouldBe(Tenant);
+        resultValue.DefaultFor.ShouldBeSameAs(organization);
     }
 
     [Fact]
@@ -47,10 +47,10 @@ public sealed class WorkspaceOwnershipReaderTests
         var workspace = Workspace();
         var organization = new OrganizationImplementationConfiguration { Id = Organization, Name = "AFC", TenantId = Tenant, DefaultWorkspaceId = Guid.NewGuid() };
 
-        var result = await WorkspaceOwnershipReader.Read(Organizations(organization), workspace, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await WorkspaceOwnershipReader.Read(Organizations(organization), workspace, NullLogger<WorkspaceOwnershipReaderTests>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.DefaultFor.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.DefaultFor.ShouldBeNull();
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public sealed class WorkspaceOwnershipReaderTests
         workspace.TenantId = null;
 
         var result = await WorkspaceOwnershipReader.Read(
-            Organizations(new OrganizationImplementationConfiguration()), workspace, NullLogger.Instance, TestContext.Current.CancellationToken);
+            Organizations(new OrganizationImplementationConfiguration()), workspace, NullLogger<WorkspaceOwnershipReaderTests>.Instance, TestContext.Current.CancellationToken);
 
         // The column is NOT NULL; a read without it is a defect to surface, never a tenant to invent.
         result.IsSuccess.ShouldBeFalse();
@@ -77,7 +77,7 @@ public sealed class WorkspaceOwnershipReaderTests
         workspace.OrganizationId = Guid.Empty;
         var organizations = new Mock<IOrganizationConfigurationProvider>();
 
-        var result = await WorkspaceOwnershipReader.Read(organizations.Object, workspace, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await WorkspaceOwnershipReader.Read(organizations.Object, workspace, NullLogger<WorkspaceOwnershipReaderTests>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         organizations.Verify(provider => provider.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -91,9 +91,9 @@ public sealed class WorkspaceOwnershipReaderTests
         var organizations = new Mock<IOrganizationConfigurationProvider>();
         organizations
             .Setup(provider => provider.Get(Organization, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Failure(new GenericMessage("organization unavailable")));
+            .ReturnsAsync(Failure.From(new GenericMessage("organization unavailable")));
 
-        var result = await WorkspaceOwnershipReader.Read(organizations.Object, Workspace(), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await WorkspaceOwnershipReader.Read(organizations.Object, Workspace(), NullLogger<WorkspaceOwnershipReaderTests>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -103,7 +103,7 @@ public sealed class WorkspaceOwnershipReaderTests
     [Trait("Category", "Workspaces")]
     public async Task AnOrganizationThatIsNotThereIsNotFoundAndNeverAWorkspaceThatIsNoDefault()
     {
-        var result = await WorkspaceOwnershipReader.Read(Organizations(null!), Workspace(), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await WorkspaceOwnershipReader.Read(Organizations(null), Workspace(), NullLogger<WorkspaceOwnershipReaderTests>.Instance, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
         FailureCategory.IsMissing(result).ShouldBeTrue();
@@ -112,12 +112,12 @@ public sealed class WorkspaceOwnershipReaderTests
     private static WorkspaceConfiguration Workspace()
         => new() { Id = Guid.NewGuid(), Name = "afc-default", TenantId = Tenant, OrganizationId = Organization };
 
-    private static IOrganizationConfigurationProvider Organizations(IOrganizationImplementationConfiguration organization)
+    private static IOrganizationConfigurationProvider Organizations(IOrganizationImplementationConfiguration? organization)
     {
         var organizations = new Mock<IOrganizationConfigurationProvider>();
         organizations
             .Setup(provider => provider.Get(Organization, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(organization));
+            .ReturnsAsync(organization is null ? Result<IOrganizationImplementationConfiguration>.NoValue() : Result<IOrganizationImplementationConfiguration>.Succeeded(organization));
         return organizations.Object;
     }
 }

@@ -21,6 +21,7 @@ namespace Fdw.Services.Pipelines.TestDouble;
 [ExcludeFromCodeCoverage]
 public abstract class RecordingPipelineTypeBase<TIn, TOut>
     : PipelineTypeBase<IPipeline<TIn, TOut>, IServiceFactory<IPipeline<TIn, TOut>, EchoPipelineConfiguration>, EchoPipelineConfiguration>
+    where TOut : notnull
 {
     private int _registrationRuns;
 
@@ -36,10 +37,10 @@ public abstract class RecordingPipelineTypeBase<TIn, TOut>
     /// <param name="type">The option whose Registration ran.</param>
     /// <param name="builder">The host builder.</param>
     /// <returns>The builder.</returns>
-    protected static IGenericResult<IHostApplicationBuilder> Record(RecordingPipelineTypeBase<TIn, TOut> type, IHostApplicationBuilder builder)
+    protected static Result<IHostApplicationBuilder> Record(RecordingPipelineTypeBase<TIn, TOut> type, IHostApplicationBuilder builder)
     {
         _ = Interlocked.Increment(ref type._registrationRuns);
-        return GenericResult<IHostApplicationBuilder>.Success(builder);
+        return Result<IHostApplicationBuilder>.Succeeded(builder);
     }
 
     /// <summary>
@@ -50,14 +51,14 @@ public abstract class RecordingPipelineTypeBase<TIn, TOut>
     /// <param name="host">The built host.</param>
     /// <param name="loggerFactory">The logger factory, if the host has one.</param>
     /// <returns>The host, or the domain provider's refusal.</returns>
-    protected static IGenericResult<IHost> RegisterRow(RecordingPipelineTypeBase<TIn, TOut> type, IHost host, ILoggerFactory? loggerFactory)
+    protected static Result<IHost> RegisterRow(RecordingPipelineTypeBase<TIn, TOut> type, IHost host, ILoggerFactory? loggerFactory)
     {
         var registered = host.Services.GetRequiredService<IPipelineConfigurationProvider>().Register(
             type.Name,
             new EchoRowProvider(
                 (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<EchoRowProvider>(),
                 host.Services.GetRequiredService<IConfigurationGatewayProvider>()));
-        return registered.IsSuccess ? GenericResult<IHost>.Success(host) : registered.ToNewResult<IHost>();
+        return registered.IsSuccess ? Result<IHost>.Succeeded(host) : registered.PassUp<IHost>();
     }
 
     /// <summary>Gets how many times this option's Registration body ran.</summary>

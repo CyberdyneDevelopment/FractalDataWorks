@@ -42,18 +42,18 @@ public sealed class WorkspaceTemplateConfigurationProviderTests
         var gateway = new Mock<IConfigurationGateway>();
         gateway.SetupGet(g => g.DataStores).Returns([StoredChangeRefusalTests.Store(true, "WorkspaceTemplateConfiguration")]);
         gateway.Setup(g => g.BeginTransaction(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IDataGatewayTransaction>.Success(new RecordingTransaction(gateway.Object)));
+            .ReturnsAsync(() => Result<IDataGatewayTransaction>.Succeeded(new RecordingTransaction(gateway.Object)));
         gateway.Setup(g => g.Execute<IEnumerable<WorkspaceTemplateDomainConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => GenericResult<IEnumerable<WorkspaceTemplateDomainConfiguration>>.Success(
+            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => Result<IEnumerable<WorkspaceTemplateDomainConfiguration>>.Succeeded(
                 _rows.Where(row => command is not IQueryCommand { Filter.Root: { } root } || Meets(root, row)).ToList()));
         gateway.Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IEnumerable<Dictionary<string, object?>>>.Success([]));
+            .ReturnsAsync(() => Result<IEnumerable<Dictionary<string, object?>>>.Succeeded([]));
         gateway.Setup(g => g.Execute<ConfigurationWriteResult>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback((IDataCommand command, DataStoreTarget _, CancellationToken _) => _writes.Add(command))
-            .ReturnsAsync(() => GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], StoredChangeRefusalTests.Row(("RowId", 8)))));
+            .ReturnsAsync(() => Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult([], StoredChangeRefusalTests.Row(("RowId", 8)))));
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways.SetupGet(g => g.KeyChunkSize).Returns(1000);
-        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         _provider = new WorkspaceTemplateConfigurationProvider(
             NullLogger<WorkspaceTemplateConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "pipe", "TestRootDomain");
         var registered = _provider.Register(WorkspaceTemplateConfigurationProvider.ImplementationName, new WorkspaceTemplateImplementationConfigurationProvider(
@@ -140,7 +140,7 @@ public sealed class WorkspaceTemplateConfigurationProviderTests
     private static WorkspaceTemplateConfiguration Record(Guid id, Guid tenant)
         => new() { Id = id, TenantId = tenant, SingularName = "Data workspace", PluralName = "Data workspaces" };
 
-    private void ShouldBeRefusedFor(IGenericResult write, Guid other, Guid otherTenant)
+    private void ShouldBeRefusedFor(Result write, Guid other, Guid otherTenant)
     {
         write.IsFailure.ShouldBeTrue();
         write.Messages[^1].Code.ShouldBe("SERVICES-41064");
@@ -150,7 +150,7 @@ public sealed class WorkspaceTemplateConfigurationProviderTests
         _writes.ShouldBeEmpty();
     }
 
-    private Task<IGenericResult> Create(Guid id, Guid tenant)
+    private Task<Result> Create(Guid id, Guid tenant)
         => _provider.Create(Record(id, tenant), Domain, WorkspaceTemplateConfigurationProvider.ImplementationName, "Data", TestContext.Current.CancellationToken);
 
     // The table answers a read as its filter states. Every row held is current and not deleted.

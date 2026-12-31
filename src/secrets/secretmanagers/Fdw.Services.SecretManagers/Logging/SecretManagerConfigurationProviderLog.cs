@@ -8,8 +8,9 @@ namespace Fdw.Services.SecretManagers.Logging;
 /// MessageLogging for SecretManagerConfigurationProvider operations.
 /// EventId range: 4240-4259
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("SECRETMGR")]
-public static partial class SecretManagerConfigurationProviderLog
+public static partial class SecretManagerConfigurationProviderLog<T>
 {
     /// <summary>
     /// Logs that a typed cache was registered for a secret manager service option type.
@@ -19,7 +20,7 @@ public static partial class SecretManagerConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11000, Level = LogLevel.Debug,
         Message = "Registered typed cache for secret manager Implementation '{implementation}'")]
-    public static partial IGenericMessage TypedCacheRegistered(ILogger logger, string implementation);
+    public static partial IGenericMessage TypedCacheRegistered(ILogger<T> logger, string implementation);
 
     /// <summary>
     /// Logs that a typed configuration lookup has started for a secret manager.
@@ -29,7 +30,7 @@ public static partial class SecretManagerConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11001, Level = LogLevel.Trace,
         Message = "Looking up typed configuration for secret manager '{name}'")]
-    public static partial IGenericMessage TypedLookupStarted(ILogger logger, string name);
+    public static partial IGenericMessage TypedLookupStarted(ILogger<T> logger, string name);
 
     /// <summary>
     /// Logs that a typed configuration was resolved for a secret manager via its service option type.
@@ -40,7 +41,7 @@ public static partial class SecretManagerConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11002, Level = LogLevel.Trace,
         Message = "Typed configuration resolved for secret manager '{name}' via Implementation '{implementation}'")]
-    public static partial IGenericMessage TypedLookupResolved(ILogger logger, string name, string implementation);
+    public static partial IGenericMessage TypedLookupResolved(ILogger<T> logger, string name, string implementation);
 
     /// <summary>
     /// Logs that no typed cache was registered for a secret manager service option type.
@@ -51,7 +52,7 @@ public static partial class SecretManagerConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 61000, Level = LogLevel.Warning,
         Message = "No typed cache registered for secret manager Implementation '{implementation}' (secret manager '{name}')")]
-    public static partial IGenericMessage TypedCacheNotFound(ILogger logger, string implementation, string name);
+    public static partial IGenericMessage TypedCacheNotFound(ILogger<T> logger, string implementation, string name);
 
     /// <summary>
     /// Logs that a parent secret manager has no service option type, so its typed configuration cannot be resolved.
@@ -61,7 +62,7 @@ public static partial class SecretManagerConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 61001, Level = LogLevel.Warning,
         Message = "Parent secret manager '{name}' has no Implementation -- cannot resolve typed configuration")]
-    public static partial IGenericMessage NoImplementation(ILogger logger, string name);
+    public static partial IGenericMessage NoImplementation(ILogger<T> logger, string name);
 
     /// <summary>
     /// Logs that no typed secret manager provider is registered for a service option type.
@@ -72,7 +73,7 @@ public static partial class SecretManagerConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 61002, Level = LogLevel.Error,
         Message = "No typed secret manager provider registered for service option type '{implementation}' (secret manager '{name}')")]
-    public static partial IGenericMessage NoTypedProviderForImplementation(ILogger logger, string implementation, string name);
+    public static partial IGenericMessage NoTypedProviderForImplementation(ILogger<T> logger, string implementation, string name);
 
     /// <summary>
     /// Logs that loading the typed secret manager body failed for a secret manager.
@@ -84,7 +85,7 @@ public static partial class SecretManagerConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 61003, Level = LogLevel.Error,
         Message = "Failed to load typed secret manager body for '{name}' (service option type '{implementation}')")]
-    public static partial IGenericMessage TypedBodyLoadFailed(ILogger logger, Exception exception, string name, string implementation);
+    public static partial IGenericMessage TypedBodyLoadFailed(ILogger<T> logger, Exception exception, string name, string implementation);
 
     /// <summary>
     /// Logs that the typed secret manager body was loaded for a secret manager.
@@ -95,5 +96,5 @@ public static partial class SecretManagerConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11003, Level = LogLevel.Trace,
         Message = "Typed secret manager body loaded for '{name}' (service option type '{implementation}')")]
-    public static partial IGenericMessage TypedBodyLoaded(ILogger logger, string name, string implementation);
+    public static partial IGenericMessage TypedBodyLoaded(ILogger<T> logger, string name, string implementation);
 }

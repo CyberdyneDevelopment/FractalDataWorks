@@ -73,10 +73,10 @@ public sealed class DataOptionOwnersRealProviderTests
     private static IDescriptionQueries NoDescriptions()
     {
         var queries = new Mock<IDescriptionQueries>(MockBehavior.Strict);
-        queries.Setup(q => q.OwnText("Workspace", "Id", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IJoinExpression>.Success(Mock.Of<IJoinExpression>()));
+        queries.Setup(q => q.OwnText("Workspace", "Id", It.IsAny<CancellationToken>())).ReturnsAsync(Result<IJoinExpression>.Succeeded(Mock.Of<IJoinExpression>()));
         queries
             .Setup(q => q.Take(It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<IJoinExpression>(), "Workspace", It.IsAny<Guid>(), It.IsAny<Action<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         return queries.Object;
     }
 
@@ -137,11 +137,11 @@ public sealed class DataOptionOwnersRealProviderTests
     {
         var workspaces = Workspaces();
         var access = new Mock<IWorkspaceAccessPolicy>(MockBehavior.Strict);
-        access.Setup(a => a.MayView(It.Is<IWorkspaceImplementationConfiguration>(w => w.Id == Scouting), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        access.Setup(a => a.MayView(It.Is<IWorkspaceImplementationConfiguration>(w => w.Id == Scouting), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         access.Setup(a => a.MayView(It.Is<IWorkspaceImplementationConfiguration>(w => w.Id == Hidden), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(Fdw.Services.Workspaces.Results.WorkspacesResultCodes.ByName("WorkspaceNotVisible"), NullLogger.Instance));
+            .ReturnsAsync(Failure.From(Fdw.Services.Workspaces.Results.WorkspacesResultCodes.ByName("WorkspaceNotVisible"), NullLogger.Instance));
         _names.Setup(n => n.Owners("Workspace", It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string _, IEnumerable<Guid> ids, CancellationToken _) => GenericResult<IReadOnlyDictionary<Guid, string>>.Success(ids.ToDictionary(id => id, _ => "Scouting")));
+            .ReturnsAsync((string _, IEnumerable<Guid> ids, CancellationToken _) => Result<IReadOnlyDictionary<Guid, string>>.Succeeded(ids.ToDictionary(id => id, _ => "Scouting")));
 
         var (status, page) = await Call(_names.Object, Mock.Of<IDomainRecordProvider<OrganizationDomainConfiguration>>(MockBehavior.Strict), workspaces.Provider, access.Object, "Workspace");
 
@@ -158,8 +158,7 @@ public sealed class DataOptionOwnersRealProviderTests
         provider
             .Setup(o => o.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
             .Callback((DomainQuery query, CancellationToken _) => queries.Add(query))
-            .ReturnsAsync((DomainQuery query, CancellationToken _) => GenericResult<ConfigurationPage<OrganizationDomainConfiguration>>.Success(
-                new ConfigurationPage<OrganizationDomainConfiguration>(query.Skip, query.Take, hasMore, _ => Rows(rows))));
+            .ReturnsAsync((DomainQuery query, CancellationToken _) => Result<ConfigurationPage<OrganizationDomainConfiguration>>.Succeeded(new ConfigurationPage<OrganizationDomainConfiguration>(query.Skip, query.Take, hasMore, _ => Rows(rows))));
         return provider;
     }
 
@@ -232,18 +231,15 @@ public sealed class DataOptionOwnersRealProviderTests
     }
 
     private sealed class ListOwners(IDataConfigurationRuleNames names, IDomainRecordProvider<OrganizationDomainConfiguration> organizations, IWorkspaceConfigurationProvider workspaces, IWorkspaceAccessPolicy access)
-        : ListDataOptionOwnersEndpointBase(NullLogger.Instance, names, organizations, workspaces, access);
+        : ListDataOptionOwnersEndpointBase(NullLogger<ListDataOptionOwnersEndpointBase>.Instance, names, organizations, workspaces, access);
 
     private sealed class PagingSettings(int? ownerReadSize) : IEffectiveSettingsProvider
     {
 
-        public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
-            => Task.FromResult(Read<T>(settingName, tenantId, roleName));
-
-        public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
-            => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)
-                ? GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Of(value))
-                : GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Nothing);
+        public Task<Result<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null, CancellationToken cancellationToken = default)
+            => Task.FromResult(TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)
+                ? Result<StatedSetting<T>>.Succeeded(StatedSetting<T>.Of(value))
+                : Result<StatedSetting<T>>.Succeeded(StatedSetting<T>.Nothing));
 
         public bool TryGetEffectiveValue<T>(string settingName, out T value, Guid? tenantId = null, string? roleName = null)
         {

@@ -16,7 +16,8 @@ public static class TextFunctions
     /// <param name="start">The 1-based start.</param>
     /// <param name="length">How many characters.</param>
     /// <returns>The characters, or error 537 for a negative length.</returns>
-    public static IGenericResult<object?> Substring(SqlFunctionCall call, string text, long start, long length)
+    [ReturnsResultCodes(20001)]
+    public static Result<object?> Substring(SqlFunctionCall call, string text, long start, long length)
     {
         if (length < 0)
             return call.Refuse(new SqlServerMessage(537, 3, 16, "Invalid length parameter passed to the LEFT or SUBSTRING function.", call.Line));
@@ -31,7 +32,8 @@ public static class TextFunctions
     /// <param name="text">The text.</param>
     /// <param name="count">How many characters.</param>
     /// <returns>The characters, or error 536 for a negative count.</returns>
-    public static IGenericResult<object?> Left(SqlFunctionCall call, string text, long count)
+    [ReturnsResultCodes(20001)]
+    public static Result<object?> Left(SqlFunctionCall call, string text, long count)
     {
         return count < 0
             ? call.Refuse(new SqlServerMessage(536, 1, 16, "Invalid length parameter passed to the left function.", call.Line))
@@ -43,7 +45,8 @@ public static class TextFunctions
     /// <param name="text">The text.</param>
     /// <param name="count">How many characters.</param>
     /// <returns>The characters, or error 536 for a negative count.</returns>
-    public static IGenericResult<object?> Right(SqlFunctionCall call, string text, long count)
+    [ReturnsResultCodes(20001)]
+    public static Result<object?> Right(SqlFunctionCall call, string text, long count)
     {
         return count < 0
             ? call.Refuse(new SqlServerMessage(536, 2, 16, "Invalid length parameter passed to the right function.", call.Line))

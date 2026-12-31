@@ -54,8 +54,8 @@ public sealed class GraphDataSetFederationTests
     {
         var result = await Runner(Settings(strategy)).Read(Gateway(), Joined(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldNotBeNull().Select(row => (row["OrderId"], row["r_Amount"])).ShouldBe([(1, 5), (2, 7), (3, 9)]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldNotBeNull().Select(row => (row["OrderId"], row["r_Amount"])).ShouldBe([(1, 5), (2, 7), (3, 9)]);
     }
 
     [Fact]
@@ -98,8 +98,8 @@ public sealed class GraphDataSetFederationTests
 
         var result = await Runner(Settings("Parallel")).Read(Gateway(), graph, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldNotBeNull().Select(row => (row["OrderId"], row["r_Amount"])).ShouldBe([(1, 5), (2, 7), (3, 9)]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldNotBeNull().Select(row => (row["OrderId"], row["r_Amount"])).ShouldBe([(1, 5), (2, 7), (3, 9)]);
     }
 
     [Fact]
@@ -125,7 +125,7 @@ public sealed class GraphDataSetFederationTests
             new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             NullLogger<GraphDataSetRunner>.Instance,
             federation,
-            JoinChoices.Answering(GenericResult<bool>.Success(true)));
+            JoinChoices.Answering(Result<bool>.Succeeded(true)));
 
     // Orders joined to refunds, each read through a data set of its own: a join across two stores.
     private static GraphDataSetConfiguration Joined()
@@ -155,8 +155,8 @@ public sealed class GraphDataSetFederationTests
         return gateway.Object;
     }
 
-    private static IGenericResult<IRecordSource<DataRecord>> Serve(IReadOnlyList<IReadOnlyDictionary<string, object?>> rows) =>
-        GenericResult<IRecordSource<DataRecord>>.Success(new RowListRecordSource(RowListRecordSource.SchemaOfRows(rows), rows));
+    private static Result<IRecordSource<DataRecord>> Serve(IReadOnlyList<IReadOnlyDictionary<string, object?>> rows) =>
+        Result<IRecordSource<DataRecord>>.Succeeded(new RowListRecordSource(RowListRecordSource.SchemaOfRows(rows), rows));
 
     private static Dictionary<string, object?> Row(params (string Name, object? Value)[] fields) =>
         fields.ToDictionary(field => field.Name, field => field.Value, StringComparer.Ordinal);

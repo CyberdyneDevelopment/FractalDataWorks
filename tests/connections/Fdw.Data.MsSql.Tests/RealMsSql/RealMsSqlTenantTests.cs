@@ -32,14 +32,14 @@ public sealed class RealMsSqlTenantTests(TenantDatabaseFixture fixture) : IClass
 
         Succeeds(await host.Writer.Update(id, new TenantChange(name, null, null), TestContext.Current.CancellationToken));
         var slug = Text("moved");
-        Succeeds(await host.Tenants.Change(
+        Succeeds((await host.Tenants.Change(
             id,
             record =>
             {
                 record.Slug = slug;
-                return GenericResult.Success();
+                return Result.Succeeded();
             },
-            TestContext.Current.CancellationToken));
+            TestContext.Current.CancellationToken)).WithoutValue());
 
         var read = (await Read(host, id)).ShouldNotBeNull();
         read.Name.ShouldBe(name);
@@ -133,9 +133,7 @@ public sealed class RealMsSqlTenantTests(TenantDatabaseFixture fixture) : IClass
         Succeeds(await host.Writer.Delete(made.Id, TestContext.Current.CancellationToken));
 
         (await Read(host, made.Id)).ShouldBeNull();
-        var read = await host.Organizations.Get(organization, TestContext.Current.CancellationToken);
-        Succeeds(read);
-        read.Value.ShouldBeNull();
+        (await host.Organizations.Get(organization, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBeNull();
     }
 
     [Theory]
@@ -191,52 +189,42 @@ public sealed class RealMsSqlTenantTests(TenantDatabaseFixture fixture) : IClass
     }
 
     // A refusal says why in its messages, so a failed assertion prints all of them.
-    private static void Succeeds(IGenericResult result) => result.IsSuccess.ShouldBeTrue(string.Join(" | ", result.Messages.Select(message => message.Message)));
+    private static void Succeeds(Result result) => result.IsSuccess.ShouldBeTrue(string.Join(" | ", result.Messages.Select(message => message.Message)));
 
     private static string Text(string word) => $"{word}-{Guid.CreateVersion7():N}";
 
     private static async Task<ITenantImplementationConfiguration?> Read(TenantHost host, Guid id)
     {
-        var read = await host.Tenants.Get(id, TestContext.Current.CancellationToken);
-        Succeeds(read);
-        return read.Value;
+        return (await host.Tenants.Get(id, TestContext.Current.CancellationToken)).ShouldHaveSucceeded();
     }
 
     private static async Task<ITenantImplementationConfiguration?> Read(TenantHost host, string nameOrSlug)
     {
-        var read = await host.Tenants.Get(nameOrSlug, TestContext.Current.CancellationToken);
-        Succeeds(read);
-        return read.Value;
+        return (await host.Tenants.Get(nameOrSlug, TestContext.Current.CancellationToken)).ShouldHaveSucceeded();
     }
 
     private static async Task<Guid[]> All(TenantHost host)
     {
-        var read = await host.Tenants.Get(TestContext.Current.CancellationToken);
-        Succeeds(read);
-        return [.. read.Value.ShouldNotBeNull().Select(tenant => tenant.Id)];
+        return [.. (await host.Tenants.Get(TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull().Select(tenant => tenant.Id)];
     }
 
     private static async Task<Guid[]> Deleted(TenantHost host)
     {
-        var read = await host.Tenants.GetDeleted(TestContext.Current.CancellationToken);
-        Succeeds(read);
-        return [.. read.Value.ShouldNotBeNull().Select(tenant => tenant.Id)];
+        return [.. (await host.Tenants.GetDeleted(TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull().Select(tenant => tenant.Id)];
     }
 
     private static async Task<ITenantImplementationConfiguration> Make(TenantHost host, string implementation, string? name = null)
     {
         var made = await host.Writer.Create(
             new NewTenant(name is { } stated ? stated : Text("tenant"), Text("slug"), null, null, implementation, "default", new NewOrganizationWorkspace(Guid.CreateVersion7())), TestContext.Current.CancellationToken);
-        Succeeds(made);
-        return (await Read(host, made.Value)).ShouldNotBeNull();
+        return (await Read(host, made.ShouldHaveSucceeded())).ShouldNotBeNull();
     }
 
     private static async Task<Guid> Organization(TenantHost host, Guid tenant)
     {
         // The tenant was made with it.
         var made = await host.Organizations.GetDefault(tenant, TestContext.Current.CancellationToken);
-        Succeeds(made);
-        return made.Value.ShouldNotBeNull().Id;
+        return made.ShouldHaveSucceeded().ShouldNotBeNull().Id;
     }
 
     // One current row for the tenant in each table that holds a tenant's row id, as the seeds and the hosts write them.
@@ -253,9 +241,7 @@ public sealed class RealMsSqlTenantTests(TenantDatabaseFixture fixture) : IClass
     // The organization reads back, and each of the three rows is current and still refers to a row of this tenant.
     private async Task StillThere(TenantHost host, Guid tenant, Guid organization)
     {
-        var read = await host.Organizations.Get(organization, TestContext.Current.CancellationToken);
-        Succeeds(read);
-        read.Value.ShouldNotBeNull().TenantId.ShouldBe(tenant);
+        (await host.Organizations.Get(organization, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull().TenantId.ShouldBe(tenant);
 
         var row = (await fixture.Rows(
             "SELECT (SELECT COUNT(*) FROM authz.RoleConfiguration b JOIN tenant.Tenants t ON t.RowId = b.TenantRowId WHERE t.Id = @tenant AND b.IsCurrent = 1 AND b.IsDeleted = 0) AS Roles, "

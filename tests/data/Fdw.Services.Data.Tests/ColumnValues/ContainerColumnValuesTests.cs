@@ -38,7 +38,7 @@ public sealed class ContainerColumnValuesTests
 
         var result = await fixture.Service.Search(Query(search: "ber", skip: 10, take: 12), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         fixture.Sent.Count.ShouldBe(1);
         fixture.Targets.Single().ShouldBe(new DataStoreTarget(Store, Path, Container));
         var command = fixture.Sent.Single().ShouldBeOfType<QueryCommand<Dictionary<string, object?>>>();
@@ -62,8 +62,8 @@ public sealed class ContainerColumnValuesTests
 
         var result = await fixture.Service.Search(Query(search: "ber", take: 12), TestContext.Current.CancellationToken);
 
-        result.Value!.Items.Select(v => (v.Value, v.Rows)).ShouldBe([("Berlin", 5L), ("Bern", 2L)]);
-        result.Value.HasMore.ShouldBeFalse();
+        result.ShouldHaveSucceeded()!.Items.Select(v => (v.Value, v.Rows)).ShouldBe([("Berlin", 5L), ("Bern", 2L)]);
+        result.ShouldHaveSucceeded().HasMore.ShouldBeFalse();
     }
 
     [Fact]
@@ -75,8 +75,8 @@ public sealed class ContainerColumnValuesTests
 
         var result = await fixture.Service.Search(Query(take: 2), TestContext.Current.CancellationToken);
 
-        result.Value!.Items.Select(v => v.Value).ShouldBe(["Berlin", "Bern"]);
-        result.Value.HasMore.ShouldBeTrue();
+        result.ShouldHaveSucceeded()!.Items.Select(v => v.Value).ShouldBe(["Berlin", "Bern"]);
+        result.ShouldHaveSucceeded().HasMore.ShouldBeTrue();
     }
 
     [Fact]
@@ -113,7 +113,7 @@ public sealed class ContainerColumnValuesTests
 
         var result = await fixture.Service.Search(Query(take: 12, chosen: ["Bern"]), TestContext.Current.CancellationToken);
 
-        result.Value!.Items.Select(v => (v.Value, v.Chosen)).ShouldBe([("Berlin", false), ("Bern", true)]);
+        result.ShouldHaveSucceeded()!.Items.Select(v => (v.Value, v.Chosen)).ShouldBe([("Berlin", false), ("Bern", true)]);
         Conditions(fixture.Command).ShouldNotContain(c => c.Operator.Name == "NotIn");
     }
 
@@ -207,7 +207,7 @@ public sealed class ContainerColumnValuesTests
     [Trait("Category", "Api")]
     public async Task AContainerThatCannotBeReachedAnswersItsOwnFailure()
     {
-        var unreachable = GenericResult<IDataContainer>.Failure(DataServiceResultCodes.ByName("DataStoreNameRequired"));
+        var unreachable = Failure.From(DataServiceResultCodes.ByName("DataStoreNameRequired"));
         var fixture = new Fixture([], containerAnswer: unreachable);
 
         var result = await fixture.Service.Search(Query(take: 12), TestContext.Current.CancellationToken);
@@ -222,7 +222,7 @@ public sealed class ContainerColumnValuesTests
     [Trait("Category", "Api")]
     public async Task AReadTheGatewayRefusesAnswersTheGatewaysFailure()
     {
-        var refused = GenericResult<IEnumerable<Dictionary<string, object?>>>.Failure(DataServiceResultCodes.ByName("DataStoreNameRequired"));
+        var refused = Failure.From(DataServiceResultCodes.ByName("DataStoreNameRequired"));
         var fixture = new Fixture([], gatewayAnswer: refused);
 
         var result = await fixture.Service.Search(Query(take: 12), TestContext.Current.CancellationToken);
@@ -245,7 +245,7 @@ public sealed class ContainerColumnValuesTests
         fixture.Tokens.Count.ShouldBe(2);
     }
 
-    private static void Refused(IGenericResult<ColumnValuesPage> result, string code)
+    private static void Refused(Result<ColumnValuesPage> result, string code)
     {
         result.IsFailure.ShouldBeTrue();
         result.Messages.Select(m => m.Code).ShouldContain(code);
@@ -283,8 +283,8 @@ public sealed class ContainerColumnValuesTests
         public Fixture(
             IReadOnlyList<Dictionary<string, object?>> rows,
             ColumnValuesPaging? paging = null,
-            IGenericResult<IDataContainer>? containerAnswer = null,
-            IGenericResult<IEnumerable<Dictionary<string, object?>>>? gatewayAnswer = null)
+            Result<IDataContainer>? containerAnswer = null,
+            Result<IEnumerable<Dictionary<string, object?>>>? gatewayAnswer = null)
         {
             var field = new Mock<IField>(MockBehavior.Strict);
             field.Setup(f => f.Name).Returns(Column);
@@ -296,7 +296,7 @@ public sealed class ContainerColumnValuesTests
             var stores = new Mock<IDataStoreProvider>(MockBehavior.Strict);
             stores.Setup(s => s.Get(Store, Path, Container, It.IsAny<CancellationToken>()))
                 .Callback<string, string, string, CancellationToken>((_, _, _, token) => Tokens.Add(token))
-                .ReturnsAsync(containerAnswer ?? GenericResult<IDataContainer>.Success(container.Object));
+                .ReturnsAsync(containerAnswer ?? Result<IDataContainer>.Succeeded(container.Object));
 
             var gateway = new Mock<IDataGateway>(MockBehavior.Strict);
             gateway.Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
@@ -306,7 +306,7 @@ public sealed class ContainerColumnValuesTests
                     Targets.Add(target);
                     Tokens.Add(token);
                 })
-                .ReturnsAsync(gatewayAnswer ?? GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(rows));
+                .ReturnsAsync(gatewayAnswer ?? Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(rows));
             var gateways = new Mock<IDataGatewayProvider>(MockBehavior.Strict);
             gateways.Setup(p => p.ByName(DataGatewayNames.Main)).Returns(gateway.Object);
 

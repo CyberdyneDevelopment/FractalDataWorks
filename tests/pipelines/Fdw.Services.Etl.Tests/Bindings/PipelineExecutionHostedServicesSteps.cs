@@ -26,7 +26,7 @@ internal sealed class PipelineExecutionHostedServicesSteps
     private const string HostName = "Fdw.Etl.Server";
 
     private readonly ServiceCollection _services = [];
-    private IGenericResult? _registered;
+    private Result? _registered;
 
     [Given("a host whose PipelineRuns row names the operational store {string} and says it takes up no queued runs")]
     public void AHostThatTakesUpNoQueuedRuns(string store) => TheRowStates(store, hostsQueuedRuns: false);
@@ -66,9 +66,9 @@ internal sealed class PipelineExecutionHostedServicesSteps
     [Then("the registration fails with the code of a host whose pipeline runs were not registered")]
     public void TheRegistrationFails()
     {
-        Assert.NotNull(_registered);
-        Assert.True(_registered.IsFailure);
-        Assert.Contains(PipelineTypesLog.HostPipelineRunsNotRegistered(NullLogger.Instance).Code, _registered.Messages.Select(message => message.Code));
+        var registered = _registered.ShouldNotBeNull();
+        Assert.True(registered.IsFailure);
+        Assert.Contains(PipelineTypesLog<PipelineExecutionHostedServicesSteps>.HostPipelineRunsNotRegistered(NullLogger<PipelineExecutionHostedServicesSteps>.Instance).Code, registered.Messages.Select(message => message.Code));
     }
 
     [Then("it registers {int} hosted services")]

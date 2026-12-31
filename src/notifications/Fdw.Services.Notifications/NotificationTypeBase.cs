@@ -46,12 +46,15 @@ public abstract class NotificationTypeBase<TService, TFactory, TConfiguration>
     /// Narrows to this type's own configuration and asks <see cref="DecideAddressesCalled"/>. A configuration of another type cannot be
     /// answered for, so it is refused rather than read as "calls nothing".
     /// </remarks>
-    public IGenericResult<IReadOnlyList<Uri>> AddressesCalled(INotificationImplementationConfiguration configuration, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<IReadOnlyList<Uri>> AddressesCalled(INotificationImplementationConfiguration configuration, ILogger logger)
     {
         if (configuration is TConfiguration typed)
             return DecideAddressesCalled(typed, logger);
 
-        return GenericResult<IReadOnlyList<Uri>>.Failure(
+        return Failure.From(
             NotificationResultCodes.ByName("NotificationAddressUndetermined"),
             logger,
             ResultDetails.Create(
@@ -68,7 +71,10 @@ public abstract class NotificationTypeBase<TService, TFactory, TConfiguration>
     /// <remarks>
     /// Abstract so every type states it; a type that calls no address a caller states says so with an empty list (FDW-9245).
     /// </remarks>
-    protected abstract IGenericResult<IReadOnlyList<Uri>> DecideAddressesCalled(TConfiguration configuration, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected abstract Result<IReadOnlyList<Uri>> DecideAddressesCalled(TConfiguration configuration, ILogger logger);
 
     /// <summary>
     /// Reads the address a channel states as an absolute http or https address: none when it states none, a
@@ -79,18 +85,19 @@ public abstract class NotificationTypeBase<TService, TFactory, TConfiguration>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The address as a one-element list, an empty list when none is stated, or the failure.</returns>
     /// <remarks>The refusal states the reason and never the address, which may carry a token.</remarks>
-    protected static IGenericResult<IReadOnlyList<Uri>> HttpAddressCalled(string channelName, string? address, ILogger logger)
+    [ReturnsResultCodes(21005)]
+    protected static Result<IReadOnlyList<Uri>> HttpAddressCalled(string channelName, string? address, ILogger logger)
     {
         if (string.IsNullOrWhiteSpace(address))
-            return GenericResult<IReadOnlyList<Uri>>.Success([]);
+            return Result<IReadOnlyList<Uri>>.Succeeded([]);
 
         if (Uri.TryCreate(address, UriKind.Absolute, out var parsed)
             && (string.Equals(parsed.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) || string.Equals(parsed.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)))
         {
-            return GenericResult<IReadOnlyList<Uri>>.Success([parsed]);
+            return Result<IReadOnlyList<Uri>>.Succeeded([parsed]);
         }
 
-        return GenericResult<IReadOnlyList<Uri>>.Failure(
+        return Failure.From(
             NotificationResultCodes.ByName("NotificationAddressUndetermined"),
             logger,
             ResultDetails.Create("name", channelName, "reason", "the address is not an absolute http or https address"));
@@ -103,12 +110,13 @@ public abstract class NotificationTypeBase<TService, TFactory, TConfiguration>
     /// <param name="port">The e-mail server's port.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The address as a one-element list, or the coded <c>OutboundAddressNotAllowed</c> failure when the host and port do not form an address.</returns>
-    protected static IGenericResult<IReadOnlyList<Uri>> SmtpAddressCalled(string? host, int port, ILogger logger)
+    [ReturnsResultCodes(20190, 91010)]
+    protected static Result<IReadOnlyList<Uri>> SmtpAddressCalled(string? host, int port, ILogger logger)
     {
         var address = SmtpAddresses.Of(host, port, logger);
-        return address.IsFailure
-            ? address.ToNewResult<IReadOnlyList<Uri>>()
-            : GenericResult<IReadOnlyList<Uri>>.Success([address.Value!]);
+        return address.HasSucceeded(out var addressValue) && addressValue is not null
+            ? Result<IReadOnlyList<Uri>>.Succeeded([addressValue])
+            : address.PassUp<IReadOnlyList<Uri>>();
     }
 
     /// <summary>

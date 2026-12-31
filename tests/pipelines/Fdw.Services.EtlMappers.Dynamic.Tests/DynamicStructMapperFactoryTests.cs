@@ -28,8 +28,8 @@ public class DynamicStructMapperFactoryTests
 
         var result = sut.Create(config);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
     }
 
     [Fact]
@@ -42,7 +42,7 @@ public class DynamicStructMapperFactoryTests
 
         var result = sut.Create(config);
 
-        result.Value.ShouldBeOfType<DynamicStructMapper>();
+        result.ShouldHaveSucceeded().ShouldBeOfType<DynamicStructMapper>();
     }
 
     [Fact]
@@ -55,8 +55,8 @@ public class DynamicStructMapperFactoryTests
 
         var result = sut.Create(config);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
     }
 
     [Fact]
@@ -68,8 +68,8 @@ public class DynamicStructMapperFactoryTests
         var mockConfig = new TestEtlRowMapperConfig { Name = "other", EnablePooling = false, MaxPoolSize = 100 };
         var result = sut.Create(mockConfig);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
     }
 
     [Fact]
@@ -82,7 +82,7 @@ public class DynamicStructMapperFactoryTests
 
         var result = sut.Create(config);
 
-        result.Value!.IsInitialized.ShouldBeFalse();
+        result.ShouldHaveSucceeded()!.IsInitialized.ShouldBeFalse();
     }
 
     [Fact]

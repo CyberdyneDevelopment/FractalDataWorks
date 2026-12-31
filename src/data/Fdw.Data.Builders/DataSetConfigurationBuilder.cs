@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Fdw.Data.Abstractions;
 using Fdw.Data.DataContainers.Abstractions;
+using Fdw.Data.DataSets;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
 using Microsoft.Extensions.Logging;
@@ -183,7 +184,7 @@ public sealed class DataSetConfigurationBuilder
     /// </summary>
     /// <param name="builderFunc">A function that configures a <see cref="DataSetFieldConfigurationBuilder"/> and returns the result.</param>
     /// <returns>This builder instance for method chaining.</returns>
-    public DataSetConfigurationBuilder AddField(Func<DataSetFieldConfigurationBuilder, IGenericResult<DataSetFieldConfiguration>> builderFunc)
+    public DataSetConfigurationBuilder AddField(Func<DataSetFieldConfigurationBuilder, Result<DataSetFieldConfiguration>> builderFunc)
     {
         if (builderFunc is null)
         {
@@ -192,15 +193,20 @@ public sealed class DataSetConfigurationBuilder
         }
 
         var result = builderFunc(new DataSetFieldConfigurationBuilder(_logger));
-        if (result.IsSuccess && result.Value is { } built)
+        if (result.HasSucceeded(out var resultValue) && resultValue is { } built)
         {
             return AddField(built);
         }
 
-        // A field that could not be built is refused with its own code; a success with no field is a field nobody gave.
-        _problems.Add(result.IsFailure && result.Code is { } innerCode
-            ? new BuilderProblem(innerCode, result.Details)
-            : BuilderProblem.InCall(BuilderResultCodes.ByName("DatasetFieldAbsent"), "AddField"));
+        // A field that failed or was cancelled is kept whole and Build answers it as it is (FDW-6067); it is never refused as a field that is absent.
+        if (result.IsFailure || result.IsCancelled)
+        {
+            _problems.Add(BuilderProblem.Passed(result.WithoutValue()));
+            return this;
+        }
+
+        // A success with no field is a field nobody gave.
+        _problems.Add(BuilderProblem.InCall(BuilderResultCodes.ByName("DatasetFieldAbsent"), "AddField"));
         return this;
     }
 
@@ -465,17 +471,19 @@ public sealed class DataSetConfigurationBuilder
     /// A result containing the constructed <see cref="SimpleDataSetConfiguration"/> if validation succeeds,
     /// or a failure result with error details if validation fails.
     /// </returns>
-    public IGenericResult<SimpleDataSetConfiguration> Build()
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Result<SimpleDataSetConfiguration> Build()
     {
         var validationResult = ValidateBuildInputs(out var dataSetName, out var recordTypeName);
-        if (validationResult is not null)
+        if (!validationResult.IsSuccess)
         {
-            return validationResult;
+            return validationResult.PassUp<SimpleDataSetConfiguration>();
         }
 
-        if (KeyTypeRefusal(dataSetName) is { } untyped)
+        if (KeyTypeRefusal(dataSetName) is { IsSuccess: false } untyped)
         {
-            return untyped;
+            return untyped.PassUp<SimpleDataSetConfiguration>();
         }
 
         var config = new SimpleDataSetConfiguration
@@ -500,20 +508,25 @@ public sealed class DataSetConfigurationBuilder
             Caching = _caching
         };
 
-        return GenericResult<SimpleDataSetConfiguration>.Success(config);
+        DataSetKeys.OrderByFields(config);
+        if (DataSetKeys.Validate(config, _logger) is { IsSuccess: false } mismatched)
+        {
+            return mismatched.PassUp<SimpleDataSetConfiguration>();
+        }
+
+        return Result<SimpleDataSetConfiguration>.Succeeded(config);
     }
 
-    // The refusal of the first key that was given no key type, or one a data set key may not have (FDW-8042); null when every key has one.
-    private IGenericResult<SimpleDataSetConfiguration>? KeyTypeRefusal(string dataSetName)
+    // The refusal of the first key that was given no key type, or one a data set key may not have (FDW-8042); a success when every key has one.
+    [ReturnsResultCodes(21036)]
+    private Result KeyTypeRefusal(string dataSetName)
     {
         foreach (var key in _keyFields)
         {
             var stated = _keyTypes.GetValueOrDefault(key);
             if (string.IsNullOrWhiteSpace(stated) || KeyTypes.ByName(stated) is not { AllowsDataSetKey: true })
             {
-                return GenericResult<SimpleDataSetConfiguration>.Failure(
-                    BuilderResultCodes.ByName("DatasetKeyTypeNotAllowed"),
-                    _logger,
+                return Failure.From(BuilderResultCodes.ByName("DatasetKeyTypeNotAllowed"), _logger,
                     ResultDetails.Create()
                         .With("DatasetName", dataSetName)
                         .With("KeyField", key)
@@ -522,50 +535,46 @@ public sealed class DataSetConfigurationBuilder
             }
         }
 
-        return null;
+        return Result.Succeeded();
     }
 
-    private IGenericResult<SimpleDataSetConfiguration>? ValidateBuildInputs(out string dataSetName, out string recordTypeName)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result ValidateBuildInputs(out string dataSetName, out string recordTypeName)
     {
         dataSetName = _dataSetName ?? string.Empty;
         recordTypeName = _recordTypeName ?? string.Empty;
 
         if (_problems.Count > 0)
         {
-            return GenericResult<SimpleDataSetConfiguration>.Failure(_problems[0].Code, _logger, _problems[0].Details);
+            return _problems[0].Answer(_logger);
         }
 
         if (string.IsNullOrWhiteSpace(_dataSetName))
         {
-            return GenericResult<SimpleDataSetConfiguration>.Failure(BuilderResultCodes.ByName("DatasetNameRequired"), _logger);
+            return Failure.From(BuilderResultCodes.ByName("DatasetNameRequired"), _logger);
         }
 
         if (string.IsNullOrWhiteSpace(_recordTypeName))
         {
-            return GenericResult<SimpleDataSetConfiguration>.Failure(BuilderResultCodes.ByName("RecordTypeNameRequired"), _logger);
+            return Failure.From(BuilderResultCodes.ByName("RecordTypeNameRequired"), _logger);
         }
 
         if (VersionToBuild() is null)
         {
-            return GenericResult<SimpleDataSetConfiguration>.Failure(
-                BuilderResultCodes.ByName("DatasetVersionRequired"),
-                _logger,
+            return Failure.From(BuilderResultCodes.ByName("DatasetVersionRequired"), _logger,
                 ResultDetails.Create().With("DatasetName", _dataSetName));
         }
 
         if (_fields.Count == 0)
         {
-            return GenericResult<SimpleDataSetConfiguration>.Failure(
-                BuilderResultCodes.ByName("DatasetMissingFields"),
-                _logger,
+            return Failure.From(BuilderResultCodes.ByName("DatasetMissingFields"), _logger,
                 ResultDetails.Create().With("DatasetName", _dataSetName));
         }
 
         if (_keyFields.Count == 0)
         {
-            return GenericResult<SimpleDataSetConfiguration>.Failure(
-                BuilderResultCodes.ByName("DatasetMissingKeyFields"),
-                _logger,
+            return Failure.From(BuilderResultCodes.ByName("DatasetMissingKeyFields"), _logger,
                 ResultDetails.Create().With("DatasetName", _dataSetName));
         }
 
@@ -577,9 +586,7 @@ public sealed class DataSetConfigurationBuilder
 
         if (duplicateFields.Count > 0)
         {
-            return GenericResult<SimpleDataSetConfiguration>.Failure(
-                BuilderResultCodes.ByName("DatasetDuplicateFields"),
-                _logger,
+            return Failure.From(BuilderResultCodes.ByName("DatasetDuplicateFields"), _logger,
                 ResultDetails.Create()
                     .With("DatasetName", _dataSetName)
                     .With("DuplicateFields", string.Join(", ", duplicateFields)));
@@ -588,15 +595,13 @@ public sealed class DataSetConfigurationBuilder
         var invalidKeyFields = _keyFields.Where(kf => !fieldNames.Contains(kf)).ToList();
         if (invalidKeyFields.Count > 0)
         {
-            return GenericResult<SimpleDataSetConfiguration>.Failure(
-                BuilderResultCodes.ByName("DatasetInvalidKeyFields"),
-                _logger,
+            return Failure.From(BuilderResultCodes.ByName("DatasetInvalidKeyFields"), _logger,
                 ResultDetails.Create()
                     .With("DatasetName", _dataSetName)
                     .With("InvalidKeyFields", string.Join(", ", invalidKeyFields)));
         }
 
-        return null;
+        return Result.Succeeded();
     }
 
     /// <summary>

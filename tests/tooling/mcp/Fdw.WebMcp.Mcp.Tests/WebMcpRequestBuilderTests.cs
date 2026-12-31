@@ -19,10 +19,10 @@ public class WebMcpRequestBuilderTests
     private static WebMcpToolRequest Build(WebMcpToolDescriptor tool, string json)
     {
         var built = WebMcpRequestBuilder.Build(
-            WebMcpToolPlan.Create(tool, BridgeCatalog.MaxDepth, NullLogger.Instance).Value.ShouldNotBeNull(), Args(json), NullLogger.Instance);
+            WebMcpToolPlan.Create(tool, BridgeCatalog.MaxDepth, NullLogger<WebMcpRequestBuilderTests>.Instance).ShouldHaveSucceeded().ShouldNotBeNull(), Args(json), NullLogger<WebMcpRequestBuilderTests>.Instance);
 
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
-        return built.Value!;
+        built.HasSucceeded(out var builtValue).ShouldBeTrue(built.CurrentMessage);
+        return builtValue!;
     }
 
     [Fact]
@@ -41,9 +41,9 @@ public class WebMcpRequestBuilderTests
     public void AMissingRequiredValueIsRefusedAndNothingIsSent()
     {
         var built = WebMcpRequestBuilder.Build(
-            WebMcpToolPlan.Create(BridgeCatalog.GetItem, BridgeCatalog.MaxDepth, NullLogger.Instance).Value.ShouldNotBeNull(),
+            WebMcpToolPlan.Create(BridgeCatalog.GetItem, BridgeCatalog.MaxDepth, NullLogger<WebMcpRequestBuilderTests>.Instance).ShouldHaveSucceeded().ShouldNotBeNull(),
             Args("""{}"""),
-            NullLogger.Instance);
+            NullLogger<WebMcpRequestBuilderTests>.Instance);
 
         built.IsSuccess.ShouldBeFalse();
         built.Messages[0].Message.ShouldContain("Name");

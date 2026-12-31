@@ -39,7 +39,7 @@ public sealed class DefaultDataTestServiceType : DataTestServiceTypeBase
         Configuration(builder =>
         {
             builder.Services.Configure<List<DataTestSuiteImplementationConfiguration>>(builder.Configuration.GetSection("Testing:DataTestSuite"));
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
         Registration((builder, loggerFactory) =>
         {
@@ -47,7 +47,7 @@ public sealed class DefaultDataTestServiceType : DataTestServiceTypeBase
             var stated = builder.Configuration[MaxRunsAtOnceKey];
             if ((stated is not null && !int.TryParse(stated, NumberStyles.Integer, CultureInfo.InvariantCulture, out places)) || places <= 0)
             {
-                return GenericResult<IHostApplicationBuilder>.Failure(DataTestRunsLog.RunsAtOnceNotACount(
+                return Failure.From(DataTestRunsLog<DefaultDataTestServiceType>.RunsAtOnceNotACount(
                     (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<DefaultDataTestServiceType>(), MaxRunsAtOnceKey, stated ?? string.Empty));
             }
 
@@ -85,7 +85,7 @@ public sealed class DefaultDataTestServiceType : DataTestServiceTypeBase
                 sp.GetRequiredService<IAuthenticationContextAccessor>(),
                 sp.GetRequiredService<ILogger<DataTestRuns>>()));
             builder.Services.TryAddScoped<IDataTestRuns>(sp => sp.GetRequiredService<DataTestRuns>());
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
     }
 }

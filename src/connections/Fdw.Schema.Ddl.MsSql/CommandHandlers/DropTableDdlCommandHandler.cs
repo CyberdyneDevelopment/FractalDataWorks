@@ -19,8 +19,9 @@ public sealed class DropTableDdlCommandHandler : MsSqlDdlCommandHandlerBase<Drop
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<string> Write(DropTableCommand command, ILogger logger) =>
-        GenericResult<string>.Success(MsSqlDdlGenerator.GenerateDropTable(command));
+    [ReturnsResultCodes]
+    protected override Result<string> Write(DropTableCommand command, ILogger logger) =>
+        Result<string>.Succeeded(MsSqlDdlGenerator.GenerateDropTable(command));
 
     /// <inheritdoc/>
     protected override IEnumerable<string?> NamesOf(DropTableCommand command) =>

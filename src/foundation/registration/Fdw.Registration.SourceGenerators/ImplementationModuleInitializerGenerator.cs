@@ -48,7 +48,7 @@ public class ImplementationModuleInitializerGenerator : IIncrementalGenerator
         SourceProductionContext context,
         Compilation compilation)
     {
-        var assemblyName = compilation.AssemblyName ?? "Unknown";
+        var assemblyName = compilation.AssemblyName ?? string.Empty;
         var isDll = compilation.Options.OutputKind == OutputKind.DynamicallyLinkedLibrary;
 
         List<ModuleInitOptionModel> options;
@@ -70,10 +70,17 @@ public class ImplementationModuleInitializerGenerator : IIncrementalGenerator
             (options, diagnosticInfo) = DiscoverOptionsInReferencedAssembliesWithDiagnostics(compilation);
         }
 
-        var replacementMap = BuildReplacementMap(compilation, diagnosticInfo);
+        var (replacementMap, conflicts) = BuildReplacementMap(compilation, diagnosticInfo);
+        RegistrationDiagnostics.ReportConflicts(context, conflicts, options.Select(o => o.OptionFullTypeName));
         options = options
             .Where(o => !replacementMap.ContainsKey(o.OptionFullTypeName))
             .ToList();
+        foreach (var option in options.Where(o => !o.IsConstructible))
+        {
+            RegistrationDiagnostics.ReportUnconstructible(context, option.OptionFullTypeName, option.CollectionFullName);
+        }
+
+        options = options.Where(o => o.IsConstructible).ToList();
 
         diagnosticInfo.Add($"Replacement map entries: {replacementMap.Count}");
         foreach (var kvp in replacementMap)
@@ -197,7 +204,8 @@ public class ImplementationModuleInitializerGenerator : IIncrementalGenerator
         string OptionNamespace,
         string CollectionFullName,
         string CollectionNamespace,
-        string CollectionClassName
+        string CollectionClassName,
+        bool IsConstructible
     );
 
     /// <summary>
@@ -258,8 +266,6 @@ public class ImplementationModuleInitializerGenerator : IIncrementalGenerator
 
         var hasParameterlessConstructor = type.InstanceConstructors
             .Any(c => c.Parameters.Length == 0 && c.DeclaredAccessibility == Accessibility.Public);
-        if (!hasParameterlessConstructor)
-            return;
 
         foreach (var attr in type.GetAttributes())
         {
@@ -288,7 +294,8 @@ public class ImplementationModuleInitializerGenerator : IIncrementalGenerator
                 OptionNamespace: type.ContainingNamespace?.ToDisplayString() ?? string.Empty,
                 CollectionFullName: collectionFullName,
                 CollectionNamespace: collectionType.ContainingNamespace?.ToDisplayString() ?? string.Empty,
-                CollectionClassName: collectionType.Name
+                CollectionClassName: collectionType.Name,
+                IsConstructible: hasParameterlessConstructor
             ));
         }
     }
@@ -390,11 +397,9 @@ public class ImplementationModuleInitializerGenerator : IIncrementalGenerator
         if (type.IsAbstract)
             return;
 
-        // Must have parameterless constructor
+        // An option without one is reported after the restriction checks (FDW-3499)
         var hasParameterlessConstructor = type.InstanceConstructors
             .Any(c => c.Parameters.Length == 0 && c.DeclaredAccessibility == Accessibility.Public);
-        if (!hasParameterlessConstructor)
-            return;
 
         // Check for [Implementation] attribute
         foreach (var attr in type.GetAttributes())
@@ -417,7 +422,8 @@ public class ImplementationModuleInitializerGenerator : IIncrementalGenerator
                 OptionNamespace: type.ContainingNamespace?.ToDisplayString() ?? string.Empty,
                 CollectionFullName: collectionType.ToDisplayString(),
                 CollectionNamespace: collectionType.ContainingNamespace?.ToDisplayString() ?? string.Empty,
-                CollectionClassName: collectionType.Name
+                CollectionClassName: collectionType.Name,
+                IsConstructible: hasParameterlessConstructor
             ));
         }
     }
@@ -429,17 +435,18 @@ public class ImplementationModuleInitializerGenerator : IIncrementalGenerator
     /// Why: Identical logic to TypeOptionModuleInitializerGenerator.BuildReplacementMap — both generators
     /// need the same [Replaces] resolution because TypeOptions and Implementations can both be replaced.
     /// </remarks>
-    private static Dictionary<string, string> BuildReplacementMap(
+    private static (Dictionary<string, string> Map, List<(string Original, string Replacements)> Conflicts) BuildReplacementMap(
         Compilation compilation,
         List<string> diagnostics)
     {
         var replacesAttrSymbol = compilation.GetTypeByMetadataName(ReplacesAttributeName);
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        var conflicts = new List<(string Original, string Replacements)>();
 
         if (replacesAttrSymbol == null)
         {
             diagnostics.Add("[Replaces] ReplacesAttribute not found in compilation — skipping replacement scan");
-            return map;
+            return (map, conflicts);
         }
 
         var rawReplacements = new List<(string ReplacementFullName, string OriginalFullName)>();
@@ -471,7 +478,7 @@ public class ImplementationModuleInitializerGenerator : IIncrementalGenerator
             var replacers = group.ToList();
             if (replacers.Count > 1)
             {
-                diagnostics.Add($"  WARNING: Multiple replacements for '{group.Key}': {string.Join(", ", replacers.Select(r => r.ReplacementFullName))}");
+                conflicts.Add((group.Key, string.Join(", ", replacers.Select(r => r.ReplacementFullName))));
             }
             else
             {
@@ -480,7 +487,7 @@ public class ImplementationModuleInitializerGenerator : IIncrementalGenerator
         }
 
         ResolveReplacementChains(map);
-        return map;
+        return (map, conflicts);
     }
 
     private static void ResolveReplacementChains(Dictionary<string, string> map)

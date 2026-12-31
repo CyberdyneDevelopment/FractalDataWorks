@@ -38,7 +38,7 @@ internal static class ServerPolicyDefaultsStub
 
         var provider = new Mock<IServerPolicyDefaultConfigurationProvider>();
         provider.Setup(p => p.GetCurrent(It.IsAny<CancellationToken>()))
-            .Returns(Task.FromResult(GenericResult<IServerPolicyDefaultImplementationConfiguration>.Success(row)));
+            .Returns(Task.FromResult(Result<IServerPolicyDefaultImplementationConfiguration>.Succeeded(row)));
         return provider;
     }
 
@@ -46,8 +46,7 @@ internal static class ServerPolicyDefaultsStub
     {
         var provider = new Mock<IServerPolicyDefaultConfigurationProvider>();
         provider.Setup(p => p.GetCurrent(It.IsAny<CancellationToken>()))
-            .Returns(Task.FromResult(GenericResult<IServerPolicyDefaultImplementationConfiguration>.Failure(
-                new Fdw.Messages.GenericMessage("the ServerPolicyDefault domain holds 0 current rows"))));
+            .Returns(Task.FromResult<Result<IServerPolicyDefaultImplementationConfiguration>>(Failure.From(new Fdw.Messages.GenericMessage("the ServerPolicyDefault domain holds 0 current rows"))));
         return provider;
     }
 }

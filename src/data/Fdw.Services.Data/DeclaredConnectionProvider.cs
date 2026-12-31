@@ -58,18 +58,19 @@ public sealed class DeclaredConnectionProvider : IDeclaredConnectionProvider, ID
     public IReadOnlyList<IConnectionImplementationConfiguration> Declared => [.. _schema.Connections];
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IDataConnection>> Get(string connectionName, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IDataConnection>> Get(string connectionName, CancellationToken cancellationToken = default)
     {
         var created = await Open(connectionName, cancellationToken).ConfigureAwait(false);
-        if (created.IsFailure)
-            return created.ToNewResult<IDataConnection>();
+        if (!created.HasSucceeded(out var createdValue))
+            return created.PassUp<IDataConnection>();
 
-        if (created.Value is not IDataConnection connection)
-            return GenericResult<IDataConnection>.Failure(
-                ConfigurationGatewayLog.ConnectionCreationFailed(
+        if (createdValue is not IDataConnection connection)
+            return Failure.From(ConfigurationGatewayLog<DeclaredConnectionProvider>.ConnectionCreationFailed(
                     _logger, connectionName, "the factory built a connection that is not an IDataConnection"));
 
-        return GenericResult<IDataConnection>.Success(connection);
+        return Result<IDataConnection>.Succeeded(connection);
     }
 
     /// <inheritdoc />
@@ -79,63 +80,68 @@ public sealed class DeclaredConnectionProvider : IDeclaredConnectionProvider, ID
     public bool ServesDocumentRecords(string connectionName) => ConnectionPurposeDeclaration.ServesDocumentRecords(_schema, connectionName);
 
     // Explicit, as both interfaces have a Get by name. The purpose is checked first: nothing is opened for a connection the host does not list.
-    async Task<IGenericResult<IDocumentRecordConnection>> IDeclaredDocumentRecordConnectionProvider.Get(string connectionName, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    async Task<Result<IDocumentRecordConnection>> IDeclaredDocumentRecordConnectionProvider.Get(string connectionName, CancellationToken cancellationToken)
     {
         if (!ServesDocumentRecords(connectionName))
-            return GenericResult<IDocumentRecordConnection>.Failure(ConnectionPurposeDeclarationLog.NotForDocumentRecords(_logger, connectionName));
+            return Failure.From(ConnectionPurposeDeclarationLog<DeclaredConnectionProvider>.NotForDocumentRecords(_logger, connectionName));
 
         var opened = await Open(connectionName, cancellationToken).ConfigureAwait(false);
-        if (opened.IsFailure || opened.Value is not { } connection)
-            return opened.ToNewResult<IDocumentRecordConnection>();
+        if (!opened.HasSucceeded(out var openedValue) || openedValue is not { } connection)
+            return opened.PassUp<IDocumentRecordConnection>();
 
         return DocumentRecordConnections.Of(connection) is { } records
-            ? GenericResult<IDocumentRecordConnection>.Success(records)
-            : GenericResult<IDocumentRecordConnection>.Failure(
-                ConnectionPurposeDeclarationLog.KeepsNoDocumentRecords(_logger, connectionName, connection.GetType().Name));
+            ? Result<IDocumentRecordConnection>.Succeeded(records)
+            : Failure.From(
+                ConnectionPurposeDeclarationLog<DeclaredConnectionProvider>.KeepsNoDocumentRecords(_logger, connectionName, connection.GetType().Name));
     }
 
     // The declared connection, built by its kind's own provider.
-    private async Task<IGenericResult<IGenericConnection>> Open(string connectionName, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IGenericConnection>> Open(string connectionName, CancellationToken cancellationToken)
     {
         var declared = _schema.Connections.FirstOrDefault(
             c => string.Equals(c.Name, connectionName, StringComparison.OrdinalIgnoreCase));
         if (declared is null)
-            return GenericResult<IGenericConnection>.Failure(
-                ConfigurationGatewayProviderLog.ConnectionNotDeclared(_logger, connectionName));
+            return Failure.From(
+                ConfigurationGatewayProviderLog<DeclaredConnectionProvider>.ConnectionNotDeclared(_logger, connectionName));
 
         var factory = FactoryFor(connectionName, declared);
-        if (factory.IsFailure)
-            return factory.ToNewResult<IGenericConnection>();
+        if (!factory.HasSucceeded(out var factoryValue))
+            return factory.PassUp<IGenericConnection>();
 
-        var provider = ProviderFor(connectionName, declared, factory.Value!);
-        if (provider.IsFailure || provider.Value is not { } connectionProvider)
-            return provider.ToNewResult<IGenericConnection>();
+        var provider = ProviderFor(connectionName, declared, factoryValue!);
+        if (!provider.HasSucceeded(out var providerValue) || providerValue is not { } connectionProvider)
+            return provider.PassUp<IGenericConnection>();
 
         // The factory's own failure already names what went wrong; it travels unchanged.
         return await connectionProvider.Create(declared, cancellationToken).ConfigureAwait(false);
     }
 
     // The kind's own provider, built from its factory and the declared secret managers, or why the kind cannot build one.
-    private IGenericResult<Fdw.Services.Abstractions.IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>> ProviderFor(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<Fdw.Services.Abstractions.IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>> ProviderFor(
         string connectionName, IConnectionImplementationConfiguration declared, IConnectionFactory factory)
         => ConnectionTypes.ByName(declared.Implementation).ImplementationProvider(factory, _secretManagers, _loggerFactory);
 
     // The factory registered for the declared connection's kind, or why there is none.
-    private IGenericResult<IConnectionFactory> FactoryFor(string connectionName, IConnectionImplementationConfiguration declared)
+    [ReturnsResultCodeRange(61024, 61026)]
+    private Result<IConnectionFactory> FactoryFor(string connectionName, IConnectionImplementationConfiguration declared)
     {
         if (string.IsNullOrWhiteSpace(declared.Implementation))
-            return GenericResult<IConnectionFactory>.Failure(
-                ConfigurationGatewayProviderLog.ConnectionDeclaresNoKind(_logger, connectionName));
+            return Failure.From(ConfigurationGatewayProviderLog<DeclaredConnectionProvider>.ConnectionDeclaresNoKind(_logger, connectionName));
 
         var connectionType = ConnectionTypes.ByName(declared.Implementation);
         if (ReferenceEquals(connectionType, ConnectionTypes.NotFound))
-            return GenericResult<IConnectionFactory>.Failure(
-                ConfigurationGatewayProviderLog.ConnectionKindNotRegistered(_logger, connectionName, declared.Implementation));
+            return Failure.From(ConfigurationGatewayProviderLog<DeclaredConnectionProvider>.ConnectionKindNotRegistered(_logger, connectionName, declared.Implementation));
 
         if (_services.GetService(connectionType.FactoryType) is not IConnectionFactory factory)
-            return GenericResult<IConnectionFactory>.Failure(
-                ConfigurationGatewayProviderLog.ConnectionFactoryUnavailable(_logger, connectionName, connectionType.FactoryType.Name));
+            return Failure.From(ConfigurationGatewayProviderLog<DeclaredConnectionProvider>.ConnectionFactoryUnavailable(_logger, connectionName, connectionType.FactoryType.Name));
 
-        return GenericResult<IConnectionFactory>.Success(factory);
+        return Result<IConnectionFactory>.Succeeded(factory);
     }
 }

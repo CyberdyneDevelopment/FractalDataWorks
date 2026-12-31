@@ -24,7 +24,7 @@ public sealed class DataSetWritersTests
     {
         var load = Graph("Load", true, ("DataSetSource", "Raw"), ("DataSetDestination", "Orders"));
 
-        var writers = DataSetWriters.Of([load], NullLogger.Instance);
+        var writers = DataSetWriters.Of([load], NullLogger<DataSetWriters>.Instance);
 
         writers["Orders"].ShouldBe([new DataSetWriter(load.Id, "Load", true)]);
         writers.ContainsKey("Raw").ShouldBeFalse();
@@ -38,7 +38,7 @@ public sealed class DataSetWritersTests
         var first = Graph("First", true, ("DataSetDestination", "Orders"));
         var second = Graph("Second", false, ("DataSetDestination", "ORDERS"));
 
-        var writers = DataSetWriters.Of([first, second], NullLogger.Instance);
+        var writers = DataSetWriters.Of([first, second], NullLogger<DataSetWriters>.Instance);
 
         writers["orders"].Select(w => w.PipelineName).ShouldBe(["First", "Second"]);
         writers["orders"].Single(w => w.PipelineName == "Second").IsEnabled.ShouldBeFalse();
@@ -52,7 +52,7 @@ public sealed class DataSetWritersTests
         var generic = Graph("Generic", true, ("DataSetDestination", "{{Target}}"));
         var plain = Graph("Plain", true, ("DataSetDestination", "Orders"));
 
-        var writers = DataSetWriters.Of([generic, plain], NullLogger.Instance);
+        var writers = DataSetWriters.Of([generic, plain], NullLogger<DataSetWriters>.Instance);
 
         writers.Keys.ShouldBe(["Orders"]);
     }
@@ -62,7 +62,7 @@ public sealed class DataSetWritersTests
     [Trait("Category", "Etl")]
     public void APipelineThatWritesNothingAndNoPipelinesGiveNoWriters()
     {
-        DataSetWriters.Of([Graph("Reader", true, ("DataSetSource", "Raw"))], NullLogger.Instance).ShouldBeEmpty();
-        DataSetWriters.Of([], NullLogger.Instance).ShouldBeEmpty();
+        DataSetWriters.Of([Graph("Reader", true, ("DataSetSource", "Raw"))], NullLogger<DataSetWriters>.Instance).ShouldBeEmpty();
+        DataSetWriters.Of([], NullLogger<DataSetWriters>.Instance).ShouldBeEmpty();
     }
 }

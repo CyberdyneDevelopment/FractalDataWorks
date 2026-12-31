@@ -80,10 +80,13 @@ internal sealed class MapSources
     public ICategoryConfigurationProvider Categories { get; }
 
     /// <summary>Reads the DataSet category tree, once, for a map or lineage read that names its data sets' category paths.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="logger">The logger a stored tree that is not sound is reported through.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The tree, or the failure that says why the read failed or the stored nodes do not make a tree.</returns>
-    public Task<IGenericResult<CategoryTree>> DataSetCategories(ILogger logger, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<CategoryTree>> DataSetCategories<TOwner>(ILogger<TOwner> logger, CancellationToken ct)
         => CategoryTrees.Load(Categories, DataSetCategoryConfiguration.ImplementationName, logger, ct);
 
     /// <summary>Gets the data set domain table as a list: names and ids read from the domain row alone, no data set composed.</summary>
@@ -94,6 +97,7 @@ internal sealed class MapSources
 
     /// <summary>Takes the member out of a read of one named or identified member.</summary>
     /// <typeparam name="T">The domain's implementation contract.</typeparam>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="read">The result of the read.</param>
     /// <param name="kind">The kind of the object that was asked for.</param>
     /// <param name="reference">The name or id it was asked for by.</param>
@@ -106,20 +110,20 @@ internal sealed class MapSources
     /// Something that names an object no longer there, such as a pipeline naming a deleted data set, is left off the map and
     /// counted, not guessed at and not allowed to fail the whole map.
     /// </remarks>
-    public static T? Resolve<T>(
-        IGenericResult<T> read, string kind, string reference, string namedBy, MapState state, ILogger logger)
+    public static T? Resolve<T, TOwner>(
+        Result<T> read, string kind, string reference, string namedBy, MapState state, ILogger<TOwner> logger)
         where T : class
     {
-        if (read.IsFailure)
+        if (!read.HasSucceeded(out var readValue))
         {
-            state.Fail(read);
+            state.Fail(read.PassUp());
             return null;
         }
 
-        if (read.Value is { } member) return member;
+        if (readValue is { } member) return member;
 
         state.NoteUnresolved();
-        WorkspaceMapLog.ReferenceUnresolved(logger, kind, reference, namedBy);
+        WorkspaceMapLog<TOwner>.ReferenceUnresolved(logger, kind, reference, namedBy);
         return null;
     }
 
@@ -135,7 +139,7 @@ internal sealed class MapSources
     /// <param name="ct">The cancellation token.</param>
     public async IAsyncEnumerable<T> Every<T>(
         string kind,
-        Func<int, int, CancellationToken, Task<IGenericResult<ConfigurationPage<T>>>> read,
+        Func<int, int, CancellationToken, Task<Result<ConfigurationPage<T>>>> read,
         MapState state,
         [EnumeratorCancellation] CancellationToken ct)
     {
@@ -148,13 +152,13 @@ internal sealed class MapSources
 
         // An estate with no member is kept as a read that found nothing is: the gateway decides, by the host's setting and the caller's session.
         var members = await keeper.Derive(string.Concat("map|", kind), () => ReadAll(read, ct), _ => true, ct).ConfigureAwait(false);
-        if (members.IsFailure)
+        if (!members.HasSucceeded(out var membersValue) || membersValue is not { } found)
         {
-            state.Fail(members);
+            state.Fail(members.PassUp());
             yield break;
         }
 
-        foreach (var member in members.Value!)
+        foreach (var member in found)
             yield return member;
     }
 
@@ -163,7 +167,9 @@ internal sealed class MapSources
     /// <param name="levels">How many levels of children to read.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The data store, a success with none when there is none of that name, or the failure of the read.</returns>
-    public async Task<IGenericResult<IDataStoreImplementationConfiguration>> Store(string name, int levels, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IDataStoreImplementationConfiguration>> Store(string name, int levels, CancellationToken ct)
     {
         if (Keeper() is not { } keeper)
             return await DataStores.Get(name, levels, ct).ConfigureAwait(false);
@@ -171,45 +177,58 @@ internal sealed class MapSources
         // Kept as a list of at most one, so that a store that is not there is an answer of its own and not a value that is missing.
         var held = await keeper.Derive(
             string.Create(CultureInfo.InvariantCulture, $"map|{MapKinds.DataStore}|{levels}|{name}"), () => ReadStore(name, levels, ct), _ => true, ct).ConfigureAwait(false);
-        return held.IsFailure
-            ? held.ToNewResult<IDataStoreImplementationConfiguration>()
-            : GenericResult<IDataStoreImplementationConfiguration>.Success(held.Value!.Count == 0 ? null! : held.Value[0]);
+        if (!held.HasSucceeded(out var heldValue) || heldValue is not { } stores)
+            return held.PassUp<IDataStoreImplementationConfiguration>();
+
+        return stores.Count == 0
+            ? Result<IDataStoreImplementationConfiguration>.NoValue()
+            : Result<IDataStoreImplementationConfiguration>.Succeeded(stores[0]);
     }
 
     // The platform connection's gateway, when these sources keep and that gateway offers to. A domain a host puts on another connection is read through another
     // gateway, so this one records no read of it and keeps nothing.
     private IDerivedConfigurationCache? Keeper()
-        => Gateways?.Get(PlatformConnection.Name) is { IsSuccess: true, Value: IDerivedConfigurationCache keeper } ? keeper : null;
+        => Gateways?.Get(PlatformConnection.Name) is { } gateway && gateway.HasSucceeded(out var gatewayValue) && gatewayValue is IDerivedConfigurationCache keeper
+            ? keeper
+            : null;
 
-    private static async Task<IGenericResult<IReadOnlyList<T>>> ReadAll<T>(
-        Func<int, int, CancellationToken, Task<IGenericResult<ConfigurationPage<T>>>> read, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<IReadOnlyList<T>>> ReadAll<T>(
+        Func<int, int, CancellationToken, Task<Result<ConfigurationPage<T>>>> read, CancellationToken ct)
     {
         var state = new MapState();
         var members = new List<T>();
         await foreach (var member in Pages(read, state, ct).WithCancellation(ct).ConfigureAwait(false))
             members.Add(member);
 
-        return state.Outcome.IsFailure
-            ? state.Outcome.ToNewResult<IReadOnlyList<T>>()
-            : GenericResult<IReadOnlyList<T>>.Success(members);
+        return !state.Outcome.IsSuccess
+            ? state.Outcome.PassUp<IReadOnlyList<T>>()
+            : Result<IReadOnlyList<T>>.Succeeded(members);
     }
 
-    private async Task<IGenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>> ReadStore(string name, int levels, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<IDataStoreImplementationConfiguration>>> ReadStore(string name, int levels, CancellationToken ct)
     {
         var read = await DataStores.Get(name, levels, ct).ConfigureAwait(false);
-        return read.IsFailure
-            ? read.ToNewResult<IReadOnlyList<IDataStoreImplementationConfiguration>>()
-            : GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success(read.Value is { } store ? [store] : []);
+        return read.HasSucceeded(out var readValue) && readValue is { } store
+            ? Result<IReadOnlyList<IDataStoreImplementationConfiguration>>.Succeeded([store])
+            : read.IsNone
+                ? Result<IReadOnlyList<IDataStoreImplementationConfiguration>>.Succeeded([])
+                : read.PassUp<IReadOnlyList<IDataStoreImplementationConfiguration>>();
     }
 
     /// <summary>Reads a graph pipeline whole, because the data sets it reads and writes are named in its components; any other pipeline is returned as it is.</summary>
     /// <param name="pipeline">The pipeline as the scope read it.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The pipeline with its components, or the failure of the read.</returns>
-    public async Task<IGenericResult<IPipelineImplementationConfiguration>> Whole(IPipelineImplementationConfiguration pipeline, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IPipelineImplementationConfiguration>> Whole(IPipelineImplementationConfiguration pipeline, CancellationToken ct)
     {
         if (pipeline is not GraphPipelineConfiguration graph || graph.Components.Count > 0)
-            return GenericResult<IPipelineImplementationConfiguration>.Success(pipeline);
+            return Result<IPipelineImplementationConfiguration>.Succeeded(pipeline);
 
         return await Pipelines.Get(pipeline.Id, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
     }
@@ -221,7 +240,7 @@ internal sealed class MapSources
     /// <param name="ct">The cancellation token.</param>
     /// <remarks>A failure ends the stream and is recorded on <paramref name="state"/>: what was sent before it stands, and the response says it ended early.</remarks>
     public static async IAsyncEnumerable<T> Pages<T>(
-        Func<int, int, CancellationToken, Task<IGenericResult<ConfigurationPage<T>>>> read,
+        Func<int, int, CancellationToken, Task<Result<ConfigurationPage<T>>>> read,
         MapState state,
         [EnumeratorCancellation] CancellationToken ct)
     {
@@ -229,22 +248,22 @@ internal sealed class MapSources
         while (true)
         {
             var page = await read(skip, PageSize, ct).ConfigureAwait(false);
-            if (page.IsFailure)
+            if (!page.HasSucceeded(out var pageValue))
             {
-                state.Fail(page);
+                state.Fail(page.PassUp());
                 yield break;
             }
 
-            await foreach (var member in page.Value!.Items.WithCancellation(ct).ConfigureAwait(false))
+            await foreach (var member in pageValue!.Items.WithCancellation(ct).ConfigureAwait(false))
                 yield return member;
 
-            if (page.Value.Outcome.IsFailure)
+            if (!pageValue.Outcome.IsSuccess)
             {
-                state.Fail(page.Value.Outcome);
+                state.Fail(pageValue.Outcome);
                 yield break;
             }
 
-            if (!page.Value.HasMore) yield break;
+            if (!pageValue.HasMore) yield break;
             skip += PageSize;
         }
     }

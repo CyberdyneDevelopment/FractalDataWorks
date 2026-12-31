@@ -18,8 +18,6 @@ public class CalculationInputKindSettingsTests
 {
     [Theory]
     [InlineData("DataSet")]
-    [InlineData("Scalar")]
-    [InlineData("Container")]
     public void EverySettingNamesAMemberOfTheInputDeclaration(string kind)
     {
         var settings = CalculationInputKinds.ByName(kind).Settings;
@@ -35,8 +33,6 @@ public class CalculationInputKindSettingsTests
 
     [Theory]
     [InlineData("DataSet")]
-    [InlineData("Scalar")]
-    [InlineData("Container")]
     public void SettingNamesAreUniqueIgnoringCase(string kind)
     {
         var names = CalculationInputKinds.ByName(kind).Settings.Select(setting => setting.Name).ToList();
@@ -55,26 +51,8 @@ public class CalculationInputKindSettingsTests
     }
 
     [Fact]
-    public void AScalarInputTakesATypeChosenFromTheScalarValueTypesAndTheValueAsText()
+    public void DataSetIsTheOnlyInputKind()
     {
-        var settings = CalculationInputKinds.ByName("Scalar").Settings.ToDictionary(setting => setting.Name);
-
-        settings["scalarValueType"].Kind.ShouldBe("ScalarValueTypes");
-        settings["scalarValueType"].IsRequired.ShouldBeTrue();
-        settings["scalarSerializedValue"].Kind.ShouldBe("Text");
-        settings["scalarSerializedValue"].IsRequired.ShouldBeTrue();
-        settings.Count.ShouldBe(2);
-    }
-
-    [Fact]
-    public void AContainerInputTakesAConnectionAndAPathWithinIt()
-    {
-        var settings = CalculationInputKinds.ByName("Container").Settings.ToDictionary(setting => setting.Name);
-
-        settings["connectionName"].Kind.ShouldBe("Connection");
-        settings["connectionName"].IsRequired.ShouldBeTrue();
-        settings["containerPath"].Kind.ShouldBe("Text");
-        settings["containerPath"].IsRequired.ShouldBeTrue();
-        settings.Count.ShouldBe(2);
+        CalculationInputKinds.All().ShouldHaveSingleItem().Name.ShouldBe("DataSet");
     }
 }

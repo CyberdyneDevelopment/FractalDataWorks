@@ -20,10 +20,10 @@ public class DateTests
     private static CompiledCalculation Compile(CalculationNode node)
     {
         var built = CalculationArray.Named("dates").Result("when", node).Build(Limits, NullLogger.Instance, allowDateTimeResults: true);
-        built.IsSuccess.ShouldBeTrue();
-        var compiled = new CalculationCompiler().Compile(built.Value!, Limits, allowDateTimeResults: true);
-        compiled.IsSuccess.ShouldBeTrue();
-        return compiled.Value!;
+        built.HasSucceeded(out var builtValue).ShouldBeTrue();
+        var compiled = new CalculationCompiler().Compile(builtValue!, Limits, allowDateTimeResults: true);
+        compiled.HasSucceeded(out var compiledValue).ShouldBeTrue();
+        return compiledValue!;
     }
 
     private static object Run(CompiledCalculation compiled, params (string Field, object? Value)[] fields)
@@ -94,11 +94,11 @@ public class DateTests
     {
         var array = CalculationArray.Named("dates").Result("due", AddDate(Field("start"), 1, "Days")).Result("n", Constant(1)).Build(Limits, NullLogger.Instance, allowDateTimeResults: true);
 
-        var kinds = CalculationArrayValidator.ResultKinds(array.Value!, Limits, NullLogger.Instance);
+        var kinds = CalculationArrayValidator.ResultKinds(array.ShouldHaveSucceeded()!, Limits, NullLogger.Instance);
 
-        kinds.IsSuccess.ShouldBeTrue();
-        kinds.Value!["due"].Name.ShouldBe("Date");
-        kinds.Value!["n"].Name.ShouldBe("Number");
+        kinds.HasSucceeded(out var kindsValue).ShouldBeTrue();
+        kindsValue!["due"].Name.ShouldBe("Date");
+        kindsValue!["n"].Name.ShouldBe("Number");
     }
 
     [Fact]
@@ -107,8 +107,8 @@ public class DateTests
         var momentInDate = CalculationArray.Named("m1").Result("a", AddDate(Now("UTC"), 1, "Days")).Build(Limits, NullLogger.Instance, allowDateTimeResults: true);
         var dateInMoment = CalculationArray.Named("m2").Result("a", AddTime(AddDate(Field("d"), 1, "Days"), 1, "UTC", "Days")).Build(Limits, NullLogger.Instance, allowDateTimeResults: true);
 
-        RefusalOf(momentInDate).ShouldBe("OperandTypeMismatch");
-        RefusalOf(dateInMoment).ShouldBe("OperandTypeMismatch");
+        RefusalOf(momentInDate.WithoutValue()).ShouldBe("OperandTypeMismatch");
+        RefusalOf(dateInMoment.WithoutValue()).ShouldBe("OperandTypeMismatch");
     }
 
     [Fact]
@@ -116,7 +116,7 @@ public class DateTests
     {
         var built = CalculationArray.Named("n").Result("a", Add(AddDate(Field("d"), 1, "Days"), 1)).Build(Limits, NullLogger.Instance, allowDateTimeResults: true);
 
-        RefusalOf(built).ShouldBe("OperandTypeMismatch");
+        RefusalOf(built.WithoutValue()).ShouldBe("OperandTypeMismatch");
     }
 
     [Fact]
@@ -124,7 +124,7 @@ public class DateTests
     {
         var built = CalculationArray.Named("n").Result("a", AddDate(Field("d"), 1, "Days")).Build(Limits, NullLogger.Instance);
 
-        RefusalOf(built).ShouldBe("OperandTypeMismatch");
+        RefusalOf(built.WithoutValue()).ShouldBe("OperandTypeMismatch");
     }
 
     [Theory]
@@ -135,7 +135,7 @@ public class DateTests
     {
         var built = CalculationArray.Named("u").Result("a", AddDate(Field("d"), 1, unit)).Build(Limits, NullLogger.Instance, allowDateTimeResults: true);
 
-        RefusalOf(built).ShouldBe("NodeMemberInvalid");
+        RefusalOf(built.WithoutValue()).ShouldBe("NodeMemberInvalid");
     }
 
     [Fact]
@@ -177,11 +177,11 @@ public class DateTests
     {
         var array = CalculationArray.Named("j").Result("due", AddDate(Field("start"), 2, "Weeks")).Build(Limits, NullLogger.Instance, allowDateTimeResults: true);
 
-        var json = CalculationTreeJson.Write(array.Value!.Results[0].Expression);
+        var json = CalculationTreeJson.Write(array.ShouldHaveSucceeded()!.Results[0].Expression);
         var parsed = CalculationTreeJson.Read(json, NullLogger.Instance);
 
-        parsed.IsSuccess.ShouldBeTrue();
-        parsed.Value!.Op.ShouldBe("AddDate");
-        parsed.Value!.Mode.ShouldBe("Weeks");
+        parsed.HasSucceeded(out var parsedValue).ShouldBeTrue();
+        parsedValue!.Op.ShouldBe("AddDate");
+        parsedValue!.Mode.ShouldBe("Weeks");
     }
 }

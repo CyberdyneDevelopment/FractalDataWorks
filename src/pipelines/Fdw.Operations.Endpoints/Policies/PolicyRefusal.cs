@@ -13,9 +13,10 @@ public static class PolicyRefusal
     /// <param name="reason">Why it is refused.</param>
     /// <param name="logger">The logger the refusal is logged on.</param>
     /// <returns>The failure.</returns>
-    public static IGenericResult<TValue> Of<TValue>(string policy, string reason, ILogger logger) =>
-        GenericResult.Failure(
+    [ReturnsResultCodes(20024)]
+    public static Result<TValue> Of<TValue>(string policy, string reason, ILogger logger) =>
+        Failure.From(
             OperationsResultCodes.ByName("PolicyConfigurationInvalid"),
             logger,
-            ResultDetails.Create().With("Policy", policy).With("Reason", reason)).ToNewResult<TValue>();
+            ResultDetails.Create().With("Policy", policy).With("Reason", reason));
 }

@@ -13,6 +13,8 @@ namespace Fdw.Services.Authorization.Abstractions;
 /// Called at TOKEN-ISSUE time so the resolved set can be baked into the JWT as <c>perm</c> claims.
 /// Also called per-request by the authorization service for the non-baked path.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IUserPermissions
 {
     /// <summary>
@@ -32,7 +34,7 @@ public interface IUserPermissions
     ///     On failure (any provider query failed), returns a failure result — callers must
     ///     treat failure as "deny access" (fail-closed).
     /// </returns>
-    Task<IGenericResult<EffectiveAuthorization>> Get(
+    Task<Result<EffectiveAuthorization>> Get(
         string userId,
         Guid? tenantId,
         Guid? orgId,

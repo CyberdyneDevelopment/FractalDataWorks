@@ -16,37 +16,38 @@ namespace Fdw.Testing.DataTests.Xunit.Tests;
 /// </summary>
 public sealed class OrdersDataTestConnection : IDataTestConnection
 {
-    public Task<IGenericResult<DataTestRunContext>> Open(CancellationToken cancellationToken = default)
+    public Task<Result<DataTestRunContext>> Open(CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var dataSets = new Mock<IDataSetConfigurationProvider>();
         dataSets.Setup(provider => provider.Get("Orders", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(Mock.Of<IDataSetImplementationConfiguration>()));
+            .ReturnsAsync(Result<IDataSetImplementationConfiguration>.Succeeded(Mock.Of<IDataSetImplementationConfiguration>()));
         var gateway = new Mock<IDataGateway>();
         gateway.Setup(found => found.OpenRecordSource(It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()))
-            .Returns(() => Task.FromResult<IGenericResult<IRecordSource<DataRecord>>>(
-                GenericResult<IRecordSource<DataRecord>>.Success(new Rows(["Id"], [[0], [1]]))));
+            .Returns(() => Task.FromResult<Result<IRecordSource<DataRecord>>>(
+                Result<IRecordSource<DataRecord>>.Succeeded(new Rows(["Id"], [[0], [1]]))));
         Holds(gateway, "Customer", ["RowId", "Id", "Region", "IsCurrent"],
             [1, Guid.Parse("0b000000-0000-0000-0000-000000000001"), null, true], [2, Guid.Parse("0b000000-0000-0000-0000-000000000002"), "west", true]);
         Holds(gateway, "CustomerNote", ["CustomerRowId"], [2], [null]);
 
-        return Task.FromResult<IGenericResult<DataTestRunContext>>(
-            GenericResult<DataTestRunContext>.Success(new DataTestRunContext(gateway.Object, dataSets.Object, Mock.Of<IConnectionConfigurationProvider>(), TimeProvider.System)));
+        return Task.FromResult<Result<DataTestRunContext>>(
+            Result<DataTestRunContext>.Succeeded(new DataTestRunContext(gateway.Object, dataSets.Object, Mock.Of<IConnectionConfigurationProvider>(), TimeProvider.System)));
     }
 
     private static void Holds(Mock<IDataGateway> gateway, string container, string[] fields, params object?[][] rows) =>
         gateway.Setup(found => found.OpenRecordSource(
                 It.IsAny<IDataCommand>(), new DataStoreTarget("Shop", "dbo", container), It.IsAny<CancellationToken>()))
-            .Returns(() => Task.FromResult<IGenericResult<IRecordSource<DataRecord>>>(
-                GenericResult<IRecordSource<DataRecord>>.Success(new Rows(fields, rows))));
+            .Returns(() => Task.FromResult<Result<IRecordSource<DataRecord>>>(
+                Result<IRecordSource<DataRecord>>.Succeeded(new Rows(fields, rows))));
 
     private sealed class Rows(string[] fields, object?[][] rows) : IRecordSource<DataRecord>
     {
         public RecordSchema Schema { get; } = new([.. fields.Select(name => Mock.Of<IDataField>(field => field.Name == name))]);
 
-        public IEnumerable<IGenericResult<DataRecord>> Read() =>
-            rows.Select(row => GenericResult<DataRecord>.Success(new DataRecord(Schema, row)));
+        public IEnumerable<Result<DataRecord>> Read() =>
+            rows.Select(row => Result<DataRecord>.Succeeded(new DataRecord(Schema, row)));
 
-        public async IAsyncEnumerable<IGenericResult<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
+        public async IAsyncEnumerable<Result<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
             foreach (var record in Read())
             {

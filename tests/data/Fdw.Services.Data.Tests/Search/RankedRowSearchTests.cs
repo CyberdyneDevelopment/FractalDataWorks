@@ -73,8 +73,8 @@ public sealed class RankedRowSearchTests
 
         var found = await search.Search(text, window, TestContext.Current.CancellationToken);
 
-        found.IsSuccess.ShouldBeTrue(found.CurrentMessage);
-        found.Value!.Rows.Select(row => row.Key).ToList().ShouldBe(Expected(rows, text, window));
+        found.HasSucceeded(out var foundValue).ShouldBeTrue(found.CurrentMessage);
+        foundValue!.Rows.Select(row => row.Key).ToList().ShouldBe(Expected(rows, text, window));
     }
 
     // FDW-6208: the description is kept in the descriptions table, so the rows carry an Id and no description. FDW-8149: the condition that a row's
@@ -102,9 +102,9 @@ public sealed class RankedRowSearchTests
         var found = await search.Search(text, window, TestContext.Current.CancellationToken);
         await inColumn.Search(text, window, TestContext.Current.CancellationToken);
 
-        found.IsSuccess.ShouldBeTrue(found.CurrentMessage);
-        found.Value!.Rows.Select(row => row.Key).ToList().ShouldBe(Expected(rows, text, window));
-        found.Value.Matches.ShouldBe(rows.Count(row => SearchRank.Of((string)row["Name"]!, (string?)row["Description"], text) != SearchRank.NoMatch));
+        found.HasSucceeded(out var foundValue).ShouldBeTrue(found.CurrentMessage);
+        foundValue!.Rows.Select(row => row.Key).ToList().ShouldBe(Expected(rows, text, window));
+        foundValue.Matches.ShouldBe(rows.Count(row => SearchRank.Of((string)row["Name"]!, (string?)row["Description"], text) != SearchRank.NoMatch));
         described.Asked.ShouldBe(1);
         store.Queries.Count.ShouldBe(columnStore.Queries.Count);
         store.Queries.ShouldAllBe(container => container == Container);
@@ -127,7 +127,7 @@ public sealed class RankedRowSearchTests
 
         var found = await search.Search("amount", 5, TestContext.Current.CancellationToken);
 
-        found.Value!.Rows.Select(row => row.Rank).ShouldBe([0, 0, 1, 2, 3]);
+        found.ShouldHaveSucceeded()!.Rows.Select(row => row.Rank).ShouldBe([0, 0, 1, 2, 3]);
     }
 
     [Fact]
@@ -138,8 +138,8 @@ public sealed class RankedRowSearchTests
 
         var found = await search.Search("amount", 3, TestContext.Current.CancellationToken);
 
-        found.Value!.Rows.Count.ShouldBe(3);
-        found.Value.Matches.ShouldBe(rows.Count(row => SearchRank.Of((string)row["Name"]!, (string?)row["Description"], "amount") != SearchRank.NoMatch));
+        found.ShouldHaveSucceeded()!.Rows.Count.ShouldBe(3);
+        found.ShouldHaveSucceeded().Matches.ShouldBe(rows.Count(row => SearchRank.Of((string)row["Name"]!, (string?)row["Description"], "amount") != SearchRank.NoMatch));
     }
 
     [Fact]
@@ -150,8 +150,8 @@ public sealed class RankedRowSearchTests
 
         var found = await search.Search(string.Empty, 4, TestContext.Current.CancellationToken);
 
-        found.Value!.Rows.Select(row => row.Key).ToList().ShouldBe(Expected(rows, string.Empty, 4));
-        found.Value.Matches.ShouldBe(rows.Count);
+        found.ShouldHaveSucceeded()!.Rows.Select(row => row.Key).ToList().ShouldBe(Expected(rows, string.Empty, 4));
+        found.ShouldHaveSucceeded().Matches.ShouldBe(rows.Count);
     }
 
     [Fact]
@@ -177,7 +177,7 @@ public sealed class RankedRowSearchTests
 
         var found = await search.Search("amount", 10, TestContext.Current.CancellationToken);
 
-        found.Value!.Rows.Count.ShouldBe(10);
+        found.ShouldHaveSucceeded()!.Rows.Count.ShouldBe(10);
         // One window of the names that start with the text, and the count.
         store.Queries.Count.ShouldBe(2);
     }
@@ -190,7 +190,7 @@ public sealed class RankedRowSearchTests
 
         var found = await search.Search("id", 4, TestContext.Current.CancellationToken);
 
-        found.Value!.Rows.Select(row => row.Key).ShouldBe([10, 20, 30, 5]);
+        found.ShouldHaveSucceeded()!.Rows.Select(row => row.Key).ShouldBe([10, 20, 30, 5]);
     }
 
     [Fact]
@@ -206,7 +206,7 @@ public sealed class RankedRowSearchTests
 
         var found = await search.Search("amount", 10, TestContext.Current.CancellationToken);
 
-        found.Value!.Rows.Select(row => row.Key).ShouldBe([1]);
-        found.Value.Matches.ShouldBe(1);
+        found.ShouldHaveSucceeded()!.Rows.Select(row => row.Key).ShouldBe([1]);
+        found.ShouldHaveSucceeded().Matches.ShouldBe(1);
     }
 }

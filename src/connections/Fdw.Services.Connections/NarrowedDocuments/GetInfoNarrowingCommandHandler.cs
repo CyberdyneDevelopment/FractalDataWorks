@@ -18,6 +18,7 @@ public sealed class GetInfoNarrowingCommandHandler : NarrowingCommandHandlerBase
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<IDocumentCommand> Rewrite(GetInfoCommand command, DocumentScope folder) =>
+    [ReturnsResultCodes(20450, 91010)]
+    protected override Result<IDocumentCommand> Rewrite(GetInfoCommand command, DocumentScope folder) =>
         NarrowedPaths.Below(folder, command.Path, path => new GetInfoCommand(path));
 }

@@ -31,10 +31,10 @@ public class CalculationTypedConfigurationReaderTests
     public void A_partial_update_keeps_the_members_it_does_not_send()
     {
         var result = CalculationTypedConfigurationReader.ReadOver(
-            "Windowed", StoredWindowed(), Json("""{"windowFunction":"Max"}"""), NullLogger.Instance);
+            "Windowed", StoredWindowed(), Json("""{"windowFunction":"Max"}"""), NullLogger<CalculationTypedConfigurationReaderTests>.Instance);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var windowed = result.Value.ShouldBeOfType<WindowedCalculationConfiguration>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var windowed = resultValue.ShouldBeOfType<WindowedCalculationConfiguration>();
         windowed.WindowFunction.ShouldBe("Max");
         windowed.TargetField.ShouldBe("WeightLbs");
     }
@@ -43,10 +43,10 @@ public class CalculationTypedConfigurationReaderTests
     public void A_member_sent_in_another_case_replaces_the_stored_one()
     {
         var result = CalculationTypedConfigurationReader.ReadOver(
-            "Windowed", StoredWindowed(), Json("""{"TargetField":"HeightInches"}"""), NullLogger.Instance);
+            "Windowed", StoredWindowed(), Json("""{"TargetField":"HeightInches"}"""), NullLogger<CalculationTypedConfigurationReaderTests>.Instance);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var windowed = result.Value.ShouldBeOfType<WindowedCalculationConfiguration>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var windowed = resultValue.ShouldBeOfType<WindowedCalculationConfiguration>();
         windowed.TargetField.ShouldBe("HeightInches");
         windowed.WindowFunction.ShouldBe("Sum");
     }
@@ -55,7 +55,7 @@ public class CalculationTypedConfigurationReaderTests
     public void An_update_that_sends_an_undeclared_member_is_refused()
     {
         var result = CalculationTypedConfigurationReader.ReadOver(
-            "Windowed", StoredWindowed(), Json("""{"colour":"red"}"""), NullLogger.Instance);
+            "Windowed", StoredWindowed(), Json("""{"colour":"red"}"""), NullLogger<CalculationTypedConfigurationReaderTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
         result.Messages[^1].Code.ShouldBe("ENDPOINTS-21539");
@@ -66,7 +66,7 @@ public class CalculationTypedConfigurationReaderTests
     [InlineData("""{"targetField":null}""")]
     public void An_update_that_sends_a_member_as_null_is_refused_and_not_reset(string sent)
     {
-        var result = CalculationTypedConfigurationReader.ReadOver("Windowed", StoredWindowed(), Json(sent), NullLogger.Instance);
+        var result = CalculationTypedConfigurationReader.ReadOver("Windowed", StoredWindowed(), Json(sent), NullLogger<CalculationTypedConfigurationReaderTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
         result.Messages[^1].Code.ShouldBe("ENDPOINTS-21546");
@@ -76,7 +76,7 @@ public class CalculationTypedConfigurationReaderTests
     public void A_create_that_sends_a_member_as_null_is_refused()
     {
         var result = CalculationTypedConfigurationReader.Read(
-            "Windowed", Json("""{"targetField":"WeightLbs","windowFunction":null}"""), NullLogger.Instance);
+            "Windowed", Json("""{"targetField":"WeightLbs","windowFunction":null}"""), NullLogger<CalculationTypedConfigurationReaderTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
         result.Messages[^1].Code.ShouldBe("ENDPOINTS-21546");
@@ -86,10 +86,10 @@ public class CalculationTypedConfigurationReaderTests
     public void A_stored_configuration_of_another_kind_is_not_merged_and_the_sent_one_is_read_whole()
     {
         var result = CalculationTypedConfigurationReader.ReadOver(
-            "Windowed", new UnregisteredCalculationConfiguration(), Json("""{"targetField":"WeightLbs","windowFunction":"Sum"}"""), NullLogger.Instance);
+            "Windowed", new UnregisteredCalculationConfiguration(), Json("""{"targetField":"WeightLbs","windowFunction":"Sum"}"""), NullLogger<CalculationTypedConfigurationReaderTests>.Instance);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var windowed = result.Value.ShouldBeOfType<WindowedCalculationConfiguration>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var windowed = resultValue.ShouldBeOfType<WindowedCalculationConfiguration>();
         windowed.TargetField.ShouldBe("WeightLbs");
         windowed.WindowFunction.ShouldBe("Sum");
     }
@@ -98,7 +98,7 @@ public class CalculationTypedConfigurationReaderTests
     public void A_member_of_the_wrong_type_is_refused_by_name_and_without_framework_text()
     {
         var result = CalculationTypedConfigurationReader.Read(
-            "Windowed", Json("""{"targetField":"WeightLbs","windowFunction":5}"""), NullLogger.Instance);
+            "Windowed", Json("""{"targetField":"WeightLbs","windowFunction":5}"""), NullLogger<CalculationTypedConfigurationReaderTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
         var refusal = result.Messages[^1];
@@ -115,7 +115,7 @@ public class CalculationTypedConfigurationReaderTests
     [Fact]
     public void A_configuration_that_is_not_an_object_is_refused_without_framework_text()
     {
-        var result = CalculationTypedConfigurationReader.Read("Windowed", Json("[1,2]"), NullLogger.Instance);
+        var result = CalculationTypedConfigurationReader.Read("Windowed", Json("[1,2]"), NullLogger<CalculationTypedConfigurationReaderTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
         var refusal = result.Messages[^1];

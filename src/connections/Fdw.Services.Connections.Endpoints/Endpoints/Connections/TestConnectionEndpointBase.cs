@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Fdw.Results;
 using Fdw.Web.RestEndpoints.ErrorMapping;
+using Microsoft.AspNetCore.Http;
 
 namespace Fdw.Services.Connections.Endpoints;
 
@@ -67,43 +68,42 @@ public abstract class TestConnectionEndpointBase : Endpoint<TestConnectionReques
     {
         var getResult = await _connectionProvider.Get(req.Name, ct).ConfigureAwait(false);
 
-        if (!getResult.IsSuccess)
+        if (!getResult.HasSucceeded(out var connection) || connection is null)
         {
             var response = new TestConnectionResponse
             {
                 Name = req.Name,
                 Success = false,
-                Message = getResult.FailureReason().Message,
-                Code = CodeOf(getResult),
+                Message = getResult.IsFailure || getResult.IsCancelled ? getResult.FailureReason().Message : getResult.CurrentMessage ?? string.Empty,
+                Code = CodeOf(getResult.WithoutValue()),
             };
 
-            await Send.OkAsync(response, ct).ConfigureAwait(false);
+            // 2.0 (FDW-5420): the status is the result's, so a cancelled lookup answers 499 and not 200.
+            await Send.ResponseAsync(response, ResultHttpStatusMapper.Map(getResult, HttpContext).StatusCode, ct).ConfigureAwait(false);
             return;
         }
-
-        var connection = getResult.Value!;
 
         var stopwatch = Stopwatch.StartNew();
         var testResult = await connection.TestConnection(ct).ConfigureAwait(false);
         stopwatch.Stop();
 
         var success = testResult.IsSuccess;
-        var message = testResult.IsSuccess ? "Connection successful" : testResult.FailureReason().Message;
+        var message = testResult.IsFailure || testResult.IsCancelled ? testResult.FailureReason().Message : "Connection successful";
         var responseTimeMs = (int)stopwatch.ElapsedMilliseconds;
 
         await RecordHealthCheck(req.Name, success, responseTimeMs, success ? null : message, ct).ConfigureAwait(false);
 
-        await Send.OkAsync(new TestConnectionResponse
+        await Send.ResponseAsync(new TestConnectionResponse
         {
             Name = req.Name,
             Success = success,
             Message = message,
             Code = success ? null : CodeOf(testResult),
-        }, ct).ConfigureAwait(false);
+        }, success ? StatusCodes.Status200OK : ResultHttpStatusMapper.Map(testResult, HttpContext).StatusCode, ct).ConfigureAwait(false);
     }
 
     // The code a problem answer gives for the same failure.
-    private string? CodeOf(IGenericResult failure) => ResultHttpStatusMapper.Map(failure, HttpContext).Response.Extensions["code"] as string;
+    private string? CodeOf(Result failure) => ResultHttpStatusMapper.Map(failure, HttpContext).Response.Extensions["code"] as string;
 
     /// <summary>
     /// Queues the test's entry for conn.ConnectionHealthCheck on <see cref="IConnectionHealthRecords"/> (FDW-9639), under the caller's tenant. A failure to write it
@@ -114,14 +114,16 @@ public abstract class TestConnectionEndpointBase : Endpoint<TestConnectionReques
     {
         var configResult = await _configProvider.Get(connectionName, ct).ConfigureAwait(false);
 
-        if (!configResult.IsSuccess || configResult.Value is null)
+        if (!configResult.HasSucceeded(out var configValue) || configValue is null)
         {
+            // The test is the answer, and its history entry does not change it.
+            configResult.PassUp().LogAndEnd(reason => ConnectionEndpointLog<TestConnectionEndpointBase>.HealthCheckNotRecorded(_logger, connectionName, reason.Message));
             return;
         }
 
         await _healthRecords.Record(
-            new ConnectionHealthCheckEntry(configResult.Value.Id, connectionName, isHealthy, responseTimeMs, errorMessage, _accessor.Current?.ActiveTenantId),
+            new ConnectionHealthCheckEntry(configValue.Id, connectionName, isHealthy, responseTimeMs, errorMessage, _accessor.Current?.ActiveTenantId),
             ct).ConfigureAwait(false);
-        ConnectionEndpointLog.HealthCheckQueued(_logger, connectionName, isHealthy);
+        ConnectionEndpointLog<TestConnectionEndpointBase>.HealthCheckQueued(_logger, connectionName, isHealthy);
     }
 }

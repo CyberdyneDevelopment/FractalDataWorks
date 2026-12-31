@@ -55,73 +55,83 @@ public sealed class DataStoreWrites : IDataStoreWrites
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> UpdateStore(IDataStoreImplementationConfiguration store, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> UpdateStore(IDataStoreImplementationConfiguration store, CancellationToken cancellationToken = default)
     {
         var stored = await Stored(store.Id, cancellationToken).ConfigureAwait(false);
-        if (stored.IsFailure) return stored;
+        if (!stored.HasSucceeded(out var storedValue)) return stored.PassUp();
 
-        var changes = DataStoreItemChanges.Between(stored.Value!, store, _logger);
-        if (changes.IsFailure) return changes;
+        var changes = DataStoreItemChanges.Between(storedValue!, store, _logger);
+        if (!changes.HasSucceeded(out var changesValue)) return changes.PassUp();
 
-        var permitted = await Decide(store, changes.Value!, cancellationToken).ConfigureAwait(false);
-        return permitted.IsFailure
-            ? permitted
-            : await Write(permitted.Value!, () => _stores.Update(store, cancellationToken), cancellationToken).ConfigureAwait(false);
+        var permitted = await Decide(store, changesValue!, cancellationToken).ConfigureAwait(false);
+        return !permitted.HasSucceeded(out var permittedValue)
+            ? permitted.PassUp()
+            : await Write(permittedValue!, () => _stores.Update(store, cancellationToken), cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> DeleteStore(Guid storeId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> DeleteStore(Guid storeId, CancellationToken cancellationToken = default)
     {
         var stored = await Stored(storeId, cancellationToken).ConfigureAwait(false);
-        if (stored.IsFailure) return stored;
+        if (!stored.HasSucceeded(out var storedValue)) return stored.PassUp();
 
-        var changes = DataStoreItemChanges.Every(stored.Value!, _logger);
-        if (changes.IsFailure) return changes;
+        var changes = DataStoreItemChanges.Every(storedValue!, _logger);
+        if (!changes.HasSucceeded(out var changesValue)) return changes.PassUp();
 
-        var permitted = await Decide(stored.Value!, changes.Value!, cancellationToken).ConfigureAwait(false);
-        return permitted.IsFailure
-            ? permitted
-            : await Write(permitted.Value!, () => _stores.Delete(storeId, cancellationToken), cancellationToken).ConfigureAwait(false);
+        var permitted = await Decide(storedValue!, changesValue!, cancellationToken).ConfigureAwait(false);
+        return !permitted.HasSucceeded(out var permittedValue)
+            ? permitted.PassUp()
+            : await Write(permittedValue!, () => _stores.Delete(storeId, cancellationToken), cancellationToken).ConfigureAwait(false);
     }
 
     // The write, with what it changes past an owner recorded first and the record marked when the write fails. A write that cannot be recorded is not made.
-    private async Task<IGenericResult> Write(
-        IReadOnlyList<DataStoreRecordedWrite> records, Func<Task<IGenericResult>> write, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    [ReturnsCodesOfArgument(nameof(write))]
+    private async Task<Result> Write(
+        IReadOnlyList<DataStoreRecordedWrite> records, Func<Task<Result>> write, CancellationToken cancellationToken)
     {
         var recorded = await _recorded.Record(records, cancellationToken).ConfigureAwait(false);
-        return recorded.IsFailure
+        return !recorded.IsSuccess
             ? recorded
             : await _recorded.Settle(records, await write().ConfigureAwait(false)).ConfigureAwait(false);
     }
 
     // The store as it is stored now, whole: its paths, containers, fields, keys and paging.
-    private async Task<IGenericResult<IDataStoreImplementationConfiguration>> Stored(Guid storeId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IDataStoreImplementationConfiguration>> Stored(Guid storeId, CancellationToken cancellationToken)
     {
         var stored = await _stores.Stored(storeId, cancellationToken).ConfigureAwait(false);
-        if (stored.IsFailure) return stored;
+        if (!stored.HasSucceeded(out var storedValue)) return stored;
 
-        return stored.Value is null
-            ? GenericResult<IDataStoreImplementationConfiguration>.Failure(
-                DataStoreItemOwnershipLog.StoreNotFoundForWrite(_logger, storeId.ToString("D", CultureInfo.InvariantCulture)))
+        return storedValue is null
+            ? Failure.From(DataStoreItemOwnershipLog<DataStoreWrites>.StoreNotFoundForWrite(_logger, storeId.ToString("D", CultureInfo.InvariantCulture)))
             : stored;
     }
 
     // Each scope the write touches, asked once: the owner of each owned item, and the store for its own fields, an item nobody owns, or a write that
     // touches nothing (a save that changes nothing is still a write of the store). Answers the items to record.
-    private async Task<IGenericResult<IReadOnlyList<DataStoreRecordedWrite>>> Decide(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<DataStoreRecordedWrite>>> Decide(
         IDataStoreImplementationConfiguration store, DataStoreItemChanges changes, CancellationToken cancellationToken)
     {
         var owners = await _ownership.Owners(store.Id, cancellationToken).ConfigureAwait(false);
-        if (owners.IsFailure) return owners.ToNewResult<IReadOnlyList<DataStoreRecordedWrite>>();
+        if (!owners.HasSucceeded(out var ownersValue)) return owners.PassUp<IReadOnlyList<DataStoreRecordedWrite>>();
 
-        var (owned, storeItem) = Scopes(store.Name, owners.Value!, changes);
-        DataStoreItemOwnershipLog.WriteDecided(_logger, store.Name, changes.Items.Count, owned.Count + (storeItem is null ? 0 : 1));
+        var (owned, storeItem) = Scopes(store.Name, ownersValue!, changes);
+        DataStoreItemOwnershipLog<DataStoreWrites>.WriteDecided(_logger, store.Name, changes.Items.Count, owned.Count + (storeItem is null ? 0 : 1));
 
         var records = await DecideOwners(store.Id, owned, cancellationToken).ConfigureAwait(false);
-        if (records.IsFailure || storeItem is null) return records;
+        if (!records.HasSucceeded(out _) || storeItem is null) return records;
 
         var permitted = await _ownership.MayWrite(store.Id, storeItem, null, cancellationToken).ConfigureAwait(false);
-        return permitted.IsFailure ? permitted.ToNewResult<IReadOnlyList<DataStoreRecordedWrite>>() : records;
+        return !permitted.HasSucceeded(out _) ? permitted.PassUp<IReadOnlyList<DataStoreRecordedWrite>>() : records;
     }
 
     // What the write touches, by the scope that decides it: the owned items of each owner, and the first thing the store's rule decides, if any.
@@ -151,24 +161,26 @@ public sealed class DataStoreWrites : IDataStoreWrites
     }
 
     // Each owner asked once; when the permit says the write is recorded, every item of that owner the write touches is one to record.
-    private async Task<IGenericResult<IReadOnlyList<DataStoreRecordedWrite>>> DecideOwners(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<DataStoreRecordedWrite>>> DecideOwners(
         Guid storeId, IReadOnlyCollection<List<OwnedChange>> owned, CancellationToken cancellationToken)
     {
         var records = new List<DataStoreRecordedWrite>();
         foreach (var items in owned)
         {
             var permitted = await _ownership.MayWrite(storeId, items[0].Item, items[0].Owner, cancellationToken).ConfigureAwait(false);
-            if (permitted.IsFailure) return permitted.ToNewResult<IReadOnlyList<DataStoreRecordedWrite>>();
+            if (!permitted.HasSucceeded(out var permittedValue)) return permitted.PassUp<IReadOnlyList<DataStoreRecordedWrite>>();
 
-            if (permitted.Value!.Recorded is { } bypass)
+            if (permittedValue!.Recorded is { } bypass)
             {
-                var userId = permitted.Value.UserId;
+                var userId = permittedValue.UserId;
                 records.AddRange(items.Select(item => DataStoreRecordedWrite.OfChange(
                     userId, bypass with { Owner = item.Owner }, storeId, item.Item, item.Change)));
             }
         }
 
-        return GenericResult<IReadOnlyList<DataStoreRecordedWrite>>.Success(records);
+        return Result<IReadOnlyList<DataStoreRecordedWrite>>.Succeeded(records);
     }
 
     // One owned path or container a write touches, with the owner whose scope decides it.

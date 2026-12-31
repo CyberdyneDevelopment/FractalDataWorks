@@ -15,7 +15,7 @@ public sealed class QualityDistinctCountInRangeEvaluator : QualityEvaluatorBase<
     /// <summary>Initializes a new instance of the <see cref="QualityDistinctCountInRangeEvaluator"/> class.</summary>
     /// <param name="configuration">The evaluation's configuration.</param>
     /// <param name="logger">The logger.</param>
-    public QualityDistinctCountInRangeEvaluator(QualityDistinctCountInRangeEvaluationConfiguration configuration, ILogger logger)
+    public QualityDistinctCountInRangeEvaluator(QualityDistinctCountInRangeEvaluationConfiguration configuration, ILogger<QualityDistinctCountInRangeEvaluator> logger)
         : base(configuration, logger)
     {
     }

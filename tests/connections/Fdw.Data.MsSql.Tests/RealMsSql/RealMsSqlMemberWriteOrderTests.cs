@@ -32,21 +32,21 @@ public sealed class RealMsSqlMemberWriteOrderTests(ConfigurationDbOptionsUsersDa
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
     public Task ARenameAndAReVersionOfOneMemberAtOnceAnswerNoDeadlock()
-        => Race(async (host, user) => await host.Users.Change(
+        => Race(async (host, user) => (await host.Users.Change(
             user,
             stored =>
             {
                 stored.Email = $"versioned-{Guid.CreateVersion7():N}@example.test";
-                return GenericResult.Success();
+                return Result.Succeeded();
             },
-            TestContext.Current.CancellationToken));
+            TestContext.Current.CancellationToken)).WithoutValue());
 
-    private async Task Race(Func<UsersHost, Guid, Task<IGenericResult>> against)
+    private async Task Race(Func<UsersHost, Guid, Task<Result>> against)
     {
         TestContext.Current.TestOutputHelper.ShouldNotBeNull().WriteLine(await fixture.RequireStatedOptions());
         var renaming = await UsersHost.Create(fixture);
         var racing = await UsersHost.Create(fixture);
-        var withoutCode = new List<IGenericResult>();
+        var withoutCode = new List<Result>();
         for (var round = 0; round < Rounds; round++)
         {
             var user = await renaming.Seed();
@@ -58,7 +58,7 @@ public sealed class RealMsSqlMemberWriteOrderTests(ConfigurationDbOptionsUsersDa
                 async () =>
                 {
                     await start.Task;
-                    return (IGenericResult)await renaming.Users.Update(read.Value.ShouldNotBeNull(), "Users", "Users", $"renamed-{user:N}", TestContext.Current.CancellationToken);
+                    return (Result)await renaming.Users.Update(read.ShouldHaveSucceeded().ShouldNotBeNull(), "Users", "Users", $"renamed-{user:N}", TestContext.Current.CancellationToken);
                 },
                 TestContext.Current.CancellationToken);
             var other = Task.Run(

@@ -9,6 +9,7 @@ using Fdw.Commands.Data.Abstractions;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Data.Options;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Operations.Abstractions.Audit;
 using Fdw.Results;
@@ -72,6 +73,7 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
     /// <param name="stores">Answers a container with the fields it declares, for the limits.</param>
     /// <param name="writer">Writes the description of a rule and of each of its values in the unit of the write (FDW-6208).</param>
     /// <param name="reader">Reads the descriptions of the rules and values a read has just found, once for the page (FDW-6208).</param>
+    /// <param name="organizations">Answers an organization owner by id.</param>
     public DataConfigurationRuleService(
         ILogger<DataConfigurationRuleService>? logger,
         IConfigurationGatewayProvider gateways,
@@ -84,7 +86,8 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
         IWorkspaceAccessPolicy workspaceAccess,
         IDataStoreProvider stores,
         IDescriptionWriter writer,
-        IDescriptionReader reader)
+        IDescriptionReader reader,
+        IOrganizationConfigurationProvider organizations)
     {
         _logger = logger ?? NullLogger<DataConfigurationRuleService>.Instance;
         _gateways = gateways;
@@ -93,7 +96,7 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
         _audit = audit;
         _authContext = authContext;
         _holders = holders;
-        _ownerChecks = new DataOwnerChecks(_logger, workspaces, workspaceAccess);
+        _ownerChecks = new DataOwnerChecks(_logger.ForOwner<DataOwnerChecks>(), workspaces, workspaceAccess, organizations);
         _stores = stores;
         _writer = writer;
         _reader = reader;
@@ -110,18 +113,20 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
     private sealed record Tables(DataStoreTarget Rules, DataStoreTarget Values, IConfigurationGateway Gateway);
 
     /// <inheritdoc />
-    public async Task<IGenericResult<DataConfigurationRulesPage>> List(DataConfigurationRulesQuery query, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<DataConfigurationRulesPage>> List(DataConfigurationRulesQuery query, CancellationToken cancellationToken = default)
     {
         if (query.Removed is not { } removed)
-            return GenericResult<DataConfigurationRulesPage>.Failure(DataOptionRulesLog.RemovedMissing(_logger, query.Target.Container));
+            return Failure.From(DataOptionRulesLog<DataConfigurationRuleService>.RemovedMissing(_logger, query.Target.Container));
 
         var tables = await Resolve(cancellationToken).ConfigureAwait(false);
-        if (!tables.IsSuccess || tables.Value is null)
-            return tables.ToNewResult<DataConfigurationRulesPage>();
+        if (!tables.HasSucceeded(out var tablesValue) || tablesValue is null)
+            return tables.PassUp<DataConfigurationRulesPage>();
 
         var caller = Identify("list");
-        if (!caller.IsSuccess || caller.Value is null)
-            return caller.ToNewResult<DataConfigurationRulesPage>();
+        if (!caller.HasSucceeded(out var callerValue) || callerValue is null)
+            return caller.PassUp<DataConfigurationRulesPage>();
 
         List<IFilterNode> conditions = [.. Scope(query.Target), Equal("IsCurrent", true), Equal("IsDeleted", removed)];
         if (query.Column is not null)
@@ -133,105 +138,112 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
 
         // The rules a container holds are few, so one read of all the matching rule rows gives the total the contract carries and the page is cut from it; only the page's rules
         // are given their values, changer and custodian state.
-        var rows = await Read(tables.Value, tables.Value.Rules, conditions, ["Column", "Name"], null, cancellationToken).ConfigureAwait(false);
-        if (!rows.IsSuccess || rows.Value is null)
-            return rows.ToNewResult<DataConfigurationRulesPage>();
+        var rows = await Read(tablesValue, tablesValue.Rules, conditions, ["Column", "Name"], null, cancellationToken).ConfigureAwait(false);
+        if (!rows.HasSucceeded(out var rowsValue) || rowsValue is null)
+            return rows.PassUp<DataConfigurationRulesPage>();
 
-        var page = await Rules(tables.Value, caller.Value, [.. rows.Value.Skip(query.Skip).Take(query.Take)], cancellationToken).ConfigureAwait(false);
-        return page.IsSuccess && page.Value is { } items
-            ? GenericResult<DataConfigurationRulesPage>.Success(new DataConfigurationRulesPage { Items = items, TotalCount = rows.Value.Count })
-            : page.ToNewResult<DataConfigurationRulesPage>();
+        var page = await Rules(tablesValue, callerValue, [.. rowsValue.Skip(query.Skip).Take(query.Take)], cancellationToken).ConfigureAwait(false);
+        return page.HasSucceeded(out var pageValue) && pageValue is { } items
+            ? Result<DataConfigurationRulesPage>.Succeeded(new DataConfigurationRulesPage { Items = items, TotalCount = rowsValue.Count })
+            : page.PassUp<DataConfigurationRulesPage>();
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<DataConfigurationRuleLimits>> Limits(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<DataConfigurationRuleLimits>> Limits(CancellationToken cancellationToken = default)
     {
         var tables = await Resolve(cancellationToken).ConfigureAwait(false);
-        if (!tables.IsSuccess || tables.Value is null)
-            return tables.ToNewResult<DataConfigurationRuleLimits>();
+        if (!tables.HasSucceeded(out var tablesValue) || tablesValue is null)
+            return tables.PassUp<DataConfigurationRuleLimits>();
 
         var caller = Identify("limits");
-        if (!caller.IsSuccess)
-            return caller.ToNewResult<DataConfigurationRuleLimits>();
+        if (!caller.HasSucceeded(out _))
+            return caller.PassUp<DataConfigurationRuleLimits>();
 
-        var rule = await Declared(tables.Value.Rules, DataConfigurationRuleCatalog.RuleOwner, cancellationToken).ConfigureAwait(false);
-        if (!rule.IsSuccess || rule.Value is null)
-            return rule.ToNewResult<DataConfigurationRuleLimits>();
+        var rule = await Declared(tablesValue.Rules, DataConfigurationRuleCatalog.RuleOwner, cancellationToken).ConfigureAwait(false);
+        if (!rule.HasSucceeded(out var ruleValue) || ruleValue is null)
+            return rule.PassUp<DataConfigurationRuleLimits>();
 
-        var value = await Declared(tables.Value.Values, DataConfigurationRuleCatalog.ValueOwner, cancellationToken).ConfigureAwait(false);
-        return value.IsSuccess && value.Value is { } values
-            ? GenericResult<DataConfigurationRuleLimits>.Success(new DataConfigurationRuleLimits { Rule = rule.Value, Value = values })
-            : value.ToNewResult<DataConfigurationRuleLimits>();
+        var value = await Declared(tablesValue.Values, DataConfigurationRuleCatalog.ValueOwner, cancellationToken).ConfigureAwait(false);
+        return value.HasSucceeded(out var valueValue) && valueValue is { } values
+            ? Result<DataConfigurationRuleLimits>.Succeeded(new DataConfigurationRuleLimits { Rule = ruleValue, Value = values })
+            : value.PassUp<DataConfigurationRuleLimits>();
     }
 
     // The maximum length each member of a rule or a value that has a column of its own declares there (the member's name with a capital first letter): a column that declares none is left out.
-    private async Task<IGenericResult<Dictionary<string, int>>> Declared(DataStoreTarget table, string owner, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<Dictionary<string, int>>> Declared(DataStoreTarget table, string owner, CancellationToken cancellationToken)
     {
         var container = await _stores.Get(table.DataStore, table.Path!, table.Container, cancellationToken).ConfigureAwait(false);
-        if (!container.IsSuccess || container.Value is null)
-            return container.ToNewResult<Dictionary<string, int>>();
+        if (!container.HasSucceeded(out var containerValue) || containerValue is null)
+            return container.PassUp<Dictionary<string, int>>();
 
         var lengths = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var member in DataConfigurationRuleCatalog.Members.Where(candidate => string.Equals(candidate.Of, owner, StringComparison.Ordinal)))
         {
             var column = char.ToUpperInvariant(member.Name[0]) + member.Name[1..];
-            var field = container.Value.Schema.Fields.FirstOrDefault(candidate => string.Equals(candidate.Name, column, StringComparison.OrdinalIgnoreCase));
+            var field = containerValue.Schema.Fields.FirstOrDefault(candidate => string.Equals(candidate.Name, column, StringComparison.OrdinalIgnoreCase));
             if (field?.Metadata is not { } metadata || !metadata.TryGetValue("MaxLength", out var declared))
                 continue;
 
             if (declared is not (int or long) || Convert.ToInt64(declared, CultureInfo.InvariantCulture) is < 0 or > int.MaxValue)
-                return GenericResult<Dictionary<string, int>>.Failure(DataOptionRulesLog.LimitNotAWholeNumber(_logger, column, table.Container));
+                return Failure.From(DataOptionRulesLog<DataConfigurationRuleService>.LimitNotAWholeNumber(_logger, column, table.Container));
 
             lengths[member.Name] = Convert.ToInt32(declared, CultureInfo.InvariantCulture);
         }
 
-        return GenericResult<Dictionary<string, int>>.Success(lengths);
+        return Result<Dictionary<string, int>>.Succeeded(lengths);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<DataConfigurationRuleHistoryPage>> History(DataConfigurationRuleHistoryQuery query, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<DataConfigurationRuleHistoryPage>> History(DataConfigurationRuleHistoryQuery query, CancellationToken cancellationToken = default)
     {
         var tables = await Resolve(cancellationToken).ConfigureAwait(false);
-        if (!tables.IsSuccess || tables.Value is null)
-            return tables.ToNewResult<DataConfigurationRuleHistoryPage>();
+        if (!tables.HasSucceeded(out var tablesValue) || tablesValue is null)
+            return tables.PassUp<DataConfigurationRuleHistoryPage>();
 
         var caller = Identify("history");
-        if (!caller.IsSuccess)
-            return caller.ToNewResult<DataConfigurationRuleHistoryPage>();
+        if (!caller.HasSucceeded(out _))
+            return caller.PassUp<DataConfigurationRuleHistoryPage>();
 
-        var names = await RuleNames(tables.Value, query, cancellationToken).ConfigureAwait(false);
-        if (!names.IsSuccess || names.Value is null)
-            return names.ToNewResult<DataConfigurationRuleHistoryPage>();
+        var names = await RuleNames(tablesValue, query, cancellationToken).ConfigureAwait(false);
+        if (!names.HasSucceeded(out var namesValue) || namesValue is null)
+            return names.PassUp<DataConfigurationRuleHistoryPage>();
 
-        if (names.Value.Count == 0)
-            return GenericResult<DataConfigurationRuleHistoryPage>.Success(new DataConfigurationRuleHistoryPage { Items = [], TotalCount = 0 });
+        if (namesValue.Count == 0)
+            return Result<DataConfigurationRuleHistoryPage>.Succeeded(new DataConfigurationRuleHistoryPage { Items = [], TotalCount = 0 });
 
         var filter = new AdministrativeChangeFilter(query.Page, query.PageSize, null, null, null, null, null)
         {
             ItemKind = ItemKind,
-            ItemIds = [.. names.Value.Keys.Select(id => id.ToString())],
+            ItemIds = [.. namesValue.Keys.Select(id => id.ToString())],
         };
         var read = await _audit.Read(filter, cancellationToken).ConfigureAwait(false);
-        if (!read.IsSuccess || read.Value is null)
-            return read.ToNewResult<DataConfigurationRuleHistoryPage>();
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
+            return read.PassUp<DataConfigurationRuleHistoryPage>();
 
-        var entries = HistoryEntries(read.Value.Items, names.Value, tables.Value);
-        return entries.IsSuccess && entries.Value is { } items
-            ? GenericResult<DataConfigurationRuleHistoryPage>.Success(new DataConfigurationRuleHistoryPage { Items = items, TotalCount = checked((int)read.Value.TotalCount) })
-            : entries.ToNewResult<DataConfigurationRuleHistoryPage>();
+        var entries = HistoryEntries(readValue.Items, namesValue, tablesValue);
+        return entries.HasSucceeded(out var entriesValue) && entriesValue is { } items
+            ? Result<DataConfigurationRuleHistoryPage>.Succeeded(new DataConfigurationRuleHistoryPage { Items = items, TotalCount = checked((int)readValue.TotalCount) })
+            : entries.PassUp<DataConfigurationRuleHistoryPage>();
     }
 
     // Each recorded change named through the catalog and the rule's name: a kind the catalog does not know, or a rule the container does not hold, fails the page.
-    private IGenericResult<List<DataConfigurationRuleHistoryEntry>> HistoryEntries(IReadOnlyList<AdministrativeChangeRecord> changes, Dictionary<Guid, string> names, Tables tables)
+    [ReturnsResultCodeRange(91680, 91681)]
+    private Result<List<DataConfigurationRuleHistoryEntry>> HistoryEntries(IReadOnlyList<AdministrativeChangeRecord> changes, Dictionary<Guid, string> names, Tables tables)
     {
         var items = new List<DataConfigurationRuleHistoryEntry>();
         foreach (var change in changes)
         {
             if (DataConfigurationRuleCatalog.ChangeKind(change.ChangeKind) is not { } kind)
-                return GenericResult<List<DataConfigurationRuleHistoryEntry>>.Failure(DataOptionRulesLog.ChangeKindUnknown(_logger, change.ChangeKind, change.ItemId));
+                return Failure.From(DataOptionRulesLog<DataConfigurationRuleService>.ChangeKindUnknown(_logger, change.ChangeKind, change.ItemId));
 
             if (!Guid.TryParse(change.ItemId, out var ruleId) || !names.TryGetValue(ruleId, out var ruleName))
-                return GenericResult<List<DataConfigurationRuleHistoryEntry>>.Failure(DataOptionRulesLog.StoredRuleUnreadable(_logger, "ItemId", tables.Rules.Container));
+                return Failure.From(DataOptionRulesLog<DataConfigurationRuleService>.StoredRuleUnreadable(_logger, "ItemId", tables.Rules.Container));
 
             items.Add(new DataConfigurationRuleHistoryEntry
             {
@@ -246,11 +258,13 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
             });
         }
 
-        return GenericResult<List<DataConfigurationRuleHistoryEntry>>.Success(items);
+        return Result<List<DataConfigurationRuleHistoryEntry>>.Succeeded(items);
     }
 
     // The name of each rule the history may show, removed or not: the container's current rule rows, narrowed to the column or the one rule the query names.
-    private async Task<IGenericResult<Dictionary<Guid, string>>> RuleNames(Tables tables, DataConfigurationRuleHistoryQuery query, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<Dictionary<Guid, string>>> RuleNames(Tables tables, DataConfigurationRuleHistoryQuery query, CancellationToken cancellationToken)
     {
         List<IFilterNode> conditions = [.. Scope(query.Target), Equal("IsCurrent", true)];
         if (query.Column is not null)
@@ -259,73 +273,79 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
             conditions.Add(Equal("Id", ruleId));
 
         var rows = await Read(tables, tables.Rules, conditions, ["Name"], null, cancellationToken).ConfigureAwait(false);
-        if (!rows.IsSuccess || rows.Value is null)
-            return rows.ToNewResult<Dictionary<Guid, string>>();
+        if (!rows.HasSucceeded(out var rowsValue) || rowsValue is null)
+            return rows.PassUp<Dictionary<Guid, string>>();
 
         var names = new Dictionary<Guid, string>();
-        foreach (var row in rows.Value)
+        foreach (var row in rowsValue)
         {
             if (!DataConfigurationRuleRows.IdOf(row, out var id))
-                return GenericResult<Dictionary<Guid, string>>.Failure(DataOptionRulesLog.StoredRuleUnreadable(_logger, "Id", tables.Rules.Container));
+                return Failure.From(DataOptionRulesLog<DataConfigurationRuleService>.StoredRuleUnreadable(_logger, "Id", tables.Rules.Container));
             if (!DataConfigurationRuleRows.NameOf(row, out var name))
-                return GenericResult<Dictionary<Guid, string>>.Failure(DataOptionRulesLog.StoredRuleUnreadable(_logger, "Name", tables.Rules.Container));
+                return Failure.From(DataOptionRulesLog<DataConfigurationRuleService>.StoredRuleUnreadable(_logger, "Name", tables.Rules.Container));
 
             names[id] = name;
         }
 
-        return GenericResult<Dictionary<Guid, string>>.Success(names);
+        return Result<Dictionary<Guid, string>>.Succeeded(names);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<DataConfigurationRule>> Get(DataConfigurationRuleKey key, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<DataConfigurationRule>> Get(DataConfigurationRuleKey key, CancellationToken cancellationToken = default)
     {
         var tables = await Resolve(cancellationToken).ConfigureAwait(false);
-        if (!tables.IsSuccess || tables.Value is null)
-            return tables.ToNewResult<DataConfigurationRule>();
+        if (!tables.HasSucceeded(out var tablesValue) || tablesValue is null)
+            return tables.PassUp<DataConfigurationRule>();
 
         var caller = Identify("get");
-        if (!caller.IsSuccess || caller.Value is null)
-            return caller.ToNewResult<DataConfigurationRule>();
+        if (!caller.HasSucceeded(out var callerValue) || callerValue is null)
+            return caller.PassUp<DataConfigurationRule>();
 
-        return await Load(tables.Value, caller.Value, key, cancellationToken).ConfigureAwait(false);
+        return await Load(tablesValue, callerValue, key, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<DataConfigurationRule>> Add(NewDataConfigurationRule rule, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<DataConfigurationRule>> Add(NewDataConfigurationRule rule, CancellationToken cancellationToken = default)
     {
         var tables = await Resolve(cancellationToken).ConfigureAwait(false);
-        if (!tables.IsSuccess || tables.Value is null)
-            return tables.ToNewResult<DataConfigurationRule>();
+        if (!tables.HasSucceeded(out var tablesValue) || tablesValue is null)
+            return tables.PassUp<DataConfigurationRule>();
 
         var caller = Identify("add");
-        if (!caller.IsSuccess || caller.Value is null)
-            return caller.ToNewResult<DataConfigurationRule>();
+        if (!caller.HasSucceeded(out var callerValue) || callerValue is null)
+            return caller.PassUp<DataConfigurationRule>();
 
         var named = rule.Name ?? string.Empty;
         var problems = RequiredOfNew(rule, named);
         var kind = DataConfigurationRuleChecks.Kind(_logger, named, rule.Path, rule.Method);
         IRuleKind? resolved = null;
-        if (kind.IsSuccess && kind.Value is { } found)
+        if (kind.HasSucceeded(out var kindValue) && kindValue is { } found)
             resolved = found;
         else
-            problems.AddRange(kind.Messages);
+            problems.AddRange(kind.PassUp().Messages);
 
         problems.AddRange(DataConfigurationRuleChecks.Values(_logger, named, Joined(rule), resolved, rule.Values));
-        if (rule.RequiredPermission is { } needed && !PermissionCoverage.Covers(caller.Value.Permissions, needed))
-            problems.Add(DataOptionRulesLog.PermissionNotHeld(_logger, caller.Value.UserId.ToString("D"), needed));
+        if (rule.RequiredPermission is { } needed && !PermissionCoverage.Covers(callerValue.Permissions, needed))
+            problems.Add(DataOptionRulesLog<DataConfigurationRuleService>.PermissionNotHeld(_logger, callerValue.UserId.ToString("D"), needed));
 
         if (problems.Count > 0)
-            return GenericResult<DataConfigurationRule>.Failure(problems);
+            return Failure.From(problems);
 
-        if (await CustodianRefusals(rule.CustodianUserId!.Value, cancellationToken).ConfigureAwait(false) is { } notCustodian)
-            return GenericResult<DataConfigurationRule>.Failure(notCustodian);
+        var custodian = await CustodianRefusals(rule.CustodianUserId!.Value, cancellationToken).ConfigureAwait(false);
+        if (!custodian.IsSuccess)
+            return custodian.PassUp<DataConfigurationRule>();
 
-        if (await OwnerRefusals(rule.OwnerKind!, rule.OwnerId!.Value, caller.Value, cancellationToken).ConfigureAwait(false) is { } notOwner)
-            return GenericResult<DataConfigurationRule>.Failure(notOwner);
+        var owner = await OwnerRefusals(rule.OwnerKind!, rule.OwnerId!.Value, callerValue, cancellationToken).ConfigureAwait(false);
+        if (!owner.IsSuccess)
+            return owner.PassUp<DataConfigurationRule>();
 
-        var taken = await Taken(tables.Value, rule.Target, rule.Column!, rule.Name!, rule.Abbreviation!, null, cancellationToken).ConfigureAwait(false);
-        if (taken is not null)
-            return GenericResult<DataConfigurationRule>.Failure(taken);
+        var taken = await Taken(tablesValue, rule.Target, rule.Column!, rule.Name!, rule.Abbreviation!, null, cancellationToken).ConfigureAwait(false);
+        if (!taken.IsSuccess)
+            return taken.PassUp<DataConfigurationRule>();
 
         var id = Guid.CreateVersion7();
         var record = new DataConfigurationRuleRecord
@@ -349,155 +369,171 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
         List<AdministrativeChangeEntry> entries = [Entry("RuleAdded", record, null, record.Name), .. values.Select(value => Entry("ValueAdded", record, null, ValueText(value)))];
 
         var written = await Write(
-            tables.Value,
+            tablesValue,
             "add",
-            unit => SaveNew(unit, tables.Value, record, values, cancellationToken),
+            unit => SaveNew(unit, tablesValue, record, values, cancellationToken),
             entries,
             cancellationToken).ConfigureAwait(false);
-        if (written.IsFailure)
-            return written.ToNewResult<DataConfigurationRule>();
+        if (!written.IsSuccess)
+            return written.PassUp<DataConfigurationRule>();
 
-        DataOptionRulesLog.Written(_logger, "added", record.Name, record.Container);
-        return await Load(tables.Value, caller.Value, new DataConfigurationRuleKey { Target = rule.Target, RuleId = id }, cancellationToken).ConfigureAwait(false);
+        DataOptionRulesLog<DataConfigurationRuleService>.Written(_logger, "added", record.Name, record.Container);
+        return await Load(tablesValue, callerValue, new DataConfigurationRuleKey { Target = rule.Target, RuleId = id }, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<DataConfigurationRule>> Change(DataConfigurationRuleChange change, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<DataConfigurationRule>> Change(DataConfigurationRuleChange change, CancellationToken cancellationToken = default)
     {
         var opened = await Open("change", change.Key, cancellationToken).ConfigureAwait(false);
-        if (!opened.IsSuccess || opened.Value is null)
-            return opened.ToNewResult<DataConfigurationRule>();
+        if (!opened.HasSucceeded(out var openedValue) || openedValue is null)
+            return opened.PassUp<DataConfigurationRule>();
 
-        var (tables, caller, rule) = opened.Value;
+        var (tables, caller, rule) = openedValue;
         var refusals = ChangeRefusals(change, rule, caller);
         if (refusals.Count > 0)
-            return GenericResult<DataConfigurationRule>.Failure(refusals);
+            return Failure.From(refusals);
 
-        if (change.CustodianUserId is { } custodian
-            && custodian != rule.CustodianUserId
-            && await CustodianRefusals(custodian, cancellationToken).ConfigureAwait(false) is { } notCustodian)
-            return GenericResult<DataConfigurationRule>.Failure(notCustodian);
+        if (change.CustodianUserId is { } custodian && custodian != rule.CustodianUserId)
+        {
+            var holder = await CustodianRefusals(custodian, cancellationToken).ConfigureAwait(false);
+            if (!holder.IsSuccess)
+                return holder.PassUp<DataConfigurationRule>();
+        }
 
-        if (await OwnerChangeRefusals(change, rule, caller, cancellationToken).ConfigureAwait(false) is { } notOwner)
-            return GenericResult<DataConfigurationRule>.Failure(notOwner);
+        var owner = await OwnerChangeRefusals(change, rule, caller, cancellationToken).ConfigureAwait(false);
+        if (!owner.IsSuccess)
+            return owner.PassUp<DataConfigurationRule>();
 
         var changed = Changed(rule, change);
         var entries = Differences(rule, changed);
         if (entries.Count == 0)
-            return GenericResult<DataConfigurationRule>.Success(rule);
+            return Result<DataConfigurationRule>.Succeeded(rule);
 
-        if (IsRenamed(rule, changed)
-            && await Taken(tables, rule.Target, changed.Column, changed.Name, changed.Abbreviation, rule.Id, cancellationToken).ConfigureAwait(false) is { } taken)
-            return GenericResult<DataConfigurationRule>.Failure(taken);
+        if (IsRenamed(rule, changed))
+        {
+            var taken = await Taken(tables, rule.Target, changed.Column, changed.Name, changed.Abbreviation, rule.Id, cancellationToken).ConfigureAwait(false);
+            if (!taken.IsSuccess)
+                return taken.PassUp<DataConfigurationRule>();
+        }
 
         return await Replace(tables, caller, change.Key, "changed", changed, entries, true, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<DataConfigurationRule>> Switch(DataConfigurationRuleKey key, bool active, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<DataConfigurationRule>> Switch(DataConfigurationRuleKey key, bool active, CancellationToken cancellationToken = default)
     {
         var tables = await Resolve(cancellationToken).ConfigureAwait(false);
-        if (!tables.IsSuccess || tables.Value is null)
-            return tables.ToNewResult<DataConfigurationRule>();
+        if (!tables.HasSucceeded(out var tablesValue) || tablesValue is null)
+            return tables.PassUp<DataConfigurationRule>();
 
         var caller = Identify("switch");
-        if (!caller.IsSuccess || caller.Value is null)
-            return caller.ToNewResult<DataConfigurationRule>();
+        if (!caller.HasSucceeded(out var callerValue) || callerValue is null)
+            return caller.PassUp<DataConfigurationRule>();
 
-        var current = await Load(tables.Value, caller.Value, key, cancellationToken).ConfigureAwait(false);
-        if (!current.IsSuccess || current.Value is null)
+        var current = await Load(tablesValue, callerValue, key, cancellationToken).ConfigureAwait(false);
+        if (!current.HasSucceeded(out var currentValue) || currentValue is null)
             return current;
 
-        if (Forbidden(current.Value, caller.Value) is { } forbidden)
-            return GenericResult<DataConfigurationRule>.Failure(forbidden);
+        if (Forbidden(currentValue, callerValue) is { } forbidden)
+            return Failure.From(forbidden);
 
-        if (current.Value.Removed)
-            return GenericResult<DataConfigurationRule>.Failure(DataOptionRulesLog.RuleRemoved(_logger, current.Value.Name));
+        if (currentValue.Removed)
+            return Failure.From(DataOptionRulesLog<DataConfigurationRuleService>.RuleRemoved(_logger, currentValue.Name));
 
-        if (current.Value.Active == active)
+        if (currentValue.Active == active)
             return current;
 
-        var record = RecordOf(current.Value, active);
-        return await Replace(tables.Value, caller.Value, key, active ? "switched on" : "switched off", record,
-            [Entry("ActiveChanged", record, current.Value.Active.ToString(), active.ToString())], false, cancellationToken).ConfigureAwait(false);
+        var record = RecordOf(currentValue, active);
+        return await Replace(tablesValue, callerValue, key, active ? "switched on" : "switched off", record,
+            [Entry("ActiveChanged", record, currentValue.Active.ToString(), active.ToString())], false, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<DataConfigurationRule>> Remove(DataConfigurationRuleKey key, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<DataConfigurationRule>> Remove(DataConfigurationRuleKey key, CancellationToken cancellationToken = default)
     {
         var tables = await Resolve(cancellationToken).ConfigureAwait(false);
-        if (!tables.IsSuccess || tables.Value is null)
-            return tables.ToNewResult<DataConfigurationRule>();
+        if (!tables.HasSucceeded(out var tablesValue) || tablesValue is null)
+            return tables.PassUp<DataConfigurationRule>();
 
         var caller = Identify("remove");
-        if (!caller.IsSuccess || caller.Value is null)
-            return caller.ToNewResult<DataConfigurationRule>();
+        if (!caller.HasSucceeded(out var callerValue) || callerValue is null)
+            return caller.PassUp<DataConfigurationRule>();
 
-        var current = await Load(tables.Value, caller.Value, key, cancellationToken).ConfigureAwait(false);
-        if (!current.IsSuccess || current.Value is null)
+        var current = await Load(tablesValue, callerValue, key, cancellationToken).ConfigureAwait(false);
+        if (!current.HasSucceeded(out var currentValue) || currentValue is null)
             return current;
 
-        if (Forbidden(current.Value, caller.Value) is { } forbidden)
-            return GenericResult<DataConfigurationRule>.Failure(forbidden);
+        if (Forbidden(currentValue, callerValue) is { } forbidden)
+            return Failure.From(forbidden);
 
-        if (current.Value.Removed)
-            return GenericResult<DataConfigurationRule>.Failure(DataOptionRulesLog.RuleRemoved(_logger, current.Value.Name));
+        if (currentValue.Removed)
+            return Failure.From(DataOptionRulesLog<DataConfigurationRuleService>.RuleRemoved(_logger, currentValue.Name));
 
-        var record = RecordOf(current.Value, current.Value.Active);
+        var record = RecordOf(currentValue, currentValue.Active);
         var written = await Write(
-            tables.Value,
+            tablesValue,
             "removed",
-            unit => Retire(unit, key.RuleId, tables.Value.Rules, cancellationToken),
+            unit => Retire(unit, key.RuleId, tablesValue.Rules, cancellationToken),
             [Entry("RuleRemoved", record, record.Name, null)],
             cancellationToken).ConfigureAwait(false);
-        if (written.IsFailure)
-            return written.ToNewResult<DataConfigurationRule>();
+        if (!written.IsSuccess)
+            return written.PassUp<DataConfigurationRule>();
 
-        DataOptionRulesLog.Written(_logger, "removed", record.Name, record.Container);
-        return await Load(tables.Value, caller.Value, key, cancellationToken).ConfigureAwait(false);
+        DataOptionRulesLog<DataConfigurationRuleService>.Written(_logger, "removed", record.Name, record.Container);
+        return await Load(tablesValue, callerValue, key, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<DataConfigurationRule>> Restore(DataConfigurationRuleKey key, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<DataConfigurationRule>> Restore(DataConfigurationRuleKey key, CancellationToken cancellationToken = default)
     {
         var tables = await Resolve(cancellationToken).ConfigureAwait(false);
-        if (!tables.IsSuccess || tables.Value is null)
-            return tables.ToNewResult<DataConfigurationRule>();
+        if (!tables.HasSucceeded(out var tablesValue) || tablesValue is null)
+            return tables.PassUp<DataConfigurationRule>();
 
         var caller = Identify("restore");
-        if (!caller.IsSuccess || caller.Value is null)
-            return caller.ToNewResult<DataConfigurationRule>();
+        if (!caller.HasSucceeded(out var callerValue) || callerValue is null)
+            return caller.PassUp<DataConfigurationRule>();
 
-        var current = await Load(tables.Value, caller.Value, key, cancellationToken).ConfigureAwait(false);
-        if (!current.IsSuccess || current.Value is null)
+        var current = await Load(tablesValue, callerValue, key, cancellationToken).ConfigureAwait(false);
+        if (!current.HasSucceeded(out var currentValue) || currentValue is null)
             return current;
 
-        if (Forbidden(current.Value, caller.Value) is { } forbidden)
-            return GenericResult<DataConfigurationRule>.Failure(forbidden);
+        if (Forbidden(currentValue, callerValue) is { } forbidden)
+            return Failure.From(forbidden);
 
-        if (!current.Value.Removed)
-            return GenericResult<DataConfigurationRule>.Failure(DataOptionRulesLog.RuleNotRemoved(_logger, current.Value.Name));
+        if (!currentValue.Removed)
+            return Failure.From(DataOptionRulesLog<DataConfigurationRuleService>.RuleNotRemoved(_logger, currentValue.Name));
 
-        var taken = await Taken(tables.Value, current.Value.Target, current.Value.Column, current.Value.Name, current.Value.Abbreviation, current.Value.Id, cancellationToken).ConfigureAwait(false);
-        if (taken is not null)
-            return GenericResult<DataConfigurationRule>.Failure(taken);
+        var taken = await Taken(tablesValue, currentValue.Target, currentValue.Column, currentValue.Name, currentValue.Abbreviation, currentValue.Id, cancellationToken).ConfigureAwait(false);
+        if (!taken.IsSuccess)
+            return taken.PassUp<DataConfigurationRule>();
 
-        var record = RecordOf(current.Value, false);
-        return await Replace(tables.Value, caller.Value, key, "restored", record, [Entry("RuleRestored", record, null, record.Name)], false, cancellationToken).ConfigureAwait(false);
+        var record = RecordOf(currentValue, false);
+        return await Replace(tablesValue, callerValue, key, "restored", record, [Entry("RuleRestored", record, null, record.Name)], false, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<DataConfigurationRule>> AddValues(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<DataConfigurationRule>> AddValues(
         DataConfigurationRuleKey key, IReadOnlyList<NewDataConfigurationRuleValue> values, CancellationToken cancellationToken = default)
     {
         var opened = await Open("add values", key, cancellationToken).ConfigureAwait(false);
-        if (!opened.IsSuccess || opened.Value is null)
-            return opened.ToNewResult<DataConfigurationRule>();
+        if (!opened.HasSucceeded(out var openedValue) || openedValue is null)
+            return opened.PassUp<DataConfigurationRule>();
 
-        var (tables, caller, rule) = opened.Value;
+        var (tables, caller, rule) = openedValue;
         var problems = AddedProblems(rule, values);
         if (problems.Count > 0)
-            return GenericResult<DataConfigurationRule>.Failure(problems);
+            return Failure.From(problems);
 
         var record = RecordOf(rule, rule.Active);
         var added = values.Select(value => ValueRecord(rule.Id, Guid.CreateVersion7(), value)).ToList();
@@ -507,32 +543,34 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
             unit => SaveValues(unit, tables, record, added, cancellationToken),
             [.. added.Select(value => Entry("ValueAdded", record, null, ValueText(value)))],
             cancellationToken).ConfigureAwait(false);
-        if (written.IsFailure)
-            return written.ToNewResult<DataConfigurationRule>();
+        if (!written.IsSuccess)
+            return written.PassUp<DataConfigurationRule>();
 
-        DataOptionRulesLog.Written(_logger, "values added", record.Name, record.Container);
+        DataOptionRulesLog<DataConfigurationRuleService>.Written(_logger, "values added", record.Name, record.Container);
         return await Load(tables, caller, key, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<DataConfigurationRule>> ChangeValue(DataConfigurationRuleValueChange change, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<DataConfigurationRule>> ChangeValue(DataConfigurationRuleValueChange change, CancellationToken cancellationToken = default)
     {
         var opened = await Open("change value", change.Key, cancellationToken).ConfigureAwait(false);
-        if (!opened.IsSuccess || opened.Value is null)
-            return opened.ToNewResult<DataConfigurationRule>();
+        if (!opened.HasSucceeded(out var openedValue) || openedValue is null)
+            return opened.PassUp<DataConfigurationRule>();
 
-        var (tables, caller, rule) = opened.Value;
+        var (tables, caller, rule) = openedValue;
         var existing = rule.Values.FirstOrDefault(value => value.Id == change.ValueId);
         if (existing is null)
-            return GenericResult<DataConfigurationRule>.Failure(DataOptionRulesLog.ValueNotFound(_logger, change.ValueId.ToString(), rule.Name));
+            return Failure.From(DataOptionRulesLog<DataConfigurationRuleService>.ValueNotFound(_logger, change.ValueId.ToString(), rule.Name));
 
         if (NotClearable(change.Clear, ValueClearable) is { } notClearable)
-            return GenericResult<DataConfigurationRule>.Failure(notClearable);
+            return Failure.From(notClearable);
 
         var merged = Merged(existing, change);
         var problems = DataConfigurationRuleChecks.One(_logger, rule.Name, merged.Ordinal ?? existing.Ordinal, merged);
         if (problems.Count > 0)
-            return GenericResult<DataConfigurationRule>.Failure(problems);
+            return Failure.From(problems);
 
         var record = RecordOf(rule, rule.Active);
         var replaced = ValueRecord(rule.Id, existing.Id, merged);
@@ -548,142 +586,158 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
             },
             [Entry("ValueChanged", record, ValueText(existing), ValueText(replaced))],
             cancellationToken).ConfigureAwait(false);
-        if (written.IsFailure)
-            return written.ToNewResult<DataConfigurationRule>();
+        if (!written.IsSuccess)
+            return written.PassUp<DataConfigurationRule>();
 
-        DataOptionRulesLog.Written(_logger, "value changed", record.Name, record.Container);
+        DataOptionRulesLog<DataConfigurationRuleService>.Written(_logger, "value changed", record.Name, record.Container);
         return await Load(tables, caller, change.Key, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<DataConfigurationRule>> RemoveValues(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<DataConfigurationRule>> RemoveValues(
         DataConfigurationRuleKey key, IReadOnlyList<Guid> valueIds, CancellationToken cancellationToken = default)
     {
         var tables = await Resolve(cancellationToken).ConfigureAwait(false);
-        if (!tables.IsSuccess || tables.Value is null)
-            return tables.ToNewResult<DataConfigurationRule>();
+        if (!tables.HasSucceeded(out var tablesValue) || tablesValue is null)
+            return tables.PassUp<DataConfigurationRule>();
 
         var caller = Identify("remove values");
-        if (!caller.IsSuccess || caller.Value is null)
-            return caller.ToNewResult<DataConfigurationRule>();
+        if (!caller.HasSucceeded(out var callerValue) || callerValue is null)
+            return caller.PassUp<DataConfigurationRule>();
 
-        var current = await Load(tables.Value, caller.Value, key, cancellationToken).ConfigureAwait(false);
-        if (!current.IsSuccess || current.Value is null)
+        var current = await Load(tablesValue, callerValue, key, cancellationToken).ConfigureAwait(false);
+        if (!current.HasSucceeded(out var currentValue) || currentValue is null)
             return current;
 
-        if (Forbidden(current.Value, caller.Value) is { } forbidden)
-            return GenericResult<DataConfigurationRule>.Failure(forbidden);
+        if (Forbidden(currentValue, callerValue) is { } forbidden)
+            return Failure.From(forbidden);
 
-        var rule = current.Value;
+        var rule = currentValue;
         if (rule.Removed)
-            return GenericResult<DataConfigurationRule>.Failure(DataOptionRulesLog.RuleRemoved(_logger, rule.Name));
+            return Failure.From(DataOptionRulesLog<DataConfigurationRuleService>.RuleRemoved(_logger, rule.Name));
 
         var removing = new List<DataConfigurationRuleValue>();
         foreach (var id in valueIds)
         {
             var found = rule.Values.FirstOrDefault(value => value.Id == id);
             if (found is null)
-                return GenericResult<DataConfigurationRule>.Failure(DataOptionRulesLog.ValueNotFound(_logger, id.ToString(), rule.Name));
+                return Failure.From(DataOptionRulesLog<DataConfigurationRuleService>.ValueNotFound(_logger, id.ToString(), rule.Name));
 
             removing.Add(found);
         }
 
         var remaining = rule.Values.Count - removing.Count;
         var kind = DataConfigurationRuleChecks.Kind(_logger, rule.Name, rule.Path, rule.Method);
-        if (kind.IsSuccess && kind.Value is { } resolved && remaining < resolved.MinValues)
-            return GenericResult<DataConfigurationRule>.Failure(DataOptionRulesLog.ValueCountNotTaken(
+        if (!kind.HasSucceeded(out var kindValue) || kindValue is not { } resolved)
+            return kind.PassUp<DataConfigurationRule>();
+
+        if (remaining < resolved.MinValues)
+            return Failure.From(DataOptionRulesLog<DataConfigurationRuleService>.ValueCountNotTaken(
                 _logger, rule.Name, DataConfigurationRuleRows.Joined(rule.Path, rule.Method), DataConfigurationRuleChecks.Takes(resolved), remaining));
 
         var record = RecordOf(rule, rule.Active);
         var written = await Write(
-            tables.Value,
+            tablesValue,
             "values removed",
             async unit =>
             {
                 foreach (var value in removing)
                 {
-                    var retired = await Retire(unit, value.Id, tables.Value.Values, cancellationToken).ConfigureAwait(false);
+                    var retired = await Retire(unit, value.Id, tablesValue.Values, cancellationToken).ConfigureAwait(false);
                     if (!retired.IsSuccess)
                         return retired;
                 }
 
-                return GenericResult.Success();
+                return Result.Succeeded();
             },
             [.. removing.Select(value => Entry("ValueRemoved", record, ValueText(value), null))],
             cancellationToken).ConfigureAwait(false);
-        if (written.IsFailure)
-            return written.ToNewResult<DataConfigurationRule>();
+        if (!written.IsSuccess)
+            return written.PassUp<DataConfigurationRule>();
 
-        DataOptionRulesLog.Written(_logger, "values removed", record.Name, record.Container);
-        return await Load(tables.Value, caller.Value, key, cancellationToken).ConfigureAwait(false);
+        DataOptionRulesLog<DataConfigurationRuleService>.Written(_logger, "values removed", record.Name, record.Container);
+        return await Load(tablesValue, callerValue, key, cancellationToken).ConfigureAwait(false);
     }
 
     // The person asking: a signed-in user with the permissions the token carries. Reading a rule needs it too, because every rule states whether this caller may change it.
-    private IGenericResult<Caller> Identify(string operation)
+    [ReturnsResultCodes(51683)]
+    private Result<Caller> Identify(string operation)
     {
         if (_authContext.Current is not { IsAuthenticated: true } context || !Guid.TryParse(context.UserId, out var userId))
-            return GenericResult<Caller>.Failure(DataOptionRulesLog.CallerNotIdentified(_logger, operation));
+            return Failure.From(DataOptionRulesLog<DataConfigurationRuleService>.CallerNotIdentified(_logger, operation));
 
-        return GenericResult<Caller>.Success(new Caller(userId, [.. context.Permissions]));
+        return Result<Caller>.Succeeded(new Caller(userId, [.. context.Permissions]));
     }
 
     // The custodian controls who may change a rule: the custodian, or a holder of the permission the rule names.
     private static bool MayChange(Caller caller, Guid custodian, string? requiredPermission) =>
         caller.UserId == custodian || (requiredPermission is { } permission && PermissionCoverage.Covers(caller.Permissions, permission));
 
+    [ReturnsResultCodes(101680)]
     private IGenericMessage? Forbidden(DataConfigurationRule rule, Caller caller) =>
-        rule.CanChange ? null : DataOptionRulesLog.RuleChangeForbidden(_logger, caller.UserId.ToString("D"), rule.Name, rule.RequiredPermission ?? string.Empty);
+        rule.CanChange ? null : DataOptionRulesLog<DataConfigurationRuleService>.RuleChangeForbidden(_logger, caller.UserId.ToString("D"), rule.Name, rule.RequiredPermission ?? string.Empty);
 
     // What every write that changes a rule starts with: the tables, who is asking, the rule as stored, that the caller may change it, and that it is not removed.
-    private async Task<IGenericResult<Opened>> Open(string operation, DataConfigurationRuleKey key, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<Opened>> Open(string operation, DataConfigurationRuleKey key, CancellationToken cancellationToken)
     {
         var tables = await Resolve(cancellationToken).ConfigureAwait(false);
-        if (!tables.IsSuccess || tables.Value is null)
-            return tables.ToNewResult<Opened>();
+        if (!tables.HasSucceeded(out var tablesValue) || tablesValue is null)
+            return tables.PassUp<Opened>();
 
         var caller = Identify(operation);
-        if (!caller.IsSuccess || caller.Value is null)
-            return caller.ToNewResult<Opened>();
+        if (!caller.HasSucceeded(out var callerValue) || callerValue is null)
+            return caller.PassUp<Opened>();
 
-        var loaded = await Load(tables.Value, caller.Value, key, cancellationToken).ConfigureAwait(false);
-        if (!loaded.IsSuccess || loaded.Value is null)
-            return loaded.ToNewResult<Opened>();
+        var loaded = await Load(tablesValue, callerValue, key, cancellationToken).ConfigureAwait(false);
+        if (!loaded.HasSucceeded(out var loadedValue) || loadedValue is null)
+            return loaded.PassUp<Opened>();
 
-        if (Forbidden(loaded.Value, caller.Value) is { } forbidden)
-            return GenericResult<Opened>.Failure(forbidden);
+        if (Forbidden(loadedValue, callerValue) is { } forbidden)
+            return Failure.From(forbidden);
 
-        return loaded.Value.Removed
-            ? GenericResult<Opened>.Failure(DataOptionRulesLog.RuleRemoved(_logger, loaded.Value.Name))
-            : GenericResult<Opened>.Success(new Opened(tables.Value, caller.Value, loaded.Value));
+        return loadedValue.Removed
+            ? Failure.From(DataOptionRulesLog<DataConfigurationRuleService>.RuleRemoved(_logger, loadedValue.Name))
+            : Result<Opened>.Succeeded(new Opened(tablesValue, callerValue, loadedValue));
     }
 
-    // A custodian is a holder of datastores:write. Null when the person is one; why not when the person is not, or the holders could not be read.
-    private async Task<IReadOnlyList<IGenericMessage>?> CustodianRefusals(Guid custodian, CancellationToken cancellationToken)
+    // A custodian is a holder of datastores:write (FDW-7071: the answer is a result). A success when the person is one; the CustodianNotFound refusal when the person is not;
+    // the holders read passed up whole when it did not succeed, so a cancel stays a cancel and an outage keeps its own code.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> CustodianRefusals(Guid custodian, CancellationToken cancellationToken)
     {
         var holders = await DataOptionCustodianHolders.Get(_holders, _tenant, cancellationToken).ConfigureAwait(false);
-        if (!holders.IsSuccess || holders.Value is null)
-            return holders.Messages.ToList();
+        if (!holders.HasSucceeded(out var holdersValue) || holdersValue is null)
+            return holders.PassUp<IReadOnlyList<Guid>>().WithoutValue();
 
-        if (holders.Value.Contains(custodian))
-            return null;
-
-        return [DataOptionRulesLog.CustodianNotFound(_logger, custodian.ToString("D"))];
+        return holdersValue.Contains(custodian)
+            ? Result.Succeeded()
+            : Failure.From(DataOptionRulesLog<DataConfigurationRuleService>.CustodianNotFound(_logger, custodian.ToString("D")));
     }
 
     // A change that names the owner the rule already has is not checked again; one that names a different owner is checked as an add is.
-    private async Task<IReadOnlyList<IGenericMessage>?> OwnerChangeRefusals(DataConfigurationRuleChange change, DataConfigurationRule rule, Caller caller, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> OwnerChangeRefusals(DataConfigurationRuleChange change, DataConfigurationRule rule, Caller caller, CancellationToken cancellationToken)
     {
         var ownerKind = change.OwnerKind ?? rule.OwnerKind;
         var ownerId = change.OwnerId ?? rule.OwnerId;
         if (string.Equals(ownerKind, rule.OwnerKind, StringComparison.Ordinal) && ownerId == rule.OwnerId)
-            return null;
+            return Result.Succeeded();
 
         return await OwnerRefusals(ownerKind, ownerId, caller, cancellationToken).ConfigureAwait(false);
     }
 
-    // The owner's checks are the shared ones (FDW-8785): the data set owner is judged by the same piece, so the two cannot drift.
-    private Task<IReadOnlyList<IGenericMessage>?> OwnerRefusals(string ownerKind, Guid ownerId, Caller caller, CancellationToken cancellationToken)
-        => _ownerChecks.Refusals(ownerKind, ownerId, caller.UserId, cancellationToken);
+    // The owner's checks are the shared ones (FDW-8785): the data set owner is judged by the same piece, so the two cannot drift. A success when the owner
+    // passes; the refusal, or a cancel passed up whole, otherwise (FDW-7071).
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result> OwnerRefusals(string ownerKind, Guid ownerId, Caller caller, CancellationToken cancellationToken)
+        => _ownerChecks.Refusals(ownerKind, ownerId, caller.UserId, _tenant.TenantId, cancellationToken);
 
     // Why a change is refused before anything is written: a field that cannot be cleared, a path or method the option layer does not know or whose value count the rule's values do not fit, an owner kind that is not one, and a permission the caller does not hold.
     private List<IGenericMessage> ChangeRefusals(DataConfigurationRuleChange change, DataConfigurationRule rule, Caller caller)
@@ -697,18 +751,19 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
             problems.Add(ownerProblem);
 
         if (change.RequiredPermission is { } requested && !PermissionCoverage.Covers(caller.Permissions, requested))
-            problems.Add(DataOptionRulesLog.PermissionNotHeld(_logger, caller.UserId.ToString("D"), requested));
+            problems.Add(DataOptionRulesLog<DataConfigurationRuleService>.PermissionNotHeld(_logger, caller.UserId.ToString("D"), requested));
 
         return problems;
     }
 
     // The first field a clear list names that the record cannot clear.
+    [ReturnsResultCodes(21704)]
     private IGenericMessage? NotClearable(IReadOnlyList<string>? clear, IReadOnlyList<string> allowed)
     {
         foreach (var field in clear ?? [])
         {
             if (!allowed.Contains(field, StringComparer.Ordinal))
-                return DataOptionRulesLog.FieldNotClearable(_logger, field);
+                return DataOptionRulesLog<DataConfigurationRuleService>.FieldNotClearable(_logger, field);
         }
 
         return null;
@@ -723,8 +778,8 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
         var path = change.Path ?? rule.Path;
         var method = change.Method ?? rule.Method;
         var kind = DataConfigurationRuleChecks.Kind(_logger, rule.Name, path, method);
-        if (!kind.IsSuccess || kind.Value is not { } resolved)
-            problems.AddRange(kind.Messages);
+        if (!kind.HasSucceeded(out var kindValue) || kindValue is not { } resolved)
+            problems.AddRange(kind.PassUp().Messages);
         else if (CountProblem(rule.Name, path, method, resolved, rule.Values.Count) is { } count)
             problems.Add(count);
 
@@ -739,15 +794,18 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
             problems.AddRange(DataConfigurationRuleChecks.One(_logger, rule.Name, index + 1, values[index]));
 
         var kind = DataConfigurationRuleChecks.Kind(_logger, rule.Name, rule.Path, rule.Method);
-        if (kind.IsSuccess && kind.Value is { } resolved && CountProblem(rule.Name, rule.Path, rule.Method, resolved, rule.Values.Count + values.Count) is { } count)
+        if (!kind.HasSucceeded(out var kindValue) || kindValue is not { } resolved)
+            problems.AddRange(kind.PassUp().Messages);
+        else if (CountProblem(rule.Name, rule.Path, rule.Method, resolved, rule.Values.Count + values.Count) is { } count)
             problems.Add(count);
 
         return problems;
     }
 
+    [ReturnsResultCodes(21689)]
     private IGenericMessage? CountProblem(string rule, IReadOnlyList<string> path, string method, IRuleKind kind, int count) =>
         count < kind.MinValues || (kind.MaxValues is { } most && count > most)
-            ? DataOptionRulesLog.ValueCountNotTaken(_logger, rule, DataConfigurationRuleRows.Joined(path, method), DataConfigurationRuleChecks.Takes(kind), count)
+            ? DataOptionRulesLog<DataConfigurationRuleService>.ValueCountNotTaken(_logger, rule, DataConfigurationRuleRows.Joined(path, method), DataConfigurationRuleChecks.Takes(kind), count)
             : null;
 
     private static bool IsRenamed(DataConfigurationRule rule, DataConfigurationRuleRecord changed) =>
@@ -820,7 +878,9 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
     }
 
     // The tables the four rule settings name (never the option row service's), and the configuration gateway of their store; the first setting not set is the refusal, never a default.
-    private async Task<IGenericResult<Tables>> Resolve(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<Tables>> Resolve(CancellationToken cancellationToken)
     {
         string[] names =
         [
@@ -833,24 +893,26 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
         foreach (var name in names)
         {
             var read = await _settings.Read<string>(name, _tenant.TenantId, null, cancellationToken).ConfigureAwait(false);
-            if (read.IsFailure || read.Value is not { } found)
-                return read.ToNewResult<Tables>();
+            if (!read.HasSucceeded(out var readValue) || readValue is not { } found)
+                return read.PassUp<Tables>();
 
             if (!found.TryGetValue(out var value) || string.IsNullOrWhiteSpace(value))
-                return GenericResult<Tables>.Failure(DataOptionRulesLog.RuleSettingNotSet(_logger, name));
+                return Failure.From(DataOptionRulesLog<DataConfigurationRuleService>.RuleSettingNotSet(_logger, name));
 
             named.Add(value);
         }
 
         var gateway = _gateways.Get(named[0]);
-        if (!gateway.IsSuccess || gateway.Value is null)
-            return gateway.ToNewResult<Tables>();
+        if (!gateway.HasSucceeded(out var gatewayValue) || gatewayValue is null)
+            return gateway.PassUp<Tables>();
 
-        return GenericResult<Tables>.Success(new Tables(
-            new DataStoreTarget(named[0], named[1], named[2]), new DataStoreTarget(named[0], named[1], named[3]), gateway.Value));
+        return Result<Tables>.Succeeded(new Tables(
+            new DataStoreTarget(named[0], named[1], named[2]), new DataStoreTarget(named[0], named[1], named[3]), gatewayValue));
     }
 
-    private async Task<IGenericResult<List<Dictionary<string, object?>>>> Read(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<List<Dictionary<string, object?>>>> Read(
         Tables tables, DataStoreTarget table, IReadOnlyList<IFilterNode> conditions, IReadOnlyList<string> order, PagingExpression? paging, CancellationToken cancellationToken)
     {
         var command = new QueryCommand<Dictionary<string, object?>>
@@ -861,63 +923,68 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
         };
 
         var rows = await tables.Gateway.Execute<IEnumerable<Dictionary<string, object?>>>(command, table, cancellationToken).ConfigureAwait(false);
-        if (!rows.IsSuccess || rows.Value is null)
+        if (!rows.HasSucceeded(out var rowsValue) || rowsValue is null)
         {
-            DataOptionRulesLog.RuleTablesUnreadable(_logger, table.Container, table.DataStore);
-            return rows.ToNewResult<List<Dictionary<string, object?>>>();
+            DataOptionRulesLog<DataConfigurationRuleService>.RuleTablesUnreadable(_logger, table.Container, table.DataStore);
+            return rows.PassUp<List<Dictionary<string, object?>>>();
         }
 
-        return GenericResult<List<Dictionary<string, object?>>>.Success([.. rows.Value]);
+        return Result<List<Dictionary<string, object?>>>.Succeeded([.. rowsValue]);
     }
 
     // One rule of a container with its values, removed or not.
-    private async Task<IGenericResult<DataConfigurationRule>> Load(Tables tables, Caller caller, DataConfigurationRuleKey key, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<DataConfigurationRule>> Load(Tables tables, Caller caller, DataConfigurationRuleKey key, CancellationToken cancellationToken)
     {
         List<IFilterNode> conditions = [.. Scope(key.Target), Equal("IsCurrent", true), Equal("Id", key.RuleId)];
         var rows = await Read(tables, tables.Rules, conditions, ["Name"], null, cancellationToken).ConfigureAwait(false);
-        if (!rows.IsSuccess || rows.Value is null)
-            return rows.ToNewResult<DataConfigurationRule>();
+        if (!rows.HasSucceeded(out var rowsValue) || rowsValue is null)
+            return rows.PassUp<DataConfigurationRule>();
 
-        if (rows.Value.Count == 0)
-            return GenericResult<DataConfigurationRule>.Failure(DataOptionRulesLog.RuleNotFound(_logger, key.RuleId.ToString(), key.Target.Container));
+        if (rowsValue.Count == 0)
+            return Failure.From(DataOptionRulesLog<DataConfigurationRuleService>.RuleNotFound(_logger, key.RuleId.ToString(), key.Target.Container));
 
-        var rules = await Rules(tables, caller, rows.Value, cancellationToken).ConfigureAwait(false);
-        return rules.IsSuccess && rules.Value is { Count: > 0 } found
-            ? GenericResult<DataConfigurationRule>.Success(found[0])
-            : rules.ToNewResult<DataConfigurationRule>();
+        var rules = await Rules(tables, caller, rowsValue, cancellationToken).ConfigureAwait(false);
+        return rules.HasSucceeded(out var rulesValue) && rulesValue is { Count: > 0 } found
+            ? Result<DataConfigurationRule>.Succeeded(found[0])
+            : rules.PassUp<DataConfigurationRule>();
     }
 
     // The rules the rows describe, each with its current values (one query for all of them), who last changed it (one read of the audit) and whether its custodian still
     // holds datastores:write (one read of the holders; a read that fails fails the page with its own message, never a guessed state).
-    private async Task<IGenericResult<IReadOnlyList<DataConfigurationRule>>> Rules(Tables tables, Caller caller, List<Dictionary<string, object?>> rows, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<DataConfigurationRule>>> Rules(Tables tables, Caller caller, List<Dictionary<string, object?>> rows, CancellationToken cancellationToken)
     {
         var ids = RuleIds(tables, rows);
-        if (!ids.IsSuccess || ids.Value is null)
-            return ids.ToNewResult<IReadOnlyList<DataConfigurationRule>>();
+        if (!ids.HasSucceeded(out var idsValue) || idsValue is null)
+            return ids.PassUp<IReadOnlyList<DataConfigurationRule>>();
 
-        var byRule = await ValuesByRule(tables, ids.Value, cancellationToken).ConfigureAwait(false);
-        if (!byRule.IsSuccess || byRule.Value is null)
-            return byRule.ToNewResult<IReadOnlyList<DataConfigurationRule>>();
+        var byRule = await ValuesByRule(tables, idsValue, cancellationToken).ConfigureAwait(false);
+        if (!byRule.HasSucceeded(out var byRuleValue) || byRuleValue is null)
+            return byRule.PassUp<IReadOnlyList<DataConfigurationRule>>();
 
         // The rules' descriptions are not columns: one read of the descriptions table, in the language of the caller's tenant, for the whole page (FDW-6208).
-        var texts = await _reader.ReadMany(RuleDescriptionType, DescriptionSubType, ids.Value, cancellationToken).ConfigureAwait(false);
-        if (!texts.IsSuccess || texts.Value is null)
-            return texts.ToNewResult<IReadOnlyList<DataConfigurationRule>>();
+        var texts = await _reader.ReadMany(RuleDescriptionType, DescriptionSubType, idsValue, cancellationToken).ConfigureAwait(false);
+        if (!texts.HasSucceeded(out var textsValue) || textsValue is null)
+            return texts.PassUp<IReadOnlyList<DataConfigurationRule>>();
 
-        var changers = await Changers(ids.Value, cancellationToken).ConfigureAwait(false);
-        if (!changers.IsSuccess || changers.Value is null)
-            return changers.ToNewResult<IReadOnlyList<DataConfigurationRule>>();
+        var changers = await Changers(idsValue, cancellationToken).ConfigureAwait(false);
+        if (!changers.HasSucceeded(out var changersValue) || changersValue is null)
+            return changers.PassUp<IReadOnlyList<DataConfigurationRule>>();
 
         var holders = await DataOptionCustodianHolders.Get(_holders, _tenant, cancellationToken).ConfigureAwait(false);
-        if (!holders.IsSuccess || holders.Value is null)
-            return holders.ToNewResult<IReadOnlyList<DataConfigurationRule>>();
+        if (!holders.HasSucceeded(out var holdersValue) || holdersValue is null)
+            return holders.PassUp<IReadOnlyList<DataConfigurationRule>>();
 
-        return Compose(tables, caller, rows, ids.Value, byRule.Value, texts.Value, changers.Value, holders.Value);
+        return Compose(tables, caller, rows, idsValue, byRuleValue, textsValue, changersValue, holdersValue);
     }
 
     // The page's rules, each made from its row, its values, its description, who last changed it and whether its custodian still holds the permission (FDW-6208 moved the fill of
     // the description into this read, which took Rules over the branch limit, so the making of each rule is a member of its own).
-    private IGenericResult<IReadOnlyList<DataConfigurationRule>> Compose(
+    [ReturnsResultCodes(91010, 91680)]
+    private Result<IReadOnlyList<DataConfigurationRule>> Compose(
         Tables tables, Caller caller, List<Dictionary<string, object?>> rows, List<Guid> ids, Dictionary<Guid, List<DataConfigurationRuleValue>> byRule,
         IReadOnlyDictionary<Guid, DescriptionEntry> texts, Dictionary<Guid, Guid> changers, IReadOnlyList<Guid> holders)
     {
@@ -930,71 +997,76 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
                 (custodian, permission) => MayChange(caller, custodian, permission), ruleId => changers.TryGetValue(ruleId, out var changer) ? changer : null,
                 custodian => holders.Contains(custodian) ? DataOptionCustodianStates.Holder.Name : DataOptionCustodianStates.NoLongerHolder.Name,
                 texts.TryGetValue(id, out var described) ? described.Text : null);
-            if (!rule.IsSuccess || rule.Value is null)
-                return rule.ToNewResult<IReadOnlyList<DataConfigurationRule>>();
+            if (!rule.HasSucceeded(out var ruleValue) || ruleValue is null)
+                return rule.PassUp<IReadOnlyList<DataConfigurationRule>>();
 
-            rules.Add(rule.Value);
+            rules.Add(ruleValue);
         }
 
-        return GenericResult<IReadOnlyList<DataConfigurationRule>>.Success(rules);
+        return Result<IReadOnlyList<DataConfigurationRule>>.Succeeded(rules);
     }
 
     // The id of each stored rule row, in the order of the rows.
-    private IGenericResult<List<Guid>> RuleIds(Tables tables, List<Dictionary<string, object?>> rows)
+    [ReturnsResultCodes(91680)]
+    private Result<List<Guid>> RuleIds(Tables tables, List<Dictionary<string, object?>> rows)
     {
         var ids = new List<Guid>();
         foreach (var row in rows)
         {
             if (!DataConfigurationRuleRows.IdOf(row, out var id))
-                return GenericResult<List<Guid>>.Failure(DataOptionRulesLog.StoredRuleUnreadable(_logger, "Id", tables.Rules.Container));
+                return Failure.From(DataOptionRulesLog<DataConfigurationRuleService>.StoredRuleUnreadable(_logger, "Id", tables.Rules.Container));
 
             ids.Add(id);
         }
 
-        return GenericResult<List<Guid>>.Success(ids);
+        return Result<List<Guid>>.Succeeded(ids);
     }
 
     // The current values of the rules, read in one query and grouped by the rule they belong to.
-    private async Task<IGenericResult<Dictionary<Guid, List<DataConfigurationRuleValue>>>> ValuesByRule(Tables tables, List<Guid> ids, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<Dictionary<Guid, List<DataConfigurationRuleValue>>>> ValuesByRule(Tables tables, List<Guid> ids, CancellationToken cancellationToken)
     {
         var byRule = new Dictionary<Guid, List<DataConfigurationRuleValue>>();
         if (ids.Count == 0)
-            return GenericResult<Dictionary<Guid, List<DataConfigurationRuleValue>>>.Success(byRule);
+            return Result<Dictionary<Guid, List<DataConfigurationRuleValue>>>.Succeeded(byRule);
 
         List<IFilterNode> conditions = [Equal("IsCurrent", true), Equal("IsDeleted", false), In("DataConfigurationRuleId", ids)];
         var valueRows = await Read(tables, tables.Values, conditions, ["Ordinal"], null, cancellationToken).ConfigureAwait(false);
-        if (!valueRows.IsSuccess || valueRows.Value is null)
-            return valueRows.ToNewResult<Dictionary<Guid, List<DataConfigurationRuleValue>>>();
+        if (!valueRows.HasSucceeded(out var valueRowsValue) || valueRowsValue is null)
+            return valueRows.PassUp<Dictionary<Guid, List<DataConfigurationRuleValue>>>();
 
         // The values' descriptions are not columns either: one read of the descriptions the rules own, for every rule of the page (FDW-6208).
         var texts = await _reader.ReadOwnedBy(ValueDescriptionType, DescriptionSubType, ids, cancellationToken).ConfigureAwait(false);
-        if (!texts.IsSuccess || texts.Value is null)
-            return texts.ToNewResult<Dictionary<Guid, List<DataConfigurationRuleValue>>>();
+        if (!texts.HasSucceeded(out var textsValue) || textsValue is null)
+            return texts.PassUp<Dictionary<Guid, List<DataConfigurationRuleValue>>>();
 
-        foreach (var row in valueRows.Value)
+        foreach (var row in valueRowsValue)
         {
             if (!DataConfigurationRuleRows.RuleIdOf(row, out var owner))
-                return GenericResult<Dictionary<Guid, List<DataConfigurationRuleValue>>>.Failure(DataOptionRulesLog.StoredRuleUnreadable(_logger, "DataConfigurationRuleId", tables.Values.Container));
+                return Failure.From(DataOptionRulesLog<DataConfigurationRuleService>.StoredRuleUnreadable(_logger, "DataConfigurationRuleId", tables.Values.Container));
 
-            var value = DataConfigurationRuleRows.ToValue(row, tables.Values.Container, _logger, texts.Value);
-            if (!value.IsSuccess || value.Value is null)
-                return value.ToNewResult<Dictionary<Guid, List<DataConfigurationRuleValue>>>();
+            var value = DataConfigurationRuleRows.ToValue(row, tables.Values.Container, _logger, textsValue);
+            if (!value.HasSucceeded(out var valueValue) || valueValue is null)
+                return value.PassUp<Dictionary<Guid, List<DataConfigurationRuleValue>>>();
 
             if (!byRule.TryGetValue(owner, out var list))
                 byRule[owner] = list = [];
 
-            list.Add(value.Value);
+            list.Add(valueValue);
         }
 
-        return GenericResult<Dictionary<Guid, List<DataConfigurationRuleValue>>>.Success(byRule);
+        return Result<Dictionary<Guid, List<DataConfigurationRuleValue>>>.Succeeded(byRule);
     }
 
     // Who last changed each rule: the actor of its newest recorded change, in one read of the audit for the whole page. A rule with no recorded change has none.
-    private async Task<IGenericResult<Dictionary<Guid, Guid>>> Changers(List<Guid> ruleIds, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<Dictionary<Guid, Guid>>> Changers(List<Guid> ruleIds, CancellationToken cancellationToken)
     {
         var changers = new Dictionary<Guid, Guid>();
         if (ruleIds.Count == 0)
-            return GenericResult<Dictionary<Guid, Guid>>.Success(changers);
+            return Result<Dictionary<Guid, Guid>>.Succeeded(changers);
 
         var filter = new AdministrativeChangeFilter(1, ruleIds.Count, null, null, null, null, null)
         {
@@ -1003,36 +1075,41 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
             NewestOfEachItem = true,
         };
         var read = await _audit.Read(filter, cancellationToken).ConfigureAwait(false);
-        if (!read.IsSuccess || read.Value is null)
-            return read.ToNewResult<Dictionary<Guid, Guid>>();
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
+            return read.PassUp<Dictionary<Guid, Guid>>();
 
-        foreach (var change in read.Value.Items)
+        foreach (var change in readValue.Items)
         {
             if (Guid.TryParse(change.ItemId, out var id))
                 changers[id] = change.ActorUserId;
         }
 
-        return GenericResult<Dictionary<Guid, Guid>>.Success(changers);
+        return Result<Dictionary<Guid, Guid>>.Succeeded(changers);
     }
 
-    // A name or an abbreviation another current, not removed rule of the column already has.
-    private async Task<IGenericMessage?> Taken(Tables tables, DataConfigurationRuleContainer target, string column, string name, string abbreviation, Guid? except, CancellationToken cancellationToken)
+    // A name or an abbreviation another current, not removed rule of the column already has (FDW-7071: the answer is a result). A success when neither is taken; the
+    // RuleNameTaken or RuleAbbreviationTaken refusal when one is; the read passed up whole when it did not succeed (it has logged the unreadable table).
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Taken(Tables tables, DataConfigurationRuleContainer target, string column, string name, string abbreviation, Guid? except, CancellationToken cancellationToken)
     {
         foreach (var (field, value) in new[] { ("Name", name), ("Abbreviation", abbreviation) })
         {
             List<IFilterNode> conditions = [.. Scope(target), Equal("IsCurrent", true), Equal("IsDeleted", false), Equal("Column", column), Equal(field, value)];
             var rows = await Read(tables, tables.Rules, conditions, ["Name"], null, cancellationToken).ConfigureAwait(false);
-            if (!rows.IsSuccess || rows.Value is null)
-                return rows.Messages.Count > 0 ? rows.Messages[0] : DataOptionRulesLog.RuleTablesUnreadable(_logger, tables.Rules.Container, tables.Rules.DataStore);
+            if (!rows.HasSucceeded(out var rowsValue) || rowsValue is null)
+                return rows.PassUp<List<Dictionary<string, object?>>>().WithoutValue();
 
-            if (rows.Value.Any(row => except is not { } own || !row.TryGetValue("Id", out var id) || !string.Equals(id?.ToString(), own.ToString(), StringComparison.OrdinalIgnoreCase)))
-                return string.Equals(field, "Name", StringComparison.Ordinal) ? DataOptionRulesLog.RuleNameTaken(_logger, value, column) : DataOptionRulesLog.RuleAbbreviationTaken(_logger, value, column);
+            if (rowsValue.Any(row => except is not { } own || !row.TryGetValue("Id", out var id) || !string.Equals(id?.ToString(), own.ToString(), StringComparison.OrdinalIgnoreCase)))
+                return Failure.From(string.Equals(field, "Name", StringComparison.Ordinal) ? DataOptionRulesLog<DataConfigurationRuleService>.RuleNameTaken(_logger, value, column) : DataOptionRulesLog<DataConfigurationRuleService>.RuleAbbreviationTaken(_logger, value, column));
         }
 
-        return null;
+        return Result.Succeeded();
     }
 
-    private async Task<IGenericResult<DataConfigurationRule>> Replace(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<DataConfigurationRule>> Replace(
         Tables tables, Caller caller, DataConfigurationRuleKey key, string operation, DataConfigurationRuleRecord record, IReadOnlyList<AdministrativeChangeEntry> entries, bool describes,
         CancellationToken cancellationToken)
     {
@@ -1049,15 +1126,17 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
             },
             entries,
             cancellationToken).ConfigureAwait(false);
-        if (written.IsFailure)
-            return written.ToNewResult<DataConfigurationRule>();
+        if (!written.IsSuccess)
+            return written.PassUp<DataConfigurationRule>();
 
-        DataOptionRulesLog.Written(_logger, operation, record.Name, record.Container);
+        DataOptionRulesLog<DataConfigurationRuleService>.Written(_logger, operation, record.Name, record.Container);
         return await Load(tables, caller, key, cancellationToken).ConfigureAwait(false);
     }
 
     // A new rule's rows, then its descriptions, in the one unit: the rule, its description, and for each value its row and its description (FDW-6208).
-    private async Task<IGenericResult> SaveNew(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> SaveNew(
         ConfigurationWriteScope unit, Tables tables, DataConfigurationRuleRecord rule, IReadOnlyList<DataConfigurationRuleValueRecord> values, CancellationToken cancellationToken)
     {
         var saved = await Save(unit, rule, false, tables.Rules, cancellationToken).ConfigureAwait(false);
@@ -1071,7 +1150,9 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
     }
 
     // New values of a rule: each row, then its description, in the unit (FDW-6208).
-    private async Task<IGenericResult> SaveValues(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> SaveValues(
         ConfigurationWriteScope unit, Tables tables, DataConfigurationRuleRecord rule, IReadOnlyList<DataConfigurationRuleValueRecord> values, CancellationToken cancellationToken)
     {
         foreach (var value in values)
@@ -1085,20 +1166,24 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
                 return saved;
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // The description of the rule, kept in step in the unit of the write that saved the rule (FDW-6208): the text the write carries is saved in the language of today, and a write
     // that carries none removes the description the rule had, so none is invented and none is left behind.
-    private Task<IGenericResult> DescribeRule(ConfigurationWriteScope unit, DataConfigurationRuleRecord record, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result> DescribeRule(ConfigurationWriteScope unit, DataConfigurationRuleRecord record, CancellationToken cancellationToken)
         => _writer.Describe(RuleDescriptionType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken);
 
     // The description of one value of the rule, owned by the rule and named by the value it holds (a literal or a parameter, as the audit names it); the same rule as the rule's.
-    private async Task<IGenericResult> DescribeValue(ConfigurationWriteScope unit, DataConfigurationRuleRecord rule, DataConfigurationRuleValueRecord value, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> DescribeValue(ConfigurationWriteScope unit, DataConfigurationRuleRecord rule, DataConfigurationRuleValueRecord value, CancellationToken cancellationToken)
     {
         var language = await _writer.Language(cancellationToken).ConfigureAwait(false);
-        if (language.IsFailure || language.Value is not { } tag)
-            return language;
+        if (!language.HasSucceeded(out var languageValue) || languageValue is not { } tag)
+            return language.PassUp();
 
         var key = new DescriptionKey(ValueDescriptionType, DescriptionSubType, value.Id, tag);
         return string.IsNullOrWhiteSpace(value.Description)
@@ -1109,21 +1194,27 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
     // The order of every write: write, record, commit. The unit is a ConfigurationWriteScope opened on the store the rule tables are on, so its commit also drops the gateway's
     // cached reads of every table the unit wrote (FDW-7248): the read that follows a write is never the one kept from before it. A failure before the commit rolls everything back,
     // so a change that cannot be recorded does not take effect.
-    private async Task<IGenericResult> Write(
-        Tables tables, string operation, Func<ConfigurationWriteScope, Task<IGenericResult>> writes, IReadOnlyList<AdministrativeChangeEntry> entries, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    [ReturnsCodesOfArgument(nameof(writes))]
+    private async Task<Result> Write(
+        Tables tables, string operation, Func<ConfigurationWriteScope, Task<Result>> writes, IReadOnlyList<AdministrativeChangeEntry> entries, CancellationToken cancellationToken)
     {
         var begun = await ConfigurationWriteScope.Begin(tables.Gateway, tables.Rules.DataStore, _logger, cancellationToken).ConfigureAwait(false);
-        if (!begun.IsSuccess || begun.Value is null)
-            return GenericResult.Failure(Caused(DataOptionRulesLog.OptionsStoreNotTransactional(_logger, tables.Rules.DataStore), begun));
+        if (!begun.HasSucceeded(out var begunValue))
+            return begun.Caused(DataOptionRulesLog<DataConfigurationRuleService>.OptionsStoreNotTransactional(_logger, tables.Rules.DataStore)).WithoutValue();
 
-        var unit = begun.Value;
+        if (begunValue is null)
+            return Failure.From(DataOptionRulesLog<DataConfigurationRuleService>.OptionsStoreNotTransactional(_logger, tables.Rules.DataStore));
+
+        var unit = begunValue;
         await using (unit.ConfigureAwait(false))
         {
             var written = await writes(unit).ConfigureAwait(false);
             if (!written.IsSuccess)
             {
                 await unit.Rollback(cancellationToken).ConfigureAwait(false);
-                return GenericResult.Failure(Caused(DataOptionRulesLog.RuleTablesRefusedWrite(_logger, operation, tables.Rules.Container, tables.Rules.DataStore), written));
+                return written.Caused(DataOptionRulesLog<DataConfigurationRuleService>.RuleTablesRefusedWrite(_logger, operation, tables.Rules.Container, tables.Rules.DataStore));
             }
 
             var recorded = await _audit.RecordAll(entries, cancellationToken).ConfigureAwait(false);
@@ -1136,43 +1227,45 @@ public sealed class DataConfigurationRuleService : IDataConfigurationRules
             var committed = await unit.Commit(cancellationToken).ConfigureAwait(false);
             return committed.IsSuccess
                 ? committed
-                : GenericResult.Failure(Caused(DataOptionRulesLog.RuleTablesRefusedWrite(_logger, operation + " (commit)", tables.Rules.Container, tables.Rules.DataStore), committed));
+                : committed.Caused(DataOptionRulesLog<DataConfigurationRuleService>.RuleTablesRefusedWrite(_logger, operation + " (commit)", tables.Rules.Container, tables.Rules.DataStore));
         }
     }
 
-    private static List<IGenericMessage> Caused(IGenericMessage first, IGenericResult cause) => [first, .. cause.Messages];
-
-    private static async Task<IGenericResult> Save<T>(ConfigurationWriteScope unit, T record, bool replacesCurrent, DataStoreTarget table, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result> Save<T>(ConfigurationWriteScope unit, T record, bool replacesCurrent, DataStoreTarget table, CancellationToken cancellationToken)
         where T : class
     {
         var saved = await unit.Write(new ConfigurationSaveCommand<T>(record, replacesCurrent), table, cancellationToken).ConfigureAwait(false);
-        return saved;
+        return saved.WithoutValue();
     }
 
-    private static async Task<IGenericResult> Retire(ConfigurationWriteScope unit, Guid id, DataStoreTarget table, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result> Retire(ConfigurationWriteScope unit, Guid id, DataStoreTarget table, CancellationToken cancellationToken)
     {
         var retired = await unit.Write(
             new ConfigurationRetireCommand(new Dictionary<string, object?>(StringComparer.Ordinal) { ["Id"] = id }, markDeleted: true), table, cancellationToken).ConfigureAwait(false);
-        return retired;
+        return retired.WithoutValue();
     }
 
     private List<IGenericMessage> RequiredOfNew(NewDataConfigurationRule rule, string named)
     {
         var problems = new List<IGenericMessage>();
         if (string.IsNullOrWhiteSpace(rule.Name))
-            problems.Add(DataOptionRulesLog.RuleNameMissing(_logger, rule.Target.Container, rule.Column ?? string.Empty));
+            problems.Add(DataOptionRulesLog<DataConfigurationRuleService>.RuleNameMissing(_logger, rule.Target.Container, rule.Column ?? string.Empty));
         if (string.IsNullOrWhiteSpace(rule.Abbreviation))
-            problems.Add(DataOptionRulesLog.RuleAbbreviationMissing(_logger, named));
+            problems.Add(DataOptionRulesLog<DataConfigurationRuleService>.RuleAbbreviationMissing(_logger, named));
         if (string.IsNullOrWhiteSpace(rule.Column))
-            problems.Add(DataOptionRulesLog.RuleColumnMissing(_logger, named, rule.Target.Container));
+            problems.Add(DataOptionRulesLog<DataConfigurationRuleService>.RuleColumnMissing(_logger, named, rule.Target.Container));
         if (string.IsNullOrWhiteSpace(rule.OwnerKind) || rule.OwnerId is null)
-            problems.Add(DataOptionRulesLog.OwnerMissing(_logger, named));
+            problems.Add(DataOptionRulesLog<DataConfigurationRuleService>.OwnerMissing(_logger, named));
         else if (DataConfigurationRuleChecks.Owner(_logger, rule.OwnerKind) is { } ownerProblem)
             problems.Add(ownerProblem);
         if (rule.CustodianUserId is null)
-            problems.Add(DataOptionRulesLog.CustodianMissing(_logger, named));
+            problems.Add(DataOptionRulesLog<DataConfigurationRuleService>.CustodianMissing(_logger, named));
         if (rule.Active is null)
-            problems.Add(DataOptionRulesLog.ActiveMissing(_logger, named));
+            problems.Add(DataOptionRulesLog<DataConfigurationRuleService>.ActiveMissing(_logger, named));
         return problems;
     }
 

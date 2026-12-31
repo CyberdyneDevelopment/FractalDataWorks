@@ -19,6 +19,11 @@ Feature: A scheduled fire starts one run, whichever moment its host stops at
       | a caller of another tenant |
       | no caller                  |
 
+  Scenario: The store ends the accept of a fire as a deadlock victim
+    Given a host whose first accept meets another writer that holds what it needs and waits for what it holds
+    When that host's accept is the deadlock victim
+    Then one whole run of the fire is stored
+
   Scenario: The host stops after the run is stored and before it is started
     Given the fire's run is stored and its host has stopped
     When another host starts the stored runs

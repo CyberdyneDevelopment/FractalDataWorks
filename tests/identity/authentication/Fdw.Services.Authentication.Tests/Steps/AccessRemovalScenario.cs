@@ -105,7 +105,7 @@ internal sealed class AccessRemovalScenario
     {
         var users = new Mock<IUserConfigurationProvider>();
         users.Setup(u => u.Get(_people[name], It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IUserImplementationConfiguration>.Success(Mock.Of<IUserImplementationConfiguration>()));
+            .ReturnsAsync(Result<IUserImplementationConfiguration>.Succeeded(Mock.Of<IUserImplementationConfiguration>()));
         var endpoint = Factory.Create<Give>(Context(), Members(), users.Object, Audit());
         await endpoint.HandleAsync(
             new OrganizationMemberRequest { OrganizationId = _organizationId, UserId = _people[name], RoleName = role }, cancellationToken);
@@ -120,9 +120,9 @@ internal sealed class AccessRemovalScenario
     {
         var view = new OrganizationRoleView(role, null, false, ["datasets:read"]);
         var roles = new Mock<IOrganizationRoles>();
-        roles.Setup(r => r.Get(_organizationId, role, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<OrganizationRoleView>.Success(view));
+        roles.Setup(r => r.Get(_organizationId, role, It.IsAny<CancellationToken>())).ReturnsAsync(Result<OrganizationRoleView>.Succeeded(view));
         roles.Setup(r => r.Redefine(_organizationId, role, It.IsAny<string?>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<OrganizationRoleView>.Success(view));
+            .ReturnsAsync(Result<OrganizationRoleView>.Succeeded(view));
         var endpoint = Factory.Create<ChangeOrganizationRole>(Context(), roles.Object, Audit());
         await endpoint.HandleAsync(
             new OrganizationRoleRequest { OrganizationId = _organizationId, RoleName = role, Permissions = ["datasets:read"] }, cancellationToken);
@@ -164,8 +164,8 @@ internal sealed class AccessRemovalScenario
     {
         var credentials = new Mock<IUserCredentialService>();
         credentials.Setup(c => c.HasCredential(_people[name], "Password", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<bool>.Success(true));
-        credentials.Setup(c => c.Remove(_people[name], "Password", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result<bool>.Succeeded(true));
+        credentials.Setup(c => c.Remove(_people[name], "Password", It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         var endpoint = Factory.Create<RemovePasswordLogin>(Context(), Users(name).Object, credentials.Object);
         await endpoint.HandleAsync(new UserScopedRequest { IdOrName = _people[name].ToString() }, cancellationToken);
         Status = endpoint.HttpContext.Response.StatusCode;
@@ -180,8 +180,8 @@ internal sealed class AccessRemovalScenario
         var binding = new ExternalIdentityConfiguration { Id = Guid.CreateVersion7(), UserId = _people[name] };
         var identities = new Mock<IExternalIdentityConfigurationProvider>();
         identities.Setup(i => i.Find(It.IsAny<Func<ExternalIdentityConfiguration, bool>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<ExternalIdentityConfiguration>>.Success([binding]));
-        identities.Setup(i => i.Delete(binding.Id, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result<IReadOnlyList<ExternalIdentityConfiguration>>.Succeeded([binding]));
+        identities.Setup(i => i.Delete(binding.Id, It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         var endpoint = Factory.Create<Unbind>(Context(), Users(name).Object, identities.Object);
         await endpoint.HandleAsync(
             new UnbindExternalIdentityRequest { IdOrName = _people[name].ToString(), BindingId = binding.Id }, cancellationToken);
@@ -201,9 +201,9 @@ internal sealed class AccessRemovalScenario
         tenant.SetupGet(t => t.Slug).Returns("beta");
         tenant.SetupGet(t => t.AvailableRoles).Returns([]);
         var tenants = new Mock<ITenantProvider>();
-        tenants.Setup(t => t.Get(_tenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(tenant.Object));
+        tenants.Setup(t => t.Get(_tenantId, It.IsAny<CancellationToken>())).ReturnsAsync(Result<ITenant>.Succeeded(tenant.Object));
         var writer = new Mock<ITenantWriter>();
-        writer.Setup(w => w.Update(_tenantId, It.IsAny<TenantChange>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        writer.Setup(w => w.Update(_tenantId, It.IsAny<TenantChange>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         var endpoint = Factory.Create<UpdateTenant>(Context(), writer.Object, tenants.Object, Audit(), PlatformRoles());
         await endpoint.HandleAsync(new UpdateTenantRequest { Id = _tenantId, IsActive = false }, cancellationToken);
         Status = endpoint.HttpContext.Response.StatusCode;
@@ -217,7 +217,7 @@ internal sealed class AccessRemovalScenario
     {
         _tenantMember = _people[name];
         var writer = new Mock<ITenantWriter>();
-        writer.Setup(w => w.SetDeleted(_tenantId, true, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        writer.Setup(w => w.SetDeleted(_tenantId, true, It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         var endpoint = Factory.Create<RemoveTenant>(Context(), writer.Object, Audit(), PlatformRoles());
         await endpoint.HandleAsync(new TenantKeyRequest { Id = _tenantId }, cancellationToken);
         Status = endpoint.HttpContext.Response.StatusCode;
@@ -230,10 +230,10 @@ internal sealed class AccessRemovalScenario
     {
         var organizations = new Mock<IOrganizationConfigurationProvider>();
         organizations.Setup(o => o.Get(_organizationId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(
+            .ReturnsAsync(Result<IOrganizationImplementationConfiguration>.Succeeded(
                 new OrganizationImplementationConfiguration { Id = _organizationId, TenantId = _tenantId, Name = "Legal", Slug = "legal", IsActive = true }));
         var writer = new Mock<IOrganizationWriter>();
-        writer.Setup(w => w.Update(_organizationId, It.IsAny<OrganizationChange>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        writer.Setup(w => w.Update(_organizationId, It.IsAny<OrganizationChange>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         var endpoint = Factory.Create<ChangeOrganization>(Context(), writer.Object, organizations.Object, Audit(), PlatformRoles());
         await endpoint.HandleAsync(new UpdateOrganizationRequest { OrganizationId = _organizationId, IsActive = false }, cancellationToken);
         Status = endpoint.HttpContext.Response.StatusCode;
@@ -251,12 +251,12 @@ internal sealed class AccessRemovalScenario
         var id = _people[name];
         var users = new Mock<IUserConfigurationProvider>();
         users.Setup(u => u.Get(id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IUserImplementationConfiguration>.Success(new UserImplementationConfiguration { Id = id, IsActive = true }));
+            .ReturnsAsync(Result<IUserImplementationConfiguration>.Succeeded(new UserImplementationConfiguration { Id = id, IsActive = true }));
         users.Setup(u => u.Delete(id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(() =>
             {
                 _deleted.Add(id);
-                return GenericResult.Success();
+                return Result.Succeeded();
             });
         return users;
     }
@@ -268,18 +268,18 @@ internal sealed class AccessRemovalScenario
             .ReturnsAsync((Guid _, Guid userId, CancellationToken _) =>
             {
                 return _roles.Remove(userId, out var held)
-                    ? GenericResult<string>.Success(held)
-                    : GenericResult<string>.Failure(new GenericMessage(MessageSeverity.Warning, "not in the organization", "TEST-30001"));
+                    ? Result<string>.Succeeded(held)
+                    : Failure.From(new GenericMessage(MessageSeverity.Warning, "not in the organization", "TEST-30001"));
             });
         members.Setup(m => m.Give(_organizationId, It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid _, Guid userId, string role, CancellationToken _) =>
             {
                 var previous = _roles.TryGetValue(userId, out var held) ? held : null;
                 _roles[userId] = role;
-                return GenericResult<OrganizationMemberChange>.Success(new OrganizationMemberChange(previous, role));
+                return Result<OrganizationMemberChange>.Succeeded(new OrganizationMemberChange(previous, role));
             });
         members.Setup(m => m.List(_organizationId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IReadOnlyList<OrganizationMember>>.Success(
+            .ReturnsAsync(() => Result<IReadOnlyList<OrganizationMember>>.Succeeded(
                 [.. _roles.Select(held => new OrganizationMember(held.Key, held.Value))]));
         return members.Object;
     }
@@ -287,7 +287,7 @@ internal sealed class AccessRemovalScenario
     private static IAdministrativeAudit Audit()
     {
         var audit = new Mock<IAdministrativeAudit>();
-        audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         return audit.Object;
     }
 
@@ -298,17 +298,17 @@ internal sealed class AccessRemovalScenario
             var members = Members();
             var scope = new Mock<IOrganizationScope>();
             scope.Setup(s => s.TenantOf(OrganizationRights.Write, _organizationId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<Guid>.Success(Guid.CreateVersion7()));
+                .ReturnsAsync(Result<Guid>.Succeeded(Guid.CreateVersion7()));
             var tenantMembers = new Mock<ITenantMembers>();
             tenantMembers.Setup(m => m.OfTenant(_tenantId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => GenericResult<IReadOnlyList<Guid>>.Success([_tenantMember]));
+                .ReturnsAsync(() => Result<IReadOnlyList<Guid>>.Succeeded([_tenantMember]));
             tenantMembers.Setup(m => m.OfOrganization(_tenantId, _organizationId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => GenericResult<IReadOnlyList<Guid>>.Success([.. _roles.Keys]));
+                .ReturnsAsync(() => Result<IReadOnlyList<Guid>>.Succeeded([.. _roles.Keys]));
             var users = new Mock<IUserConfigurationProvider>();
             users.Setup(u => u.Find(It.IsAny<Func<IUserImplementationConfiguration, bool>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IReadOnlyList<IUserImplementationConfiguration>>.Success([]));
+                .ReturnsAsync(Result<IReadOnlyList<IUserImplementationConfiguration>>.Succeeded([]));
             users.Setup(u => u.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IUserImplementationConfiguration>.Success(Mock.Of<IUserImplementationConfiguration>()));
+                .ReturnsAsync(Result<IUserImplementationConfiguration>.Succeeded(Mock.Of<IUserImplementationConfiguration>()));
             var systemRoles = new Mock<ISystemRoleConfiguration>();
             systemRoles.Setup(r => r.IsPlatformAdmin(It.IsAny<ClaimsPrincipal>())).Returns(true);
             context.AddTestServices(services =>
@@ -325,7 +325,7 @@ internal sealed class AccessRemovalScenario
             });
         };
 
-    private sealed class Delete(IUserConfigurationProvider users) : DeleteUserEndpointBase(NullLogger.Instance, users)
+    private sealed class Delete(IUserConfigurationProvider users) : DeleteUserEndpointBase(NullLogger<DeleteUserEndpointBase>.Instance, users)
     {
         protected override void ConfigureEndpoint()
         {
@@ -338,18 +338,18 @@ internal sealed class AccessRemovalScenario
         {
         }
 
-        protected override Task<IGenericResult> Update(UpdateUserRequest request, CancellationToken ct)
-            => Task.FromResult(GenericResult.Success());
+        protected override Task<Result> Update(UpdateUserRequest request, CancellationToken ct)
+            => Task.FromResult(Result.Succeeded());
     }
 
     private sealed class RemovePasswordLogin(IUserConfigurationProvider users, IUserCredentialService credentials)
-        : RemovePasswordLoginEndpointBase(NullLogger.Instance, users, credentials);
+        : RemovePasswordLoginEndpointBase(NullLogger<RemovePasswordLoginEndpointBase>.Instance, users, credentials);
 
     private sealed class Unbind(IUserConfigurationProvider users, IExternalIdentityConfigurationProvider identities)
-        : UnbindExternalIdentityEndpointBase(NullLogger.Instance, users, identities);
+        : UnbindExternalIdentityEndpointBase(NullLogger<UnbindExternalIdentityEndpointBase>.Instance, users, identities);
 
     private sealed class UpdateTenant(ITenantWriter writer, ITenantProvider tenants, IAdministrativeAudit audit, ISystemRoleConfiguration roles)
-        : UpdateTenantEndpointBase(NullLogger.Instance, writer, tenants, audit, roles)
+        : UpdateTenantEndpointBase(NullLogger<UpdateTenantEndpointBase>.Instance, writer, tenants, audit, roles)
     {
         protected override void ConfigureEndpoint()
         {
@@ -357,7 +357,7 @@ internal sealed class AccessRemovalScenario
     }
 
     private sealed class RemoveTenant(ITenantWriter writer, IAdministrativeAudit audit, ISystemRoleConfiguration roles)
-        : DeleteTenantEndpointBase(NullLogger.Instance, writer, audit, roles)
+        : DeleteTenantEndpointBase(NullLogger<DeleteTenantEndpointBase>.Instance, writer, audit, roles)
     {
         protected override void ConfigureEndpoint()
         {
@@ -366,7 +366,7 @@ internal sealed class AccessRemovalScenario
 
     private sealed class ChangeOrganization(
         IOrganizationWriter writer, IOrganizationConfigurationProvider organizations, IAdministrativeAudit audit, ISystemRoleConfiguration roles)
-        : UpdateOrganizationEndpointBase(NullLogger.Instance, writer, organizations, audit, roles)
+        : UpdateOrganizationEndpointBase(NullLogger<UpdateOrganizationEndpointBase>.Instance, writer, organizations, audit, roles)
     {
         protected override void ConfigureEndpoint()
         {
@@ -374,7 +374,7 @@ internal sealed class AccessRemovalScenario
     }
 
     private sealed class Remove(IOrganizationMembers members, IAdministrativeAudit audit)
-        : RemoveOrganizationMemberEndpointBase(NullLogger.Instance, members, audit)
+        : RemoveOrganizationMemberEndpointBase(NullLogger<RemoveOrganizationMemberEndpointBase>.Instance, members, audit)
     {
         protected override void ConfigureEndpoint()
         {
@@ -382,7 +382,7 @@ internal sealed class AccessRemovalScenario
     }
 
     private sealed class Give(IOrganizationMembers members, IUserConfigurationProvider users, IAdministrativeAudit audit)
-        : GiveOrganizationMemberRoleEndpointBase(NullLogger.Instance, members, users, audit)
+        : GiveOrganizationMemberRoleEndpointBase(NullLogger<GiveOrganizationMemberRoleEndpointBase>.Instance, members, users, audit)
     {
         protected override void ConfigureEndpoint()
         {
@@ -390,7 +390,7 @@ internal sealed class AccessRemovalScenario
     }
 
     private sealed class ChangeOrganizationRole(IOrganizationRoles roles, IAdministrativeAudit audit)
-        : UpdateOrganizationRoleEndpointBase(NullLogger.Instance, roles, audit)
+        : UpdateOrganizationRoleEndpointBase(NullLogger<UpdateOrganizationRoleEndpointBase>.Instance, roles, audit)
     {
         protected override void ConfigureEndpoint()
         {

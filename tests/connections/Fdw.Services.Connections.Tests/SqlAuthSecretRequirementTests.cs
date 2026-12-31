@@ -31,8 +31,8 @@ public sealed class SqlAuthSecretRequirementTests
     {
         var requirement = new SqlAuthConfiguration().RequiredSecret(Values("PlatformPassword", "Bootstrap"), NullLogger.Instance);
 
-        requirement.IsSuccess.ShouldBeTrue(requirement.CurrentMessage);
-        (requirement.Value.ManagerName, requirement.Value.KeyName).ShouldBe(("Bootstrap", "PlatformPassword"));
+        requirement.HasSucceeded(out var requirementValue).ShouldBeTrue(requirement.CurrentMessage);
+        (requirementValue.ManagerName, requirementValue.KeyName).ShouldBe(("Bootstrap", "PlatformPassword"));
     }
 
     [Fact]

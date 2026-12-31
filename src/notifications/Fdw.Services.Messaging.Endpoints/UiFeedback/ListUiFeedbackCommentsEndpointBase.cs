@@ -17,7 +17,7 @@ public abstract class ListUiFeedbackCommentsEndpointBase : Endpoint<ListUiFeedba
     /// </summary>
     /// <param name="feedback">The UI comment service.</param>
     /// <param name="logger">The logger of the concrete endpoint.</param>
-    protected ListUiFeedbackCommentsEndpointBase(IUiFeedbackService feedback, ILogger logger)
+    protected ListUiFeedbackCommentsEndpointBase(IUiFeedbackService feedback, ILogger<ListUiFeedbackCommentsEndpointBase> logger)
     {
         Feedback = feedback;
         EndpointLogger = logger;
@@ -27,7 +27,7 @@ public abstract class ListUiFeedbackCommentsEndpointBase : Endpoint<ListUiFeedba
     protected IUiFeedbackService Feedback { get; }
 
     /// <summary>Gets the logger of the concrete endpoint.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<ListUiFeedbackCommentsEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -48,12 +48,12 @@ public abstract class ListUiFeedbackCommentsEndpointBase : Endpoint<ListUiFeedba
     /// <inheritdoc/>
     public override async Task HandleAsync(ListUiFeedbackCommentsEndpointRequest req, CancellationToken ct)
     {
-        MessagingEndpointLog.TraceUiFeedbackEndpoint(EndpointLogger, "list comments");
+        MessagingEndpointLog<ListUiFeedbackCommentsEndpointBase>.TraceUiFeedbackEndpoint(EndpointLogger, "list comments");
 
         var listed = await Feedback.ListComments(req.Id, req.Skip, req.Take, ct).ConfigureAwait(false);
-        if (!listed.IsSuccess || listed.Value is not { } comments)
+        if (!listed.HasSucceeded(out var listedValue) || listedValue is not { } comments)
         {
-            await Send.ResultAsync(MessagingFailures.Of(listed, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(MessagingFailures.Of(listed.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 

@@ -9,6 +9,7 @@ namespace Fdw.Services.Abstractions.Tests;
 /// FDW-4904: a timeout a configuration may leave out is declared on its type and changed by a host at registration; the value the configuration
 /// states wins over both, in the factory. Each test uses its own option type, because overrides are held per type for the process.
 /// </summary>
+[Collection(ServicesAbstractionsDeclaredDefaultsCollection.Name)]
 [Trait("Priority", "P1")]
 [Trait("Category", "CoreFramework")]
 public sealed class DeclaredSecondsTests
@@ -55,10 +56,10 @@ public sealed class DeclaredSecondsTests
     [Fact]
     public void TheDeclaredDefaultApplies()
     {
-        var resolved = DeclaredSeconds.Resolve(new DeclaringType(), Field, null);
+        var resolved = DeclaredSeconds.Resolve<DeclaredSecondsTests>(new DeclaringType(), Field, null);
 
-        resolved.IsSuccess.ShouldBeTrue();
-        resolved.Value.ShouldBe(30);
+        resolved.HasSucceeded(out var resolvedValue).ShouldBeTrue();
+        resolvedValue.ShouldBe(30);
     }
 
     [Fact]
@@ -67,10 +68,10 @@ public sealed class DeclaredSecondsTests
         var type = new OverriddenType();
         ServiceTypeDefaults.Override(type, Field, 90);
 
-        var resolved = DeclaredSeconds.Resolve(type, Field, null);
+        var resolved = DeclaredSeconds.Resolve<DeclaredSecondsTests>(type, Field, null);
 
-        resolved.IsSuccess.ShouldBeTrue();
-        resolved.Value.ShouldBe(90);
+        resolved.HasSucceeded(out var resolvedValue).ShouldBeTrue();
+        resolvedValue.ShouldBe(90);
     }
 
     [Fact]
@@ -78,13 +79,13 @@ public sealed class DeclaredSecondsTests
     {
         ServiceTypeDefaults.OverrideForCategory("TimeoutStubCategory", Field, 45);
 
-        DeclaredSeconds.Resolve(new CategoryType(), Field, null).Value.ShouldBe(45);
+        DeclaredSeconds.Resolve<DeclaredSecondsTests>(new CategoryType(), Field, null).ShouldHaveSucceeded().ShouldBe(45);
     }
 
     [Fact]
     public void ATypeThatDeclaresNoDefaultIsRefusedNamingTheField()
     {
-        var resolved = DeclaredSeconds.Resolve(new SilentType(), Field, null);
+        var resolved = DeclaredSeconds.Resolve<DeclaredSecondsTests>(new SilentType(), Field, null);
 
         resolved.IsFailure.ShouldBeTrue();
         resolved.Messages[^1].Message.ShouldContain(Field);
@@ -96,26 +97,26 @@ public sealed class DeclaredSecondsTests
         var type = new ZeroOverrideType();
         ServiceTypeDefaults.Override(type, Field, 0);
 
-        DeclaredSeconds.Resolve(type, Field, null).IsFailure.ShouldBeTrue();
+        DeclaredSeconds.Resolve<DeclaredSecondsTests>(type, Field, null).IsFailure.ShouldBeTrue();
     }
 
     [Fact]
     public void AValueTheConnectionStatesWinsOverTheTypesDefault()
     {
-        var effective = DeclaredSeconds.Effective(600, 30, "MsSql", Field, null);
+        var effective = DeclaredSeconds.Effective<DeclaredSecondsTests>(600, 30, "MsSql", Field, null);
 
-        effective.IsSuccess.ShouldBeTrue();
-        effective.Value.ShouldBe(600);
+        effective.HasSucceeded(out var effectiveValue).ShouldBeTrue();
+        effectiveValue.ShouldBe(600);
     }
 
     [Fact]
     public void AConnectionThatStatesNoneTakesTheTypesDefault()
-        => DeclaredSeconds.Effective(null, 30, "MsSql", Field, null).Value.ShouldBe(30);
+        => DeclaredSeconds.Effective<DeclaredSecondsTests>(null, 30, "MsSql", Field, null).ShouldHaveSucceeded().ShouldBe(30);
 
     [Fact]
     public void AConnectionThatStatesNoneFromAFactoryHandedNoDefaultIsRefused()
     {
-        var effective = DeclaredSeconds.Effective(null, null, "MsSql", Field, null);
+        var effective = DeclaredSeconds.Effective<DeclaredSecondsTests>(null, null, "MsSql", Field, null);
 
         effective.IsFailure.ShouldBeTrue();
         effective.Messages[^1].Message.ShouldContain("MsSql");
@@ -124,7 +125,7 @@ public sealed class DeclaredSecondsTests
     [Fact]
     public void AConnectionThatStatesATimeoutBelowOneSecondIsRefused()
     {
-        var effective = DeclaredSeconds.Effective(0, 30, "MsSql", Field, null);
+        var effective = DeclaredSeconds.Effective<DeclaredSecondsTests>(0, 30, "MsSql", Field, null);
 
         effective.IsFailure.ShouldBeTrue();
         effective.Messages[^1].Code.ShouldBe("ABSTRACTIONS3-61031");

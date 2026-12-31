@@ -10,7 +10,7 @@ namespace Fdw.Services.Etl.Execution;
 /// <summary>The time a stopped run waits for the runs it started, all of them together (FDW-10512).</summary>
 /// <param name="settings">The settings.</param>
 /// <param name="logger">The logger.</param>
-internal sealed class PipelineChildStopWait(IEffectiveSettingsProvider settings, ILogger logger)
+internal sealed class PipelineChildStopWait(IEffectiveSettingsProvider settings, ILogger<PipelineChildStopWait> logger)
 {
     private readonly Stopwatch _waited = new();
     private TimeSpan _limit;
@@ -42,12 +42,24 @@ internal sealed class PipelineChildStopWait(IEffectiveSettingsProvider settings,
     private async Task<TimeSpan> Limit(CancellationToken cancellationToken)
     {
         var read = await settings.Read<int>(SettingDefinitions.PipelineChildStopWaitSeconds, null, null, cancellationToken).ConfigureAwait(false);
-        if (read.IsSuccess && read.Value is { } stated && stated.TryGetValue(out var seconds) && seconds > 0)
+        if (read.IsCancelled)
+        {
+            throw new OperationCanceledException(cancellationToken);
+        }
+
+        if (read.IsFailure)
+        {
+            // The parent is being closed whatever the runs it started do; without the time there is no wait.
+            read.LogAndEnd(reason => PipelineRunRecoveryLog<PipelineChildStopWait>.ChildStopWaitUnread(logger, SettingDefinitions.PipelineChildStopWaitSeconds, reason.Message));
+            return TimeSpan.Zero;
+        }
+
+        if (read.HasSucceeded(out var stated) && stated is not null && stated.TryGetValue(out var seconds) && seconds > 0)
         {
             return TimeSpan.FromSeconds(seconds);
         }
 
-        PipelineRunRecoveryLog.ChildStopWaitNotSet(logger, SettingDefinitions.PipelineChildStopWaitSeconds);
+        PipelineRunRecoveryLog<PipelineChildStopWait>.ChildStopWaitNotSet(logger, SettingDefinitions.PipelineChildStopWaitSeconds);
         return TimeSpan.Zero;
     }
 }

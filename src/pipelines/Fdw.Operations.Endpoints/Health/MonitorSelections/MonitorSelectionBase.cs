@@ -19,5 +19,8 @@ public abstract class MonitorSelectionBase : TypeOptionBase<MonitorSelectionBase
     public abstract bool Matches(int count);
 
     /// <inheritdoc />
-    public abstract IGenericResult<string> Answer(IReadOnlyList<string> names, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result<string> Answer(IReadOnlyList<string> names, ILogger logger);
 }

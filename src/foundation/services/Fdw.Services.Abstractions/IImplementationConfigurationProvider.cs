@@ -20,6 +20,8 @@ namespace Fdw.Services.Abstractions;
 /// concrete class, so one constraint accepts every provider a domain has.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IImplementationConfigurationProvider<TConfiguration>
     where TConfiguration : IImplementationConfiguration
 {
@@ -34,7 +36,7 @@ public interface IImplementationConfigurationProvider<TConfiguration>
     /// <param name="domainId">The owning domain row's durable id.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The implementation configuration, or a structured failure.</returns>
-    Task<IGenericResult<TConfiguration>> Get(Guid domainId, CancellationToken cancellationToken = default);
+    Task<Result<TConfiguration>> Get(Guid domainId, CancellationToken cancellationToken = default);
 
     /// <summary>Gets the implementation configuration owned by a domain row, composed to a depth.</summary>
     /// <param name="domainId">The owning domain row's durable id.</param>
@@ -44,7 +46,7 @@ public interface IImplementationConfigurationProvider<TConfiguration>
     /// </param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The implementation configuration, or a structured failure.</returns>
-    Task<IGenericResult<TConfiguration>> Get(Guid domainId, int levels, CancellationToken cancellationToken = default);
+    Task<Result<TConfiguration>> Get(Guid domainId, int levels, CancellationToken cancellationToken = default);
 
     /// <summary>Gets the implementation under a domain row, composed to a depth, reading only the child rows <paramref name="narrowing"/> allows (FDW-4328).</summary>
     /// <param name="domainId">The owning domain row's durable id.</param>
@@ -52,7 +54,7 @@ public interface IImplementationConfigurationProvider<TConfiguration>
     /// <param name="narrowing">Which rows of one kind of child collection to read.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The implementation configuration, or a structured failure.</returns>
-    Task<IGenericResult<TConfiguration>> Get(Guid domainId, int levels, ChildNarrowing narrowing, CancellationToken cancellationToken = default);
+    Task<Result<TConfiguration>> Get(Guid domainId, int levels, ChildNarrowing narrowing, CancellationToken cancellationToken = default);
 
     /// <summary>Gets one child collection of one owner row, without reading the rest of the aggregate.</summary>
     /// <typeparam name="TOwner">
@@ -72,7 +74,7 @@ public interface IImplementationConfigurationProvider<TConfiguration>
     /// owner type's declared collection of <typeparamref name="TChild"/> and the DataStore configuration,
     /// exactly as a whole-aggregate read finds them.
     /// </remarks>
-    Task<IGenericResult<IReadOnlyList<TChild>>> Get<TOwner, TChild>(Guid ownerId, int levels, CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<TChild>>> Get<TOwner, TChild>(Guid ownerId, int levels, CancellationToken cancellationToken = default);
 
     /// <summary>Reads this implementation's row as it stood at an instant.</summary>
     /// <param name="domainId">The domain record's durable id.</param>
@@ -84,13 +86,13 @@ public interface IImplementationConfigurationProvider<TConfiguration>
     /// instant would answer an as-of question with a mixture of two versions, and say nothing about
     /// having done so.
     /// </remarks>
-    Task<IGenericResult<TConfiguration>> Get(Guid domainId, DateTimeOffset asOf, CancellationToken cancellationToken = default);
+    Task<Result<TConfiguration>> Get(Guid domainId, DateTimeOffset asOf, CancellationToken cancellationToken = default);
 
     /// <summary>Gets the implementation configurations owned by several domain rows.</summary>
     /// <param name="domainIds">The owning domain rows' durable ids.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The implementation configurations, or a structured failure.</returns>
-    Task<IGenericResult<IReadOnlyList<TConfiguration>>> Get(IEnumerable<Guid> domainIds, CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<TConfiguration>>> Get(IEnumerable<Guid> domainIds, CancellationToken cancellationToken = default);
 
     /// <summary>Reads the implementations owned by a set of domain rows, each whole to the given levels, in a constant number of statements.</summary>
     /// <param name="domainIds">The owning domain rows' durable ids.</param>
@@ -105,6 +107,6 @@ public interface IImplementationConfigurationProvider<TConfiguration>
     /// rows takes minutes. A set is read with one statement for the implementation rows and one for each child table at each level, whatever
     /// the number of rows (FDW-3906). The key of each result is the domain's, because an implementation row carries no id of its own.
     /// </remarks>
-    Task<IGenericResult<IReadOnlyDictionary<Guid, TConfiguration>>> GetSet(
+    Task<Result<IReadOnlyDictionary<Guid, TConfiguration>>> GetSet(
         IEnumerable<Guid> domainIds, int levels, CancellationToken cancellationToken = default);
 }

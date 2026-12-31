@@ -21,10 +21,10 @@ internal static class TransformationDescriptionDoubles
         var writer = new Mock<IDescriptionWriter>(MockBehavior.Strict);
         writer
             .Setup(w => w.Describe("Transformation", "Text", It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         writer
             .Setup(w => w.DeleteAbout("Transformation", It.IsAny<Guid>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         return writer.Object;
     }
 
@@ -34,7 +34,7 @@ internal static class TransformationDescriptionDoubles
         var queries = new Mock<IDescriptionQueries>(MockBehavior.Strict);
         queries
             .Setup(q => q.OwnTexts("Transformation", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, string>>.Success(new Dictionary<Guid, string>()));
+            .ReturnsAsync(Result<IReadOnlyDictionary<Guid, string>>.Succeeded(new Dictionary<Guid, string>()));
         return queries.Object;
     }
 }

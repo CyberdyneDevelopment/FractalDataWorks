@@ -64,7 +64,7 @@ public abstract class HttpPagingPlan
     public virtual bool ReadsBody => false;
 
     /// <summary>Gets the logger refusals are written to.</summary>
-    protected ILogger Logger { get; }
+    protected ILogger<HttpPagingSettings> Logger { get; }
 
     /// <summary>Gets the address of the first page from the address of the translated query, which carries its filter and ordering.</summary>
     /// <param name="request">The translated query's address, relative to the connection's base address or absolute.</param>
@@ -74,30 +74,34 @@ public abstract class HttpPagingPlan
     /// <summary>Gets the address of the next page from a page's outcome, or <see langword="null"/> when the remote is done.</summary>
     /// <param name="outcome">What the page returned.</param>
     /// <returns>The next page's address; null when the read is complete; or why the read is stopped.</returns>
-    public IGenericResult<Uri?> Next(HttpPageOutcome outcome)
+    [ReturnsResultCodeRange(70000, 79999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<Uri?> Next(HttpPageOutcome outcome)
     {
         _asked.Add(outcome.Request.AbsoluteUri);
 
         if (PageSize > 0 && outcome.Rows > PageSize)
-            return GenericResult<Uri?>.Failure(HttpPagingLog.PageLargerThanAsked(Logger, ConnectionName, outcome.Page, PageSize));
+            return Failure.From(HttpPagingLog<HttpPagingSettings>.PageLargerThanAsked(Logger, ConnectionName, outcome.Page, PageSize));
 
         var next = NextPage(outcome);
-        if (next.IsFailure || next.Value is null)
+        if (!next.HasSucceeded(out var nextValue) || nextValue is null)
             return next;
 
         if (outcome.Page >= MaxPages)
-            return GenericResult<Uri?>.Failure(HttpPagingLog.MaxPagesExceeded(Logger, ConnectionName, Style, MaxPages));
+            return Failure.From(HttpPagingLog<HttpPagingSettings>.MaxPagesExceeded(Logger, ConnectionName, Style, MaxPages));
 
-        var absolute = next.Value.IsAbsoluteUri ? next.Value : new Uri(outcome.Request, next.Value);
+        var absolute = nextValue.IsAbsoluteUri ? nextValue : new Uri(outcome.Request, nextValue);
         return _asked.Contains(absolute.AbsoluteUri)
-            ? GenericResult<Uri?>.Failure(HttpPagingLog.NextPageRepeats(Logger, ConnectionName, outcome.Page, absolute.AbsoluteUri))
-            : GenericResult<Uri?>.Success(absolute);
+            ? Failure.From(HttpPagingLog<HttpPagingSettings>.NextPageRepeats(Logger, ConnectionName, outcome.Page, absolute.AbsoluteUri))
+            : Result<Uri?>.Succeeded(absolute);
     }
 
     /// <summary>The style's own step: the next page's address from a page's outcome, or null when the remote is done.</summary>
     /// <param name="outcome">What the page returned.</param>
     /// <returns>The next page's address, null when done, or why the read is stopped.</returns>
-    protected abstract IGenericResult<Uri?> NextPage(HttpPageOutcome outcome);
+    [ReturnsResultCodeRange(70000, 79999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected abstract Result<Uri?> NextPage(HttpPageOutcome outcome);
 
     /// <summary>
     /// Follows a link the remote gave: resolved against the page it came from, an http or https address on the same origin, since the
@@ -106,16 +110,17 @@ public abstract class HttpPagingPlan
     /// <param name="outcome">The page the link came from.</param>
     /// <param name="link">The link as the remote gave it.</param>
     /// <returns>The next page's absolute address, or why it cannot be followed.</returns>
-    protected IGenericResult<Uri?> Follow(HttpPageOutcome outcome, string link)
+    [ReturnsResultCodeRange(71009, 71010)]
+    protected Result<Uri?> Follow(HttpPageOutcome outcome, string link)
     {
         if (!Uri.TryCreate(outcome.Request, link, out var next)
             || !(string.Equals(next.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
                  || string.Equals(next.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)))
-            return GenericResult<Uri?>.Failure(HttpPagingLog.NextLinkMalformed(Logger, ConnectionName, outcome.Page, link));
+            return Failure.From(HttpPagingLog<HttpPagingSettings>.NextLinkMalformed(Logger, ConnectionName, outcome.Page, link));
 
         return string.Equals(next.GetLeftPart(UriPartial.Authority), outcome.Request.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase)
-            ? GenericResult<Uri?>.Success(next)
-            : GenericResult<Uri?>.Failure(HttpPagingLog.NextLinkLeavesOrigin(
+            ? Result<Uri?>.Succeeded(next)
+            : Failure.From(HttpPagingLog<HttpPagingSettings>.NextLinkLeavesOrigin(
                 Logger, ConnectionName, outcome.Page, next.AbsoluteUri, outcome.Request.GetLeftPart(UriPartial.Authority)));
     }
 }

@@ -16,14 +16,18 @@ public static class GraphRefusal
     /// <param name="reason">Why the graph is refused.</param>
     /// <param name="logger">The logger the refusal writes its line to.</param>
     /// <returns>The failure.</returns>
-    public static IGenericResult<TValue> Of<TValue>(string reason, ILogger logger) =>
-        GenericResult<TValue>.Failure(EtlResultCodes.ByName("InvalidPipelineGraph"), logger, ResultDetails.Create("Reason", reason));
+    [ReturnsResultCodes(20003)]
+    public static Result<TValue> Of<TValue>(string reason, ILogger logger) =>
+        Failure.From(EtlResultCodes.ByName("InvalidPipelineGraph"), logger, ResultDetails.Create("Reason", reason));
 
     /// <summary>Turns the failure of a check into the refusal the caller sees, keeping the check's own message as the reason.</summary>
     /// <typeparam name="TValue">The value the refused call would have returned.</typeparam>
     /// <param name="failure">The check's failure.</param>
     /// <param name="logger">The logger the refusal writes its line to.</param>
-    /// <returns>The refusal, or the failure itself when it states no message.</returns>
-    public static IGenericResult<TValue> From<TValue>(IGenericResult failure, ILogger logger) =>
-        failure.CurrentMessage is { Length: > 0 } reason ? Of<TValue>(reason, logger) : failure.ToNewResult<TValue>();
+    /// <returns>The refusal, or the result itself when it is a cancel or a failure that states no message.</returns>
+    /// <remarks>A cancel is not a refusal of the graph: it passes up as the cancel even when it carries a message (FDW-7831).</remarks>
+    [ReturnsResultCodes(20003, 91010)]
+    [ReturnsCodesOfArgument(nameof(failure))]
+    public static Result<TValue> From<TValue>(Result failure, ILogger logger) =>
+        failure.IsFailure && failure.CurrentMessage is { Length: > 0 } reason ? Of<TValue>(reason, logger) : failure.PassUp<TValue>();
 }

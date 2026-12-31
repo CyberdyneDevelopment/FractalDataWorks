@@ -8,6 +8,7 @@ using Fdw.Commands.Data;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Messages;
 using Fdw.Results;
+using Fdw.Services.Authentication.Abstractions.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authentication.ApiKeys;
 using Fdw.Services.Data.Abstractions;
@@ -32,8 +33,8 @@ public sealed class ApiKeyAuthorizationDetailStoreTests
     private readonly List<ApiKeyAuthorizationDetailsEntry> _rows = [];
     private readonly List<DataStoreTarget> _targets = [];
     private readonly Mock<IConfigurationGateway> _gateway = new(MockBehavior.Loose);
-    private IGenericResult<int>? _writeAnswer;
-    private IGenericResult<IEnumerable<ApiKeyAuthorizationDetailsEntry>>? _readAnswer;
+    private Result<int>? _writeAnswer;
+    private Result<IEnumerable<ApiKeyAuthorizationDetailsEntry>>? _readAnswer;
 
     private ApiKeyAuthorizationDetailStore Store()
     {
@@ -42,21 +43,21 @@ public sealed class ApiKeyAuthorizationDetailStoreTests
             .ReturnsAsync((IDataCommand command, DataStoreTarget target, CancellationToken _) =>
             {
                 _targets.Add(target);
-                if (_writeAnswer is not null) return _writeAnswer;
+                if (_writeAnswer is { } written) return written;
                 _rows.AddRange(((InsertCommand<ApiKeyAuthorizationDetailsEntry>)command).Data);
-                return GenericResult<int>.Success(1);
+                return Result<int>.Succeeded(1);
             });
         _gateway
             .Setup(g => g.Execute<IEnumerable<ApiKeyAuthorizationDetailsEntry>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IDataCommand _, DataStoreTarget target, CancellationToken _) =>
             {
                 _targets.Add(target);
-                if (_readAnswer is not null) return _readAnswer;
-                return GenericResult<IEnumerable<ApiKeyAuthorizationDetailsEntry>>.Success([.. _rows.Where(row => row.KeyId == _keyId)]);
+                if (_readAnswer is { } answer) return answer;
+                return Result<IEnumerable<ApiKeyAuthorizationDetailsEntry>>.Succeeded([.. _rows.Where(row => row.KeyId == _keyId)]);
             });
 
         var gateways = new Mock<IConfigurationGatewayProvider>(MockBehavior.Loose);
-        gateways.Setup(p => p.Get(AuthConnection.Name)).Returns(GenericResult<IConfigurationGateway>.Success(_gateway.Object));
+        gateways.Setup(p => p.Get(AuthConnection.Name)).Returns(Result<IConfigurationGateway>.Succeeded(_gateway.Object));
 
         return new ApiKeyAuthorizationDetailStore(
             gateways.Object,
@@ -76,7 +77,7 @@ public sealed class ApiKeyAuthorizationDetailStoreTests
         var read = await store.Read(_keyId, TestContext.Current.CancellationToken);
 
         _rows.ShouldHaveSingleItem().AuthorizationDetails.ShouldBe($$"""[{"type":"tenant","identifiers":["{{Tenant}}"]}]""");
-        read.Value!.ShouldHaveSingleItem().Identifiers.ShouldBe([Tenant]);
+        read.ShouldHaveSucceeded()!.ShouldHaveSingleItem().Identifiers.ShouldBe([Tenant]);
         _targets.ShouldAllBe(target => target.Path == "auth" && target.Container == "ApiKeyAuthorizationDetails");
     }
 
@@ -91,7 +92,7 @@ public sealed class ApiKeyAuthorizationDetailStoreTests
 
         _rows.ShouldBeEmpty();
         read.IsSuccess.ShouldBeTrue();
-        read.Value!.ShouldBeEmpty();
+        read.ShouldHaveSucceeded()!.ShouldBeEmpty();
     }
 
     [Fact]
@@ -99,7 +100,7 @@ public sealed class ApiKeyAuthorizationDetailStoreTests
     public async Task AWriteThatFailsIsPassedOnWithTheStoresMessage()
     {
         var store = Store();
-        _writeAnswer = GenericResult<int>.Failure(new GenericMessage("the database did not answer"));
+        _writeAnswer = Failure.From(new GenericMessage("the database did not answer"));
 
         var stored = await store.Store(_keyId, [TenantDetail()], TestContext.Current.CancellationToken);
 
@@ -117,8 +118,10 @@ public sealed class ApiKeyAuthorizationDetailStoreTests
         var read = await store.Read(_keyId, TestContext.Current.CancellationToken);
 
         read.IsFailure.ShouldBeTrue();
-        read.Messages.Single().Message.ShouldContain("cannot be read");
-        ResultHttpStatusMapper.Map(read, new DefaultHttpContext()).StatusCode.ShouldBe(500);
+        read.CodeChain.ShouldContain(AuthenticationResultCodes.ByName("AuthorizationDetailsUnreadable"));
+        var (status, problem) = ResultHttpStatusMapper.Map(read, new DefaultHttpContext());
+        status.ShouldBe(500);
+        problem.Detail.ShouldBe("The authorization details held for this sign-in could not be read");
     }
 
     [Fact]
@@ -126,7 +129,7 @@ public sealed class ApiKeyAuthorizationDetailStoreTests
     public async Task AReadThatFailsIsAFailureNotAKeyWithNoDetails()
     {
         var store = Store();
-        _readAnswer = GenericResult<IEnumerable<ApiKeyAuthorizationDetailsEntry>>.Failure(new GenericMessage("the database did not answer"));
+        _readAnswer = Failure.From(new GenericMessage("the database did not answer"));
 
         var read = await store.Read(_keyId, TestContext.Current.CancellationToken);
 

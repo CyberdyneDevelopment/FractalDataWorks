@@ -25,7 +25,9 @@ public abstract class ListStandInStrategiesEndpointBase : CrudListEndpointBase<S
     protected override string ReadPolicy => "datasets:read";
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<List<StandInStrategyDto>>> LoadItems(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<List<StandInStrategyDto>>> LoadItems(CancellationToken ct)
     {
         var strategies = StandInStrategies.All()
             .Select(s => new StandInStrategyDto
@@ -36,6 +38,6 @@ public abstract class ListStandInStrategiesEndpointBase : CrudListEndpointBase<S
             })
             .ToList();
 
-        return Task.FromResult(GenericResult<List<StandInStrategyDto>>.Success(strategies));
+        return Task.FromResult(Result<List<StandInStrategyDto>>.Succeeded(strategies));
     }
 }

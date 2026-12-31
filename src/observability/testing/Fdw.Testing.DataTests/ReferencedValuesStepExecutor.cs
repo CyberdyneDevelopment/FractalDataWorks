@@ -21,12 +21,14 @@ public sealed class ReferencedValuesStepExecutor : DataTestStepExecutorBase
         : base("ReferencedValues", typeof(DataTestReferencedValuesStep)) { }
 
     /// <inheritdoc />
-    public override async Task<IGenericResult> Execute(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result> Execute(
         IDataTestStep step, DataTestRunContext context, CancellationToken cancellationToken = default)
     {
         var typed = (DataTestReferencedValuesStep)step;
         if (typed.Fields.Count != typed.ReferencedFields.Count)
-            return GenericResult.Failure(DataTestRunLog.FieldCountsDiffer(
+            return Failure.From(DataTestRunLog<DataTestRunContext>.FieldCountsDiffer(
                 context.Logger, string.Join(", ", typed.Fields), string.Join(", ", typed.ReferencedFields)));
 
         var held = new HashSet<object?[]>(DataTestKeyComparer.Instance);
@@ -35,16 +37,16 @@ public sealed class ReferencedValuesStepExecutor : DataTestStepExecutorBase
             values =>
             {
                 held.Add(values);
-                return GenericResult.Success();
+                return Result.Succeeded();
             },
             cancellationToken).ConfigureAwait(false);
-        if (referenced.IsFailure) return referenced;
+        if (!referenced.IsSuccess) return referenced;
 
         return await DataTestContainerRows.Read(
             context, typed.Address, typed.Fields, filter: null,
             values => Array.Exists(values, value => value is null) || held.Contains(values)
-                ? GenericResult.Success()
-                : GenericResult.Failure(DataTestRunLog.ValueNotHeld(
+                ? Result.Succeeded()
+                : Failure.From(DataTestRunLog<DataTestRunContext>.ValueNotHeld(
                     context.Logger, typed.Address.ToString(), string.Join(", ", typed.Fields), DataTestKeyComparer.Text(values),
                     typed.ReferencedAddress.ToString())),
             cancellationToken).ConfigureAwait(false);

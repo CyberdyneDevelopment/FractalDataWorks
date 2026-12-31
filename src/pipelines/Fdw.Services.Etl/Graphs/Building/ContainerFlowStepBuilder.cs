@@ -18,6 +18,7 @@ public sealed class ContainerFlowStepBuilder : FlowStepBuilderBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context) =>
-        GenericResult<IFlowStep>.Success(new FlowContainer(component.Name, body));
+    [ReturnsResultCodes]
+    public override Result<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context) =>
+        Result<IFlowStep>.Succeeded(new FlowContainer(component.Name, body));
 }

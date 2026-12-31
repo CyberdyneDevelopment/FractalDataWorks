@@ -8,6 +8,8 @@ namespace Fdw.Etl.Abstractions.Monitoring;
 /// <summary>
 /// Service for sending alerts and notifications.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IAlertingService
 {
     /// <summary>
@@ -16,7 +18,7 @@ public interface IAlertingService
     /// <param name="alert">The alert to send.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Result indicating success or failure.</returns>
-    Task<IGenericResult> SendAlert(IAlert alert, CancellationToken cancellationToken = default);
+    Task<Result> SendAlert(IAlert alert, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Registers an alert rule.
@@ -24,7 +26,7 @@ public interface IAlertingService
     /// <param name="rule">The alert rule.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Result indicating success or failure.</returns>
-    Task<IGenericResult> RegisterRule(IAlertRule rule, CancellationToken cancellationToken = default);
+    Task<Result> RegisterRule(IAlertRule rule, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Evaluates alert rules against current metrics.
@@ -32,7 +34,7 @@ public interface IAlertingService
     /// <param name="metrics">Current metrics.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>List of triggered alerts.</returns>
-    Task<IGenericResult<IReadOnlyList<IAlert>>> EvaluateRules(
+    Task<Result<IReadOnlyList<IAlert>>> EvaluateRules(
         IDictionary<string, double> metrics,
         CancellationToken cancellationToken = default);
 }

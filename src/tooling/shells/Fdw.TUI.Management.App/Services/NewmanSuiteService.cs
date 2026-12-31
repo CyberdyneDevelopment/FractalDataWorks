@@ -55,22 +55,21 @@ public sealed class NewmanSuiteService : INewmanSuiteService
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<NewmanFolder>>> GetFolders(CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(30001, 60001, 90001)]
+    public Task<Result<IReadOnlyList<NewmanFolder>>> GetFolders(CancellationToken cancellationToken = default)
     {
         var dir = SuiteDirectory;
-        NewmanSuiteLog.SuiteDirectoryResolved(logger, dir);
+        NewmanSuiteLog<NewmanSuiteService>.SuiteDirectoryResolved(logger, dir);
 
         if (!Directory.Exists(dir))
         {
-            return Task.FromResult(GenericResult<IReadOnlyList<NewmanFolder>>.Failure(
-                NewmanSuiteLog.SuiteDirectoryMissing(logger, dir)));
+            return Task.FromResult<Result<IReadOnlyList<NewmanFolder>>>(Failure.From(NewmanSuiteLog<NewmanSuiteService>.SuiteDirectoryMissing(logger, dir)));
         }
 
         var collection = Path.Combine(dir, "collection.json");
         if (!File.Exists(collection))
         {
-            return Task.FromResult(GenericResult<IReadOnlyList<NewmanFolder>>.Failure(
-                NewmanSuiteLog.CollectionMissing(logger, collection)));
+            return Task.FromResult<Result<IReadOnlyList<NewmanFolder>>>(Failure.From(NewmanSuiteLog<NewmanSuiteService>.CollectionMissing(logger, collection)));
         }
 
         try
@@ -96,36 +95,36 @@ public sealed class NewmanSuiteService : INewmanSuiteService
                 total += f.RequestCount;
             }
 
-            NewmanSuiteLog.CollectionRead(logger, folders.Count, total);
-            return Task.FromResult(GenericResult<IReadOnlyList<NewmanFolder>>.Success(folders));
+            NewmanSuiteLog<NewmanSuiteService>.CollectionRead(logger, folders.Count, total);
+            return Task.FromResult(Result<IReadOnlyList<NewmanFolder>>.Succeeded(folders));
         }
         catch (JsonException ex)
         {
-            return Task.FromResult(GenericResult<IReadOnlyList<NewmanFolder>>.Failure(
-                NewmanSuiteLog.CollectionUnreadable(logger, collection, ex.Message)));
+            return Task.FromResult<Result<IReadOnlyList<NewmanFolder>>>(Failure.From(NewmanSuiteLog<NewmanSuiteService>.CollectionUnreadable(logger, collection, ex.Message)));
         }
         catch (IOException ex)
         {
-            return Task.FromResult(GenericResult<IReadOnlyList<NewmanFolder>>.Failure(
-                NewmanSuiteLog.CollectionUnreadable(logger, collection, ex.Message)));
+            return Task.FromResult<Result<IReadOnlyList<NewmanFolder>>>(Failure.From(NewmanSuiteLog<NewmanSuiteService>.CollectionUnreadable(logger, collection, ex.Message)));
         }
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<NewmanRun>> Run(string? folder, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(90002)]
+    [ReturnsResultCodeRange(60001, 60002)]
+    public async Task<Result<NewmanRun>> Run(string? folder, CancellationToken cancellationToken = default)
     {
         var dir = SuiteDirectory;
         if (!Directory.Exists(dir))
         {
-            return GenericResult<NewmanRun>.Failure(NewmanSuiteLog.SuiteDirectoryMissing(logger, dir));
+            return Failure.From(NewmanSuiteLog<NewmanSuiteService>.SuiteDirectoryMissing(logger, dir));
         }
 
         if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("FDW_TEST_PASSWORD")))
         {
-            return GenericResult<NewmanRun>.Failure(NewmanSuiteLog.TestPasswordMissing(logger));
+            return Failure.From(NewmanSuiteLog<NewmanSuiteService>.TestPasswordMissing(logger));
         }
 
-        NewmanSuiteLog.RunStarting(logger, folder ?? ScreenPlaceholders.WholeSuite);
+        NewmanSuiteLog<NewmanSuiteService>.RunStarting(logger, folder ?? ScreenPlaceholders.WholeSuite);
 
         var args = folder is null ? string.Empty : $" --folder {Quote(folder)}";
         var started = Stopwatch.GetTimestamp();
@@ -135,8 +134,7 @@ public sealed class NewmanSuiteService : INewmanSuiteService
         var record = Path.Combine(dir, "last-run.json");
         if (!File.Exists(record))
         {
-            return GenericResult<NewmanRun>.Failure(
-                NewmanSuiteLog.RunFailed(logger, $"the runner exited {exit} and wrote no run record"));
+            return Failure.From(NewmanSuiteLog<NewmanSuiteService>.RunFailed(logger, $"the runner exited {exit} and wrote no run record"));
         }
 
         try
@@ -148,27 +146,27 @@ public sealed class NewmanSuiteService : INewmanSuiteService
             var assertions = stats.GetProperty("assertions").GetProperty("total").GetInt32();
             var failed = stats.GetProperty("assertions").GetProperty("failed").GetInt32();
 
-            NewmanSuiteLog.RunFinished(logger, requests, assertions, failed, elapsed);
-            return GenericResult<NewmanRun>.Success(new NewmanRun(requests, assertions, failed, elapsed, folder));
+            NewmanSuiteLog<NewmanSuiteService>.RunFinished(logger, requests, assertions, failed, elapsed);
+            return Result<NewmanRun>.Succeeded(new NewmanRun(requests, assertions, failed, elapsed, folder));
         }
         catch (JsonException ex)
         {
-            return GenericResult<NewmanRun>.Failure(NewmanSuiteLog.RunFailed(logger, ex.Message));
+            return Failure.From(NewmanSuiteLog<NewmanSuiteService>.RunFailed(logger, ex.Message));
         }
         catch (KeyNotFoundException ex)
         {
-            return GenericResult<NewmanRun>.Failure(NewmanSuiteLog.RunFailed(logger, ex.Message));
+            return Failure.From(NewmanSuiteLog<NewmanSuiteService>.RunFailed(logger, ex.Message));
         }
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<NewmanFailure>>> GetLastFailures(CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(30002, 90001)]
+    public Task<Result<IReadOnlyList<NewmanFailure>>> GetLastFailures(CancellationToken cancellationToken = default)
     {
         var record = Path.Combine(SuiteDirectory, "last-run.json");
         if (!File.Exists(record))
         {
-            return Task.FromResult(GenericResult<IReadOnlyList<NewmanFailure>>.Failure(
-                NewmanSuiteLog.NoRunRecord(logger, record)));
+            return Task.FromResult<Result<IReadOnlyList<NewmanFailure>>>(Failure.From(NewmanSuiteLog<NewmanSuiteService>.NoRunRecord(logger, record)));
         }
 
         try
@@ -189,38 +187,36 @@ public sealed class NewmanSuiteService : INewmanSuiteService
                 }
             }
 
-            return Task.FromResult(GenericResult<IReadOnlyList<NewmanFailure>>.Success(failures));
+            return Task.FromResult(Result<IReadOnlyList<NewmanFailure>>.Succeeded(failures));
         }
         catch (JsonException ex)
         {
-            return Task.FromResult(GenericResult<IReadOnlyList<NewmanFailure>>.Failure(
-                NewmanSuiteLog.CollectionUnreadable(logger, record, ex.Message)));
+            return Task.FromResult<Result<IReadOnlyList<NewmanFailure>>>(Failure.From(NewmanSuiteLog<NewmanSuiteService>.CollectionUnreadable(logger, record, ex.Message)));
         }
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<NewmanRefresh>> Refresh(CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(30001, 60001, 90001, 90003, 91010)]
+    public async Task<Result<NewmanRefresh>> Refresh(CancellationToken cancellationToken = default)
     {
         var dir = SuiteDirectory;
         if (!Directory.Exists(dir))
         {
-            return GenericResult<NewmanRefresh>.Failure(NewmanSuiteLog.SuiteDirectoryMissing(logger, dir));
+            return Failure.From(NewmanSuiteLog<NewmanSuiteService>.SuiteDirectoryMissing(logger, dir));
         }
 
-        NewmanSuiteLog.RefreshStarting(logger);
+        NewmanSuiteLog<NewmanSuiteService>.RefreshStarting(logger);
 
         var pull = await Shell(dir, "./refresh-spec.sh", cancellationToken).ConfigureAwait(false);
         if (pull != 0)
         {
-            return GenericResult<NewmanRefresh>.Failure(
-                NewmanSuiteLog.RefreshFailed(logger, $"pulling the OpenAPI document exited {pull.ToString(CultureInfo.InvariantCulture)}"));
+            return Failure.From(NewmanSuiteLog<NewmanSuiteService>.RefreshFailed(logger, $"pulling the OpenAPI document exited {pull.ToString(CultureInfo.InvariantCulture)}"));
         }
 
         var generate = await Shell(dir, "python3 generate-collection.py", cancellationToken).ConfigureAwait(false);
         if (generate != 0)
         {
-            return GenericResult<NewmanRefresh>.Failure(
-                NewmanSuiteLog.RefreshFailed(logger, $"generating the collection exited {generate.ToString(CultureInfo.InvariantCulture)}"));
+            return Failure.From(NewmanSuiteLog<NewmanSuiteService>.RefreshFailed(logger, $"generating the collection exited {generate.ToString(CultureInfo.InvariantCulture)}"));
         }
 
         var paths = 0;
@@ -245,18 +241,22 @@ public sealed class NewmanSuiteService : INewmanSuiteService
             }
         }
 
-        var requests = 0;
+        // A folder list that cannot be read fails the refresh; it is never counted as no requests (FDW-8872).
         var folders = await GetFolders(cancellationToken).ConfigureAwait(false);
-        if (folders.IsSuccess && folders.Value is not null)
+        if (!folders.HasSucceeded(out var foldersValue))
+            return folders.PassUp<NewmanRefresh>();
+
+        var requests = 0;
+        if (foldersValue is not null)
         {
-            foreach (var f in folders.Value)
+            foreach (var f in foldersValue)
             {
                 requests += f.RequestCount;
             }
         }
 
-        NewmanSuiteLog.RefreshFinished(logger, paths, operations, requests);
-        return GenericResult<NewmanRefresh>.Success(new NewmanRefresh(paths, operations, requests));
+        NewmanSuiteLog<NewmanSuiteService>.RefreshFinished(logger, paths, operations, requests);
+        return Result<NewmanRefresh>.Succeeded(new NewmanRefresh(paths, operations, requests));
     }
 
     private static bool IsMethod(string name) =>

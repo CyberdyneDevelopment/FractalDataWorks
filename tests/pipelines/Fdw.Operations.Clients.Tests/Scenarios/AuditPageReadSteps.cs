@@ -47,8 +47,8 @@ internal sealed class AuditPageReadSteps(AuditPageReadState state)
     public void TheExecutionsListed(string names)
     {
         var listed = state.ListedExecutions.ShouldNotBeNull();
-        listed.IsSuccess.ShouldBeTrue(listed.CurrentMessage);
-        string.Join(", ", listed.Value.ShouldNotBeNull().Select(execution => execution.Name)).ShouldBe(names);
+        listed.HasSucceeded(out var items).ShouldBeTrue(listed.CurrentMessage);
+        string.Join(", ", items.ShouldNotBeNull().Select(execution => execution.Name)).ShouldBe(names);
     }
 
     [When("the audit records from {int}, taking {int}, are read")]
@@ -69,8 +69,8 @@ internal sealed class AuditPageReadSteps(AuditPageReadState state)
     public void TheRecordsListed(string users)
     {
         var listed = state.Listed.ShouldNotBeNull();
-        listed.IsSuccess.ShouldBeTrue(listed.CurrentMessage);
-        string.Join(", ", listed.Value.ShouldNotBeNull().Select(record => record.UserName)).ShouldBe(users);
+        listed.HasSucceeded(out var items).ShouldBeTrue(listed.CurrentMessage);
+        string.Join(", ", items.ShouldNotBeNull().Select(record => record.UserName)).ShouldBe(users);
     }
 
     [Then("the host was asked once for {string}")]

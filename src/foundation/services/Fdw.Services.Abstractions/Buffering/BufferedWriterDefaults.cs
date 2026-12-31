@@ -14,6 +14,7 @@ namespace Fdw.Services.Buffering;
 public static class BufferedWriterDefaults
 {
     /// <summary>Resolves the options of a writer from the defaults its option declares.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="option">The option that owns the writer and declares its defaults.</param>
     /// <param name="writer">The buffered interface, for the failure lines.</param>
     /// <param name="fullQueueRule">What a call into the full queue does: the registration states it.</param>
@@ -21,16 +22,17 @@ public static class BufferedWriterDefaults
     /// <param name="drainSecondsField">The key of the drain limit, in seconds.</param>
     /// <param name="logger">The logger of the registration.</param>
     /// <returns>The writer's options; a failure, logged Critical, when either value is not declared as a whole number of at least 1.</returns>
-    public static IGenericResult<BufferedWriterOptions> Resolve(
-        ITypeOption option, string writer, IFullQueueRule fullQueueRule, string capacityField, string drainSecondsField, ILogger logger)
+    [ReturnsResultCodeRange(69639, 69640)]
+    public static Result<BufferedWriterOptions> Resolve<TOwner>(
+        ITypeOption option, string writer, IFullQueueRule fullQueueRule, string capacityField, string drainSecondsField, ILogger<TOwner> logger)
     {
         if (!TryDeclared(option, capacityField, out var capacity))
-            return GenericResult<BufferedWriterOptions>.Failure(BufferedWriterLog.CapacityNotDeclared(logger, writer, option.Name, capacityField));
+            return Failure.From(BufferedWriterLog<TOwner>.CapacityNotDeclared(logger, writer, option.Name, capacityField));
 
         if (!TryDeclared(option, drainSecondsField, out var drainSeconds))
-            return GenericResult<BufferedWriterOptions>.Failure(BufferedWriterLog.DrainSecondsNotDeclared(logger, writer, option.Name, drainSecondsField));
+            return Failure.From(BufferedWriterLog<TOwner>.DrainSecondsNotDeclared(logger, writer, option.Name, drainSecondsField));
 
-        return GenericResult<BufferedWriterOptions>.Success(new BufferedWriterOptions(fullQueueRule, capacity, TimeSpan.FromSeconds(drainSeconds)));
+        return Result<BufferedWriterOptions>.Succeeded(new BufferedWriterOptions(fullQueueRule, capacity, TimeSpan.FromSeconds(drainSeconds)));
     }
 
     private static bool TryDeclared(ITypeOption option, string field, out int value)

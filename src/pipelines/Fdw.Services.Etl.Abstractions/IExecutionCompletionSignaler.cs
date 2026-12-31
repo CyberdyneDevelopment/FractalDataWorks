@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Results;
 
 namespace Fdw.Services.Etl.Projects.Abstractions;
 
@@ -15,6 +16,8 @@ namespace Fdw.Services.Etl.Projects.Abstractions;
 /// The pipeline execution background service calls <see cref="Signal"/> from its
 /// <c>CompleteWithMetrics</c> hook to release the awaiting orchestrator task.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IExecutionCompletionSignaler
 {
     /// <summary>
@@ -29,9 +32,11 @@ public interface IExecutionCompletionSignaler
     /// Called by PipelineExecutionBackgroundService from its CompleteWithMetrics hook.
     /// </summary>
     /// <param name="executionItemId">The execution item identifier that completed.</param>
-    /// <param name="succeeded">Whether the pipeline execution succeeded.</param>
-    /// <param name="resultMessage">Optional completion message or error detail.</param>
-    void Signal(Guid executionItemId, bool succeeded, string? resultMessage);
+    /// <param name="outcome">
+    /// How the run ended, passed to the waiter whole (FDW-6065): a success, a failure, or a cancel. A cancelled run (a person's cancel, or a threshold stop,
+    /// whose end state is Cancelled) is a cancelled result, so the waiter reads it by its category and never as a failure.
+    /// </param>
+    void Signal(Guid executionItemId, Result outcome);
 
     /// <summary>
     /// Awaits the completion of the pipeline execution identified by <paramref name="executionItemId"/>.
@@ -39,8 +44,11 @@ public interface IExecutionCompletionSignaler
     /// </summary>
     /// <param name="executionItemId">The execution item identifier to wait on.</param>
     /// <param name="cancellationToken">Token to cancel the wait (e.g., when policy halts the stage).</param>
-    /// <returns>True if the pipeline succeeded; false if it failed.</returns>
-    Task<bool> Await(Guid executionItemId, CancellationToken cancellationToken = default);
+    /// <returns>
+    /// The run's outcome as <see cref="Signal"/> was given it; a cancelled result when the waiter's own token is cancelled; or the failure that says no
+    /// completion was registered for the run.
+    /// </returns>
+    Task<Result> Await(Guid executionItemId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Removes the completion source for the given execution item identifier, releasing memory.

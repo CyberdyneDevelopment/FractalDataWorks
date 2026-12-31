@@ -37,7 +37,7 @@ public sealed class UnrecordedContainerLookupTests : IDisposable
     private readonly Mock<IDataStoreBuilderSelector> _selector = new();
     private readonly Mock<IDataStoreBuilder> _builder = new();
     private readonly IDataContainer _built = Mock.Of<IDataContainer>();
-    private readonly IGenericResult<IDataContainer> _recorded = GenericResult<IDataContainer>.Failure(new GenericMessage(MessageSeverity.Error, "not recorded", "DATA-31002"));
+    private readonly Failure _recorded = Failure.From(new GenericMessage(MessageSeverity.Error, "not recorded", "DATA-31002"));
     private readonly LookupProbeConnectionType _probe;
     private IDataStoreImplementationConfiguration? _configured;
 
@@ -48,26 +48,26 @@ public sealed class UnrecordedContainerLookupTests : IDisposable
         _probe = (LookupProbeConnectionType)ConnectionTypes.ByName(LookupProbeConnectionType.OptionName);
         _probe.Reset();
         Connection(LookupProbeSchemaDiscovery.OptionName);
-        _live.Setup(l => l.Get("FeedsConnection", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IGenericConnection>.Success(Mock.Of<IGenericConnection>()));
+        _live.Setup(l => l.Get("FeedsConnection", It.IsAny<CancellationToken>())).ReturnsAsync(Result<IGenericConnection>.Succeeded(Mock.Of<IGenericConnection>()));
         _judgment.Setup(j => j.Judge("Feeds", "tmp", "orders", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<UnrecordedContainerStanding>.Success(UnrecordedContainerStanding.NotRecorded("staging")));
+            .ReturnsAsync(Result<UnrecordedContainerStanding>.Succeeded(UnrecordedContainerStanding.NotRecorded("staging")));
 
         var path = new Mock<IDataNodePath>();
-        path.Setup(p => p.Container("orders")).Returns(GenericResult<IDataContainer>.Success(_built));
+        path.Setup(p => p.Container("orders")).Returns(Result<IDataContainer>.Succeeded(_built));
         var store = new Mock<IDataStore>();
-        store.Setup(s => s.Path("tmp")).Returns(GenericResult<IDataNodePath>.Success(path.Object));
+        store.Setup(s => s.Path("tmp")).Returns(Result<IDataNodePath>.Succeeded(path.Object));
         _builder.Setup(b => b.Configure(It.IsAny<IGenericConfiguration>()))
             .Callback<IGenericConfiguration>(slice => _configured = (IDataStoreImplementationConfiguration)slice)
-            .Returns(GenericResult.Success());
-        _builder.Setup(b => b.Build(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IDataStore>.Success(store.Object));
-        _selector.Setup(s => s.Select(It.IsAny<IDataStoreImplementationConfiguration>(), It.IsAny<ILogger?>())).Returns(GenericResult<IDataStoreBuilder>.Success(_builder.Object));
+            .Returns(Result.Succeeded());
+        _builder.Setup(b => b.Build(It.IsAny<CancellationToken>())).ReturnsAsync(Result<IDataStore>.Succeeded(store.Object));
+        _selector.Setup(s => s.Select(It.IsAny<IDataStoreImplementationConfiguration>(), It.IsAny<ILogger?>())).Returns(Result<IDataStoreBuilder>.Succeeded(_builder.Object));
     }
 
     public void Dispose() => _probe.Reset();
 
     private void Connection(string discovery)
         => _connections.Setup(c => c.Get(ConnectionId, ConfigurationLevels.RecordOnly, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(new LookupProbeConnectionConfiguration
+            .ReturnsAsync(Result<IConnectionImplementationConfiguration>.Succeeded(new LookupProbeConnectionConfiguration
             {
                 Name = "FeedsConnection",
                 Implementation = LookupProbeConnectionType.OptionName,
@@ -80,9 +80,9 @@ public sealed class UnrecordedContainerLookupTests : IDisposable
         _connections.Object,
         _live.Object,
         new ConfiguredDataStoreProvider(NullLogger<ConfiguredDataStoreProvider>.Instance, _stores.Provider.Object, _selector.Object),
-        NullLogger.Instance);
+        NullLogger<UnrecordedContainerLookup>.Instance);
 
-    private Task<IGenericResult<IDataContainer>> Resolve()
+    private Task<Result<IDataContainer>> Resolve()
         => Build().Resolve(Guid.NewGuid(), "Feeds", "tmp", "orders", _recorded, TestContext.Current.CancellationToken);
 
     private static IStorageContainer Table(string name)
@@ -99,12 +99,12 @@ public sealed class UnrecordedContainerLookupTests : IDisposable
     [Trait("Category", "DataIntegrity")]
     public async Task ATableTheConnectionHoldsIsBuiltForTheRunAndNothingIsWritten()
     {
-        _probe.Answer = (_, name) => GenericResult<IStorageContainer?>.Success(Table(name.ToUpperInvariant()));
+        _probe.Answer = (_, name) => Result<IStorageContainer?>.Succeeded(Table(name.ToUpperInvariant()));
 
         var found = await Resolve();
 
-        found.IsSuccess.ShouldBeTrue(found.CurrentMessage);
-        found.Value.ShouldBeSameAs(_built);
+        found.HasSucceeded(out var foundValue).ShouldBeTrue(found.CurrentMessage);
+        foundValue.ShouldBeSameAs(_built);
         _probe.Calls.ShouldBe(1);
         var path = _configured.ShouldNotBeNull().Paths.Single(candidate => candidate.Name == "tmp");
         path.Containers.Select(container => container.Name).ShouldBe(["orders"]);
@@ -117,9 +117,12 @@ public sealed class UnrecordedContainerLookupTests : IDisposable
     public async Task ATableTheJudgmentRefusesAnswersWhatTheRecordedReadAnswered()
     {
         _judgment.Setup(j => j.Judge("Feeds", "tmp", "orders", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<UnrecordedContainerStanding>.Success(UnrecordedContainerStanding.Refused("hidden")));
+            .ReturnsAsync(Result<UnrecordedContainerStanding>.Succeeded(UnrecordedContainerStanding.Refused("hidden")));
 
-        (await Resolve()).ShouldBeSameAs(_recorded);
+        var found = await Resolve();
+
+        // Why the case: a union is a struct, so the result itself is boxed afresh each time; the case it holds is the recorded read's own.
+        (found is Failure held ? held : null).ShouldBeSameAs(_recorded);
         _probe.Calls.ShouldBe(0);
     }
 
@@ -129,7 +132,7 @@ public sealed class UnrecordedContainerLookupTests : IDisposable
     public async Task AJudgmentThatBrokeIsReturnedAndTheConnectionIsNotAsked()
     {
         _judgment.Setup(j => j.Judge("Feeds", "tmp", "orders", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<UnrecordedContainerStanding>.Failure(new GenericMessage("the judgment broke")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the judgment broke")));
 
         var found = await Resolve();
 
@@ -142,7 +145,7 @@ public sealed class UnrecordedContainerLookupTests : IDisposable
     [Trait("Category", "DataIntegrity")]
     public async Task ATableTheConnectionDoesNotHoldFailsWithItsCodeInTheMissingCategory()
     {
-        _probe.Answer = (_, _) => GenericResult<IStorageContainer?>.Success(null);
+        _probe.Answer = (_, _) => Result<IStorageContainer?>.NoValue();
 
         var found = await Resolve();
 
@@ -157,7 +160,7 @@ public sealed class UnrecordedContainerLookupTests : IDisposable
     [Trait("Category", "CoreFramework")]
     public async Task ALookupThatBrokeIsReturnedAsItIsAndNotAsNotThere()
     {
-        _probe.Answer = (_, _) => GenericResult<IStorageContainer?>.Failure(new GenericMessage("the catalog read broke"));
+        _probe.Answer = (_, _) => Failure.From(new GenericMessage("the catalog read broke"));
 
         var found = await Resolve();
 
@@ -185,7 +188,7 @@ public sealed class UnrecordedContainerLookupTests : IDisposable
     public async Task AConnectionThatCannotBeReadIsItsOwnFailure()
     {
         _connections.Setup(c => c.Get(ConnectionId, ConfigurationLevels.RecordOnly, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Failure(new GenericMessage("the connection read broke")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the connection read broke")));
 
         var found = await Resolve();
 
@@ -200,7 +203,7 @@ public sealed class UnrecordedContainerLookupTests : IDisposable
     {
         using var cancel = new CancellationTokenSource();
         await cancel.CancelAsync();
-        _probe.Answer = (_, name) => GenericResult<IStorageContainer?>.Success(Table(name));
+        _probe.Answer = (_, name) => Result<IStorageContainer?>.Succeeded(Table(name));
 
         await Should.ThrowAsync<OperationCanceledException>(() => Build().Resolve(Guid.NewGuid(), "Feeds", "tmp", "orders", _recorded, cancel.Token));
     }

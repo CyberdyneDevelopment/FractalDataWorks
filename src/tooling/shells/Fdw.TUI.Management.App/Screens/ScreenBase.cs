@@ -1,5 +1,7 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Results;
 using Fdw.TUI.Management.Navigation;
 using Fdw.UI.Themes;
 using Spectre.Console;
@@ -40,7 +42,7 @@ public abstract class ScreenBase : IScreen
     }
 
     /// <inheritdoc />
-    public abstract Task<NavigationResult> Show();
+    public abstract Task<NavigationResult> Show(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Clears the console and renders the screen header.
@@ -81,5 +83,14 @@ public abstract class ScreenBase : IScreen
     protected void RenderWarning(string message)
     {
         Console.MarkupLine($"[{Theme.Colors.Warning}]{Theme.Icons.WarningIcon} {Markup.Escape(message)}[/]");
+    }
+
+    /// <summary>
+    /// Renders the reason of a call that failed; nothing for one that was cancelled or had nothing to give.
+    /// </summary>
+    protected void RenderRefusal(Result refusal)
+    {
+        if (refusal.IsFailure)
+            RenderWarning(refusal.FailureReason().Message);
     }
 }

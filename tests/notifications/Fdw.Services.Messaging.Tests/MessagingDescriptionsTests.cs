@@ -58,7 +58,7 @@ public sealed class MessagingDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("Messaging", "Text", First, "Messaging", text, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var written = await Provider().Written(Record(First, "Messaging", text), null!, TestContext.Current.CancellationToken);
 
@@ -72,7 +72,7 @@ public sealed class MessagingDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("Messaging", "Text", First, "Messaging", "Where this deployment keeps its messages", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         var written = await Provider().Written(Record(First, "Messaging", "Where this deployment keeps its messages"), null!, TestContext.Current.CancellationToken);
 
@@ -96,7 +96,7 @@ public sealed class MessagingDescriptionsTests
                         if (idOf(thing) == First) fill(thing, "Where this deployment keeps its messages");
                     }
                 })
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var read = await Provider().Read(things, null, TestContext.Current.CancellationToken);
 
@@ -112,7 +112,7 @@ public sealed class MessagingDescriptionsTests
         _reader
             .Setup(r => r.Fill("Messaging", "Text", It.IsAny<IReadOnlyList<IMessagingImplementationConfiguration>>(), It.IsAny<Func<IMessagingImplementationConfiguration, Guid>>(),
                 It.IsAny<Action<IMessagingImplementationConfiguration, string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         var read = await Provider().Read([Record(First, "Messaging")], null, TestContext.Current.CancellationToken);
 
@@ -129,7 +129,7 @@ public sealed class MessagingDescriptionsTests
         _reader
             .Setup(r => r.Fill("Messaging", "Text", It.IsAny<IReadOnlyList<IMessagingImplementationConfiguration>>(), It.IsAny<Func<IMessagingImplementationConfiguration, Guid>>(),
                 It.IsAny<Action<IMessagingImplementationConfiguration, string>>(), cancelled.Token))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         await Provider().Read([Record(First, "Messaging")], null, cancelled.Token);
 
@@ -140,7 +140,7 @@ public sealed class MessagingDescriptionsTests
     [Trait("Priority", "P0")]
     public async Task DeletingAConfigurationRemovesItsDescriptionsInEveryLanguage()
     {
-        _writer.Setup(w => w.DeleteAbout("Messaging", First, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _writer.Setup(w => w.DeleteAbout("Messaging", First, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
         (await Provider().RemoveReferences(First, null!, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
 

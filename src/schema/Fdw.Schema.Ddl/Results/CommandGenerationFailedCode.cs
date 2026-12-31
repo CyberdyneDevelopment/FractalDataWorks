@@ -15,7 +15,7 @@ public sealed class CommandGenerationFailedCode : DdlResultCodeBase
     /// Initializes a new instance of the <see cref="CommandGenerationFailedCode"/> class.
     /// </summary>
     public CommandGenerationFailedCode()
-        : base(70001, "CommandGenerationFailed",
+        : base(91013, "CommandGenerationFailed",
             ResultSeverities.ByName("Error"),
             "Failed to generate DDL commands",
             isRetryable: false)

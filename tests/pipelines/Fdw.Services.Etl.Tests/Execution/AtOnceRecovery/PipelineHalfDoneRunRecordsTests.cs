@@ -32,10 +32,10 @@ public sealed class PipelineHalfDoneRunRecordsTests
         item.SetupGet(i => i.State).Returns(ExecutionStateTypes.Running);
         item.SetupGet(i => i.SubjectId).Returns(held);
         var tracker = new Mock<IExecutionTracker>();
-        tracker.Setup(t => t.GetItem(Run, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IExecutionItem>.Success(item.Object));
+        tracker.Setup(t => t.GetItem(Run, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IExecutionItem>.Succeeded(item.Object));
         var gateway = new Mock<IDataGateway>();
         gateway.Setup(g => g.Execute<IEnumerable<EtlPipelineExecutionRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<EtlPipelineExecutionRecord>>.Success([new EtlPipelineExecutionRecord { Id = Run, PipelineName = "Chat", TenantId = Tenant, RunMode = "AtOnce" }]));
+            .ReturnsAsync(Result<IEnumerable<EtlPipelineExecutionRecord>>.Succeeded([new EtlPipelineExecutionRecord { Id = Run, PipelineName = "Chat", TenantId = Tenant, RunMode = "AtOnce" }]));
         var gateways = new Mock<IDataGatewayProvider>();
         gateways.Setup(provider => provider.ByName(It.IsAny<string>())).Returns(gateway.Object);
         var accessor = new Mock<IAuthenticationContextAccessor>();
@@ -46,7 +46,6 @@ public sealed class PipelineHalfDoneRunRecordsTests
         var read = await new PipelineHalfDoneRunRecords(services.GetRequiredService<IServiceScopeFactory>(), new StatedPipelineRuns("Ops"))
             .Read(Tenant, Run, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldBe(new HalfDoneRunRow(Run, "Chat", held, "AtOnce", true));
+        read.ShouldHaveSucceeded().ShouldBe(new HalfDoneRunRow(Run, "Chat", held, "AtOnce", true));
     }
 }

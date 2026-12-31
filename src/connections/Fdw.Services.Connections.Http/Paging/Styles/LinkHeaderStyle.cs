@@ -23,28 +23,31 @@ public sealed class LinkHeaderStyle : HttpPagingStyleBase
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<HttpPagingPlan> CreatePlan(HttpPagingSettings settings, HttpReadWindow window)
+    [ReturnsResultCodes(21013, 21015, 61014, 91010)]
+    protected override Result<HttpPagingPlan> CreatePlan(HttpPagingSettings settings, HttpReadWindow window)
     {
         var fromStart = FromTheStart(settings, window.Skip);
-        if (fromStart.IsFailure) return fromStart.ToNewResult<HttpPagingPlan>();
+        if (!fromStart.IsSuccess) return fromStart.PassUp<HttpPagingPlan>();
         var pageSize = SizeAskedFor(settings);
-        if (pageSize.IsFailure) return pageSize.ToNewResult<HttpPagingPlan>();
+        if (!pageSize.HasSucceeded(out var pageSizeValue)) return pageSize.PassUp<HttpPagingPlan>();
         var maxPages = WholeNumber(settings, HttpPagingProperties.MaxPages, 1);
-        if (maxPages.IsFailure) return maxPages.ToNewResult<HttpPagingPlan>();
+        if (!maxPages.HasSucceeded(out var maxPagesValue)) return maxPages.PassUp<HttpPagingPlan>();
 
-        return GenericResult<HttpPagingPlan>.Success(new Linked(Name, settings, pageSize.Value, maxPages.Value, window));
+        return Result<HttpPagingPlan>.Succeeded(new Linked(Name, settings, pageSizeValue, maxPagesValue, window));
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<HttpPagingWindow> CreateWindow(HttpPagingSettings settings, int skip, int? take)
+    [ReturnsResultCodes(21015, 91010)]
+    protected override Result<HttpPagingWindow> CreateWindow(HttpPagingSettings settings, int skip, int? take)
         => SizedFromTheStart(settings, skip, take);
 
     private sealed class Linked(string style, HttpPagingSettings settings, int pageSize, int maxPages, HttpReadWindow window)
         : LinkedPlan(style, settings, pageSize, maxPages, window)
     {
-        protected override IGenericResult<Uri?> NextPage(HttpPageOutcome outcome)
+        [ReturnsResultCodeRange(71009, 71010)]
+        protected override Result<Uri?> NextPage(HttpPageOutcome outcome)
             => LinkHeader.Target(outcome.Headers, "next") is { Length: > 0 } link
                 ? Follow(outcome, link)
-                : GenericResult<Uri?>.Success(null);
+                : Result<Uri?>.NoValue();
     }
 }

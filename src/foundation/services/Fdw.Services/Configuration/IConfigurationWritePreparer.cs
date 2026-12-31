@@ -21,6 +21,8 @@ namespace Fdw.Services.Configuration;
 /// into a unit the caller opened is not prepared, because the unit is already open; a provider that needs its preparation for that write refuses it, loudly.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IConfigurationWritePreparer<in TImplementationConfiguration>
     where TImplementationConfiguration : IImplementationConfiguration
 {
@@ -28,5 +30,5 @@ public interface IConfigurationWritePreparer<in TImplementationConfiguration>
     /// <param name="record">The member about to be written.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success once everything is resolved; otherwise the failure that stops the write: no unit is opened and nothing is written.</returns>
-    Task<IGenericResult> Prepare(TImplementationConfiguration record, CancellationToken cancellationToken = default);
+    Task<Result> Prepare(TImplementationConfiguration record, CancellationToken cancellationToken = default);
 }

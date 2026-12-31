@@ -26,7 +26,7 @@ public sealed class SqlErrorHandlerStatusTests
     private static int NumberOf(IGenericMessage message)
     {
         var code = message.Code.ShouldNotBeNull();
-        return int.Parse(code[(code.LastIndexOf('-') + 1)..], NumberStyles.None, CultureInfo.InvariantCulture);
+        return int.Parse(code[(code.AsSpan().LastIndexOf('-') + 1)..], NumberStyles.None, CultureInfo.InvariantCulture);
     }
 
     [Theory]
@@ -39,8 +39,30 @@ public sealed class SqlErrorHandlerStatusTests
     [InlineData(8003, 500)]
     [InlineData(18456, 502)] // FDW-4843: the platform's own login failing is a downstream fault, never the caller's 401
     [InlineData(229, 500)] // FDW-8525: the platform's own login lacking a grant is a configuration fault, never the caller's 401
+    [InlineData(-2, 504)] // FDW-10131: the statement ran past its time limit
+    [InlineData(1222, 503)] // FDW-10131: another session held the rows; the same statement can succeed later
     public void A_constraint_or_statement_error_answers_with_its_own_status(int sqlErrorNumber, int expectedStatus)
         => StatusOf(sqlErrorNumber).ShouldBe(expectedStatus);
+
+    [Fact]
+    public void ADeadlockVictimIsKnownByItsCodeAlsoAfterACallerAddsItsMessage()
+    {
+        var logged = new GenericMessage(MessageSeverity.Error, "SQL deadlock on 'INSERT INTO t'", "MSSQL-81000");
+
+        var failed = SqlErrorHandlers.Failed(1205, 13, [logged]);
+
+        failed.Messages.ShouldHaveSingleItem().ShouldBeSameAs(logged);
+        FailureCategory.IsDeadlockVictim(failed).ShouldBeTrue();
+        FailureCategory.IsDeadlockVictim(failed.Caused(new GenericMessage("the caller's message"))).ShouldBeTrue();
+        FailureCategory.IsDeadlockVictim(((Result)failed).PassUp<int>()).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(-2)]
+    [InlineData(2627)]
+    [InlineData(99999)]
+    public void AnotherSqlErrorIsNoDeadlockVictim(int sqlErrorNumber)
+        => FailureCategory.IsDeadlockVictim(SqlErrorHandlers.Failed(sqlErrorNumber, 16, [new GenericMessage("refused")])).ShouldBeFalse();
 
     [Fact]
     public void A_duplicate_key_is_the_catalogs_already_exists_number()
@@ -151,6 +173,8 @@ public sealed class SqlErrorHandlerStatusTests
     [InlineData(18456, 14, 71037)]
     [InlineData(4060, 11, 71022)]
     [InlineData(1205, 13, 81000)]
+    [InlineData(1222, 16, 81002)]
+    [InlineData(-2, 11, 111001)]
     public void A_number_with_its_own_handler_keeps_it_whatever_its_class(int sqlErrorNumber, int sqlErrorClass, int expectedCode)
     {
         var message = SqlErrorHandlers.ByError(sqlErrorNumber, sqlErrorClass)
@@ -230,7 +254,7 @@ public sealed class SqlErrorHandlerStatusTests
         var message = SqlErrorHandlers.ByErrorNumber(33504)
             .CreateFailureMessage(NullLogger.Instance, new InvalidOperationException("The attempted operation failed because the target object 'devConfigurationDb.conn.ConnectionDisabled' has a block predicate"), "INSERT INTO t");
 
-        FailureCategory.IsForbidden(GenericResult.Failure(message)).ShouldBeTrue();
+        FailureCategory.IsForbidden(Failure.From(message)).ShouldBeTrue();
         message.Message.ShouldNotContain("devConfigurationDb");
         message.Message.ShouldNotContain("block predicate");
     }

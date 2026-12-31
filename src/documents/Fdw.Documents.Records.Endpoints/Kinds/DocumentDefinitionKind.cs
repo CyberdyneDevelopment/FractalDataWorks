@@ -43,25 +43,27 @@ public abstract class DocumentDefinitionKind<T, TPayload> : DocumentDefinitionKi
     protected abstract TPayload Copy(T definition);
 
     /// <inheritdoc />
-    public override async Task<IGenericResult<IReadOnlyList<DocumentDefinitionResponse>>> Read(IDocumentRecordStore store, ILogger logger, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<IReadOnlyList<DocumentDefinitionResponse>>> Read(IDocumentRecordStore store, ILogger logger, CancellationToken cancellationToken)
     {
         var rows = await Of(store).Rows(store.TenantId, store.OrganizationId, cancellationToken).ConfigureAwait(false);
-        if (rows.IsFailure || rows.Value is null)
+        if (!rows.HasSucceeded(out var rowsValue) || rowsValue is null)
         {
-            return rows.ToNewResult<IReadOnlyList<DocumentDefinitionResponse>>();
+            return rows.PassUp<IReadOnlyList<DocumentDefinitionResponse>>();
         }
 
-        var inForce = ScopedDefinitions.All(rows.Value, store.TenantId, store.OrganizationId, logger);
-        if (inForce.IsFailure || inForce.Value is null)
+        var inForce = ScopedDefinitions.All(rowsValue, store.TenantId, store.OrganizationId, logger);
+        if (!inForce.HasSucceeded(out var inForceValue) || inForceValue is null)
         {
-            return inForce.ToNewResult<IReadOnlyList<DocumentDefinitionResponse>>();
+            return inForce.PassUp<IReadOnlyList<DocumentDefinitionResponse>>();
         }
 
-        var chosen = new HashSet<Guid>(inForce.Value.Select(effective => effective.Definition.Id));
-        IReadOnlyList<DocumentDefinitionResponse> listed = rows.Value
+        var chosen = new HashSet<Guid>(inForceValue.Select(effective => effective.Definition.Id));
+        IReadOnlyList<DocumentDefinitionResponse> listed = rowsValue
             .Select(row => new DocumentDefinitionResponse { Level = LevelOf(row), InForce = chosen.Contains(row.Id), Definition = Copy(row) })
             .ToList();
-        return GenericResult<IReadOnlyList<DocumentDefinitionResponse>>.Success(listed);
+        return Result<IReadOnlyList<DocumentDefinitionResponse>>.Succeeded(listed);
     }
 
     /// <summary>Gets the first thing wrong with a body that read, which a kind whose payload names kinds of its own checks against their collections.</summary>
@@ -70,7 +72,9 @@ public abstract class DocumentDefinitionKind<T, TPayload> : DocumentDefinitionKi
     protected virtual string? Problem(TPayload payload) => null;
 
     /// <inheritdoc />
-    public override async Task<IGenericResult<object>> Save(IDocumentRecordStore store, bool atTenant, JsonElement body, ILogger logger, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<object>> Save(IDocumentRecordStore store, bool atTenant, JsonElement body, ILogger logger, CancellationToken cancellationToken)
     {
         TPayload? sent;
         try
@@ -99,18 +103,21 @@ public abstract class DocumentDefinitionKind<T, TPayload> : DocumentDefinitionKi
             OrganizationId = atTenant ? null : store.OrganizationId,
         });
         var saved = await Of(store).Save(placed, cancellationToken).ConfigureAwait(false);
-        return saved.IsFailure ? saved.ToNewResult<object>() : GenericResult<object>.Success(placed);
+        return saved.IsSuccess ? Result<object>.Succeeded(placed) : saved.PassUp<object>();
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult> Remove(IDocumentRecordStore store, bool atTenant, Guid definitionId, CancellationToken cancellationToken) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Task<Result> Remove(IDocumentRecordStore store, bool atTenant, Guid definitionId, CancellationToken cancellationToken) =>
         Of(store).Remove(store.TenantId, atTenant ? null : store.OrganizationId, definitionId, cancellationToken);
 
     private static string LevelOf(T row) =>
         row.OrganizationId is not null ? DefinitionLevels.Organization : row.TenantId is not null ? DefinitionLevels.Tenant : DefinitionLevels.Platform;
 
-    private IGenericResult<object> BodyInvalid(string reason, ILogger logger) =>
-        GenericResult<object>.Failure(
+    [ReturnsResultCodes(20459)]
+    private Result<object> BodyInvalid(string reason, ILogger logger) =>
+        Failure.From(
             DocumentRecordResultCodes.ByName("DocumentDefinitionBodyInvalid"),
             logger,
             ResultDetails.Create("Kind", Name, "Reason", reason));

@@ -26,7 +26,8 @@ public sealed class WeightedPickStandInHandler : StandInHandlerBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult Validate(string dataSetName, string fieldName, SetDataSetFieldStandInRequest request, ILogger logger) =>
+    [ReturnsResultCodes(20008)]
+    public override Result Validate(string dataSetName, string fieldName, SetDataSetFieldStandInRequest request, ILogger logger) =>
         Require(dataSetName, fieldName, "values", request.Values is { Count: > 0 }, logger);
 
     /// <inheritdoc />
@@ -47,7 +48,9 @@ public sealed class WeightedPickStandInHandler : StandInHandlerBase
     }
 
     /// <inheritdoc />
-    public override async Task<IGenericResult<Dictionary<string, object?>>> Write(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<Dictionary<string, object?>>> Write(
         IDataGateway gateway, string dataStoreName, string pathName,
         DataSetFieldStandInConfiguration standIn, SetDataSetFieldStandInRequest request, DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -61,7 +64,7 @@ public sealed class WeightedPickStandInHandler : StandInHandlerBase
         var pickSaved = await gateway.Execute<ConfigurationWriteResult>(
             new ConfigurationSaveCommand<WeightedPickStandInConfiguration>(pick, replacesCurrent: true),
             new DataStoreTarget(dataStoreName, pathName, "WeightedPickStandIn"), cancellationToken).ConfigureAwait(false);
-        if (pickSaved.IsFailure) return pickSaved.ToNewResult<Dictionary<string, object?>>();
+        if (!pickSaved.HasSucceeded(out _)) return pickSaved.PassUp<Dictionary<string, object?>>();
 
         var valueTarget = new DataStoreTarget(dataStoreName, pathName, "WeightedPickStandInValue");
         foreach (var option in request.Values!)
@@ -78,10 +81,10 @@ public sealed class WeightedPickStandInHandler : StandInHandlerBase
             };
             var valueSaved = await gateway.Execute<ConfigurationWriteResult>(
                 new ConfigurationSaveCommand<WeightedPickStandInValueConfiguration>(valueRow, replacesCurrent: true), valueTarget, cancellationToken).ConfigureAwait(false);
-            if (valueSaved.IsFailure) return valueSaved.ToNewResult<Dictionary<string, object?>>();
+            if (!valueSaved.HasSucceeded(out _)) return valueSaved.PassUp<Dictionary<string, object?>>();
         }
 
-        return GenericResult<Dictionary<string, object?>>.Success(new Dictionary<string, object?>(StringComparer.Ordinal)
+        return Result<Dictionary<string, object?>>.Succeeded(new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             ["values"] = request.Values.Select(v => new { v.Value, v.Weight, v.Ordinal }).ToList(),
         });

@@ -43,7 +43,7 @@ public sealed class DatabaseResetWatchIntervalTests
     private static Mock<IEffectiveSettingsProvider> Settings(int seconds)
     {
         var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
-        settings.Setup(s => s.Read<int>(SettingDefinitions.ResetWatchIntervalSeconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(seconds)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.ResetWatchIntervalSeconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(seconds)));
         return settings;
     }
 
@@ -63,10 +63,10 @@ public sealed class DatabaseResetWatchIntervalTests
     [Trait("Category", "CoreFramework")]
     public async Task TheIntervalIsTheSettingInSeconds()
     {
-        var read = await DatabaseResetWatchInterval.Read(Settings(30).Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var read = await DatabaseResetWatchInterval.Read(Settings(30).Object, NullLogger<DatabaseResetWatchIntervalTests>.Instance, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue();
-        read.Value.ShouldBe(TimeSpan.FromSeconds(30));
+        read.HasSucceeded(out var readValue).ShouldBeTrue();
+        readValue.ShouldBe(TimeSpan.FromSeconds(30));
     }
 
     [Theory]
@@ -76,7 +76,7 @@ public sealed class DatabaseResetWatchIntervalTests
     [InlineData(-3)]
     public async Task AnIntervalThatIsNotPositiveFailsNamingTheSetting(int seconds)
     {
-        var read = await DatabaseResetWatchInterval.Read(Settings(seconds).Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var read = await DatabaseResetWatchInterval.Read(Settings(seconds).Object, NullLogger<DatabaseResetWatchIntervalTests>.Instance, TestContext.Current.CancellationToken);
 
         read.IsFailure.ShouldBeTrue();
         string.Concat(read.CurrentMessage).ShouldContain("ResetWatchIntervalSeconds");

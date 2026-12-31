@@ -51,7 +51,10 @@ public sealed class DelimitedRowSourceType : RecordSourceTypeBase
         => new DelimitedStreamRowSource(content, options as DelimitedRowSourceOptions ?? throw new ArgumentException("The Delimited format reads with DelimitedRowSourceOptions.", nameof(options)));
 
     /// <inheritdoc />
-    public override IGenericResult<RowSourceOptions> CreateOptions(IStorageContainer container)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<RowSourceOptions> CreateOptions(IStorageContainer container)
     {
         var choices = Choices(container);
         return choices.Result<RowSourceOptions>(new DelimitedRowSourceOptions

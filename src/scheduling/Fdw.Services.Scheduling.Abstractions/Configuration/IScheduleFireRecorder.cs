@@ -16,6 +16,8 @@ namespace Fdw.Services.Scheduling.Abstractions.Configuration;
 /// schedule's own history read answering as before.
 /// </remarks>
 [MustStayInline("The schedule's history: the next fire of the schedule reads it (Last), so a fire's history is written before the scheduler goes on.")]
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IScheduleFireRecorder
 {
     /// <summary>
@@ -27,7 +29,7 @@ public interface IScheduleFireRecorder
     /// The item's Id; none for the fire of a schedule that states no tenant, since an execution item always belongs to one; a failure, already logged,
     /// when it could not be opened. The fire goes on without an item either way.
     /// </returns>
-    Task<IGenericResult<Guid?>> Opened(ScheduleFire fire, CancellationToken cancellationToken = default);
+    Task<Result<Guid?>> Opened(ScheduleFire fire, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Ends the fire: closes its item with the state the outcome declares (<see cref="IProcessState.ClosesWith"/>) and writes the schedule's history row.
@@ -42,5 +44,5 @@ public interface IScheduleFireRecorder
     /// </param>
     /// <param name="cancellationToken">Cancels the writes.</param>
     /// <returns>Success; a failure, already logged, when the item could not be closed or the history row could not be written. Each is tried either way.</returns>
-    Task<IGenericResult> Closed(ScheduleFire fire, Guid? fireItemId, IProcessState outcome, IGenericResult? reason, CancellationToken cancellationToken = default);
+    Task<Result> Closed(ScheduleFire fire, Guid? fireItemId, IProcessState outcome, Result? reason, CancellationToken cancellationToken = default);
 }

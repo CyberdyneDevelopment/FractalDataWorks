@@ -75,9 +75,8 @@ public sealed class ConnectionStringArtifact : CredentialArtifactBase
         var passwordIndex = sanitized.IndexOf("Password=", StringComparison.OrdinalIgnoreCase);
         if (passwordIndex >= 0)
         {
-            var endIndex = sanitized.IndexOf(';', passwordIndex);
-            if (endIndex < 0)
-                endIndex = sanitized.Length;
+            var endAt = sanitized.AsSpan(passwordIndex).IndexOf(';');
+            var endIndex = endAt < 0 ? sanitized.Length : passwordIndex + endAt;
 
             sanitized = string.Concat(
                 sanitized.AsSpan(0, passwordIndex),

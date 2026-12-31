@@ -10,6 +10,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Messages;
 using Fdw.Operations.Data;
 using Fdw.Results;
+using Fdw.Results.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Moq;
 
@@ -76,13 +77,22 @@ internal sealed class TrackingRoundTripStore
     /// <summary>Gets or sets how many event inserts still to come another writer gets ahead of: before each, it writes an event at the first number the insert takes.</summary>
     public int RivalInserts { get; set; }
 
+    /// <summary>Gets or sets how many event inserts still to come the store ends as a deadlock victim.</summary>
+    public int VictimInserts { get; set; }
+
+    /// <summary>Gets or sets how many commits still to come the store refuses with a deadlock victim's code.</summary>
+    public int VictimCommits { get; set; }
+
+    /// <summary>Gets the callers' own rows the store holds.</summary>
+    public List<OwnRow> OwnRows { get; } = [];
+
     /// <summary>Gets or sets what another writer does to the store right after the tracker's next read of an item, between that read and the tracker's write.</summary>
     public Action? AfterNextItemRead { get; set; }
 
     /// <summary>Forgets the calls counted so far.</summary>
     public void Recount() => (Reads, Begun, Writes, Commits) = (0, 0, 0, 0);
 
-    private IGenericResult<IEnumerable<ExecutionItem>> ReadItems(IDataCommand command)
+    private Result<IEnumerable<ExecutionItem>> ReadItems(IDataCommand command)
     {
         Reads++;
         var id = (Guid)Equal(((QueryCommand<ExecutionItem>)command).Filter, nameof(ExecutionItem.Id))!;
@@ -90,19 +100,19 @@ internal sealed class TrackingRoundTripStore
         var rival = AfterNextItemRead;
         AfterNextItemRead = null;
         rival?.Invoke();
-        return GenericResult<IEnumerable<ExecutionItem>>.Success(read);
+        return Result<IEnumerable<ExecutionItem>>.Succeeded(read);
     }
 
-    private IGenericResult<IEnumerable<ExecutionEvent>> ReadNewestEvent(IDataCommand command)
+    private Result<IEnumerable<ExecutionEvent>> ReadNewestEvent(IDataCommand command)
     {
         Reads++;
         var query = (QueryCommand<ExecutionEvent>)command;
         var item = (Guid)Equal(query.Filter, nameof(ExecutionEvent.ExecutionItemId))!;
         Assert.Equal(1, query.Paging?.Take);
-        return GenericResult<IEnumerable<ExecutionEvent>>.Success([.. Events.Where(e => e.ExecutionItemId == item).OrderByDescending(e => e.SequenceNumber).Take(1)]);
+        return Result<IEnumerable<ExecutionEvent>>.Succeeded([.. Events.Where(e => e.ExecutionItemId == item).OrderByDescending(e => e.SequenceNumber).Take(1)]);
     }
 
-    private IGenericResult<IDataGatewayTransaction> Begin()
+    private Result<IDataGatewayTransaction> Begin()
     {
         Begun++;
         var pending = new List<Action>();
@@ -115,32 +125,51 @@ internal sealed class TrackingRoundTripStore
             .ReturnsAsync(() =>
             {
                 Commits++;
+                if (VictimCommits > 0)
+                {
+                    VictimCommits--;
+                    return Failure.From(new VictimCode());
+                }
+
                 pending.ForEach(apply => apply());
                 pending.Clear();
-                return GenericResult.Success();
+                return Result.Succeeded();
             });
         unit.Setup(u => u.DisposeAsync()).Returns(() =>
         {
             pending.Clear();
             return ValueTask.CompletedTask;
         });
-        return GenericResult<IDataGatewayTransaction>.Success(unit.Object);
+        return Result<IDataGatewayTransaction>.Succeeded(unit.Object);
     }
 
-    private IGenericResult<int> Write(IDataCommand command, List<Action> pending)
+    private Result<int> Write(IDataCommand command, List<Action> pending)
     {
         Writes++;
+
+        // The records of a run never go in by a bulk copy, whatever limit the connection states.
+        if (command is InsertCommand<ExecutionItem> or InsertCommand<ExecutionEvent>)
+            Assert.False(((IDatabaseConnectionCommand)command).ReroutesToBulk(0));
+
         return command switch
         {
             InsertCommand<ExecutionItem> insert => Keep(pending, insert.Data.Count(), () => insert.Data.ToList().ForEach(item => Items[item.Id] = Copy(item))),
             InsertCommand<ExecutionEvent> insert => InsertEvents([.. insert.Data], pending),
+            InsertCommand<OwnRow> insert => Keep(pending, insert.Data.Count(), () => OwnRows.AddRange(insert.Data)),
             UpdateCommand<ExecutionItem> update => Update(update, pending),
             _ => throw new NotSupportedException($"The round-trip store does not take {command.GetType().Name}."),
         };
     }
 
-    private IGenericResult<int> InsertEvents(List<ExecutionEvent> events, List<Action> pending)
+    private Result<int> InsertEvents(List<ExecutionEvent> events, List<Action> pending)
     {
+        if (VictimInserts > 0)
+        {
+            VictimInserts--;
+            pending.Clear();
+            return Failure.From(new VictimCode());
+        }
+
         if (RivalInserts > 0)
         {
             RivalInserts--;
@@ -148,7 +177,7 @@ internal sealed class TrackingRoundTripStore
         }
 
         if (events.Exists(e => Events.Exists(held => held.ExecutionItemId == e.ExecutionItemId && held.SequenceNumber == e.SequenceNumber)))
-            return GenericResult<int>.Failure(new GenericMessage("Cannot insert duplicate key row in object 'ops.ExecutionEvent' with unique index 'IX_ops_ExecutionEvent_ExecutionItemId'."));
+            return Failure.From(new GenericMessage("Cannot insert duplicate key row in object 'ops.ExecutionEvent' with unique index 'IX_ops_ExecutionEvent_ExecutionItemId'."));
 
         return Keep(pending, events.Count, () =>
         {
@@ -157,12 +186,12 @@ internal sealed class TrackingRoundTripStore
         });
     }
 
-    private IGenericResult<int> Update(UpdateCommand<ExecutionItem> update, List<Action> pending)
+    private Result<int> Update(UpdateCommand<ExecutionItem> update, List<Action> pending)
     {
         var id = (Guid)Equal(update.Filter, nameof(ExecutionItem.Id))!;
         var state = (string)Equal(update.Filter, nameof(ExecutionItem.State))!;
         if (!Items.TryGetValue(id, out var stored) || !string.Equals(stored.State, state, StringComparison.Ordinal))
-            return GenericResult<int>.Success(0);
+            return Result<int>.Succeeded(0);
 
         var sets = update.Sets ?? throw new NotSupportedException("The round-trip store takes an update that names its fields.");
         return Keep(pending, 1, () =>
@@ -172,10 +201,10 @@ internal sealed class TrackingRoundTripStore
         });
     }
 
-    private static IGenericResult<int> Keep(List<Action> pending, int rows, Action apply)
+    private static Result<int> Keep(List<Action> pending, int rows, Action apply)
     {
         pending.Add(apply);
-        return GenericResult<int>.Success(rows);
+        return Result<int>.Succeeded(rows);
     }
 
     // The value of the one Equal condition on a property, among the conditions of a filter and its groups.
@@ -188,6 +217,16 @@ internal sealed class TrackingRoundTripStore
 
     private static IEnumerable<FilterCondition> Conditions(IFilterNode? node)
         => node is FilterGroup group ? group.Nodes.SelectMany(Conditions) : node is FilterCondition condition ? [condition] : [];
+
+    /// <summary>A row a caller writes with an item, in its transaction.</summary>
+    /// <param name="ItemId">The item.</param>
+    public sealed record OwnRow(Guid ItemId);
+
+    // A store's own code for a transaction it ended as a deadlock victim.
+    private sealed class VictimCode() : ResultCodeBase(81000, "Victim", ResultSeverities.ByName("Error"), "The store ended the transaction as a deadlock victim.", "TESTSTORE", true)
+    {
+        public override bool IsDeadlockVictim => true;
+    }
 
     private static ExecutionItem Copy(ExecutionItem item) => new()
     {

@@ -17,7 +17,7 @@ public abstract class GetThemeEndpointBase<TDetail> : Endpoint<ThemeNameRequest,
     where TDetail : class
 {
     /// <summary>Initializes a new instance of the <see cref="GetThemeEndpointBase{TDetail}"/> class.</summary>
-    protected GetThemeEndpointBase(ILogger logger)
+    protected GetThemeEndpointBase(ILogger<GetThemeEndpointBase<TDetail>> logger)
     {
         Logger = logger;
     }
@@ -29,7 +29,7 @@ public abstract class GetThemeEndpointBase<TDetail> : Endpoint<ThemeNameRequest,
     protected virtual string ReadPolicy => "configurations:read";
 
     /// <summary>Gets the logger instance. Resolved during HandleAsync.</summary>
-    protected new ILogger Logger { get; }
+    protected new ILogger<GetThemeEndpointBase<TDetail>> Logger { get; }
 
     /// <summary>Configures the endpoint route, policies, and OpenAPI metadata.</summary>
     public override void Configure()
@@ -54,15 +54,15 @@ public abstract class GetThemeEndpointBase<TDetail> : Endpoint<ThemeNameRequest,
     public override async Task HandleAsync(ThemeNameRequest req, CancellationToken ct)
     {
         var theme = await FindTheme(req.Name, ct).ConfigureAwait(false);
-        if (theme.IsFailure)
+        if (!theme.HasSucceeded(out var themeValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(theme, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (theme.Value is not { } found)
+        if (themeValue is not { } found)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UIThemesAnswerLog.ThemeNotFound(Logger, req.Name)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UIThemesAnswerLog<GetThemeEndpointBase<TDetail>>.ThemeNotFound(Logger, req.Name)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -73,5 +73,7 @@ public abstract class GetThemeEndpointBase<TDetail> : Endpoint<ThemeNameRequest,
     /// <param name="name">The theme's name.</param>
     /// <param name="ct">The request's cancellation token.</param>
     /// <returns>The theme; a success holding no value when no theme the caller can read has the name; a failure the route answers with its code.</returns>
-    protected abstract Task<IGenericResult<TDetail?>> FindTheme(string name, CancellationToken ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<TDetail?>> FindTheme(string name, CancellationToken ct);
 }

@@ -145,8 +145,8 @@ public class ProcessorChainTests
         var result = chain.Execute(command);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(command);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(command);
     }
 
     [Fact]
@@ -162,8 +162,8 @@ public class ProcessorChainTests
         var result = chain.Execute(command);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(command);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(command);
     }
 
     #endregion
@@ -183,7 +183,7 @@ public class ProcessorChainTests
         const string output = "HELLO";
 
         processor.Setup(p => p.Process(input, context))
-                 .Returns(GenericResult<string>.Success(output));
+                 .Returns(Result<string>.Succeeded(output));
 
         chain.Add(processor.Object, context);
 
@@ -191,8 +191,8 @@ public class ProcessorChainTests
         var result = chain.Execute(input);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(output);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(output);
         processor.Verify(p => p.Process(input, context), Times.Once);
     }
 
@@ -209,7 +209,7 @@ public class ProcessorChainTests
         const string errorMessage = "Processing failed";
 
         processor.Setup(p => p.Process(input, context))
-                 .Returns(GenericResult<string>.Failure(new GenericMessage(errorMessage)));
+                 .Returns(Failure.From(new GenericMessage(errorMessage)));
 
         chain.Add(processor.Object, context);
 
@@ -240,11 +240,11 @@ public class ProcessorChainTests
 
         // Setup processors to transform: 10 -> 20 -> 30 -> 40
         processor1.Setup(p => p.Process(10, context))
-                  .Returns(GenericResult<int>.Success(20));
+                  .Returns(Result<int>.Succeeded(20));
         processor2.Setup(p => p.Process(20, context))
-                  .Returns(GenericResult<int>.Success(30));
+                  .Returns(Result<int>.Succeeded(30));
         processor3.Setup(p => p.Process(30, context))
-                  .Returns(GenericResult<int>.Success(40));
+                  .Returns(Result<int>.Succeeded(40));
 
         chain.Add(processor1.Object, context)
              .Add(processor2.Object, context)
@@ -254,8 +254,8 @@ public class ProcessorChainTests
         var result = chain.Execute(10);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(40);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(40);
         processor1.Verify(p => p.Process(10, context), Times.Once);
         processor2.Verify(p => p.Process(20, context), Times.Once);
         processor3.Verify(p => p.Process(30, context), Times.Once);
@@ -273,9 +273,9 @@ public class ProcessorChainTests
         var context = new TestContext();
 
         processor1.Setup(p => p.Process("input", context))
-                  .Returns(GenericResult<string>.Success("intermediate"));
+                  .Returns(Result<string>.Succeeded("intermediate"));
         processor2.Setup(p => p.Process("intermediate", context))
-                  .Returns(GenericResult<string>.Success("final"));
+                  .Returns(Result<string>.Succeeded("final"));
 
         chain.Add(processor1.Object, context)
              .Add(processor2.Object, context);
@@ -284,8 +284,8 @@ public class ProcessorChainTests
         var result = chain.Execute("input");
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe("final");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe("final");
     }
 
     #endregion
@@ -306,7 +306,7 @@ public class ProcessorChainTests
         const string errorMessage = "First processor failed";
 
         processor1.Setup(p => p.Process("input", context))
-                  .Returns(GenericResult<string>.Failure(new GenericMessage(errorMessage)));
+                  .Returns(Failure.From(new GenericMessage(errorMessage)));
 
         chain.Add(processor1.Object, context)
              .Add(processor2.Object, context)
@@ -337,9 +337,9 @@ public class ProcessorChainTests
         const string errorMessage = "Middle processor failed";
 
         processor1.Setup(p => p.Process(10, context))
-                  .Returns(GenericResult<int>.Success(20));
+                  .Returns(Result<int>.Succeeded(20));
         processor2.Setup(p => p.Process(20, context))
-                  .Returns(GenericResult<int>.Failure(new GenericMessage(errorMessage)));
+                  .Returns(Failure.From(new GenericMessage(errorMessage)));
 
         chain.Add(processor1.Object, context)
              .Add(processor2.Object, context)
@@ -370,11 +370,11 @@ public class ProcessorChainTests
         const string errorMessage = "Last processor failed";
 
         processor1.Setup(p => p.Process("a", context))
-                  .Returns(GenericResult<string>.Success("b"));
+                  .Returns(Result<string>.Succeeded("b"));
         processor2.Setup(p => p.Process("b", context))
-                  .Returns(GenericResult<string>.Success("c"));
+                  .Returns(Result<string>.Succeeded("c"));
         processor3.Setup(p => p.Process("c", context))
-                  .Returns(GenericResult<string>.Failure(new GenericMessage(errorMessage)));
+                  .Returns(Failure.From(new GenericMessage(errorMessage)));
 
         chain.Add(processor1.Object, context)
              .Add(processor2.Object, context)
@@ -404,7 +404,7 @@ public class ProcessorChainTests
 
         // Processor1 returns success but with null value
         processor1.Setup(p => p.Process("input", context))
-                  .Returns(GenericResult<string?>.Success(null));
+                  .Returns(Result<string?>.NoValue());
 
         chain.Add(processor1.Object, context)
              .Add(processor2.Object, context);
@@ -413,8 +413,8 @@ public class ProcessorChainTests
         var result = chain.Execute("input");
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeNull();
         processor1.Verify(p => p.Process("input", context), Times.Once);
         processor2.Verify(p => p.Process(It.IsAny<string?>(), context), Times.Never);
     }
@@ -436,9 +436,9 @@ public class ProcessorChainTests
         var context2 = new OtherContext { Name = "ctx2" };
 
         processor1.Setup(p => p.Process("input", context1))
-                  .Returns(GenericResult<string>.Success("step1"));
+                  .Returns(Result<string>.Succeeded("step1"));
         processor2.Setup(p => p.Process("step1", context2))
-                  .Returns(GenericResult<string>.Success("final"));
+                  .Returns(Result<string>.Succeeded("final"));
 
         chain.Add(processor1.Object, context1)
              .Add(processor2.Object, context2);
@@ -447,8 +447,8 @@ public class ProcessorChainTests
         var result = chain.Execute("input");
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe("final");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe("final");
         processor1.Verify(p => p.Process("input", context1), Times.Once);
         processor2.Verify(p => p.Process("step1", context2), Times.Once);
     }
@@ -538,8 +538,8 @@ public class ProcessorChainTests
         var result = chain.Execute("data");
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe("data-signed-encrypted-transformed");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe("data-signed-encrypted-transformed");
         chain.Count.ShouldBe(3);
     }
 
@@ -568,8 +568,8 @@ public class ProcessorChainTests
         var result = chain.Execute("data");
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe("data-signed-transformed"); // No encryption step
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe("data-signed-transformed"); // No encryption step
         chain.Count.ShouldBe(2);
     }
 
@@ -603,11 +603,11 @@ public class ProcessorChainTests
         public bool IsEmpty => false;
         public IReadOnlyList<string> RequiredProperties => Array.Empty<string>();
 
-        public IGenericResult Validate(TestContext context) => GenericResult.Success();
+        public Result Validate(TestContext context) => Result.Succeeded();
 
-        public IGenericResult<string> Process(string command, TestContext context)
+        public Result<string> Process(string command, TestContext context)
         {
-            return GenericResult<string>.Success(command + "-signed");
+            return Result<string>.Succeeded(command + "-signed");
         }
     }
 
@@ -617,11 +617,11 @@ public class ProcessorChainTests
         public bool IsEmpty => false;
         public IReadOnlyList<string> RequiredProperties => Array.Empty<string>();
 
-        public IGenericResult Validate(TestContext context) => GenericResult.Success();
+        public Result Validate(TestContext context) => Result.Succeeded();
 
-        public IGenericResult<string> Process(string command, TestContext context)
+        public Result<string> Process(string command, TestContext context)
         {
-            return GenericResult<string>.Success(command + "-encrypted");
+            return Result<string>.Succeeded(command + "-encrypted");
         }
     }
 
@@ -631,11 +631,11 @@ public class ProcessorChainTests
         public bool IsEmpty => false;
         public IReadOnlyList<string> RequiredProperties => Array.Empty<string>();
 
-        public IGenericResult Validate(TestContext context) => GenericResult.Success();
+        public Result Validate(TestContext context) => Result.Succeeded();
 
-        public IGenericResult<string> Process(string command, TestContext context)
+        public Result<string> Process(string command, TestContext context)
         {
-            return GenericResult<string>.Success(command + "-transformed");
+            return Result<string>.Succeeded(command + "-transformed");
         }
     }
 

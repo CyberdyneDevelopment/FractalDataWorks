@@ -17,7 +17,7 @@ public abstract class GetDataOptionRuleEndpointBase : DataOptionRulePayloadEndpo
     /// <param name="logger">The logger of the concrete endpoint.</param>
     /// <param name="rules">The rule service.</param>
     /// <param name="names">The names directory.</param>
-    protected GetDataOptionRuleEndpointBase(ILogger? logger, IDataConfigurationRules rules, IDataConfigurationRuleNames names)
+    protected GetDataOptionRuleEndpointBase(ILogger<GetDataOptionRuleEndpointBase>? logger, IDataConfigurationRules rules, IDataConfigurationRuleNames names)
         : base(logger, rules, names)
     {
     }
@@ -26,7 +26,9 @@ public abstract class GetDataOptionRuleEndpointBase : DataOptionRulePayloadEndpo
     protected override string RouteName => "GetDataOptionRule";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<DataOptionRulePayload>> Run(DataOptionRuleKeyRequest request, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<DataOptionRulePayload>> Run(DataOptionRuleKeyRequest request, CancellationToken cancellationToken)
     {
         return await Payload(await Rules.Get(DataOptionRuleMapping.Key(request), cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
     }

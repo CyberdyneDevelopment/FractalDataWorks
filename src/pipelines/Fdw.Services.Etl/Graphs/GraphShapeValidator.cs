@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions.Flow;
 using Fdw.Services.Etl.Abstractions.OptionTypes;
@@ -25,21 +26,23 @@ namespace Fdw.Services.Etl.Graphs;
 public static class GraphShapeValidator
 {
     /// <summary>Lists every rule the graph breaks.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="graph">The stored graph.</param>
     /// <param name="logger">The logger a condition's refusal is written to.</param>
     /// <returns>The problems, each with its path; empty when the graph is sound.</returns>
-    public static IReadOnlyList<GraphProblem> Problems(GraphPipelineConfiguration graph, ILogger logger) => Problems(graph, null, logger);
+    public static IReadOnlyList<GraphProblem> Problems<TOwner>(GraphPipelineConfiguration graph, ILogger<TOwner> logger) => Problems(graph, null, logger);
 
     /// <summary>Lists every rule a graph that is read and not loaded breaks (FDW-5291).</summary>
     /// <remarks>
     /// The end's output is judged as the read builds it: consumed by the read's own component (<see cref="GraphEnd.ToReader"/>), so it is neither unlinked
     /// nor lost. An end that names a component that is not a top-level component of the graph is a problem of its own.
     /// </remarks>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="graph">The stored graph.</param>
     /// <param name="end">The output the read takes the rows of; none for a graph that is run and not read.</param>
     /// <param name="logger">The logger a condition's refusal is written to.</param>
     /// <returns>The problems, each with its path; empty when the graph is sound.</returns>
-    public static IReadOnlyList<GraphProblem> Problems(GraphPipelineConfiguration graph, GraphEnd? end, ILogger logger)
+    public static IReadOnlyList<GraphProblem> Problems<TOwner>(GraphPipelineConfiguration graph, GraphEnd? end, ILogger<TOwner> logger)
     {
         // A graph with no components is abstract (FDW-8724) when it states what it will read and write; with neither it has nothing to run and nothing planned.
         if (graph.Components.Count == 0 && graph.IntendedFlows.Count == 0)
@@ -72,12 +75,12 @@ public static class GraphShapeValidator
     // The components the graph's pipeline type does not take (FDW-10371), those in the body of a loop included. Why here: the save, the draft and the run all judge a graph by
     // this check, so a row changed outside a save does not run one either. A type that is not stated or not registered, and a component of an unknown kind, are refused by
     // the checks that own them.
-    private static IEnumerable<GraphProblem> AdmissionProblems(GraphPipelineConfiguration graph, ILogger logger) =>
+    private static IEnumerable<GraphProblem> AdmissionProblems<TOwner>(GraphPipelineConfiguration graph, ILogger<TOwner> logger) =>
         PipelineTypes.ByName(graph.Implementation) is IGraphPipelineType type
             ? graph.Components
                 .Where(component => ComponentTypes.ByName(component.ComponentType) is var kind && !ReferenceEquals(kind, ComponentTypes.NotFound) && !type.Admits(kind))
                 .Select(component => new GraphProblem(
-                    ["components", component.Name], GraphLog.ComponentNotAdmitted(logger, component.Name, component.ComponentType, graph.Implementation).Message))
+                    ["components", component.Name], GraphLog<TOwner>.ComponentNotAdmitted(logger, component.Name, component.ComponentType, graph.Implementation).Message))
             : [];
 
     // What an abstract pipeline plans to read and write (FDW-8724): each flow by its own rules, and none beside components, since a built pipeline's graph is what
@@ -102,13 +105,14 @@ public static class GraphShapeValidator
     /// <summary>Lists every rule a graph breaks as a graph (FDW-6131): its components, lines, variables, parameters and buffering, whatever kind holds it.</summary>
     /// <remarks>
     /// What the pipeline does with its runs (how many run at once, what happens when that many already run) is the pipeline's and is judged by
-    /// <see cref="Problems(GraphPipelineConfiguration, GraphEnd?, ILogger)"/>, which judges the graph by this too.
+    /// <see cref="Problems{TOwner}(GraphPipelineConfiguration, GraphEnd?, ILogger{TOwner})"/>, which judges the graph by this too.
     /// </remarks>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="graph">The stored graph.</param>
     /// <param name="end">The output a read takes the rows of; none for a graph that is run and not read.</param>
     /// <param name="logger">The logger a condition's refusal is written to.</param>
     /// <returns>The problems, each with its path; empty when the graph is sound.</returns>
-    public static IReadOnlyList<GraphProblem> GraphProblems(IGraphPipelineConfiguration graph, GraphEnd? end, ILogger logger)
+    public static IReadOnlyList<GraphProblem> GraphProblems<TOwner>(IGraphPipelineConfiguration graph, GraphEnd? end, ILogger<TOwner> logger)
     {
         return graph.Components.Count == 0
             ? [NoComponents(graph)]
@@ -124,7 +128,7 @@ public static class GraphShapeValidator
             : [];
 
     // The lines, the read's end, every component against its kind, and the flow of each level.
-    private static List<GraphProblem> StructureProblems(IGraphPipelineConfiguration graph, GraphEnd? end, ILogger logger)
+    private static List<GraphProblem> StructureProblems<TOwner>(IGraphPipelineConfiguration graph, GraphEnd? end, ILogger<TOwner> logger)
     {
         var problems = new List<GraphProblem>(LinkEndProblems(graph));
         problems.AddRange(EndProblems(graph, end));
@@ -188,7 +192,7 @@ public static class GraphShapeValidator
 
     // One level: the shape of its flow by the engine's own graph check, over components that have only their nodes, and a line that leaves
     // the level is refused (a loop's body runs again each round, so its lines cannot reach outside it).
-    private static IEnumerable<GraphProblem> LevelProblems(IGraphPipelineConfiguration graph, string? parent, GraphEnd? end, HashSet<string> broken, ILogger logger)
+    private static IEnumerable<GraphProblem> LevelProblems<TOwner>(IGraphPipelineConfiguration graph, string? parent, GraphEnd? end, HashSet<string> broken, ILogger<TOwner> logger)
     {
         var members = graph.Components.Where(component => string.Equals(component.ParentComponent, parent, StringComparison.OrdinalIgnoreCase)).ToList();
         if (members.Count == 0)
@@ -241,20 +245,20 @@ public static class GraphShapeValidator
     }
 
     // The engine's own graph check over the components that move rows and the lines that carry rows.
-    private static IEnumerable<GraphProblem> FlowShapeProblems(
+    private static IEnumerable<GraphProblem> FlowShapeProblems<TOwner>(
         IGraphPipelineConfiguration graph,
         IReadOnlyList<PipelineComponentConfiguration> movers,
         IReadOnlyList<PipelineLinkConfiguration> rows,
         HashSet<string> inLevel,
         GraphEnd? end,
         HashSet<string> broken,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         var shapes = movers
             .Select(component =>
             {
                 var (inputs, outputs) = ComponentShapes.Of(component, rows, graph.Components);
-                return (IFlowComponent)new ShapeFlowComponent(component.Name, inputs, outputs, logger);
+                return (IFlowComponent)new ShapeFlowComponent(component.Name, inputs, outputs, logger.ForOwner<ShapeFlowComponent>());
             })
             .ToList();
         var flow = new FlowGraph(
@@ -273,9 +277,9 @@ public static class GraphShapeValidator
 
     // Why the read's own component is judged here: the read adds it after the end (GraphFlowBuilder.BuildRead), so the check judges the flow the read builds. Only an
     // end among the components of the level counts; one that names a component elsewhere is a problem of its own (EndProblems).
-    private static List<IFlowComponent> WithReader(List<IFlowComponent> shapes, GraphEnd? end, HashSet<string> inLevel, ILogger logger) =>
+    private static List<IFlowComponent> WithReader<TOwner>(List<IFlowComponent> shapes, GraphEnd? end, HashSet<string> inLevel, ILogger<TOwner> logger) =>
         end is not null && inLevel.Contains(end.Component)
-            ? [.. shapes, new ShapeFlowComponent(GraphEnd.ReaderName, [FlowDestination.InputName], [], logger)]
+            ? [.. shapes, new ShapeFlowComponent(GraphEnd.ReaderName, [FlowDestination.InputName], [], logger.ForOwner<ShapeFlowComponent>())]
             : shapes;
 
     private static List<FlowLink> WithReaderLink(List<FlowLink> rows, GraphEnd? end, HashSet<string> inLevel) =>
@@ -327,15 +331,17 @@ public static class GraphShapeValidator
                 $"component '{component.Name}' has an output named '{CompletionNodes.Done}', which is the name every component's completion output has; give the output another name"));
 
     /// <summary>Judges a stored graph.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="graph">The stored graph.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>Success, or the first refusal.</returns>
-    public static IGenericResult Validate(GraphPipelineConfiguration graph, ILogger logger)
+    [ReturnsResultCodes(20901)]
+    public static Result Validate<TOwner>(GraphPipelineConfiguration graph, ILogger<TOwner> logger)
     {
         var problems = Problems(graph, logger);
         return problems.Count == 0
-            ? GenericResult.Success()
-            : GenericResult.Failure(FlowLog.GraphInvalid(logger, problems[0].Reason));
+            ? Result.Succeeded()
+            : Failure.From(FlowLog<TOwner>.GraphInvalid(logger, problems[0].Reason));
     }
 
     // A link's index in a level's problem is its place in the level's own list; the path names its place in the graph's.

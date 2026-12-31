@@ -16,29 +16,29 @@ public static class ThemeConfigurationMapper
     /// Converts a database-backed <see cref="ThemeImplementationConfiguration"/> to a
     /// <see cref="ThemeConfiguration"/> DTO for API transport.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="managed">The stored theme.</param>
     /// <param name="logger">The logger that records a refusal.</param>
     /// <returns>
     /// The DTO; a failure naming the theme and the text color when the theme states no <c>TextOnPrimary</c> or
     /// <c>TextOnSecondary</c> (<c>THEMES-63100</c>). A theme row's text colors are stated, never supplied here (FDW-6479).
     /// </returns>
-    public static IGenericResult<ThemeConfiguration> ToDto(this IThemeImplementationConfiguration managed, ILogger logger)
+    [ReturnsResultCodes(63100)]
+    public static Result<ThemeConfiguration> ToDto<TOwner>(this IThemeImplementationConfiguration managed, ILogger<TOwner> logger)
     {
-        var log = logger ?? NullLogger.Instance;
+        var log = logger ?? NullLogger<TOwner>.Instance;
 
         if (managed.TextOnPrimary is not { } textOnPrimary)
         {
-            return GenericResult<ThemeConfiguration>.Failure(
-                ThemeConfigurationProviderLog.ThemeStatesNoTextColor(log, managed.Name, nameof(managed.TextOnPrimary)));
+            return Failure.From(ThemeConfigurationProviderLog<TOwner>.ThemeStatesNoTextColor(log, managed.Name, nameof(managed.TextOnPrimary)));
         }
 
         if (managed.TextOnSecondary is not { } textOnSecondary)
         {
-            return GenericResult<ThemeConfiguration>.Failure(
-                ThemeConfigurationProviderLog.ThemeStatesNoTextColor(log, managed.Name, nameof(managed.TextOnSecondary)));
+            return Failure.From(ThemeConfigurationProviderLog<TOwner>.ThemeStatesNoTextColor(log, managed.Name, nameof(managed.TextOnSecondary)));
         }
 
-        return GenericResult<ThemeConfiguration>.Success(new ThemeConfiguration
+        return Result<ThemeConfiguration>.Succeeded(new ThemeConfiguration
         {
             Id = managed.Id,
             TenantId = managed.TenantId,

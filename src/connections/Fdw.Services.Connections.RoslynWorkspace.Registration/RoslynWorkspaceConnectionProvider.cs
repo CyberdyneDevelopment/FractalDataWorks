@@ -45,7 +45,9 @@ public sealed class RoslynWorkspaceConnectionProvider
     }
 
     /// <inheritdoc />
-    public override async Task<IGenericResult<IGenericConnection>> Create(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<IGenericConnection>> Create(
         IConnectionImplementationConfiguration configuration,
         CancellationToken cancellationToken = default)
     {

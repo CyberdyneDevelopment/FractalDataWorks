@@ -48,10 +48,10 @@ public sealed class ConfigurationSaveCommand<T> : ConfigurationWriteCommand<T>, 
         FieldValues = fieldValues;
         ReplacesCurrent = replacesCurrent;
 
-        ConfigurationSaveCommandLog.CommandCreated(NullLogger<ConfigurationSaveCommand<T>>.Instance, typeof(T).Name);
+        ConfigurationSaveCommandLog<ConfigurationSaveCommand<T>>.CommandCreated(NullLogger<ConfigurationSaveCommand<T>>.Instance, typeof(T).Name);
         if (FieldValues.Count > 0)
         {
-            ConfigurationSaveCommandLog.FieldValuesIncluded(
+            ConfigurationSaveCommandLog<ConfigurationSaveCommand<T>>.FieldValuesIncluded(
                 NullLogger<ConfigurationSaveCommand<T>>.Instance, typeof(T).Name, string.Join(", ", FieldValues.Keys));
         }
     }
@@ -66,70 +66,75 @@ public sealed class ConfigurationSaveCommand<T> : ConfigurationWriteCommand<T>, 
     public bool ReplacesCurrent { get; }
 
     /// <inheritdoc/>
-    public override IGenericResult<IReadOnlyList<ExpandedCommand>> Expand(IStorageContainer container)
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<IReadOnlyList<ExpandedCommand>> Expand(IStorageContainer container)
     {
         var log = NullLogger<ConfigurationSaveCommand<T>>.Instance;
         if (container is not IDataContainer dataContainer)
-            return Refused(ConfigurationWriteLog.ContainerHasNoKeys(log, CommandType, container.Name));
+            return Refused(ConfigurationWriteLog<ConfigurationSaveCommand<T>>.ContainerHasNoKeys(log, CommandType, container.Name));
 
         var mapper = PocoMapperCollection.ByName(typeof(T).Name);
         if (mapper == PocoMapperCollection.NotFound)
-            return Refused(ConfigurationWriteLog.NoPocoMapperRegistered(log, typeof(T).Name));
+            return Refused(ConfigurationWriteLog<ConfigurationSaveCommand<T>>.NoPocoMapperRegistered(log, typeof(T).Name));
 
         var values = new Dictionary<string, object?>(mapper.MapToParameters(Data), StringComparer.Ordinal);
         foreach (var field in FieldValues)
             values[field.Key] = field.Value;
 
         var row = WrittenRow(dataContainer, values);
-        if (row.IsFailure)
-            return row.ToNewResult<IReadOnlyList<ExpandedCommand>>();
-        if (row.Value!.Count == 0)
-            return Refused(ConfigurationWriteLog.NoInsertableColumns(log, typeof(T).Name, container.Name));
+        if (!row.HasSucceeded(out var rowValue))
+            return row.PassUp<IReadOnlyList<ExpandedCommand>>();
+        if (rowValue!.Count == 0)
+            return Refused(ConfigurationWriteLog<ConfigurationSaveCommand<T>>.NoInsertableColumns(log, typeof(T).Name, container.Name));
 
         var returned = ReferencedFields(dataContainer);
-        if (returned.IsFailure)
-            return returned.ToNewResult<IReadOnlyList<ExpandedCommand>>();
+        if (!returned.HasSucceeded(out var returnedValue))
+            return returned.PassUp<IReadOnlyList<ExpandedCommand>>();
 
         var steps = new List<ExpandedCommand>();
         var matched = new List<string>();
         if (ReplacesCurrent)
         {
             var match = Match(dataContainer, values);
-            if (match.IsFailure)
-                return match.ToNewResult<IReadOnlyList<ExpandedCommand>>();
+            if (!match.HasSucceeded(out var matchValue))
+                return match.PassUp<IReadOnlyList<ExpandedCommand>>();
 
-            matched.AddRange(match.Value!.Keys);
-            steps.Add(ReadCurrentRows(match.Value, returned.Value!, notDeleted: false));
-            steps.Add(FlagCurrentRows(match.Value, CurrentColumn, flagValue: false));
+            matched.AddRange(matchValue!.Keys);
+            steps.Add(ReadCurrentRows(matchValue, returnedValue!, notDeleted: false));
+            steps.Add(FlagCurrentRows(matchValue, CurrentColumn, flagValue: false));
         }
 
-        ConfigurationWriteLog.SavePlanned(log, container.Name, string.Join(", ", matched), string.Join(", ", row.Value.Keys), string.Join(", ", returned.Value!));
+        ConfigurationWriteLog<ConfigurationSaveCommand<T>>.SavePlanned(log, container.Name, string.Join(", ", matched), string.Join(", ", rowValue.Keys), string.Join(", ", returnedValue!));
         steps.Add(new ExpandedCommand(
-            new InsertCommand<Dictionary<string, object?>>(row.Value) { ReturnColumns = returned.Value!.Count > 0 ? returned.Value : null },
-            AnswersRows: returned.Value.Count > 0));
-        return GenericResult<IReadOnlyList<ExpandedCommand>>.Success(steps);
+            new InsertCommand<Dictionary<string, object?>>(rowValue) { ReturnColumns = returnedValue!.Count > 0 ? returnedValue : null },
+            AnswersRows: returnedValue.Count > 0));
+        return Result<IReadOnlyList<ExpandedCommand>>.Succeeded(steps);
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<ConfigurationWriteResult> Assemble(IReadOnlyList<ExpansionAnswer> answers)
+    [ReturnsResultCodeRange(62020, 62021)]
+    public override Result<ConfigurationWriteResult> Assemble(IReadOnlyList<ExpansionAnswer> answers)
     {
         var log = NullLogger<ConfigurationSaveCommand<T>>.Instance;
         if (answers.Count != (ReplacesCurrent ? 3 : 1) || (ReplacesCurrent && answers[0].Rows is null))
-            return GenericResult<ConfigurationWriteResult>.Failure(ConfigurationWriteLog.AnswersNotAssemblable(log, CommandType, answers.Count));
+            return Failure.From(ConfigurationWriteLog<ConfigurationSaveCommand<T>>.AnswersNotAssemblable(log, CommandType, answers.Count));
 
         var retired = ReplacesCurrent ? answers[0].Rows! : [];
         var insert = answers[^1];
         if (insert.Rows is null)
-            return GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult(retired, new Dictionary<string, object?>(0, StringComparer.Ordinal)));
+            return Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult(retired, new Dictionary<string, object?>(0, StringComparer.Ordinal)));
 
         return insert.Rows.Count == 0
-            ? GenericResult<ConfigurationWriteResult>.Failure(ConfigurationWriteLog.InsertAnsweredNoRow(log))
-            : GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult(retired, insert.Rows[0]));
+            ? Failure.From(ConfigurationWriteLog<ConfigurationSaveCommand<T>>.InsertAnsweredNoRow(log))
+            : Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult(retired, insert.Rows[0]));
     }
 
     // The fields that identify the current row a save replaces: the owner's Foreign key fields the provider passed, then the
     // fields of the container's own Logical key if it declares one, each of which must have a value.
-    private IGenericResult<IReadOnlyDictionary<string, object?>> Match(IDataContainer container, Dictionary<string, object?> values)
+    [ReturnsResultCodes(22014, 22019, 62013)]
+    private Result<IReadOnlyDictionary<string, object?>> Match(IDataContainer container, Dictionary<string, object?> values)
     {
         var log = NullLogger<ConfigurationSaveCommand<T>>.Instance;
         var names = new List<string>(FieldValues.Keys);
@@ -141,36 +146,35 @@ public sealed class ConfigurationSaveCommand<T> : ConfigurationWriteCommand<T>, 
             {
                 var name = keyField.LocalField.Name;
                 if (!values.TryGetValue(name, out var value) || value is null)
-                    return GenericResult<IReadOnlyDictionary<string, object?>>.Failure(
-                        ConfigurationWriteLog.LogicalKeyValueMissing(log, container.Name, key.KeyName, name));
+                    return Failure.From(ConfigurationWriteLog<ConfigurationSaveCommand<T>>.LogicalKeyValueMissing(log, container.Name, key.KeyName, name));
                 if (!names.Contains(name, StringComparer.Ordinal))
                     names.Add(name);
             }
         }
 
         if (names.Count == 0)
-            return GenericResult<IReadOnlyDictionary<string, object?>>.Failure(ConfigurationWriteLog.LogicalKeyNotDeclared(log, container.Name));
+            return Failure.From(ConfigurationWriteLog<ConfigurationSaveCommand<T>>.LogicalKeyNotDeclared(log, container.Name));
 
         var match = new Dictionary<string, object?>(names.Count, StringComparer.Ordinal);
         foreach (var name in names)
         {
             if (!values.TryGetValue(name, out var value) || value is null)
-                return GenericResult<IReadOnlyDictionary<string, object?>>.Failure(ConfigurationWriteLog.MatchValueMissing(log, CommandType, container.Name, name));
+                return Failure.From(ConfigurationWriteLog<ConfigurationSaveCommand<T>>.MatchValueMissing(log, CommandType, container.Name, name));
             match[name] = value;
         }
 
-        return GenericResult<IReadOnlyDictionary<string, object?>>.Success(match);
+        return Result<IReadOnlyDictionary<string, object?>>.Succeeded(match);
     }
 
     // The row the insert writes: the fields the container declares writable that this save has a value for. A NOT NULL field
     // whose value is null is left out so its column default applies. The versioning columns and the two fields a record
     // carries without their being columns are never written from the record; the save writes the versioning columns itself.
-    private IGenericResult<Dictionary<string, object?>> WrittenRow(IDataContainer container, Dictionary<string, object?> values)
+    [ReturnsResultCodes(62015, 62022)]
+    private Result<Dictionary<string, object?>> WrittenRow(IDataContainer container, Dictionary<string, object?> values)
     {
         var fields = container.Schema.Fields;
         if (fields.Count == 0)
-            return GenericResult<Dictionary<string, object?>>.Failure(
-                ConfigurationWriteLog.ContainerFieldsNotDeclared(NullLogger<ConfigurationSaveCommand<T>>.Instance, CommandType, container.Name));
+            return Failure.From(ConfigurationWriteLog<ConfigurationSaveCommand<T>>.ContainerFieldsNotDeclared(NullLogger<ConfigurationSaveCommand<T>>.Instance, CommandType, container.Name));
 
         var row = new Dictionary<string, object?>(StringComparer.Ordinal);
         foreach (var field in fields)
@@ -186,12 +190,11 @@ public sealed class ConfigurationSaveCommand<T> : ConfigurationWriteCommand<T>, 
         foreach (var (column, value) in new[] { (CurrentColumn, true), (DeletedColumn, false) })
         {
             if (!fields.Any(f => string.Equals(f.Name, column, StringComparison.Ordinal)))
-                return GenericResult<Dictionary<string, object?>>.Failure(
-                    ConfigurationWriteLog.VersionColumnNotDeclared(NullLogger<ConfigurationSaveCommand<T>>.Instance, CommandType, container.Name, column));
+                return Failure.From(ConfigurationWriteLog<ConfigurationSaveCommand<T>>.VersionColumnNotDeclared(NullLogger<ConfigurationSaveCommand<T>>.Instance, CommandType, container.Name, column));
             row[column] = value;
         }
 
-        return GenericResult<Dictionary<string, object?>>.Success(row);
+        return Result<Dictionary<string, object?>>.Succeeded(row);
     }
 
     private static bool IsVersioningOrCarried(string name)

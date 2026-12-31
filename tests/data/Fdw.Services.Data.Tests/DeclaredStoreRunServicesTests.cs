@@ -57,7 +57,7 @@ public sealed class DeclaredStoreRunServicesTests
         var written = await outputs.Record(Run, Tenant, null, [new PipelineOutputValue("total", "Int32", "42")], TestContext.Current.CancellationToken);
         var read = await outputs.Read(Run, Tenant, TestContext.Current.CancellationToken);
 
-        Judge(own, [written, read], "PipelineRunOutput", "PipelineRunOutput");
+        Judge(own, [written, read.WithoutValue()], "PipelineRunOutput", "PipelineRunOutput");
     }
 
     [Theory]
@@ -73,7 +73,7 @@ public sealed class DeclaredStoreRunServicesTests
         var claimed = await claims.Claim(Tenant, Run, "Send", 0, Run, TestContext.Current.CancellationToken);
         var recorded = await claims.Record(Tenant, Guid.NewGuid(), "Done", TestContext.Current.CancellationToken);
 
-        Judge(own, [claimed, recorded], "PipelineStepClaim", "PipelineStepClaim");
+        Judge(own, [claimed.WithoutValue(), recorded], "PipelineStepClaim", "PipelineStepClaim");
     }
 
     [Theory]
@@ -88,16 +88,16 @@ public sealed class DeclaredStoreRunServicesTests
         item.SetupGet(i => i.TenantId).Returns(Tenant);
         item.SetupGet(i => i.Parameters).Returns(new Dictionary<string, object?>(StringComparer.Ordinal));
         var tracker = new Mock<IExecutionTracker>();
-        tracker.Setup(t => t.GetItem(Run, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IExecutionItem>.Success(item.Object));
+        tracker.Setup(t => t.GetItem(Run, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IExecutionItem>.Succeeded(item.Object));
         var settings = new Mock<IEffectiveSettingsProvider>();
         settings.Setup(s => s.Read<int>(It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(100)));
+            .ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(100)));
         var stream = new RunStream(Gateways(caller), settings.Object, [], TimeProvider.System, tracker.Object, Runs(), Reach(caller));
 
         var written = await stream.Write(new FlowRunIdentity(Run, Tenant, []) { PersonId = Person }, RunStreamKinds.Text, "answer", "Hello", TestContext.Current.CancellationToken);
         var read = await stream.ReadAfter(Tenant, Person, Run, 0, null, TestContext.Current.CancellationToken);
 
-        Judge(own, [written, read], "PipelineRunStream", "PipelineRunStream");
+        Judge(own, [written, read.WithoutValue()], "PipelineRunStream", "PipelineRunStream");
     }
 
     [Theory]
@@ -110,7 +110,7 @@ public sealed class DeclaredStoreRunServicesTests
         var caller = PersonOf(own ? Tenant : OtherTenant);
         var gateways = Gateways(caller);
         var requests = new AnswerRequests(
-            gateways, caller, new Mock<IPipelineRuns>().Object, new PipelineStepClaims(gateways, Runs(), Reach(caller)), TimeProvider.System, Runs(), Reach(caller));
+            gateways, caller, new Mock<IPipelineRuns>().Object, new PipelineStepClaims(gateways, Runs(), Reach(caller)), TimeProvider.System, Runs(), Reach(caller), new Mock<Fdw.Services.Pipelines.Abstractions.Content.IPipelineClosures>().Object);
 
         var announced = await requests.Announced(Tenant, Guid.NewGuid(), TestContext.Current.CancellationToken);
 
@@ -131,7 +131,7 @@ public sealed class DeclaredStoreRunServicesTests
         var released = await holds.Release(Tenant, "chat-9", TestContext.Current.CancellationToken);
         var listed = await holds.List(Tenant, 0, 10, TestContext.Current.CancellationToken);
 
-        Judge(own, [placed, released, listed], "PlaceKeyHold", "ReleaseKeyHold", "PipelineKeyHold", "PipelineKeyHold");
+        Judge(own, [placed.WithoutValue(), released.WithoutValue(), listed.WithoutValue()], "PlaceKeyHold", "ReleaseKeyHold", "PipelineKeyHold", "PipelineKeyHold");
     }
 
     [Theory]
@@ -151,7 +151,7 @@ public sealed class DeclaredStoreRunServicesTests
         var renewed = await claims.Renew([Run], Host, null, TestContext.Current.CancellationToken);
         var released = await claims.Release(Run, TestContext.Current.CancellationToken);
 
-        Judge(own, [claimed, renewed, released], "ClaimPipelineRun", "RenewPipelineRunClaims", "ReleasePipelineRunClaims");
+        Judge(own, [claimed.WithoutValue(), renewed.WithoutValue(), released.WithoutValue()], "ClaimPipelineRun", "RenewPipelineRunClaims", "ReleasePipelineRunClaims");
     }
 
     // The sweep of an ETL host's start: refused, the host does not start.
@@ -167,10 +167,10 @@ public sealed class DeclaredStoreRunServicesTests
 
         var swept = await Claims(accessor.Object).Renew([], Host, null, TestContext.Current.CancellationToken);
 
-        Judge(system, [swept], "RenewPipelineRunClaims");
+        Judge(system, [swept.WithoutValue()], "RenewPipelineRunClaims");
     }
 
-    private void Judge(bool served, IGenericResult[] results, params string[] containers)
+    private void Judge(bool served, Result[] results, params string[] containers)
     {
         foreach (var result in results)
             result.IsSuccess.ShouldBe(served, result.CurrentMessage);
@@ -210,14 +210,14 @@ public sealed class DeclaredStoreRunServicesTests
     {
         var stores = new Mock<IDataStoreProvider>();
         stores.Setup(p => p.GetReference(Operations, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreReference>.Success(new DataStoreReference(Operations, Guid.NewGuid(), true)));
+            .ReturnsAsync(Result<DataStoreReference>.Succeeded(new DataStoreReference(Operations, Guid.NewGuid(), true)));
         string[] containers =
         [
             "PipelineRunOutput", "PipelineStepClaim", "PipelineRunStream", "PipelineAnswerRequest", "PipelineKeyHold", "PlaceKeyHold", "ReleaseKeyHold",
             "ClaimPipelineRun", "RenewPipelineRunClaims", "ReleasePipelineRunClaims",
         ];
         var configurationGateways = new Mock<IConfigurationGatewayProvider>();
-        configurationGateways.Setup(g => g.Get(Operations)).Returns(GenericResult<IConfigurationGateway>.Success(DeclaredStoreDoubles.ConfigurationGateway(
+        configurationGateways.Setup(g => g.Get(Operations)).Returns(Result<IConfigurationGateway>.Succeeded(DeclaredStoreDoubles.ConfigurationGateway(
             Operations, new DeclaredStoreDoubles.OneConnection(Connection()), caller,
             DeclaredStoreDoubles.Tree(Array.ConvertAll(containers, container => new DataStoreTarget(Operations, "etl", container))))));
         return DeclaredStoreDoubles.Provider(
@@ -244,10 +244,10 @@ public sealed class DeclaredStoreRunServicesTests
             .Setup(c => c.Execute<IEnumerable<T>>(It.IsAny<IDataCommand>(), It.IsAny<IDataContainer>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IDataCommand _, IDataContainer container, CancellationToken _) => Reached<IEnumerable<T>>(container, []));
 
-    private IGenericResult<T> Reached<T>(IDataContainer container, T value)
+    private Result<T> Reached<T>(IDataContainer container, T value)
     {
         _reached.Add(container.Name);
-        return GenericResult<T>.Success(value);
+        return Result<T>.Succeeded(value);
     }
 
     // What each procedure answers, and the count of a key's holds.

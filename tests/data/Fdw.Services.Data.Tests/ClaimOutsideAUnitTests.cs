@@ -32,13 +32,13 @@ public sealed class ClaimOutsideAUnitTests
 
     public static TheoryData<string> Entries => ["Execute<T>", "Execute", "Execute(rowType)", "OpenRecordSource"];
 
-    private static async Task<IGenericResult> Run(string entry, QueryCommand<object> query)
+    private static async Task<Result> Run(string entry, QueryCommand<object> query)
         => entry switch
         {
-            "Execute<T>" => await Gateway().Execute<object>(query, Target, TestContext.Current.CancellationToken),
+            "Execute<T>" => (await Gateway().Execute<object>(query, Target, TestContext.Current.CancellationToken)).WithoutValue(),
             "Execute" => await Gateway().Execute(query, Target, TestContext.Current.CancellationToken),
-            "Execute(rowType)" => await Gateway().Execute(query, Target, typeof(object), TestContext.Current.CancellationToken),
-            "OpenRecordSource" => await Gateway().OpenRecordSource(query, Target, TestContext.Current.CancellationToken),
+            "Execute(rowType)" => (await Gateway().Execute(query, Target, typeof(object), TestContext.Current.CancellationToken)).WithoutValue(),
+            "OpenRecordSource" => (await Gateway().OpenRecordSource(query, Target, TestContext.Current.CancellationToken)).WithoutValue(),
             _ => throw new ArgumentOutOfRangeException(nameof(entry), entry, "not a gateway entry of this test"),
         };
 
@@ -63,10 +63,10 @@ public sealed class ClaimOutsideAUnitTests
 
     private sealed class NoConnection : IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>
     {
-        public Task<IGenericResult<IGenericConnection>> Create(IConnectionImplementationConfiguration configuration, CancellationToken cancellationToken = default)
-            => Task.FromResult<IGenericResult<IGenericConnection>>(GenericResult<IGenericConnection>.Failure(new GenericMessage("no connection in this test")));
+        public Task<Result<IGenericConnection>> Create(IConnectionImplementationConfiguration configuration, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<IGenericConnection>>(Failure.From(new GenericMessage("no connection in this test")));
 
-        public Task<IGenericResult<Fdw.Abstractions.IGenericService>> Create(IImplementationConfiguration configuration, CancellationToken cancellationToken = default)
-            => Task.FromResult<IGenericResult<Fdw.Abstractions.IGenericService>>(GenericResult<Fdw.Abstractions.IGenericService>.Failure(new GenericMessage("no connection in this test")));
+        public Task<Result<Fdw.Abstractions.IGenericService>> Create(IImplementationConfiguration configuration, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<Fdw.Abstractions.IGenericService>>(Failure.From(new GenericMessage("no connection in this test")));
     }
 }

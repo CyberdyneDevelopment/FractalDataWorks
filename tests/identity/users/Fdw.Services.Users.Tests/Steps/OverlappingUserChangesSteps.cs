@@ -32,8 +32,8 @@ internal sealed class OverlappingUserChangesSteps
         ConfigurationStore.Users();
 
     private readonly Guid _id = Guid.CreateVersion7();
-    private IGenericResult<ICredentialOutcome>? _signIn;
-    private IGenericResult<IUserImplementationConfiguration>? _answered;
+    private Result<ICredentialOutcome>? _signIn;
+    private Result<IUserImplementationConfiguration>? _answered;
 
     public OverlappingUserChangesSteps(UserAudienceScenario scenario) => _scenario = scenario;
 
@@ -123,7 +123,7 @@ internal sealed class OverlappingUserChangesSteps
     public async Task WhenUpdated(string username)
     {
         var copy = await _store.Provider.Get(username, TestContext.Current.CancellationToken);
-        var user = copy.Value.ShouldNotBeNull(copy.CurrentMessage);
+        var user = copy.ShouldHaveSucceeded().ShouldNotBeNull(copy.CurrentMessage);
         var updated = await _store.Provider.Update(user, "Users", "Users", username, TestContext.Current.CancellationToken);
         updated.IsSuccess.ShouldBeTrue(updated.CurrentMessage);
     }
@@ -137,7 +137,7 @@ internal sealed class OverlappingUserChangesSteps
             user =>
             {
                 user.AudienceTenantId = null;
-                return GenericResult.Success();
+                return Result.Succeeded();
             },
             TestContext.Current.CancellationToken);
     }
@@ -223,8 +223,8 @@ internal sealed class OverlappingUserChangesSteps
     {
         _store.Writes.ShouldBeEmpty();
         var users = await _store.Provider.Get(_scenario.Username, TestContext.Current.CancellationToken);
-        users.IsSuccess.ShouldBeTrue(users.CurrentMessage);
-        users.Value.ShouldBeNull();
+        users.HasSucceeded(out var usersValue).ShouldBeTrue(users.CurrentMessage);
+        usersValue.ShouldBeNull();
     }
 
     [Then("the old audience recorded is {string}")]
@@ -234,22 +234,21 @@ internal sealed class OverlappingUserChangesSteps
     [Then("the sign-in is answered {string}")]
     public void ThenSignInAnswered(string outcome)
     {
-        _signIn.ShouldNotBeNull().IsSuccess.ShouldBeTrue(_signIn.CurrentMessage);
-        _signIn.Value.ShouldNotBeNull().Name.ShouldBe(outcome);
+        _signIn.ShouldNotBeNull().ShouldHaveSucceeded().ShouldNotBeNull().Name.ShouldBe(outcome);
     }
 
     [Then("the change is refused because there is no such user")]
     public void ThenNoSuchUser()
     {
-        _answered.ShouldNotBeNull().IsFailure.ShouldBeTrue();
-        FailureCategory.IsMissing(_answered).ShouldBeTrue();
+        var answered = _answered.ShouldNotBeNull();
+        answered.IsFailure.ShouldBeTrue();
+        FailureCategory.IsMissing(answered).ShouldBeTrue();
     }
 
     [Then("the user read has no audience")]
     public void ThenReadHasNoAudience()
     {
-        _answered.ShouldNotBeNull().IsSuccess.ShouldBeTrue(_answered.CurrentMessage);
-        _answered.Value.ShouldNotBeNull().AudienceTenantId.ShouldBeNull();
+        _answered.ShouldNotBeNull().ShouldHaveSucceeded().ShouldNotBeNull().AudienceTenantId.ShouldBeNull();
     }
 
     [Then("that read made {int} domain row read and {int} version reads")]
@@ -263,7 +262,7 @@ internal sealed class OverlappingUserChangesSteps
     public void ThenReadFails()
     {
         _answered.ShouldNotBeNull().IsFailure.ShouldBeTrue();
-        _answered.CurrentMessage.ShouldBe("the users store did not answer");
+        _answered.ShouldNotBeNull().CurrentMessage.ShouldBe("the users store did not answer");
     }
 
     private void Elsewhere(string username, Action<IUserImplementationConfiguration> change)
@@ -276,18 +275,18 @@ internal sealed class OverlappingUserChangesSteps
     {
         _scenario.Username.ShouldBe(username);
         _signIn = await Service(matches).Verify(_id, "Password", "a-password", TestContext.Current.CancellationToken);
-        _signIn.IsSuccess.ShouldBeTrue(_signIn.CurrentMessage);
+        _signIn.ShouldNotBeNull().IsSuccess.ShouldBeTrue(_signIn.ShouldNotBeNull().CurrentMessage);
     }
 
     private UserCredentialService Service(bool matches)
     {
         var credentials = new Mock<ICredentialService>();
         credentials.Setup(c => c.Validate(_id, It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICredentialOutcome>.Success(Mock.Of<ICredentialOutcome>(o => o.GrantsAccess == matches)));
-        credentials.Setup(c => c.Create(_id, It.IsAny<byte[]>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result<ICredentialOutcome>.Succeeded(Mock.Of<ICredentialOutcome>(o => o.GrantsAccess == matches)));
+        credentials.Setup(c => c.Create(_id, It.IsAny<byte[]>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         var services = new Mock<ICredentialServiceProvider>();
         services.Setup(p => p.Get(It.IsAny<CredentialServiceRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICredentialService>.Success(credentials.Object));
+            .ReturnsAsync(Result<ICredentialService>.Succeeded(credentials.Object));
 
         return new UserCredentialService(
             services.Object,

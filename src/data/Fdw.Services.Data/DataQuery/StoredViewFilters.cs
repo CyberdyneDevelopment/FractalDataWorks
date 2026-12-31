@@ -21,38 +21,40 @@ public static class StoredViewFilters
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <summary>Reads stored filters as one filter tree.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="storedFilters">The stored filter texts, topmost parent first; empty for a data set.</param>
     /// <param name="viewName">The name asked for, for a refusal.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>No filter for none, the filter itself for one, an AND of them for several; or the refusal.</returns>
-    public static IGenericResult<QueryFilterNode?> Of(IReadOnlyList<string> storedFilters, string viewName, ILogger logger)
+    [ReturnsResultCodes(21001, 91010)]
+    public static Result<QueryFilterNode?> Of<TOwner>(IReadOnlyList<string> storedFilters, string viewName, ILogger<TOwner> logger)
     {
         var nodes = new List<QueryFilterNode?>();
         foreach (var text in storedFilters)
         {
             var node = Read(text, viewName, logger);
-            if (node.IsFailure)
-                return node.ToNewResult<QueryFilterNode?>();
+            if (!node.HasSucceeded(out var nodeValue))
+                return node.PassUp<QueryFilterNode?>();
 
-            nodes.Add(node.Value);
+            nodes.Add(nodeValue);
         }
 
-        return GenericResult<QueryFilterNode?>.Success(nodes.Count > 1 ? new QueryFilterNode { Logic = "And", Nodes = nodes } : nodes.SingleOrDefault());
+        return (nodes.Count > 1 ? new QueryFilterNode { Logic = "And", Nodes = nodes } : nodes.SingleOrDefault()) is { } found ? Result<QueryFilterNode?>.Succeeded(found) : Result<QueryFilterNode?>.NoValue();
     }
 
-    private static IGenericResult<QueryFilterNode> Read(string text, string viewName, ILogger logger)
+    [ReturnsResultCodes(21001)]
+    private static Result<QueryFilterNode> Read<TOwner>(string text, string viewName, ILogger<TOwner> logger)
     {
         try
         {
             var node = JsonSerializer.Deserialize<QueryFilterNode>(text, Json);
             return node is null
-                ? GenericResult<QueryFilterNode>.Failure(DataQueryLog.ViewFilterInvalid(logger, viewName, "a stored filter is null, not a filter tree"))
-                : GenericResult<QueryFilterNode>.Success(node);
+                ? Failure.From(DataQueryLog<TOwner>.ViewFilterInvalid(logger, viewName, "a stored filter is null, not a filter tree"))
+                : Result<QueryFilterNode>.Succeeded(node);
         }
         catch (JsonException ex)
         {
-            return GenericResult<QueryFilterNode>.Failure(
-                DataQueryLog.ViewFilterInvalid(logger, viewName, $"a stored filter is not a valid filter tree: {ex.Message}"));
+            return Failure.From(DataQueryLog<TOwner>.ViewFilterInvalid(logger, viewName, $"a stored filter is not a valid filter tree: {ex.Message}"));
         }
     }
 }

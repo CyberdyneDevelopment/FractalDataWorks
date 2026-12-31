@@ -29,9 +29,11 @@ public sealed class NullSqlWorkspace : ISqlWorkspace
     public string? GetScriptText(string path) => null;
     public void UpdateScript(string path, string newText) { }
     public string CreateSnapshot(string name, string description) => string.Empty;
-    public IGenericResult<TSqlModel> RestoreSnapshot(string snapshotId) => GenericResult<TSqlModel>.Failure(SqlWorkspaceResultCodes.NoSqlProjectLoaded, _logger);
+    [ReturnsResultCodes(40000)]
+    public Result<TSqlModel> RestoreSnapshot(string snapshotId) => Failure.From(SqlWorkspaceResultCodes.NoSqlProjectLoaded, _logger);
     public void SetBaseline() { }
     public int RevertToBaseline() => 0;
-    public Task<IGenericResult<IReadOnlyList<string>>> ApplyChanges(CancellationToken cancellationToken = default)
-        => Task.FromResult<IGenericResult<IReadOnlyList<string>>>(GenericResult<IReadOnlyList<string>>.Failure(SqlWorkspaceResultCodes.NoSqlProjectLoaded, _logger));
+    [ReturnsResultCodes(40000)]
+    public Task<Result<IReadOnlyList<string>>> ApplyChanges(CancellationToken cancellationToken = default)
+        => Task.FromResult<Result<IReadOnlyList<string>>>(Failure.From(SqlWorkspaceResultCodes.NoSqlProjectLoaded, _logger));
 }

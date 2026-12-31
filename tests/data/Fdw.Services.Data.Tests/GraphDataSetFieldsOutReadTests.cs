@@ -41,8 +41,8 @@ public sealed class GraphDataSetFieldsOutReadTests
                 gateways.Object,
                 new TransformationConfigurationProvider(
                     NullLogger<TransformationConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "transform", "Transformation",
-                    TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries())),
-            NullLogger.Instance,
+                    TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries(), Mock.Of<Fdw.Services.Configuration.IRunContentSaveGate>(gate => gate.Admits(It.IsAny<Fdw.Services.Configuration.RunContentChange>(), It.IsAny<System.Threading.CancellationToken>()) == System.Threading.Tasks.Task.FromResult(Fdw.Results.Result.Succeeded())))),
+            NullLogger.Instance, new ContainerReader(null, null, null),
             new Mock<IDataGateway>().Object,
             runner);
     }
@@ -61,14 +61,14 @@ public sealed class GraphDataSetFieldsOutReadTests
     {
         var runner = new Mock<IGraphDataSetRunner>();
         runner.Setup(r => r.Read(It.IsAny<IDataGateway>(), It.IsAny<IGraphDataSetConfiguration>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IDictionary<string, object?>>>.Success([.. rows.Select(row => (IDictionary<string, object?>)row)]));
+            .ReturnsAsync(Result<IReadOnlyList<IDictionary<string, object?>>>.Succeeded([.. rows.Select(row => (IDictionary<string, object?>)row)]));
         return runner.Object;
     }
 
     private static Dictionary<string, object?> Row(params (string Name, object? Value)[] values) =>
         new(values.ToDictionary(value => value.Name, value => value.Value, StringComparer.Ordinal), StringComparer.Ordinal);
 
-    private static Task<IGenericResult<IEnumerable<Dictionary<string, object?>>>> Read(GraphDataSetConfiguration graph, IGraphDataSetRunner runner, IDataCommand? command = null) =>
+    private static Task<Result<IEnumerable<Dictionary<string, object?>>>> Read(GraphDataSetConfiguration graph, IGraphDataSetRunner runner, IDataCommand? command = null) =>
         new GraphDataSetType().Execute<IEnumerable<Dictionary<string, object?>>>(
             Context(graph, runner), command ?? new QueryCommand<Dictionary<string, object?>>(), TestContext.Current.CancellationToken);
 
@@ -82,8 +82,8 @@ public sealed class GraphDataSetFieldsOutReadTests
 
         var result = await Read(graph, runner);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Select(row => string.Join(",", row.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={pair.Value}")))
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Select(row => string.Join(",", row.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={pair.Value}")))
             .ShouldBe(["LId=1,LV=L1a,RV=R1a", "LId=5,LV=L4d,RV=R4d"]);
     }
 
@@ -97,8 +97,8 @@ public sealed class GraphDataSetFieldsOutReadTests
 
         var result = await Read(graph, runner);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Single().Keys.ShouldBe(["LId"]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Single().Keys.ShouldBe(["LId"]);
     }
 
     [Fact]
@@ -111,8 +111,8 @@ public sealed class GraphDataSetFieldsOutReadTests
 
         var result = await Read(graph, runner);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Select(row => $"{row["Id"]}|{row["LV"]}").ShouldBe(["1|L1a", "2|"]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Select(row => $"{row["Id"]}|{row["LV"]}").ShouldBe(["1|L1a", "2|"]);
     }
 
     [Fact]
@@ -131,8 +131,8 @@ public sealed class GraphDataSetFieldsOutReadTests
 
         var result = await Read(graph, runner, command);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Select(row => (int)row["LId"]!).ShouldBe([4, 3]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Select(row => (int)row["LId"]!).ShouldBe([4, 3]);
     }
 
     [Fact]
@@ -145,8 +145,8 @@ public sealed class GraphDataSetFieldsOutReadTests
 
         var result = await Read(graph, runner);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Single()["LId"].ShouldBe(1);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Single()["LId"].ShouldBe(1);
     }
 
     [Fact]
@@ -205,8 +205,8 @@ public sealed class GraphDataSetFieldsOutReadTests
 
         var result = await Read(graph, runner);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Single().Keys.ShouldBe(["LId"]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Single().Keys.ShouldBe(["LId"]);
     }
 
     private static QueryCommand<Dictionary<string, object?>> Asking(string filterField, string orderField) => new()
@@ -254,8 +254,8 @@ public sealed class GraphDataSetFieldsOutReadTests
 
         var result = await Read(graph, runner, Asking("lid", "LID"));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Select(row => (int)row["LId"]!).ShouldBe([1]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Select(row => (int)row["LId"]!).ShouldBe([1]);
     }
 
     [Fact]
@@ -269,8 +269,8 @@ public sealed class GraphDataSetFieldsOutReadTests
 
         var result = await Read(graph, runner);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Single().OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={pair.Value}").ShouldBe(["LId=1", "Total=7"]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Single().OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={pair.Value}").ShouldBe(["LId=1", "Total=7"]);
     }
 
     [Fact]

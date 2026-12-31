@@ -64,7 +64,7 @@ public class ForcedPhaseTests
             Initialization((host, loggerFactory) =>
             {
                 ran.Add("First.Initialize");
-                return GenericResult<IHost>.Success(host);
+                return Result<IHost>.Succeeded(host);
             });
         }
     }
@@ -79,10 +79,11 @@ public class ForcedPhaseTests
             {
                 builder.Services.AddSingleton(new Marker("Nesting"));
                 var inner = ServiceTypeCollectionBase<OptionBase, INestedInnerCase>.Register(builder, loggerFactory);
-                if (inner.IsFailure)
+                if (!inner.IsSuccess)
                     return inner;
 
-                return GenericResult<IHostApplicationBuilder>.Success(builder);
+
+                return Result<IHostApplicationBuilder>.Succeeded(builder);
             });
         }
     }
@@ -102,15 +103,15 @@ public class ForcedPhaseTests
             Initialization((host, loggerFactory) =>
             {
                 ran.Add("Second.Initialize");
-                return GenericResult<IHost>.Success(host);
+                return Result<IHost>.Succeeded(host);
             });
         }
     }
 
-    private static IGenericResult<IHostApplicationBuilder> Noted(List<string> ran, string phase, IHostApplicationBuilder builder)
+    private static Result<IHostApplicationBuilder> Noted(List<string> ran, string phase, IHostApplicationBuilder builder)
     {
         ran.Add(phase);
-        return GenericResult<IHostApplicationBuilder>.Success(builder);
+        return Result<IHostApplicationBuilder>.Succeeded(builder);
     }
 
     // A builder that holds its own collection, so what an option registers into it can be read back; nothing else of the builder is used by a phase.
@@ -220,11 +221,12 @@ public class ForcedPhaseTests
             foreach (var option in ReplacedCollection.Members)
             {
                 var registered = option.Register(builder, loggerFactory);
-                if (registered.IsFailure)
+                if (!registered.IsSuccess)
                     return registered;
+
             }
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
         var first = NewBuilder();
         var second = NewBuilder();
@@ -248,7 +250,7 @@ public class ForcedPhaseTests
         ServiceTypeCollectionBase<OptionBase, IScopeCase>.AppendRegistration((builder, loggerFactory) =>
         {
             during.Add(ServiceTypePhaseForce.IsForced);
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
         ServiceTypePhaseForce.IsForced.ShouldBeFalse("no phase is running");
 
@@ -286,13 +288,13 @@ public class ForcedPhaseTests
         ServiceTypeCollectionBase<OptionBase, IInnerCase>.AppendRegistration((builder, loggerFactory) =>
         {
             innerSaw.Add(ServiceTypePhaseForce.IsForced);
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
         ServiceTypeCollectionBase<OptionBase, IOuterCase>.AppendRegistration((builder, loggerFactory) =>
         {
             ServiceTypeCollectionBase<OptionBase, IInnerCase>.Register(builder, loggerFactory);
             afterInner.Add(ServiceTypePhaseForce.IsForced);
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
         ServiceTypeCollectionBase<OptionBase, IOuterCase>.Register(NewBuilder(), force: true);

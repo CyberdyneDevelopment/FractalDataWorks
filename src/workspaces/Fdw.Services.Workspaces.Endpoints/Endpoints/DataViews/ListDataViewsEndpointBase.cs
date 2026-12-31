@@ -62,38 +62,42 @@ public abstract class ListDataViewsEndpointBase : CrudPageEndpointBase<DataSetVa
     protected override bool Searchable => true;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<ConfigurationPage<DataSetVariationDomainConfiguration>>> LoadPage(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<ConfigurationPage<DataSetVariationDomainConfiguration>>> LoadPage(
         PaginatedListRequest paging, CancellationToken ct)
     {
         var page = await _variations.Get(Query(paging), ct).ConfigureAwait(false);
-        if (page.IsFailure || page.Value is not { } read)
+        if (!page.HasSucceeded(out var pageValue) || pageValue is not { } read)
             return page;
 
         var views = await read.Items.ToListAsync(ct).ConfigureAwait(false);
-        if (read.Outcome.IsFailure)
-            return read.Outcome.ToNewResult<ConfigurationPage<DataSetVariationDomainConfiguration>>();
+        if (!read.Outcome.IsSuccess)
+            return read.Outcome.PassUp<ConfigurationPage<DataSetVariationDomainConfiguration>>();
 
         var parentIds = views.Select(view => view.ParentVariationId).OfType<Guid>().Distinct().ToList();
         var parents = await _records.Get(parentIds, ct).ConfigureAwait(false);
-        if (parents.IsFailure || parents.Value is not { } found)
-            return parents.ToNewResult<ConfigurationPage<DataSetVariationDomainConfiguration>>();
+        if (!parents.HasSucceeded(out var parentsValue) || parentsValue is not { } found)
+            return parents.PassUp<ConfigurationPage<DataSetVariationDomainConfiguration>>();
 
         _parentNames = found.ToDictionary(parent => parent.Id, parent => parent.Name);
-        return GenericResult<ConfigurationPage<DataSetVariationDomainConfiguration>>.Success(new ConfigurationPage<DataSetVariationDomainConfiguration>(
+        return Result<ConfigurationPage<DataSetVariationDomainConfiguration>>.Succeeded(new ConfigurationPage<DataSetVariationDomainConfiguration>(
             read.Skip, read.Take, read.HasMore, _ => views.ToAsyncEnumerable(), read.Total));
     }
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<DataViewSummaryResponse>> ToSummary(DataSetVariationDomainConfiguration item, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<DataViewSummaryResponse>> ToSummary(DataSetVariationDomainConfiguration item, CancellationToken ct)
     {
         var parents = _parentNames
             ?? throw new InvalidOperationException("A data view summary was written before its page was loaded.");
 
         if (item.ParentVariationId is not { } parentId)
-            return Task.FromResult(GenericResult<DataViewSummaryResponse>.Success(DataViewResponseMapper.ToSummary(item, null)));
+            return Task.FromResult(Result<DataViewSummaryResponse>.Succeeded(DataViewResponseMapper.ToSummary(item, null)));
 
         return Task.FromResult(parents.TryGetValue(parentId, out var parentName)
-            ? GenericResult<DataViewSummaryResponse>.Success(DataViewResponseMapper.ToSummary(item, parentName))
+            ? Result<DataViewSummaryResponse>.Succeeded(DataViewResponseMapper.ToSummary(item, parentName))
             : DataSetVariationChain.Invalid<DataViewSummaryResponse>(Logger, item.Name, "its parent view no longer exists"));
     }
 

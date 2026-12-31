@@ -34,17 +34,17 @@ internal sealed class ConnectionNames
 
     private readonly IDomainRecordProvider<ConnectionDomainConfiguration> _connections;
     private readonly IAuthorizationService _authorization;
-    private readonly ILogger _logger;
+    private readonly ILogger<ConnectionNames> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="ConnectionNames"/> class.</summary>
     /// <param name="connections">Reads the connection domain records (the connection provider).</param>
     /// <param name="authorization">Asks whether the caller passes the connections read policy.</param>
     /// <param name="logger">The logger.</param>
-    public ConnectionNames(IDomainRecordProvider<ConnectionDomainConfiguration> connections, IAuthorizationService authorization, ILogger? logger)
+    public ConnectionNames(IDomainRecordProvider<ConnectionDomainConfiguration> connections, IAuthorizationService authorization, ILogger<ConnectionNames>? logger)
     {
         _connections = connections;
         _authorization = authorization;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<ConnectionNames>.Instance;
     }
 
     /// <summary>Reads the names of the connections a page of data stores names.</summary>
@@ -56,19 +56,19 @@ internal sealed class ConnectionNames
     /// read failed. The policy is asked ONCE, here, for the whole page: a caller who may not read connections
     /// gets a lookup that names none, and no connection is read at all.
     /// </returns>
-    public async Task<IGenericResult<ConnectionNameLookup>> Read(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<ConnectionNameLookup>> Read(
         IReadOnlyCollection<Guid> connectionIds, ClaimsPrincipal caller, CancellationToken ct)
     {
         var allowed = await _authorization.AuthorizeAsync(caller, null, ReadPolicy).ConfigureAwait(false);
         if (!allowed.Succeeded)
-            return GenericResult<ConnectionNameLookup>.Success(
-                new ConnectionNameLookup(false, new Dictionary<Guid, string>(), _logger));
+            return Result<ConnectionNameLookup>.Succeeded(new ConnectionNameLookup(false, new Dictionary<Guid, string>(), _logger));
 
         var found = await _connections.Get(connectionIds, ct).ConfigureAwait(false);
-        if (!found.IsSuccess)
-            return found.ToNewResult<ConnectionNameLookup>();
+        if (!found.HasSucceeded(out var foundValue))
+            return found.PassUp<ConnectionNameLookup>();
 
-        return GenericResult<ConnectionNameLookup>.Success(
-            new ConnectionNameLookup(true, found.Value!.ToDictionary(connection => connection.Id, connection => connection.Name), _logger));
+        return Result<ConnectionNameLookup>.Succeeded(new ConnectionNameLookup(true, foundValue!.ToDictionary(connection => connection.Id, connection => connection.Name), _logger));
     }
 }

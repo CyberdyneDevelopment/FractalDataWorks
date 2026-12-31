@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections;
 using Fdw.Collections.Attributes;
 using Fdw.Messages;
+using Fdw.Results;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 
@@ -25,5 +26,7 @@ public abstract class PostgreSqlErrorHandlerBase : TypeOptionBase<PostgreSqlErro
     public string SqlState { get; }
 
     /// <inheritdoc />
+    [ReturnsResultCodeRange(20000, 49999)]
+    [ReturnsResultCodeRange(60000, 119999)]
     public abstract IGenericMessage CreateFailureMessage(ILogger logger, PostgresException exception, string commandText);
 }

@@ -42,11 +42,6 @@ public sealed class PipelineLoadValueSourceConfiguration
     public string SourceKind { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets or sets the field of the source row to read (the Column kind), or <see langword="null"/>.
-    /// </summary>
-    public string? SourceField { get; set; }
-
-    /// <summary>
     /// Gets or sets the name of the sequence (kinds that need one), or <see langword="null"/>.
     /// </summary>
     public string? SequenceName { get; set; }

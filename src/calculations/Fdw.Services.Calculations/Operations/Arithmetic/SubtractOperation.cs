@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Abstractions;
 using Fdw.Collections.Attributes;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions;
@@ -37,25 +37,25 @@ public sealed class SubtractOperation : CalculationOperationBase
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<object>> Calculate(
+    [ReturnsResultCodes(91006)]
+    public override Task<Result<object>> Calculate(
         IReadOnlyDictionary<string, object?> parameters,
         CancellationToken cancellationToken = default)
     {
-        CalculationOperationLog.OperationExecutionStarted(_logger, Name, Category);
+        CalculationOperationLog<SubtractOperation>.OperationExecutionStarted(_logger, Name, Category);
 
         try
         {
-            var left = Convert.ToDecimal(parameters["Left"], CultureInfo.InvariantCulture);
-            var right = Convert.ToDecimal(parameters["Right"], CultureInfo.InvariantCulture);
+            var left = DecimalValues.From(parameters["Left"]);
+            var right = DecimalValues.From(parameters["Right"]);
             var result = left - right;
 
-            CalculationOperationLog.OperationExecutionSucceeded(_logger, Name);
-            return Task.FromResult(GenericResult<object>.Success(result));
+            CalculationOperationLog<SubtractOperation>.OperationExecutionSucceeded(_logger, Name);
+            return Task.FromResult(Result<object>.Succeeded(result));
         }
         catch (Exception ex)
         {
-            return Task.FromResult(GenericResult<object>.Failure(
-                CalculationOperationLog.OperationExecutionFailed(_logger, ex, Name)));
+            return Task.FromResult<Result<object>>(Failure.From(CalculationOperationLog<SubtractOperation>.OperationExecutionFailed(_logger, ex, Name)));
         }
     }
 }

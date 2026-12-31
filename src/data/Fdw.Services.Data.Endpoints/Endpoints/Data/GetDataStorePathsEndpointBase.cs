@@ -39,28 +39,30 @@ public abstract class GetDataStorePathsEndpointBase : CrudGetEndpointBase<DataSt
     /// and not the containers' fields: a container's fields are read when it is opened (FDW-951). A
     /// store that does not exist fails as not found.
     /// </remarks>
-    protected override async Task<IGenericResult<List<DataStorePathResponse>?>> FindByIdentifier(DataStoreNameRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<List<DataStorePathResponse>?>> FindByIdentifier(DataStoreNameRequest request, CancellationToken ct)
     {
         var containers = QueryFlag.Read(HttpContext, "containers", Logger, whenAbsent: true);
-        if (containers.IsFailure)
-            return containers.ToNewResult<List<DataStorePathResponse>?>();
+        if (!containers.HasSucceeded(out var containersValue))
+            return containers.PassUp<List<DataStorePathResponse>?>();
 
         // Without containers the paths are read as records only: the containers are not read to be left out (FDW-1194).
-        var level = containers.Value ? ConfigurationLevels.Children : ConfigurationLevels.RecordOnly;
+        var level = containersValue ? ConfigurationLevels.Children : ConfigurationLevels.RecordOnly;
         var paths = await _dataStoreProvider.Get<DataPathConfiguration>(request.Name, level, ct).ConfigureAwait(false);
-        if (paths.IsFailure)
-            return paths.ToNewResult<List<DataStorePathResponse>?>();
+        if (!paths.HasSucceeded(out var pathsValue))
+            return paths.PassUp<List<DataStorePathResponse>?>();
 
         var store = await DataStoreItemOwnerReads.Store(_dataStoreProvider, request.Name, Logger, ct).ConfigureAwait(false);
-        if (store.IsFailure)
-            return store.ToNewResult<List<DataStorePathResponse>?>();
+        if (!store.HasSucceeded(out var storeValue))
+            return store.PassUp<List<DataStorePathResponse>?>();
 
-        var mapped = paths.Value!.Select(MapPath).ToList();
+        var mapped = pathsValue!.Select(MapPath).ToList();
         var shown = await DataStoreItemOwnerReads.Show(
-            Resolve<IDataStoreItemOwnership>(), DataStoreItemOwnerReads.Paths(store.Value!.Id, request.Name, mapped), ct).ConfigureAwait(false);
-        return shown.IsFailure
-            ? shown.ToNewResult<List<DataStorePathResponse>?>()
-            : GenericResult<List<DataStorePathResponse>?>.Success(mapped);
+            Resolve<IDataStoreItemOwnership>(), DataStoreItemOwnerReads.Paths(storeValue!.Id, request.Name, mapped), ct).ConfigureAwait(false);
+        return !shown.IsSuccess
+            ? shown.PassUp<List<DataStorePathResponse>?>()
+            : Result<List<DataStorePathResponse>?>.Succeeded(mapped);
     }
 
     /// <summary>Maps a path configuration to a path DTO.</summary>
@@ -126,13 +128,13 @@ public abstract class GetDataStorePathsEndpointBase : CrudGetEndpointBase<DataSt
     protected override async Task SendFound(List<DataStorePathResponse> found, CancellationToken ct)
     {
         var containers = QueryFlag.Read(HttpContext, "containers", Logger, whenAbsent: true);
-        if (containers.IsFailure)
+        if (!containers.HasSucceeded(out var containersValue))
         {
-            await SendErrorResponse(containers, ct).ConfigureAwait(false);
+            await SendErrorResponse(containers.PassUp(), ct).ConfigureAwait(false);
             return;
         }
 
-        if (containers.Value)
+        if (containersValue)
         {
             await base.SendFound(found, ct).ConfigureAwait(false);
             return;

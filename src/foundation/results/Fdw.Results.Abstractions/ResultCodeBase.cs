@@ -97,6 +97,14 @@ public abstract class ResultCodeBase : TypeOptionBase<int, ResultCodeBase>, IRes
     /// <inheritdoc />
     public bool IsRetryable { get; }
 
+    /// <summary>
+    /// Gets whether the store ended the whole transaction as the victim of a deadlock and rolled it back, so the same writes can be sent again.
+    /// </summary>
+    /// <remarks>
+    /// Narrower than <see cref="IsRetryable"/>: a timeout or a lost connection may be tried again too, but it does not say that nothing was written.
+    /// </remarks>
+    public virtual bool IsDeadlockVictim => false;
+
     /// <inheritdoc />
     public virtual string FormatMessage(IResultDetails? details = null)
     {

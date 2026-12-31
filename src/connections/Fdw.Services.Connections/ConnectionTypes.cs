@@ -132,17 +132,17 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
         var initializeOptions = InitializationFunc;
         // The disabled-state service asks the cross-tenant change policy before it enables a connection, and the connection provider is built on it, so a host without the policy
         // cannot resolve a connection at all (FDW-4459). The Settings service type registers it; the requirement is checked once at Initialize, after every registration.
-        Requires<Fdw.Services.Multitenancy.Abstractions.ICrossTenantChangePolicy>(ConnectionRegistrationLog.CrossTenantChangePolicyNotRegistered);
+        Requires<Fdw.Services.Multitenancy.Abstractions.ICrossTenantChangePolicy>(ConnectionRegistrationLog<ServiceRequirement>.CrossTenantChangePolicyNotRegistered);
 
         // The connection provider writes each connection's description with the descriptions writer, in the unit of the write (FDW-6208): a host that registered this collection
         // without the Descriptions service type is refused here with a coded message, never given a provider that fails on its first save.
-        Requires<Fdw.Services.Descriptions.IDescriptionWriter>(ConnectionRegistrationLog.DescriptionWriterNotRegistered);
+        Requires<Fdw.Services.Descriptions.IDescriptionWriter>(ConnectionRegistrationLog<ServiceRequirement>.DescriptionWriterNotRegistered);
 
         // The health monitor judges each check of a connection with the evaluations attached to it (FDW-9498): a host that runs the monitor without the Evaluations
         // service type is refused at Initialize, never left to skip the judging on every pass. The condition is what this host's own Register did (HealthMonitorRuns as
         // Register read it, recorded in the host's services), so a host that does not run the monitor is not asked, and another host registered in the same process
         // changes nothing here (FDW-9929). A connection with no evaluation attached is judged by none, which is not a refusal.
-        RequiresWhen<IEvaluations<ConnectionCheck>>(host => host.Services.GetService<ConnectionHealthMonitorRegistered>() is not null, ConnectionRegistrationLog.ConnectionCheckEvaluationsNotRegistered);
+        RequiresWhen<IEvaluations<ConnectionCheck>>(host => host.Services.GetService<ConnectionHealthMonitorRegistered>() is not null, ConnectionRegistrationLog<ServiceRequirement>.ConnectionCheckEvaluationsNotRegistered);
 
         var providerService = typeof(IConnectionProvider).ToString();
 
@@ -151,24 +151,24 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
         Initialization((host, loggerFactory) =>
         {
             var initialized = initializeOptions(host, loggerFactory);
-            if (initialized.IsFailure)
+            if (!initialized.HasSucceeded(out _))
                 return initialized;
 
             var declared = host.Services.GetRequiredService<Fdw.Services.Descriptions.IDescriptionQueries>().DeclaredBeside(ConfigurationConnection, "Connection");
-            if (declared.IsFailure)
-                return declared.ToNewResult<IHost>();
+            if (!declared.IsSuccess)
+                return declared.PassUp<IHost>();
 
             // Without the table of grants every stored connection would be refused one by one, so the host stops here (FDW-10801).
             var purposes = host.Services.GetRequiredService<IConnectionPurposeGate>().Declared();
-            if (purposes.IsFailure)
-                return purposes.ToNewResult<IHost>();
+            if (!purposes.IsSuccess)
+                return purposes.PassUp<IHost>();
 
             // A link target kind has one source (FDW-8979): two sources claiming one are refused here, at start, not at the first link. The kinds a connection answers are
             // compared when a store is composed, since they differ by organization.
             var claimed = LinkTargetSources.Check(
                 host.Services.GetServices<Fdw.Documents.Records.Abstractions.Links.ILinkTargetSource>(), [],
                 loggerFactory?.CreateLogger<ConnectionTypes>() ?? NullLogger<ConnectionTypes>.Instance);
-            return claimed.IsFailure ? claimed.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+            return claimed.IsSuccess ? Result<IHost>.Succeeded(host) : claimed.PassUp<IHost>();
         });
 
         Registration((builder, loggerFactory) =>
@@ -182,11 +182,10 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
             var monitorRuns = HealthMonitorRuns;
             if (shortestWait <= TimeSpan.Zero || longestWait < shortestWait)
             {
-                return GenericResult<IHostApplicationBuilder>.Failure(
-                    ConnectionHealthMonitorWorkerLog.ScanBoundsInvalid(log, shortestWait, longestWait));
+                return Failure.From(ConnectionHealthMonitorWorkerLog<ConnectionTypes>.ScanBoundsInvalid(log, shortestWait, longestWait));
             }
 
-            ConnectionProviderLogger.DomainConfigurationRegistering(
+            ConnectionProviderLogger<ConnectionConfigurationProvider>.DomainConfigurationRegistering(
                 loggerFactory?.CreateLogger<ConnectionConfigurationProvider>()
                 ?? NullLogger<ConnectionConfigurationProvider>.Instance,
                 nameof(ConnectionConfigurationProvider));
@@ -301,8 +300,8 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
             var healthRecords = BufferedWriterDefaults.Resolve(
                 new ConnectionHealthRecordsOption(), nameof(IConnectionHealthRecords), FullQueueRules.Refuse,
                 ConnectionHealthRecordsOption.ConnectionHealthQueueCapacity, ConnectionHealthRecordsOption.ConnectionHealthDrainSeconds, log);
-            if (healthRecords.IsFailure || healthRecords.Value is not { } healthRecordOptions)
-                return healthRecords.ToNewResult<IHostApplicationBuilder>();
+            if (!healthRecords.HasSucceeded(out var healthRecordValue) || healthRecordValue is not { } healthRecordOptions)
+                return healthRecords.PassUp<IHostApplicationBuilder>();
             if (!builder.Services.Any(descriptor => descriptor.ServiceType == typeof(IConnectionHealthRecords)))
             {
                 BufferedConnectionHealthRecords.Register(builder.Services, BufferScopes.Host, healthRecordOptions, provider => new ConnectionHealthRecords(
@@ -371,19 +370,19 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
             builder.Services.TryAddSingleton<IServiceConnectionProvider, ServiceConnectionProvider>();
 
             var registered = collectOptions(builder, loggerFactory);
-            if (registered.IsFailure)
+            if (!registered.HasSucceeded(out _))
                 return registered;
 
             var declaredOptions = Options;
             var optionNames = string.Join(", ", declaredOptions.Select(option => option.Name));
 
-            ServiceTypeLog.DomainOptionsCollected(log, nameof(ConnectionTypes), declaredOptions.Length, optionNames);
+            ServiceTypeLog<ConnectionTypes>.DomainOptionsCollected(log, nameof(ConnectionTypes), declaredOptions.Length, optionNames);
 
             // No factory registration here any more. Each option registers its own implementation
             // provider with this domain in its Initialization body, once a container exists to
             // resolve both out of -- the same place it already registers its implementation
             // CONFIGURATION provider. A domain no longer reaches into its options to wire them.
-            ServiceTypeLog.DomainProviderDeclared(log, nameof(ConnectionTypes), providerService);
+            ServiceTypeLog<ConnectionTypes>.DomainProviderDeclared(log, nameof(ConnectionTypes), providerService);
 
             builder.Services.AddSingleton<IConnectionProvider>(sp =>
             {
@@ -397,20 +396,23 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
 
                 var stLogger = sp.GetService<ILoggerFactory>()?.CreateLogger<ConnectionTypes>()
                     ?? NullLogger<ConnectionTypes>.Instance;
-                ServiceTypeLog.DomainProviderConstructing(stLogger, nameof(ConnectionTypes), provider.GetType().Name);
+                ServiceTypeLog<ConnectionTypes>.DomainProviderConstructing(stLogger, nameof(ConnectionTypes), provider.GetType().Name);
                 try
                 {
                     if (sp.GetService<IConnectionConfigurationProvider>() is { } cfgProvider)
                     {
                         var domainResult = provider.Register(cfgProvider);
-                        if (domainResult.IsSuccess)
-                            ServiceTypeLog.DomainConfigurationSourceAttached(stLogger, nameof(ConnectionTypes), provider.GetType().Name, cfgProvider.GetType().Name);
-                        else
-                            ServiceTypeLog.DomainConfigurationSourceRejected(stLogger, nameof(ConnectionTypes), provider.GetType().Name, cfgProvider.GetType().Name, domainResult.CurrentMessage);
+                        if (!domainResult.IsSuccess)
+                        {
+                            ServiceTypeLog<ConnectionTypes>.DomainConfigurationSourceRejected(stLogger, nameof(ConnectionTypes), provider.GetType().Name, cfgProvider.GetType().Name, domainResult.CurrentMessage);
+                            throw new UnsuccessfulResultException(domainResult);
+                        }
+
+                        ServiceTypeLog<ConnectionTypes>.DomainConfigurationSourceAttached(stLogger, nameof(ConnectionTypes), provider.GetType().Name, cfgProvider.GetType().Name);
                     }
                     else
                     {
-                        ServiceTypeLog.DomainHasNoConfigurationSource(
+                        ServiceTypeLog<ConnectionTypes>.DomainHasNoConfigurationSource(
                             stLogger,
                             nameof(ConnectionTypes),
                             provider.GetType().Name,
@@ -419,18 +421,18 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
                 }
                 catch (Exception ex)
                 {
-                    ServiceTypeLog.FactoryRegistrationException(stLogger, ex, nameof(ConnectionTypes));
+                    ServiceTypeLog<ConnectionTypes>.FactoryRegistrationException(stLogger, ex, nameof(ConnectionTypes));
                     throw;
                 }
                 return provider;
             });
 
             if (declaredOptions.Length == 0)
-                ServiceTypeLog.DomainRegisteredWithNoOptions(log, nameof(ConnectionTypes), providerService);
+                ServiceTypeLog<ConnectionTypes>.DomainRegisteredWithNoOptions(log, nameof(ConnectionTypes), providerService);
             else
-                ServiceTypeLog.DomainRegistered(log, nameof(ConnectionTypes), declaredOptions.Length, optionNames, providerService);
+                ServiceTypeLog<ConnectionTypes>.DomainRegistered(log, nameof(ConnectionTypes), declaredOptions.Length, optionNames, providerService);
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
     }
 
@@ -443,51 +445,47 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
             => Fdw.Services.Connections.Abstractions.Authentication.ConnectionAuthentication<IConnectionImplementationConfiguration>.None;
 
         /// <inheritdoc />
-        protected override IGenericResult<bool> DecideHostIdentity(IConnectionImplementationConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
-            => GenericResult<bool>.Failure(
-                Results.ConnectionsResultCodes.ByName("HostIdentityUndetermined"),
+        [ReturnsResultCodes(20003)]
+        protected override Result<bool> DecideHostIdentity(IConnectionImplementationConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
+            => Failure.From(Results.ConnectionsResultCodes.ByName("HostIdentityUndetermined"),
                 logger,
                 ResultDetails.Create("name", configuration.Name, "reason", "its connection type is not registered"));
 
         /// <inheritdoc />
         /// <remarks>A connection whose type is not registered says nothing about the addresses it calls, so they cannot be given (FDW-9221); stated here so the generator stubs nothing.</remarks>
-        protected override IGenericResult<IReadOnlyList<Uri>> DecideAddressesCalled(IConnectionImplementationConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
-            => GenericResult<IReadOnlyList<Uri>>.Failure(
+        [ReturnsResultCodes(20020)]
+        protected override Result<IReadOnlyList<Uri>> DecideAddressesCalled(IConnectionImplementationConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
+            => Failure.From(
                 Results.ConnectionsResultCodes.ByName("CalledAddressesUndetermined"),
-                logger,
-                ResultDetails.Create("name", configuration.Name, "reason", "its connection type is not registered"));
+                logger, ResultDetails.Create("name", configuration.Name, "reason", "its connection type is not registered"));
 
-        protected override IGenericResult<ConnectionCredentialSlots> DescribeCredentials(IConnectionImplementationConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
-            => GenericResult<ConnectionCredentialSlots>.Failure(
-                Results.ConnectionsResultCodes.ByName("CredentialsUndetermined"),
-                logger,
-                ResultDetails.Create("name", configuration.Name, "reason", "its connection type is not registered"));
+        [ReturnsResultCodes(20004)]
+        protected override Result<ConnectionCredentialSlots> DescribeCredentials(IConnectionImplementationConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
+            => Failure.From(Results.ConnectionsResultCodes.ByName("CredentialsUndetermined"),
+                logger, ResultDetails.Create("name", configuration.Name, "reason", "its connection type is not registered"));
 
         /// <inheritdoc />
-        protected override IGenericResult<bool> DecideReadsStoredSecret(IConnectionImplementationConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
-            => GenericResult<bool>.Failure(
-                Results.ConnectionsResultCodes.ByName("CredentialsUndetermined"),
-                logger,
-                ResultDetails.Create("name", configuration.Name, "reason", "its connection type is not registered"));
+        [ReturnsResultCodes(20004)]
+        protected override Result<bool> DecideReadsStoredSecret(IConnectionImplementationConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
+            => Failure.From(Results.ConnectionsResultCodes.ByName("CredentialsUndetermined"),
+                logger, ResultDetails.Create("name", configuration.Name, "reason", "its connection type is not registered"));
 
-        protected override IGenericResult BindCredentialReferences(
+        [ReturnsResultCodes(20004)]
+        protected override Result BindCredentialReferences(
             IConnectionImplementationConfiguration configuration,
             string secretManagerName,
             IReadOnlyDictionary<string, string> secretKeyByField, Microsoft.Extensions.Logging.ILogger logger)
-            => GenericResult.Failure(
-                Results.ConnectionsResultCodes.ByName("CredentialsUndetermined"),
-                logger,
-                ResultDetails.Create("name", configuration.Name, "reason", "its connection type is not registered"));
+            => Failure.From(Results.ConnectionsResultCodes.ByName("CredentialsUndetermined"),
+                logger, ResultDetails.Create("name", configuration.Name, "reason", "its connection type is not registered"));
 
         /// <inheritdoc />
         /// <remarks>A kind nobody registered builds no provider: the same refusal the public method answers first (FDW-6360), stated here so the generator stubs nothing.</remarks>
-        protected override IGenericResult<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>> BuildImplementationProvider(
+        [ReturnsResultCodes(20016)]
+        protected override Result<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>> BuildImplementationProvider(
             IConnectionFactory<IGenericConnection, IConnectionImplementationConfiguration> factory,
             ISecretManagerProvider secretManagers,
             ILoggerFactory? loggerFactory)
-            => GenericResult<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>>.Failure(
-                Results.ConnectionsResultCodes.ByName("ConnectionKindNotRegistered"),
-                (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger(Name),
+            => Failure.From(Results.ConnectionsResultCodes.ByName("ConnectionKindNotRegistered"), (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger(Name),
                 ResultDetails.Create("connectionType", Name));
     }
 }

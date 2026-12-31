@@ -17,10 +17,10 @@ public abstract class PublishTenantHomePageEndpointBase : Endpoint<TenantHomePag
     private readonly IAdministrativeAudit _audit;
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<PublishTenantHomePageEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="PublishTenantHomePageEndpointBase"/> class.</summary>
-    protected PublishTenantHomePageEndpointBase(IHomePages pages, IScopeAuthority authority, IAdministrativeAudit audit, ILogger logger)
+    protected PublishTenantHomePageEndpointBase(IHomePages pages, IScopeAuthority authority, IAdministrativeAudit audit, ILogger<PublishTenantHomePageEndpointBase> logger)
     {
         _pages = pages;
         _authority = authority;
@@ -42,16 +42,16 @@ public abstract class PublishTenantHomePageEndpointBase : Endpoint<TenantHomePag
     public override async Task HandleAsync(TenantHomePageRequest req, CancellationToken ct)
     {
         var scope = await TenantHomePageAccess.Check(_authority, req.TenantId, OrganizationHomePageAccess.Write, ct).ConfigureAwait(false);
-        if (scope.IsFailure || scope.Value is not { } held)
+        if (!scope.HasSucceeded(out var scopeValue) || scopeValue is not { } held)
         {
-            await Send.ResultAsync(InheritedSettingProblem.Of(scope, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(InheritedSettingProblem.Of(scope.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var published = await HomePageChange.Publish(_pages, _audit, EndpointLogger, held, ct).ConfigureAwait(false);
-        if (published.IsFailure || published.Value is not { } response)
+        if (!published.HasSucceeded(out var publishedValue) || publishedValue is not { } response)
         {
-            await Send.ResultAsync(InheritedSettingProblem.Of(published, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(InheritedSettingProblem.Of(published.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 

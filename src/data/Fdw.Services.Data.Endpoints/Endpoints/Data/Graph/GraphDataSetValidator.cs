@@ -41,23 +41,28 @@ internal static class GraphDataSetValidator
     /// <param name="logger">The logger each problem is written to.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Every problem and every intended source not bound yet, or the failure of a read.</returns>
-    internal static async Task<IGenericResult<GraphDataSetValidationPayload>> Validate(
-        CreateGraphDataSetRequest request, IGraphDataSetSources sources, ILogger logger, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<GraphDataSetValidationPayload>> Validate(
+        CreateGraphDataSetRequest request, IGraphDataSetSources sources, ILogger<ValidateGraphDataSetEndpointBase> logger, CancellationToken cancellationToken = default)
     {
         var checkedDraft = await Draft(request, sources, logger, cancellationToken).ConfigureAwait(false);
-        return checkedDraft.IsFailure || checkedDraft.Value is null
-            ? checkedDraft.ToNewResult<GraphDataSetValidationPayload>()
-            : GenericResult<GraphDataSetValidationPayload>.Success(checkedDraft.Value.Payload);
+        return !checkedDraft.HasSucceeded(out var checkedDraftValue) || checkedDraftValue is null
+            ? checkedDraft.PassUp<GraphDataSetValidationPayload>()
+            : Result<GraphDataSetValidationPayload>.Succeeded(checkedDraftValue.Payload);
     }
 
     /// <summary>Checks the draft and answers it with what was found, so a route that reads the draft judges the same draft (FDW-5454).</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="request">The body of POST /datasets/graph.</param>
     /// <param name="sources">Reads the data sets and data stores the draft reads or intends to read.</param>
     /// <param name="logger">The logger each problem is written to.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The draft and its problems, or the failure of a read.</returns>
-    internal static async Task<IGenericResult<GraphDataSetDraftCheck>> Draft(
-        CreateGraphDataSetRequest request, IGraphDataSetSources sources, ILogger logger, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<GraphDataSetDraftCheck>> Draft<TOwner>(
+        CreateGraphDataSetRequest request, IGraphDataSetSources sources, ILogger<TOwner> logger, CancellationToken cancellationToken = default)
     {
         var draft = new GraphDataSetConfiguration { Name = request.Name };
         var problems = new List<GraphDataSetProblem>();
@@ -72,21 +77,21 @@ internal static class GraphDataSetValidator
         })];
 
         var checkedDraft = await GraphDataSetSoundness.Check(draft, sources, graph.Read, logger, cancellationToken).ConfigureAwait(false);
-        if (checkedDraft.IsFailure || checkedDraft.Value is null)
+        if (!checkedDraft.HasSucceeded(out var checkedDraftValue) || checkedDraftValue is null)
         {
-            return checkedDraft.ToNewResult<GraphDataSetDraftCheck>();
+            return checkedDraft.PassUp<GraphDataSetDraftCheck>();
         }
 
-        problems.AddRange(checkedDraft.Value.Problems);
-        return GenericResult<GraphDataSetDraftCheck>.Success(new GraphDataSetDraftCheck(draft, new GraphDataSetValidationPayload
+        problems.AddRange(checkedDraftValue.Problems);
+        return Result<GraphDataSetDraftCheck>.Succeeded(new GraphDataSetDraftCheck(draft, new GraphDataSetValidationPayload
         {
             IsValid = problems.Count == 0,
             Problems = [.. problems.Select(problem => new GraphDataSetProblemPayload { Code = problem.Code, Message = problem.Message, Path = [.. problem.Path] })],
-            NotBound = [.. checkedDraft.Value.NotBound.Select(source => new GraphDataSetNotBoundPayload
+            NotBound = [.. checkedDraftValue.NotBound.Select(source => new GraphDataSetNotBoundPayload
             {
                 Path = [.. source.Path], Kind = source.IntentKind, Name = source.Name, Exists = source.Exists,
             })],
-            NotChecked = [.. checkedDraft.Value.Notes.Select(note => new GraphDataSetProblemPayload { Code = note.Code, Message = note.Message, Path = [.. note.Path] })],
+            NotChecked = [.. checkedDraftValue.Notes.Select(note => new GraphDataSetProblemPayload { Code = note.Code, Message = note.Message, Path = [.. note.Path] })],
         }));
     }
 
@@ -125,7 +130,7 @@ internal static class GraphDataSetValidator
             field.FedByField = null;
             List<GraphFieldOutRequest> alone = [field];
             var valid = GraphDataSetDefinitions.ValidateFields([field.ClassificationId], alone, logger);
-            var stated = valid.IsFailure ? valid : GraphDataSetDefinitions.Fields(new GraphDataSetConfiguration { Name = request.Name }, alone, values, GraphDataSetStamp.Checking, logger);
+            var stated = !valid.IsSuccess ? valid : GraphDataSetDefinitions.Fields(new GraphDataSetConfiguration { Name = request.Name }, alone, values, GraphDataSetStamp.Checking, logger);
             if (stated.IsFailure)
             {
                 yield return GraphDataSetProblems.Of(stated, FieldsOut, field.Name);
@@ -153,7 +158,7 @@ internal static class GraphDataSetValidator
         var unread = new List<GraphProblem>();
         var read = GraphPayloadReader.ReadDraft(new GraphPayload { Name = request.Name, Components = request.Components, Links = request.Links }, Guid.CreateVersion7(), unread, logger);
         var found = unread.Where(problem => !GraphDataSetSoundness.ConcernsComponent(problem, refused)).Select(problem => GraphDataSetSoundness.Invalid(request.Name, problem, logger)).ToList();
-        if (read.IsFailure || read.Value is null)
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
         {
             // A body the reader cannot read is one problem with no path; what the check can still judge of the components is their names and kinds.
             draft.Components = [.. request.Components.Select(component => new GraphDataSetComponentConfiguration { Name = component.Name, ComponentType = component.Kind })];
@@ -161,14 +166,14 @@ internal static class GraphDataSetValidator
             return (found, false);
         }
 
-        draft.Components = [.. read.Value.Components.Select(GraphDataSetComponents.Read)];
-        draft.Links = [.. read.Value.Links.Select(link => new GraphDataSetLinkConfiguration
+        draft.Components = [.. readValue.Components.Select(GraphDataSetComponents.Read)];
+        draft.Links = [.. readValue.Links.Select(link => new GraphDataSetLinkConfiguration
         {
             Id = link.Id, FromComponent = link.FromComponent, FromOutput = link.FromOutput, ToComponent = link.ToComponent, ToInput = link.ToInput,
         })];
         draft.FieldsOutComponent = request.FieldsOutComponent;
         draft.FieldsOutOutput = request.FieldsOutOutput;
-        found.AddRange(read.Value.Components.SelectMany(component => GraphDataSetComponents.UnsupportedSettings(component).Select(setting => GraphDataSetProblems.Of(
+        found.AddRange(readValue.Components.SelectMany(component => GraphDataSetComponents.UnsupportedSettings(component).Select(setting => GraphDataSetProblems.Of(
             "GraphDataSetSettingNotSupported", logger,
             ResultDetails.Create("component", component.Name, "dataSet", request.Name, "setting", setting),
             Components, component.Name, "settings", setting))));

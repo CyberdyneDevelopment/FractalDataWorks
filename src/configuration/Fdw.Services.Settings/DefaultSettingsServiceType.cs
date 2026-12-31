@@ -54,7 +54,7 @@ public sealed class DefaultSettingsServiceType : SettingsServiceTypeBase
             builder.Services.Configure<List<TenantSettingImplementationConfiguration>>(builder.Configuration.GetSection("Settings:TenantSetting"));
             builder.Services.Configure<List<RoleSettingImplementationConfiguration>>(builder.Configuration.GetSection("Settings:RoleSetting"));
     
-                    return GenericResult<IHostApplicationBuilder>.Success(builder);
+                    return Result<IHostApplicationBuilder>.Succeeded(builder);
 });
 
         // The inherited settings read the server, tenant and organization settings together (FDW-8233): a store that declares part of them is refused
@@ -72,13 +72,13 @@ public sealed class DefaultSettingsServiceType : SettingsServiceTypeBase
                     SettingsLayer.Of(services.GetRequiredService<OrganizationSettingConfigurationProvider>(), services.GetRequiredService<IOrganizationSettingImplementationConfigurationProvider>(), true),
                 ],
                 (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<DefaultSettingsServiceType>());
-            if (checkedStores.IsFailure)
-                return checkedStores.ToNewResult<IHost>();
+            if (!checkedStores.IsSuccess)
+                return checkedStores.PassUp<IHost>();
 
             // The settings lists read each setting's description beside it (FDW-6208), so a store that declares the server settings declares the
             // descriptions container once, as every described domain's store does.
             var described = services.GetRequiredService<IDescriptionQueries>().DeclaredBeside(server.DataStore, server.Domain);
-            return described.IsFailure ? described.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+            return !described.IsSuccess ? described.PassUp<IHost>() : Result<IHost>.Succeeded(host);
         });
 
         Registration((builder, loggerFactory) =>
@@ -178,7 +178,7 @@ public sealed class DefaultSettingsServiceType : SettingsServiceTypeBase
                 sp.GetRequiredService<Fdw.Services.Authorization.Abstractions.IOrganizationScope>(),
                 sp.GetRequiredService<IDescriptionReader>(),
                 sp.GetService<ILogger<InheritedSettings>>()));
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
     }

@@ -22,10 +22,10 @@ public abstract class RevokeConnectionGrantEndpointBase : Endpoint<ConnectionGra
     private readonly ISystemRoleConfiguration _systemRoles;
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<RevokeConnectionGrantEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="RevokeConnectionGrantEndpointBase"/> class.</summary>
-    protected RevokeConnectionGrantEndpointBase(ILogger logger, IConnectionGrants grants, IAdministrativeAudit audit, ISystemRoleConfiguration systemRoles)
+    protected RevokeConnectionGrantEndpointBase(ILogger<RevokeConnectionGrantEndpointBase> logger, IConnectionGrants grants, IAdministrativeAudit audit, ISystemRoleConfiguration systemRoles)
     {
         EndpointLogger = logger;
         _grants = grants;
@@ -48,24 +48,24 @@ public abstract class RevokeConnectionGrantEndpointBase : Endpoint<ConnectionGra
     {
         if (!_systemRoles.IsPlatformAdmin(User))
         {
-            ConnectionStoreEndpointLog.PlatformAdministratorRequired(EndpointLogger, req.TenantId);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(ConnectionStoreEndpointLog.RevokeConnectionGrantForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            ConnectionStoreEndpointLog<RevokeConnectionGrantEndpointBase>.PlatformAdministratorRequired(EndpointLogger, req.TenantId);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(ConnectionStoreEndpointLog<RevokeConnectionGrantEndpointBase>.RevokeConnectionGrantForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var revoked = await _grants.Revoke(req.TenantId, req.ConnectionName, req.Purpose, ct).ConfigureAwait(false);
-        if (revoked.IsFailure || revoked.Value is null)
+        if (!revoked.HasSucceeded(out var revokedValue) || revokedValue is null)
         {
-            await Send.ResultAsync(ConnectionStoreProblem.Of(revoked, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ConnectionStoreProblem.Of(revoked.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var grant = revoked.Value;
+        var grant = revokedValue;
         var audited = await ConnectionStoreAudit.Grant(_audit, "ConnectionRevoked", grant.TenantId, grant.ConnectionName, grant.Purpose,
-            ConnectionStoreAudit.Describe(grant.Id, grant.ConnectionName, grant.FolderPath, null), null, ct).ConfigureAwait(false);
-        if (audited.IsFailure)
+            ConnectionStoreAudit.Describe(grant.Id, grant.ConnectionName, grant.FolderPath, null), null).ConfigureAwait(false);
+        if (!audited.IsSuccess)
         {
-            ConnectionStoreEndpointLog.ChangeNotAudited(EndpointLogger, "revocation", $"{grant.TenantId}:{grant.Purpose}:{grant.ConnectionName}", audited.CurrentMessage);
+            ConnectionStoreEndpointLog<RevokeConnectionGrantEndpointBase>.ChangeNotAudited(EndpointLogger, "revocation", $"{grant.TenantId}:{grant.Purpose}:{grant.ConnectionName}", audited.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(audited, HttpContext)).ConfigureAwait(false);
             return;
         }

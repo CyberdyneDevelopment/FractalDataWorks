@@ -21,14 +21,14 @@ namespace Fdw.Services.Etl.Flow;
 public class FlowClaimedStep : IFlowStep
 {
     private readonly IPipelineStepClaims _claims;
-    private readonly ILogger _logger;
+    private readonly ILogger<Graphs.Building.FlowBuildContext> _logger;
     private int _iteration = -1;
 
     /// <summary>Initializes a new instance of the <see cref="FlowClaimedStep"/> class.</summary>
     /// <param name="inner">The step that acts.</param>
     /// <param name="claims">Makes the claims.</param>
     /// <param name="logger">The logger.</param>
-    public FlowClaimedStep(IFlowStep inner, IPipelineStepClaims claims, ILogger logger)
+    public FlowClaimedStep(IFlowStep inner, IPipelineStepClaims claims, ILogger<Graphs.Building.FlowBuildContext> logger)
     {
         Inner = inner;
         _claims = claims;
@@ -42,7 +42,9 @@ public class FlowClaimedStep : IFlowStep
     public string Name => Inner.Name;
 
     /// <inheritdoc />
-    public Task<IGenericResult> Run(FlowStepContext context, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Run(FlowStepContext context, CancellationToken cancellationToken = default) =>
         Claimed(context, Name, () => Inner.Run(context, cancellationToken), cancellationToken);
 
     /// <summary>Claims the step under a name, acts when the claim is new and records how it ended.</summary>
@@ -51,17 +53,20 @@ public class FlowClaimedStep : IFlowStep
     /// <param name="act">What the step does.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>What the step answered, or why it did not act.</returns>
-    protected async Task<IGenericResult> Claimed(FlowStepContext context, string claimName, Func<Task<IGenericResult>> act, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    [ReturnsCodesOfArgument(nameof(act))]
+    protected async Task<Result> Claimed(FlowStepContext context, string claimName, Func<Task<Result>> act, CancellationToken cancellationToken)
     {
         if (context.Identity is not { } identity)
         {
-            return GenericResult.Failure(PipelineStepClaimLog.CannotClaim(_logger, Name, "the run has no identity, so there is no run, tenant or chain to claim under"));
+            return Failure.From(PipelineStepClaimLog<Graphs.Building.FlowBuildContext>.CannotClaim(_logger, Name, "the run has no identity, so there is no run, tenant or chain to claim under"));
         }
 
         var claim = await _claims.Claim(identity.TenantId, identity.ClaimRootId, claimName, Interlocked.Increment(ref _iteration), identity.ExecutionId, cancellationToken).ConfigureAwait(false);
-        if (claim.IsFailure || claim.Value is not { } made)
+        if (!claim.HasSucceeded(out var claimValue) || claimValue is not { } made)
         {
-            return claim;
+            return claim.PassUp();
         }
 
         if (!made.IsNew)
@@ -71,19 +76,20 @@ public class FlowClaimedStep : IFlowStep
 
         var acted = await act().ConfigureAwait(false);
         var recorded = await _claims.Record(identity.TenantId, made.Id, acted.IsSuccess ? StepClaimOutcomes.Succeeded : StepClaimOutcomes.Failed, cancellationToken).ConfigureAwait(false);
-        return recorded.IsFailure ? recorded : acted;
+        return !recorded.IsSuccess ? recorded : acted;
     }
 
-    private IGenericResult Taken(StepClaim claim)
+    [ReturnsResultCodeRange(40920, 40921)]
+    private Result Taken(StepClaim claim)
     {
         if (string.Equals(claim.Outcome, StepClaimOutcomes.Succeeded, StringComparison.Ordinal))
         {
-            _ = PipelineStepClaimLog.TakenAsDone(_logger, Name, claim.ExecutionId);
-            return GenericResult.Success();
+            _ = PipelineStepClaimLog<Graphs.Building.FlowBuildContext>.TakenAsDone(_logger, Name, claim.ExecutionId);
+            return Result.Succeeded();
         }
 
         return string.Equals(claim.Outcome, StepClaimOutcomes.Failed, StringComparison.Ordinal)
-            ? GenericResult.Failure(PipelineStepClaimLog.ClaimedAndFailed(_logger, Name, claim.ExecutionId))
-            : GenericResult.Failure(PipelineStepClaimLog.ClaimedWithNoOutcome(_logger, Name, claim.ExecutionId));
+            ? Failure.From(PipelineStepClaimLog<Graphs.Building.FlowBuildContext>.ClaimedAndFailed(_logger, Name, claim.ExecutionId))
+            : Failure.From(PipelineStepClaimLog<Graphs.Building.FlowBuildContext>.ClaimedWithNoOutcome(_logger, Name, claim.ExecutionId));
     }
 }

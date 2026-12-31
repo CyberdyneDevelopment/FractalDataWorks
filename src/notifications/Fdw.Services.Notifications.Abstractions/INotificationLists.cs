@@ -11,6 +11,8 @@ namespace Fdw.Services.Notifications.Abstractions;
 /// <summary>
 /// Reads the notification lists kept in the configuration store (FDW-2931).
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface INotificationLists
 {
     /// <summary>
@@ -21,6 +23,6 @@ public interface INotificationLists
     /// <param name="search">The text looked for and how; null when the request searches nothing.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The lists, none when the store holds none that the request selects; a failure when the store, the search or a description cannot be read.</returns>
-    Task<IGenericResult<IReadOnlyList<NotificationListSummaryDto>>> List(
+    Task<Result<IReadOnlyList<NotificationListSummaryDto>>> List(
         IReadOnlyCollection<Guid> ids, DomainSearch? search, CancellationToken cancellationToken = default);
 }

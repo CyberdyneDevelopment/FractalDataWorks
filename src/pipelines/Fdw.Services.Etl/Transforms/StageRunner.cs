@@ -2,8 +2,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions;
+using Fdw.Services.Etl.Abstractions.OptionTypes;
 using Fdw.Services.Etl.Logging;
 using OptionTransformTypes = Fdw.Services.Etl.Abstractions.OptionTypes.TransformTypes;
 
@@ -47,7 +49,9 @@ internal static class StageRunner
     /// <param name="context">The run's transform context.</param>
     /// <param name="cancellationToken">Cancels the run.</param>
     /// <returns>The records the last stage produced, or the failure of the first stage that failed.</returns>
-    public static async Task<IGenericResult<List<IDictionary<string, object?>>>> RunBatch(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<List<IDictionary<string, object?>>>> RunBatch(
         IEnumerable<PipelineTransformConfiguration> stages,
         IEnumerable<IDictionary<string, object?>> records,
         ITransformContext context,
@@ -60,18 +64,18 @@ internal static class StageRunner
             var transformType = OptionTransformTypes.ByName(stage.OperationType);
             if (ReferenceEquals(transformType, OptionTransformTypes.NotFound))
             {
-                return GenericResult<List<IDictionary<string, object?>>>.Failure(EtlLog.UnknownTransformType(context.Logger, stage.OperationType));
+                return Failure.From(EtlLog<TransformTypeBase>.UnknownTransformType(context.Logger.ForOwner<TransformTypeBase>(), stage.OperationType));
             }
 
             var produced = await transformType.TransformBatch(current, stage, context, cancellationToken).ConfigureAwait(false);
-            if (!produced.IsSuccess)
+            if (!produced.HasSucceeded(out var producedValue))
             {
-                return produced.ToNewResult<List<IDictionary<string, object?>>>();
+                return produced.PassUp<List<IDictionary<string, object?>>>();
             }
 
-            current = produced.Value?.ToList() ?? [];
+            current = producedValue?.ToList() ?? [];
         }
 
-        return GenericResult<List<IDictionary<string, object?>>>.Success(current);
+        return Result<List<IDictionary<string, object?>>>.Succeeded(current);
     }
 }

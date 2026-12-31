@@ -29,13 +29,13 @@ public sealed class StageComputeCheckTests
         provider
             .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid id, CancellationToken _) => Found(known.FirstOrDefault(item => item.Id == id)));
-        return new StageComputeCheck(provider.Object, NullLogger.Instance);
+        return new StageComputeCheck(provider.Object, NullLogger<StageChainLookup>.Instance);
     }
 
-    private static IGenericResult<ITransformationImplementationConfiguration> Found(ITransformationImplementationConfiguration? found) =>
+    private static Result<ITransformationImplementationConfiguration> Found(ITransformationImplementationConfiguration? found) =>
         found is null
-            ? GenericResult<ITransformationImplementationConfiguration>.Success(null!)
-            : GenericResult<ITransformationImplementationConfiguration>.Success(found);
+            ? Result<ITransformationImplementationConfiguration>.NoValue()
+            : Result<ITransformationImplementationConfiguration>.Succeeded(found);
 
     private static BuiltTransformationConfiguration Settlement() => new()
     {
@@ -111,10 +111,10 @@ public sealed class StageComputeCheckTests
         var provider = new Mock<ITransformationConfigurationProvider>();
         provider
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ITransformationImplementationConfiguration>.Failure(new GenericMessage(MessageSeverity.Error, "the store refused the query", "FDW-90021")));
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, "the store refused the query", "FDW-90021")));
 
         // Act
-        var (_, problems) = await Run(new StageComputeCheck(provider.Object, NullLogger.Instance), Stated("settlement", null, ("price", "unit_price")));
+        var (_, problems) = await Run(new StageComputeCheck(provider.Object, NullLogger<StageChainLookup>.Instance), Stated("settlement", null, ("price", "unit_price")));
 
         // Assert
         problems.Count.ShouldBe(1);

@@ -26,7 +26,7 @@ public sealed class WaitEvaluationMonitor : BackgroundService, IPipelineWaitObse
     private readonly IWaitEvaluationSource _source;
     private readonly WaitHoldGate _gate;
     private readonly WaitEvaluationReporter _reporter;
-    private readonly ILogger _logger;
+    private readonly ILogger<WaitEvaluationMonitor> _logger;
     private volatile PipelineRunQueueSnapshot _snapshot = new([], []);
     private readonly Channel<PipelineRunQueueSnapshot> _changes =
         Channel.CreateBounded<PipelineRunQueueSnapshot>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
@@ -52,32 +52,34 @@ public sealed class WaitEvaluationMonitor : BackgroundService, IPipelineWaitObse
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<PipelineRunStopCheck>> Check(PipelineExecutionRequest request, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<PipelineRunStopCheck>> Check(PipelineExecutionRequest request, CancellationToken cancellationToken = default)
     {
         var configuration = await _source.Read(cancellationToken).ConfigureAwait(false);
-        if (configuration.IsFailure || configuration.Value is null)
+        if (!configuration.HasSucceeded(out var configurationValue) || configurationValue is null)
         {
-            return configuration.ToNewResult<PipelineRunStopCheck>();
+            return configuration.PassUp<PipelineRunStopCheck>();
         }
 
-        if (!configuration.Value.Pipelines.TryGetValue(request.PipelineName, out var pipeline))
+        if (!configurationValue.Pipelines.TryGetValue(request.PipelineName, out var pipeline))
         {
-            return GenericResult<PipelineRunStopCheck>.Failure(WaitEvaluationLog.PipelineHasNoLevel(_logger, request.PipelineName));
+            return Failure.From(WaitEvaluationLog<WaitEvaluationMonitor>.PipelineHasNoLevel(_logger, request.PipelineName));
         }
 
         WaitEvaluationLayer? schedule = null;
-        if (request.ScheduleName is { } scheduleName && !configuration.Value.Schedules.TryGetValue(scheduleName, out schedule))
+        if (request.ScheduleName is { } scheduleName && !configurationValue.Schedules.TryGetValue(scheduleName, out schedule))
         {
-            return GenericResult<PipelineRunStopCheck>.Failure(WaitEvaluationLog.ScheduleHasNoLevel(_logger, scheduleName));
+            return Failure.From(WaitEvaluationLog<WaitEvaluationMonitor>.ScheduleHasNoLevel(_logger, scheduleName));
         }
 
-        var owner = WaitEvaluationResolver.Owner(configuration.Value.Server, pipeline, schedule, _logger);
-        if (owner.IsFailure || owner.Value is null)
+        var owner = WaitEvaluationResolver.Owner(configurationValue.Server, pipeline, schedule, _logger);
+        if (!owner.HasSucceeded(out var ownerValue) || ownerValue is null)
         {
-            return owner.ToNewResult<PipelineRunStopCheck>();
+            return owner.PassUp<PipelineRunStopCheck>();
         }
 
-        return await _gate.Check(request, owner.Value, _snapshot, cancellationToken).ConfigureAwait(false);
+        return await _gate.Check(request, ownerValue, _snapshot, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>

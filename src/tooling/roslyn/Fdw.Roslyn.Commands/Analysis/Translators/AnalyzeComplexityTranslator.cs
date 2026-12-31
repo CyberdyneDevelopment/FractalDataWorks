@@ -32,34 +32,31 @@ public sealed class AnalyzeComplexityTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<ComplexityAnalysisData>>> Translate(
+    [ReturnsResultCodes(31001, 91006, 91009)]
+    public override async Task<Result<QueryResult<ComplexityAnalysisData>>> Translate(
         AnalyzeComplexityCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        AnalyzeComplexityTranslatorLog.Analyzing(Logger, command.FilePath, command.Threshold);
+        AnalyzeComplexityTranslatorLog<RoslynCommandTranslatorBase>.Analyzing(Logger, command.FilePath, command.Threshold);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            return GenericResult<QueryResult<ComplexityAnalysisData>>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
-                Logger,
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"), Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            return GenericResult<QueryResult<ComplexityAnalysisData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var syntaxRoot = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
         if (syntaxRoot is null)
         {
-            return GenericResult<QueryResult<ComplexityAnalysisData>>.Failure(
-                RoslynResultCodes.ByName("FailedToGetSyntaxRoot"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToGetSyntaxRoot"), Logger);
         }
 
         var methods = new List<MethodComplexity>();
@@ -94,9 +91,9 @@ public sealed class AnalyzeComplexityTranslator
             $"Analyzed {methods.Count} methods, {highComplexity.Count} exceed threshold",
             data);
 
-        AnalyzeComplexityTranslatorLog.Analyzed(Logger, command.FilePath, methods.Count, highComplexity.Count, command.Threshold);
+        AnalyzeComplexityTranslatorLog<RoslynCommandTranslatorBase>.Analyzed(Logger, command.FilePath, methods.Count, highComplexity.Count, command.Threshold);
 
-        return GenericResult<QueryResult<ComplexityAnalysisData>>.Success(result);
+        return Result<QueryResult<ComplexityAnalysisData>>.Succeeded(result);
     }
 
     private static int CalculateCyclomaticComplexity(MethodDeclarationSyntax method)

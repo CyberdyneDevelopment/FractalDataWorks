@@ -21,7 +21,7 @@ public sealed class PostgreSqlDeleteTranslatorTests
         var dbPath = new PostgreSqlDatabasePath(null, schema, name);
         var containerSchema = new Mock<IContainerSchema>();
         containerSchema.Setup(s => s.Fields).Returns([]);
-        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns([]);
+        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns([]);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns(name);
@@ -58,11 +58,11 @@ public sealed class PostgreSqlDeleteTranslatorTests
         var command = new Mock<IFilterableCommand>();
         command.Setup(c => c.Filter).Returns(filter);
 
-        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger<PostgreSqlDeleteTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldBe("DELETE FROM \"public\".\"customers\" WHERE \"id\" = @p0");
-        result.Value.Parameters.Count.ShouldBe(1);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldBe("DELETE FROM \"public\".\"customers\" WHERE \"id\" = @p0");
+        resultValue.Parameters.Count.ShouldBe(1);
     }
 
     [Fact]
@@ -87,11 +87,11 @@ public sealed class PostgreSqlDeleteTranslatorTests
         var command = new Mock<IFilterableCommand>();
         command.Setup(c => c.Filter).Returns(filter);
 
-        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger<PostgreSqlDeleteTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("WHERE (\"status\" = @p0 AND \"is_deleted\" = TRUE)");
-        result.Value.Parameters.Count.ShouldBe(1);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("WHERE (\"status\" = @p0 AND \"is_deleted\" = TRUE)");
+        resultValue.Parameters.Count.ShouldBe(1);
     }
 
     [Fact]
@@ -105,7 +105,7 @@ public sealed class PostgreSqlDeleteTranslatorTests
         var command = new Mock<IFilterableCommand>();
         command.Setup(c => c.Filter).Returns((IFilterExpression?)null);
 
-        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger<PostgreSqlDeleteTranslator>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("AllRows()");
@@ -122,11 +122,11 @@ public sealed class PostgreSqlDeleteTranslatorTests
         command.Setup(c => c.Filter).Returns((IFilterExpression?)null);
         command.Setup(c => c.AllRows).Returns(true);
 
-        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger<PostgreSqlDeleteTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldBe("DELETE FROM \"public\".\"customers\"");
-        result.Value.Parameters.Count.ShouldBe(0);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldBe("DELETE FROM \"public\".\"customers\"");
+        resultValue.Parameters.Count.ShouldBe(0);
     }
 
     [Fact]
@@ -140,7 +140,7 @@ public sealed class PostgreSqlDeleteTranslatorTests
         command.Setup(c => c.Filter).Returns(new FilterExpression { Root = new FilterCondition { PropertyName = "Id", Operator = new EqualOperator(), Value = 1 } });
         command.Setup(c => c.AllRows).Returns(true);
 
-        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger<PostgreSqlDeleteTranslator>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("also asks for every row");
@@ -157,7 +157,7 @@ public sealed class PostgreSqlDeleteTranslatorTests
         var command = new Mock<IFilterableCommand>();
         command.Setup(c => c.Filter).Returns(filter);
 
-        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger<PostgreSqlDeleteTranslator>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("AllRows()");
@@ -174,7 +174,7 @@ public sealed class PostgreSqlDeleteTranslatorTests
             Root = new FilterCondition { PropertyName = "id", Operator = new EqualOperator(), Value = 1 }
         });
 
-        var result = await _sut.Translate(command.Object, null!, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, null!, NullLogger<PostgreSqlDeleteTranslator>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -187,7 +187,7 @@ public sealed class PostgreSqlDeleteTranslatorTests
         var mockPath = new Mock<IPath>();
         var mockSchema = new Mock<IContainerSchema>();
         mockSchema.Setup(s => s.Fields).Returns([]);
-        mockSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns([]);
+        mockSchema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns([]);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Path).Returns(mockPath.Object);
@@ -199,7 +199,7 @@ public sealed class PostgreSqlDeleteTranslatorTests
             Root = new FilterCondition { PropertyName = "id", Operator = new EqualOperator(), Value = 1 }
         });
 
-        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger<PostgreSqlDeleteTranslator>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
     }

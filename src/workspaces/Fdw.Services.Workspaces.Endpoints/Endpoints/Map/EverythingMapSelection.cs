@@ -39,12 +39,14 @@ internal sealed class EverythingMapSelection : MapSelection
             MapKinds.DataStore, (skip, take, token) => sources.DataStores.Get(skip, take, ConfigurationLevels.RecordOnly, token), state, ct);
 
     /// <inheritdoc />
-    public override async Task<IGenericResult<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>> VariationCounts(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>> VariationCounts(
         MapSources sources, CancellationToken ct)
     {
         var all = await DataSetVariationQueries.All(sources.Variations, ct).ConfigureAwait(false);
-        return all.IsFailure
-            ? all.ToNewResult<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>()
-            : GenericResult<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>.Success(MapVariationCounts.Of(all.Value!));
+        return !all.HasSucceeded(out var allValue)
+            ? all.PassUp<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>()
+            : Result<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>.Succeeded(MapVariationCounts.Of(allValue!));
     }
 }

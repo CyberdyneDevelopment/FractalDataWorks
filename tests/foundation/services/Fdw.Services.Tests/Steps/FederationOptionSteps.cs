@@ -73,8 +73,8 @@ internal sealed class FederationOptionSteps
     public void ReadSucceeds()
     {
         var read = _scenario.Read.ShouldNotBeNull("The scenario checks a read before it reads.");
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldNotBeNull("The read found no data set.");
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue.ShouldNotBeNull("The read found no data set.");
     }
 
     [Then("no federation option row is current")]
@@ -98,7 +98,7 @@ internal sealed class FederationOptionSteps
         => Pairs(OptionsOf(ReadDataSet()).Select(option => (option.OptionName, option.OptionValue))).ShouldBe(Pairs(Expected(options)));
 
     private IDataSetImplementationConfiguration ReadDataSet()
-        => _scenario.Read.ShouldNotBeNull("The scenario checks a read before it reads.").Value.ShouldNotBeNull("The read found no data set.");
+        => _scenario.Read.ShouldNotBeNull("The scenario checks a read before it reads.").ShouldHaveSucceeded().ShouldNotBeNull("The read found no data set.");
 
     private static FederatedDataSetConfiguration NewFederated(List<DataSetFederationOptionConfiguration> options) => new()
     {

@@ -64,7 +64,7 @@ public sealed class DiscoveredSchemaMergeKeysTests
         => new(name, [.. pairs.Select(pair => new DiscoveredForeignKeySpecColumn(pair.Column, pair.Referenced))], "dbo", table);
 
     private static IReadOnlyList<IStorageContainer> Discover(params DiscoveredContainerSpec[] specs)
-        => DiscoveredContainers.Assemble(specs, Messages).Value!;
+        => DiscoveredContainers.Assemble(specs, Messages).ShouldHaveSucceeded()!;
 
     private static DataContainerConfiguration Container(DataStoreImplementationConfiguration store, string name)
         => store.Paths.Single().Containers.Single(container => container.Name == name);
@@ -209,8 +209,8 @@ public sealed class DiscoveredSchemaMergeKeysTests
         var builder = new GenericDataStoreBuilder(FormatTypes.NotFound);
         builder.Configure(store).IsSuccess.ShouldBeTrue();
         var built = await builder.Build(TestContext.Current.CancellationToken);
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
-        var containers = built.Value!.Paths.Single().Containers;
+        built.HasSucceeded(out var builtValue).ShouldBeTrue(built.CurrentMessage);
+        var containers = builtValue!.Paths.Single().Containers;
 
         containers.Single(container => container.Name == "OrderLine").PrimaryKeyFieldNames().ShouldBe(new[] { "OrderId", "LineNo" });
         var foreign = containers.Single(container => container.Name == "Shipment").Keys.Single(key => key.KeyType.Name == "Foreign");

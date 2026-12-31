@@ -34,7 +34,7 @@ internal sealed class ConnectionNameAGrantHoldsSteps(IUnitTestRuntimeProvider ru
     private ConnectionGrantConfigurationProvider? _grants;
     private string? _grantName;
     private IConnectionPurposeGate? _gateWithoutNames;
-    private IGenericResult? _answer;
+    private Result? _answer;
 
     private ConnectionGrantDatabaseFixture Database => _database.ShouldNotBeNull();
 
@@ -45,7 +45,7 @@ internal sealed class ConnectionNameAGrantHoldsSteps(IUnitTestRuntimeProvider ru
 
     private ConnectionGrantConfigurationProvider Grants => _grants.ShouldNotBeNull();
 
-    private IGenericResult Answer => _answer.ShouldNotBeNull();
+    private Result Answer => _answer.ShouldNotBeNull();
 
     [BeforeScenario("FDW-11041")]
     public async Task MakeTheHost()
@@ -205,7 +205,7 @@ internal sealed class ConnectionNameAGrantHoldsSteps(IUnitTestRuntimeProvider ru
         SchemaDiscovery = "None",
     };
 
-    private Task<IGenericResult> Save(string name, string source)
+    private Task<Result> Save(string name, string source)
         => Connections.Save(Connection(source), "Connection", "Sqlite", name, TestContext.Current.CancellationToken);
 
     // Where the current connections of a name point.

@@ -34,7 +34,8 @@ public sealed class RegexValidationRuleType : ValidationRuleTypeBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<ValidationRuleResult>> Validate(
+    [ReturnsResultCodeRange(20000, 20001)]
+    public override Task<Result<ValidationRuleResult>> Validate(
         IReadOnlyDictionary<string, object?> record,
         IReadOnlyList<string> fields,
         IReadOnlyDictionary<string, object?> parameters,
@@ -45,8 +46,8 @@ public sealed class RegexValidationRuleType : ValidationRuleTypeBase
 
         if (!parameters.TryGetValue("Pattern", out var patternObj) || patternObj is not string pattern)
         {
-            return Task.FromResult<IGenericResult<ValidationRuleResult>>(
-                GenericResult<ValidationRuleResult>.Failure(PipelineResultCodes.ByName("RegexPatternRequired"), logger));
+            return Task.FromResult<Result<ValidationRuleResult>>(
+                Failure.From(PipelineResultCodes.ByName("RegexPatternRequired"), logger));
         }
 
         Regex regex;
@@ -56,10 +57,8 @@ public sealed class RegexValidationRuleType : ValidationRuleTypeBase
         }
         catch (ArgumentException ex)
         {
-            return Task.FromResult<IGenericResult<ValidationRuleResult>>(
-                GenericResult<ValidationRuleResult>.Failure(
-                    PipelineResultCodes.ByName("InvalidRegexPattern"),
-                    logger,
+            return Task.FromResult<Result<ValidationRuleResult>>(
+                Failure.From(PipelineResultCodes.ByName("InvalidRegexPattern"), logger,
                     ResultDetails.Create("ErrorMessage", ex.Message)));
         }
 
@@ -77,12 +76,11 @@ public sealed class RegexValidationRuleType : ValidationRuleTypeBase
 
         if (errors.Count > 0)
         {
-            return Task.FromResult<IGenericResult<ValidationRuleResult>>(
-                GenericResult<ValidationRuleResult>.Success(
-                    ValidationRuleResult.Failure("Regex validation failed", errors)));
+            return Task.FromResult<Result<ValidationRuleResult>>(
+                Result<ValidationRuleResult>.Succeeded(ValidationRuleResult.Failure("Regex validation failed", errors)));
         }
 
-        return Task.FromResult<IGenericResult<ValidationRuleResult>>(
-            GenericResult<ValidationRuleResult>.Success(ValidationRuleResult.Success()));
+        return Task.FromResult<Result<ValidationRuleResult>>(
+            Result<ValidationRuleResult>.Succeeded(ValidationRuleResult.Success()));
     }
 }

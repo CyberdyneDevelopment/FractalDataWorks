@@ -1,5 +1,7 @@
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Microsoft.Extensions.Logging;
+using Fdw.Results;
 
 namespace Fdw.Services.Quality.Evaluations.QualityDistinctCountInRange;
 
@@ -14,6 +16,8 @@ public sealed class QualityDistinctCountInRangeEvaluatorFactory : QualityEvaluat
     }
 
     /// <inheritdoc/>
+    [ReturnsResultCodes(22005, 22013)]
+    [ReturnsResultCodeRange(22002, 22003)]
     protected override IGenericMessage? Refusal(QualityDistinctCountInRangeEvaluationConfiguration configuration)
     {
         if (FieldRefusal(configuration, configuration.FieldName) is { } field)
@@ -25,5 +29,5 @@ public sealed class QualityDistinctCountInRangeEvaluatorFactory : QualityEvaluat
     }
 
     /// <inheritdoc/>
-    protected override QualityDistinctCountInRangeEvaluator Build(QualityDistinctCountInRangeEvaluationConfiguration configuration) => new(configuration, Logger);
+    protected override QualityDistinctCountInRangeEvaluator Build(QualityDistinctCountInRangeEvaluationConfiguration configuration) => new(configuration, Logger.ForOwner<QualityDistinctCountInRangeEvaluator>());
 }

@@ -38,9 +38,9 @@ public sealed class ListSearchTests
 
     private static ListSearch Parse(string query)
     {
-        var search = ListSearch.Parse(Context(query), NullLogger.Instance);
-        search.IsSuccess.ShouldBeTrue();
-        return search.Value!;
+        var search = ListSearch.Parse(Context(query), NullLogger<ListSearchTests>.Instance);
+        search.HasSucceeded(out var searchValue).ShouldBeTrue();
+        return searchValue!;
     }
 
     [Fact]
@@ -90,7 +90,7 @@ public sealed class ListSearchTests
     [InlineData("?q=a&match=")]
     public void AMatchThatNamesNoWayIsRefused(string query)
     {
-        ListSearch.Parse(Context(query), NullLogger.Instance).IsFailure.ShouldBeTrue();
+        ListSearch.Parse(Context(query), NullLogger<ListSearchTests>.Instance).IsFailure.ShouldBeTrue();
     }
 
     [Theory]
@@ -105,7 +105,7 @@ public sealed class ListSearchTests
     [Fact]
     public void ATotalThatIsNeitherTrueNorFalseIsRefused()
     {
-        ListSearch.Parse(Context("?total=maybe"), NullLogger.Instance).IsFailure.ShouldBeTrue();
+        ListSearch.Parse(Context("?total=maybe"), NullLogger<ListSearchTests>.Instance).IsFailure.ShouldBeTrue();
     }
 
     private static readonly Guid First = Guid.Parse("0b8b6a4e-6f1d-4c1e-9d3b-7f5a1c2d3e4f");
@@ -134,7 +134,7 @@ public sealed class ListSearchTests
     [InlineData("?id=0b8b6a4e-6f1d-4c1e-9d3b-7f5a1c2d3e4f,,1c9c7b5f-7a2e-4d2f-8e4c-8a6b2d3e4f50")]
     public void AnIdThatIsNotAGuidIsRefused(string query)
     {
-        ListSearch.Parse(Context(query), NullLogger.Instance).IsFailure.ShouldBeTrue();
+        ListSearch.Parse(Context(query), NullLogger<ListSearchTests>.Instance).IsFailure.ShouldBeTrue();
     }
 
     [Fact]
@@ -144,7 +144,7 @@ public sealed class ListSearchTests
         var overTheLimit = atTheLimit + $"&id={Guid.NewGuid()}";
 
         Parse("?" + atTheLimit).Ids.Count.ShouldBe(KeysPerStatement);
-        var refused = ListSearch.Parse(Context("?" + overTheLimit), NullLogger.Instance);
+        var refused = ListSearch.Parse(Context("?" + overTheLimit), NullLogger<ListSearchTests>.Instance);
         refused.IsFailure.ShouldBeTrue();
         refused.CurrentMessage!.ShouldContain($"at most {KeysPerStatement} identifiers");
     }
@@ -154,7 +154,7 @@ public sealed class ListSearchTests
     {
         var many = string.Join("&", Enumerable.Range(0, KeysPerStatement * 4).Select(_ => $"id={Guid.NewGuid()}"));
 
-        ListSearch.Parse(Context("?" + many, KeysPerStatement * 4), NullLogger.Instance).Value!.Ids.Count.ShouldBe(KeysPerStatement * 4);
+        ListSearch.Parse(Context("?" + many, KeysPerStatement * 4), NullLogger<ListSearchTests>.Instance).ShouldHaveSucceeded()!.Ids.Count.ShouldBe(KeysPerStatement * 4);
     }
 
     [Fact]
@@ -165,10 +165,10 @@ public sealed class ListSearchTests
         var plain = new DefaultHttpContext { RequestServices = new ServiceCollection().BuildServiceProvider() };
         plain.Request.QueryString = new QueryString("?q=brew");
 
-        var refused = ListSearch.Parse(bare, NullLogger.Instance);
+        var refused = ListSearch.Parse(bare, NullLogger<ListSearchTests>.Instance);
         refused.IsFailure.ShouldBeTrue();
         refused.Messages.ShouldContain(m => m.Code == "RESTENDPOINTS-61005");
-        ListSearch.Parse(plain, NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        ListSearch.Parse(plain, NullLogger<ListSearchTests>.Instance).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]

@@ -18,7 +18,9 @@ public readonly record struct RowPaging(long Skip, long? Take)
     /// <param name="query">The query as parsed.</param>
     /// <param name="scope">The scope its numbers are evaluated in.</param>
     /// <returns>The paging, or the refusal for TOP PERCENT or WITH TIES.</returns>
-    public static IGenericResult<RowPaging> Of(QuerySpecification query, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<RowPaging> Of(QuerySpecification query, SqlScope scope)
     {
         var limit = scope.Context.Session.RowCountLimit > 0 ? scope.Context.Session.RowCountLimit : (long?)null;
 
@@ -26,13 +28,13 @@ public readonly record struct RowPaging(long Skip, long? Take)
             return Offset(offset, limit, scope);
 
         if (query.TopRowFilter is not { } top)
-            return GenericResult<RowPaging>.Success(new RowPaging(0, limit));
+            return Result<RowPaging>.Succeeded(new RowPaging(0, limit));
 
         if (top.Percent || top.WithTies)
             return SqlRefusal.Refuse<RowPaging>(SqlServerErrors.NotSupported(top.Percent ? "TOP PERCENT" : "TOP WITH TIES", top.StartLine), scope.Context.Logger);
 
         var count = SqlExpressions.Whole(top.Expression, scope);
-        return count.IsFailure ? count.ToNewResult<RowPaging>() : GenericResult<RowPaging>.Success(new RowPaging(0, Smaller(count.Value, limit)));
+        return !count.HasSucceeded(out var countValue) ? count.PassUp<RowPaging>() : Result<RowPaging>.Succeeded(new RowPaging(0, Smaller(countValue, limit)));
     }
 
     /// <summary>Applies the paging to rows held in memory.</summary>
@@ -45,19 +47,21 @@ public readonly record struct RowPaging(long Skip, long? Take)
         return Take is { } take ? skipped.Take((int)Math.Min(take, int.MaxValue)) : skipped;
     }
 
-    private static IGenericResult<RowPaging> Offset(OffsetClause offset, long? limit, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<RowPaging> Offset(OffsetClause offset, long? limit, SqlScope scope)
     {
         var skip = SqlExpressions.Whole(offset.OffsetExpression, scope);
-        if (skip.IsFailure)
-            return skip.ToNewResult<RowPaging>();
+        if (!skip.HasSucceeded(out var skipValue))
+            return skip.PassUp<RowPaging>();
 
         if (offset.FetchExpression is null)
-            return GenericResult<RowPaging>.Success(new RowPaging(skip.Value, limit));
+            return Result<RowPaging>.Succeeded(new RowPaging(skipValue, limit));
 
         var fetch = SqlExpressions.Whole(offset.FetchExpression, scope);
-        return fetch.IsFailure
-            ? fetch.ToNewResult<RowPaging>()
-            : GenericResult<RowPaging>.Success(new RowPaging(skip.Value, Smaller(fetch.Value, limit)));
+        return !fetch.HasSucceeded(out var fetchValue)
+            ? fetch.PassUp<RowPaging>()
+            : Result<RowPaging>.Succeeded(new RowPaging(skipValue, Smaller(fetchValue, limit)));
     }
 
     private static long Smaller(long count, long? limit) => limit is { } cap && cap < count ? cap : count;

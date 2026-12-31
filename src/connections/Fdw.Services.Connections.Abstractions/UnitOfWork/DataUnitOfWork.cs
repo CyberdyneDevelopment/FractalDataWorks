@@ -40,14 +40,16 @@ public sealed class DataUnitOfWork
     /// <param name="steps">The steps, in the order they run.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The total rows affected, or the failure that rolled the unit back.</returns>
-    public async Task<IGenericResult<int>> Run(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<int>> Run(
         ITransactionalDataConnection connection,
         IReadOnlyList<UnitOfWorkStep> steps,
         CancellationToken cancellationToken = default)
     {
         // The failure of a step is returned as the step gave it, so a caller reads the connection's own result.
-        var (failure, affected, _) = await Steps(connection, steps, cancellationToken).ConfigureAwait(false);
-        return failure ?? GenericResult<int>.Success(affected.Sum());
+        var (outcome, _, _) = await Steps(connection, steps, cancellationToken).ConfigureAwait(false);
+        return outcome;
     }
 
     /// <summary>
@@ -58,15 +60,17 @@ public sealed class DataUnitOfWork
     /// <param name="steps">The steps, in the order they run.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The rows each step affected, in step order, or the failure that rolled the unit back.</returns>
-    public async Task<IGenericResult<IReadOnlyList<int>>> RunEach(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<int>>> RunEach(
         ITransactionalDataConnection connection,
         IReadOnlyList<UnitOfWorkStep> steps,
         CancellationToken cancellationToken = default)
     {
-        var (failure, affected, _) = await Steps(connection, steps, cancellationToken).ConfigureAwait(false);
-        return failure is null
-            ? GenericResult<IReadOnlyList<int>>.Success(affected)
-            : failure.ToNewResult<IReadOnlyList<int>>();
+        var (outcome, affected, _) = await Steps(connection, steps, cancellationToken).ConfigureAwait(false);
+        return !outcome.IsSuccess
+            ? outcome.PassUp<IReadOnlyList<int>>()
+            : Result<IReadOnlyList<int>>.Succeeded(affected);
     }
 
     /// <summary>
@@ -77,19 +81,22 @@ public sealed class DataUnitOfWork
     /// <param name="steps">The steps, in the order they run.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>What each step answered, or the failure that rolled the unit back.</returns>
-    public async Task<IGenericResult<UnitOfWorkAnswers>> RunAnswering(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<UnitOfWorkAnswers>> RunAnswering(
         ITransactionalDataConnection connection,
         IReadOnlyList<UnitOfWorkStep> steps,
         CancellationToken cancellationToken = default)
     {
-        var (failure, affected, answers) = await Steps(connection, steps, cancellationToken).ConfigureAwait(false);
-        return failure is null
-            ? GenericResult<UnitOfWorkAnswers>.Success(new UnitOfWorkAnswers(affected, answers))
-            : failure.ToNewResult<UnitOfWorkAnswers>();
+        var (outcome, affected, answers) = await Steps(connection, steps, cancellationToken).ConfigureAwait(false);
+        return !outcome.IsSuccess
+            ? outcome.PassUp<UnitOfWorkAnswers>()
+            : Result<UnitOfWorkAnswers>.Succeeded(new UnitOfWorkAnswers(affected, answers));
     }
 
-    // The one loop every answer shares: the failure that rolled the unit back, as the step or the transaction gave it, or what each step affected and answered.
-    private async Task<(IGenericResult<int>? Failure, List<int> Affected, List<BulkWriteAnswer?> Answers)> Steps(
+    // The one loop every answer shares: the outcome (what stopped the unit, as the step or the transaction gave it, or a success holding the rows
+    // the steps affected in all), and what each step affected and answered.
+    private async Task<(Result<int> Outcome, List<int> Affected, List<BulkWriteAnswer?> Answers)> Steps(
         ITransactionalDataConnection connection,
         IReadOnlyList<UnitOfWorkStep> steps,
         CancellationToken cancellationToken)
@@ -97,18 +104,21 @@ public sealed class DataUnitOfWork
         var affected = new List<int>(steps.Count);
         var answers = new List<BulkWriteAnswer?>(steps.Count);
         if (steps.Count == 0)
-            return (null, affected, answers);
+            return (Result<int>.Succeeded(0), affected, answers);
 
-        DataUnitOfWorkLog.Starting(_logger, steps.Count);
+        DataUnitOfWorkLog<DataUnitOfWork>.Starting(_logger, steps.Count);
         var begun = await connection.BeginTransaction(cancellationToken).ConfigureAwait(false);
-        if (!begun.IsSuccess || begun.Value is null)
-            return (GenericResult<int>.Failure(DataUnitOfWorkLog.BeginFailed(_logger)), affected, answers);
+        if (!begun.HasSucceeded(out var begunValue))
+            return (begun.Caused(DataUnitOfWorkLog<DataUnitOfWork>.BeginFailed(_logger)).WithoutValue().PassUp<int>(), affected, answers);
 
-        await using var transaction = begun.Value;
+        if (begunValue is null)
+            return (Failure.From(DataUnitOfWorkLog<DataUnitOfWork>.BeginFailed(_logger)), affected, answers);
+
+        await using var transaction = begunValue;
         for (var index = 0; index < steps.Count; index++)
         {
             var step = steps[index];
-            (IGenericResult<int> Result, BulkWriteAnswer? Answer) ran;
+            (Result<int> Result, BulkWriteAnswer? Answer) ran;
             try
             {
                 ran = await RunStep(transaction, step, cancellationToken).ConfigureAwait(false);
@@ -119,46 +129,46 @@ public sealed class DataUnitOfWork
                 throw;
             }
 
-            if (!ran.Result.IsSuccess)
+            if (!ran.Result.HasSucceeded(out var count))
             {
-                DataUnitOfWorkLog.StepFailed(_logger, index + 1, steps.Count, step.Command.CommandType, index);
+                DataUnitOfWorkLog<DataUnitOfWork>.StepFailed(_logger, index + 1, steps.Count, step.Command.CommandType, index);
                 await RollBack(transaction, index + 1, cancellationToken).ConfigureAwait(false);
                 return (ran.Result, affected, answers);
             }
 
-            affected.Add(ran.Result.Value);
+            affected.Add(count);
             answers.Add(ran.Answer);
         }
 
         var committed = await transaction.Commit(cancellationToken).ConfigureAwait(false);
         if (!committed.IsSuccess)
-            return (GenericResult<int>.Failure(DataUnitOfWorkLog.CommitFailed(_logger, steps.Count)), affected, answers);
+            return (committed.Caused(DataUnitOfWorkLog<DataUnitOfWork>.CommitFailed(_logger, steps.Count)).PassUp<int>(), affected, answers);
 
-        DataUnitOfWorkLog.Committed(_logger, steps.Count, affected.Sum());
-        return (null, affected, answers);
+        DataUnitOfWorkLog<DataUnitOfWork>.Committed(_logger, steps.Count, affected.Sum());
+        return (Result<int>.Succeeded(affected.Sum()), affected, answers);
     }
 
     // One step: a command that reports its unmatched keys runs for its answer, which the step's check may refuse; every other command runs for its count.
-    private static async Task<(IGenericResult<int> Result, BulkWriteAnswer? Answer)> RunStep(
+    private static async Task<(Result<int> Result, BulkWriteAnswer? Answer)> RunStep(
         IDataConnectionTransaction transaction, UnitOfWorkStep step, CancellationToken cancellationToken)
     {
         if (step.Command is not IReportsUnmatchedKeys { UnmatchedKeySample: not null })
             return (await transaction.Execute<int>(step.Command, step.Container, cancellationToken).ConfigureAwait(false), null);
 
         var answered = await transaction.Execute<BulkWriteAnswer>(step.Command, step.Container, cancellationToken).ConfigureAwait(false);
-        if (!answered.IsSuccess || answered.Value is not { } answer)
-            return (answered.ToNewResult<int>(), null);
+        if (!answered.HasSucceeded(out var answeredValue) || answeredValue is not { } answer)
+            return (answered.PassUp<int>(), null);
 
         var refused = step.CheckAnswer?.Invoke(answer);
         return refused is null
-            ? (GenericResult<int>.Success((int)Math.Min(answer.RowsAffected, int.MaxValue)), answer)
-            : (GenericResult<int>.Failure(refused), answer);
+            ? (Result<int>.Succeeded((int)Math.Min(answer.RowsAffected, int.MaxValue)), answer)
+            : (Failure.From(refused), answer);
     }
 
+    // The step's failure is the answer, so a rollback that fails too is logged.
     private async Task RollBack(IDataConnectionTransaction transaction, int stepNumber, CancellationToken cancellationToken)
     {
         var rolledBack = await transaction.Rollback(cancellationToken).ConfigureAwait(false);
-        if (!rolledBack.IsSuccess)
-            DataUnitOfWorkLog.RollbackFailed(_logger, stepNumber);
+        rolledBack.LogAndEnd(reason => DataUnitOfWorkLog<DataUnitOfWork>.RollbackFailed(_logger, stepNumber, reason.Message));
     }
 }

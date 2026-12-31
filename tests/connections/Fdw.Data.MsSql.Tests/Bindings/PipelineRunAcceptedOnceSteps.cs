@@ -16,19 +16,22 @@ namespace Fdw.Data.MsSql.Tests.Bindings;
 [Binding]
 internal sealed class PipelineRunAcceptedOnceSteps(IUnitTestRuntimeProvider runtime)
 {
+    private const int DeadlockVictim = 1205;
+
     private static PipelineRunDatabaseFixture? _database;
 
     private readonly Guid _tenant = Guid.NewGuid();
     private readonly Guid _hostId = Guid.NewGuid();
-    private readonly List<(PipelineFireKey Key, IGenericResult<(Guid Run, bool IsNew)>[] Answers)> _rounds = [];
+    private readonly List<(PipelineFireKey Key, Result<(Guid Run, bool IsNew)>[] Answers)> _rounds = [];
     private PipelineFireKey? _key;
     private PipelineRunHostRig? _host;
     private Guid _stored;
     private Guid _child;
     private bool _hasStopped;
-    private IGenericResult<(Guid Run, bool IsNew)>? _repeat;
-    private IGenericResult<(Guid Run, bool IsNew)>? _refused;
-    private IGenericResult? _takenBack;
+    private Task? _otherWriter;
+    private Result<(Guid Run, bool IsNew)>? _repeat;
+    private Result<(Guid Run, bool IsNew)>? _refused;
+    private Result? _takenBack;
     private PipelineRunGateAnswer[] _starts = [];
 
     private static PipelineRunDatabaseFixture Database => _database.ShouldNotBeNull();
@@ -69,6 +72,23 @@ internal sealed class PipelineRunAcceptedOnceSteps(IUnitTestRuntimeProvider runt
         };
     }
 
+    // The other writer holds the events and waits for the item the accept has just inserted, and the accept then waits for the events. The other writer's priority is
+    // higher, so SQL Server ends the accept.
+    [Given("a host whose first accept meets another writer that holds what it needs and waits for what it holds")]
+    public async Task AHostWhoseAcceptMeetsAnotherWriter()
+    {
+        _host = await NewHost();
+        _host.Gateway.OnUnitStep = async _ =>
+        {
+            if (_otherWriter is not null || _host.Gateway.Statements is not [.., { } last] || !last.Contains("INSERT INTO [ops].[ExecutionItem]", StringComparison.Ordinal))
+                return;
+
+            var connection = await Database.Open();
+            await Send(connection, "SET DEADLOCK_PRIORITY HIGH; BEGIN TRANSACTION; SELECT TOP (0) Id FROM ops.ExecutionEvent WITH (TABLOCKX, HOLDLOCK);");
+            _otherWriter = Finish(connection);
+        };
+    }
+
     [Given("the fire's run is stored and its host has stopped")]
     public Task TheRunIsStored() => StoreOn(null);
 
@@ -77,8 +97,7 @@ internal sealed class PipelineRunAcceptedOnceSteps(IUnitTestRuntimeProvider runt
     {
         await StoreOn(null);
         var child = await (await NewHost()).AcceptUnder(_stored, _tenant);
-        child.IsSuccess.ShouldBeTrue(child.CurrentMessage);
-        _child = child.Value;
+        _child = child.ShouldHaveSucceeded();
     }
 
     [Given("the copy on slot {string} stored the fire's run and stopped")]
@@ -102,19 +121,27 @@ internal sealed class PipelineRunAcceptedOnceSteps(IUnitTestRuntimeProvider runt
     public async Task ThatHostAccepts()
     {
         // The write may pass the stop on or answer it as a failure.
-        IGenericResult<(Guid Run, bool IsNew)>? answer = null;
+        Result<(Guid Run, bool IsNew)>? answer = null;
         var stopped = await Record.ExceptionAsync(async () => answer = await HostOfTheScenario.Accept(Key));
         _hasStopped.ShouldBeTrue(answer?.CurrentMessage);
-        (stopped is not null || answer is { IsFailure: true }).ShouldBeTrue("the run was accepted");
+        (stopped is not null || answer is { IsSuccess: false }).ShouldBeTrue("the run was accepted");
+    }
+
+    [When("that host's accept is the deadlock victim")]
+    public async Task ThatHostsAcceptIsTheVictim()
+    {
+        _repeat = await HostOfTheScenario.Accept(Key);
+        await _otherWriter.ShouldNotBeNull();
+        HostOfTheScenario.Gateway.Errors.ShouldBe([DeadlockVictim]);
     }
 
     [When("that host stores a run the fire's run started")]
     public async Task ThatHostStoresARunUnderIt()
     {
-        IGenericResult<Guid>? answer = null;
+        Result<Guid>? answer = null;
         var stopped = await Record.ExceptionAsync(async () => answer = await HostOfTheScenario.AcceptUnder(_stored, _tenant));
         _hasStopped.ShouldBeTrue(answer?.CurrentMessage);
-        (stopped is not null || answer is { IsFailure: true }).ShouldBeTrue("the run was accepted");
+        (stopped is not null || answer is { IsSuccess: false }).ShouldBeTrue("the run was accepted");
     }
 
     [When("a host accepts the fire for a caller of another tenant")]
@@ -240,7 +267,7 @@ internal sealed class PipelineRunAcceptedOnceSteps(IUnitTestRuntimeProvider runt
             var answered = answers.Select(answer => Answered(answer).Run).ToList();
             var run = await WholeRun(key);
             answered.ShouldAllBe(given => given == run);
-            answers.Count(answer => answer.Value.IsNew).ShouldBe(1);
+            answers.Count(answer => Answered(answer).IsNew).ShouldBe(1);
         }
 
         (await Database.Rows("SELECT Id FROM ops.ExecutionItem WHERE TenantId = @tenant", ("@tenant", _tenant))).Count.ShouldBe(_rounds.Count);
@@ -270,11 +297,21 @@ internal sealed class PipelineRunAcceptedOnceSteps(IUnitTestRuntimeProvider runt
         (await Item(_stored))["State"].ShouldBe("Triggered");
     }
 
-    private static (Guid Run, bool IsNew) Answered(IGenericResult<(Guid Run, bool IsNew)>? answer)
+    private static async Task Finish(SqlConnection connection)
     {
-        var given = answer.ShouldNotBeNull();
-        given.IsSuccess.ShouldBeTrue(given.CurrentMessage);
-        return given.Value;
+        await using (connection)
+            await Send(connection, "SELECT Id FROM ops.ExecutionItem WITH (UPDLOCK, HOLDLOCK); ROLLBACK TRANSACTION;");
+    }
+
+    private static async Task Send(SqlConnection connection, string statement)
+    {
+        await using var command = new SqlCommand(statement, connection);
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+    }
+
+    private static (Guid Run, bool IsNew) Answered(Result<(Guid Run, bool IsNew)>? answer)
+    {
+        return answer.ShouldNotBeNull().ShouldHaveSucceeded();
     }
 
     private static Task<List<Dictionary<string, object?>>> Keys(PipelineFireKey key)

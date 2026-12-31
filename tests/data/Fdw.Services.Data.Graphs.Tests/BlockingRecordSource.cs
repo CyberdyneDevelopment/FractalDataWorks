@@ -15,10 +15,10 @@ internal sealed class BlockingRecordSource : IRecordSource<DataRecord>
     public RecordSchema Schema { get; } = new([]);
 
     /// <inheritdoc />
-    public IEnumerable<IGenericResult<DataRecord>> Read() => [];
+    public IEnumerable<Result<DataRecord>> Read() => [];
 
     /// <inheritdoc />
-    public async IAsyncEnumerable<IGenericResult<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
+    public async IAsyncEnumerable<Result<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
         yield break;

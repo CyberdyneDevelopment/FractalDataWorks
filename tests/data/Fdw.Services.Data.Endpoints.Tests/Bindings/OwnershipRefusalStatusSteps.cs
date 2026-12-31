@@ -35,7 +35,7 @@ public sealed class OwnershipRefusalStatusSteps(OwnedWorkspaceWorld world)
     public static void AHostAnswersTheOwnerRulesRefusal(int status, string code)
     {
         var (answered, problem) = ResultHttpStatusMapper.Map(
-            GenericResult.Failure(DataStoreItemOwnershipLog.OwnerRuleRefused(NullLogger.Instance, "SharedFeeds/vendor/AcmeFeed", "VendorTeam")),
+            Failure.From(DataStoreItemOwnershipLog<OwnershipRefusalStatusSteps>.OwnerRuleRefused(NullLogger<OwnershipRefusalStatusSteps>.Instance, "SharedFeeds/vendor/AcmeFeed", "VendorTeam")),
             new DefaultHttpContext());
 
         answered.ShouldBe(status);

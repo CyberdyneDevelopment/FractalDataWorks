@@ -18,6 +18,8 @@ public sealed class BooleanComparisonExpressionPushdownHandler : PushdownConditi
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<QueryFilterNode> Handle(BooleanComparisonExpression condition, SqlTable table, string qualifier, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected override Result<QueryFilterNode> Handle(BooleanComparisonExpression condition, SqlTable table, string qualifier, SqlScope scope)
         => PushdownFilter.Comparison(condition, table, qualifier, scope);
 }

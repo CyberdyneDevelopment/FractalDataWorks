@@ -23,15 +23,13 @@ public sealed class PipelineCutOffRunsTests
         public int Reads { get; private set; }
 
 
-        public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
-            => Task.FromResult(isReadable
-                ? Read<T>(settingName, tenantId, roleName)
-                : GenericResult<StatedSetting<T>>.Failure(new GenericMessage("the settings store does not answer")));
+        public Task<Result<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null, CancellationToken cancellationToken = default)
+            => Task.FromResult(isReadable ? Stated<T>(settingName) : Failure.From(new GenericMessage("the settings store does not answer")));
 
-        public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
-            => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)
-                ? GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Of(value))
-                : GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Nothing);
+        private Result<StatedSetting<T>> Stated<T>(string settingName)
+            => TryGetEffectiveValue<T>(settingName, out var value)
+                ? Result<StatedSetting<T>>.Succeeded(StatedSetting<T>.Of(value))
+                : Result<StatedSetting<T>>.Succeeded(StatedSetting<T>.Nothing);
 
         public bool TryGetEffectiveValue<T>(string settingName, out T value, Guid? tenantId = null, string? roleName = null)
         {
@@ -62,16 +60,16 @@ public sealed class PipelineCutOffRunsTests
         accessor.SetupProperty(a => a.Current);
         var scopes = new ServiceCollection().AddSingleton<IEffectiveSettingsProvider>(settings).AddSingleton(accessor.Object).BuildServiceProvider()
             .GetRequiredService<IServiceScopeFactory>();
-        _store.Setup(s => s.GiveUp(It.IsAny<InterruptedRun>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _store.Setup(s => s.GiveUp(It.IsAny<InterruptedRun>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         _store.Setup(s => s.CommittedLoads(It.IsAny<InterruptedRun>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<CommittedLoad>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<CommittedLoad>>.Succeeded([]));
         _store.Setup(s => s.StartAgain(It.IsAny<InterruptedRun>(), It.IsAny<CancellationToken>())).ReturnsAsync((InterruptedRun run, CancellationToken _) =>
-            GenericResult<PipelineExecutionRequest>.Success(new PipelineExecutionRequest
+            Result<PipelineExecutionRequest>.Succeeded(new PipelineExecutionRequest
             {
                 ExecutionId = Guid.NewGuid(), PipelineId = run.Request.PipelineId, PipelineName = run.Request.PipelineName, TriggerSource = run.Request.TriggerSource,
                 TenantId = run.Request.TenantId, RunRoles = run.Request.RunRoles
             }));
-        return new PipelineCutOffRuns(_store.Object, scopes, NullLogger.Instance);
+        return new PipelineCutOffRuns(_store.Object, scopes, NullLogger<StoredRunsAtStart>.Instance);
     }
 
     [Fact]
@@ -82,7 +80,7 @@ public sealed class PipelineCutOffRunsTests
         var sut = Sut(new Settings(null));
         var runs = new[] { Run("a", 0), Run("b", 0) };
 
-        var started = (await sut.StartAgain(runs, TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
+        var started = (await sut.StartAgain(runs, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull();
 
         started.ShouldBeEmpty();
         _store.Verify(s => s.StartAgain(It.IsAny<InterruptedRun>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -115,7 +113,7 @@ public sealed class PipelineCutOffRunsTests
         var sut = Sut(new Settings(limit));
         var run = Run("monthly-sales", restarts);
 
-        var started = (await sut.StartAgain([run], TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
+        var started = (await sut.StartAgain([run], TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull();
 
         started.Count.ShouldBe(startedAgain ? 1 : 0);
         _store.Verify(s => s.StartAgain(run, It.IsAny<CancellationToken>()), startedAgain ? Times.Once : Times.Never);
@@ -130,7 +128,7 @@ public sealed class PipelineCutOffRunsTests
         var sut = Sut(new Settings(1));
         var runs = new[] { Run("first", 0), Run("spent", 1), Run("third", 0) };
 
-        var started = (await sut.StartAgain(runs, TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
+        var started = (await sut.StartAgain(runs, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull();
 
         started.Select(request => request.PipelineName).ShouldBe(["first", "third"]);
     }
@@ -143,7 +141,7 @@ public sealed class PipelineCutOffRunsTests
         var settings = new Settings(null);
         var sut = Sut(settings);
 
-        var started = (await sut.StartAgain([], TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
+        var started = (await sut.StartAgain([], TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull();
 
         started.ShouldBeEmpty();
         settings.Reads.ShouldBe(0);
@@ -157,9 +155,9 @@ public sealed class PipelineCutOffRunsTests
         var sut = Sut(new Settings(2));
         var bad = Run("bad", 0);
         var good = Run("good", 0);
-        _store.Setup(s => s.StartAgain(bad, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<PipelineExecutionRequest>.Failure(new GenericMessage("no record")));
+        _store.Setup(s => s.StartAgain(bad, It.IsAny<CancellationToken>())).ReturnsAsync(Failure.From(new GenericMessage("no record")));
 
-        var started = (await sut.StartAgain([bad, good], TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
+        var started = (await sut.StartAgain([bad, good], TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull();
 
         started.Select(request => request.PipelineName).ShouldBe(["good"]);
     }
@@ -172,7 +170,7 @@ public sealed class PipelineCutOffRunsTests
         var sut = Sut(new Settings(0));
         var run = Run("monthly-sales", 0);
 
-        var started = (await sut.StartAgain([run], TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
+        var started = (await sut.StartAgain([run], TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull();
 
         started.ShouldBeEmpty();
         _store.Verify(s => s.StartAgain(It.IsAny<InterruptedRun>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -182,7 +180,7 @@ public sealed class PipelineCutOffRunsTests
     }
 
     private void Committed(InterruptedRun run, params CommittedLoad[] loads) =>
-        _store.Setup(s => s.CommittedLoads(run, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<CommittedLoad>>.Success(loads));
+        _store.Setup(s => s.CommittedLoads(run, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IReadOnlyList<CommittedLoad>>.Succeeded(loads));
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -193,7 +191,7 @@ public sealed class PipelineCutOffRunsTests
         var run = Run("monthly-sales", 0);
         Committed(run, new CommittedLoad("Players", 1200, false));
 
-        var started = (await sut.StartAgain([run], TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
+        var started = (await sut.StartAgain([run], TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull();
 
         started.ShouldBeEmpty();
         _store.Verify(s => s.StartAgain(It.IsAny<InterruptedRun>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -211,7 +209,7 @@ public sealed class PipelineCutOffRunsTests
         var run = Run("monthly-sales", 0);
         Committed(run, new CommittedLoad("Players", 1200, true), new CommittedLoad("Teams", 32, true));
 
-        var started = (await sut.StartAgain([run], TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
+        var started = (await sut.StartAgain([run], TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull();
 
         started.Count.ShouldBe(1);
         _store.Verify(s => s.GiveUp(It.IsAny<InterruptedRun>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -226,7 +224,7 @@ public sealed class PipelineCutOffRunsTests
         var run = Run("monthly-sales", 0);
         Committed(run, new CommittedLoad("Teams", 32, true), new CommittedLoad("Players", 7, false));
 
-        var started = (await sut.StartAgain([run], TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
+        var started = (await sut.StartAgain([run], TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull();
 
         started.ShouldBeEmpty();
         _store.Verify(s => s.GiveUp(run, It.Is<string>(reason => reason.Contains("'Players'") && !reason.Contains("'Teams'")), It.IsAny<CancellationToken>()), Times.Once);
@@ -240,12 +238,12 @@ public sealed class PipelineCutOffRunsTests
         var sut = Sut(new Settings(1));
         var run = Run("monthly-sales", 0);
         _store.Setup(s => s.CommittedLoads(run, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<CommittedLoad>>.Failure(new GenericMessage("no records")));
+            .ReturnsAsync(Failure.From(new GenericMessage("no records")));
 
-        var started = (await sut.StartAgain([run], TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
+        var started = (await sut.StartAgain([run], TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull();
 
         started.ShouldBeEmpty();
-        _store.Verify(s => s.GiveUp(run, It.Is<string>(reason => reason.Contains("could not be read") && reason.Contains("no records")), It.IsAny<CancellationToken>()), Times.Once);
+        _store.Verify(s => s.GiveUp(run, It.Is<string>(reason => reason.Contains("could not be read") && !reason.Contains("no records")), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

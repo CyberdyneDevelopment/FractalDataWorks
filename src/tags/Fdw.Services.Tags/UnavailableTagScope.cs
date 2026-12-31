@@ -30,10 +30,9 @@ public sealed class UnavailableTagScope : ITagScope
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult> Allows(TagDomainConfiguration tag, ITaggableKind kind, Guid thingId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(61310)]
+    public Task<Result> Allows(TagDomainConfiguration tag, ITaggableKind kind, Guid thingId, CancellationToken cancellationToken = default)
     {
-        return Task.FromResult<IGenericResult>(GenericResult<bool>.Failure(
-            TagsResultCodes.ByName("TagScopeUnavailable"), _logger,
-            TagDetails.Of("name", tag.Name, "kind", kind.Name, "thingId", thingId.ToString("D"))));
+        return Task.FromResult<Result>(Failure.From(TagsResultCodes.ByName("TagScopeUnavailable"), _logger, TagDetails.Of("name", tag.Name, "kind", kind.Name, "thingId", thingId.ToString("D"))));
     }
 }

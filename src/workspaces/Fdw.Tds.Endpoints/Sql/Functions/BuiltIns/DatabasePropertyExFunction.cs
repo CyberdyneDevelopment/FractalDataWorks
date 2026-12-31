@@ -20,17 +20,19 @@ public sealed class DatabasePropertyExFunction : SqlScalarFunctionBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<object?> Run(SqlFunctionCall call)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<object?> Run(SqlFunctionCall call)
     {
         var database = call.Text(0);
-        if (database.IsFailure)
-            return database.ToNewResult<object?>();
+        if (!database.HasSucceeded(out var databaseValue))
+            return database.PassUp<object?>();
 
         var property = call.Text(1);
-        if (property.IsFailure)
-            return property.ToNewResult<object?>();
+        if (!property.HasSucceeded(out var propertyValue))
+            return property.PassUp<object?>();
 
-        var ours = string.Equals(database.Value, call.Context.Server.DatabaseName, StringComparison.OrdinalIgnoreCase);
-        return SqlFunctionCall.Ok(ours && property.Value is { } name && DatabaseProperties.TryRead(name, call.Context, out var value) ? value : null);
+        var ours = string.Equals(databaseValue, call.Context.Server.DatabaseName, StringComparison.OrdinalIgnoreCase);
+        return SqlFunctionCall.Ok(ours && propertyValue is { } name && DatabaseProperties.TryRead(name, call.Context, out var value) ? value : null);
     }
 }

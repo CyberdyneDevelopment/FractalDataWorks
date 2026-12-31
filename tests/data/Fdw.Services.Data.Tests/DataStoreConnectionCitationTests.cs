@@ -80,7 +80,7 @@ public sealed class DataStoreConnectionCitationTests
         var cited = new Mock<ICitedConfigurations>(MockBehavior.Strict);
         cited
             .Setup(c => c.StateOf(It.Is<Citation>(citation => citation.Container == "conn.Connection"), ConnectionId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICitedState>.Success(CitedStates.Current));
+            .ReturnsAsync(Result<ICitedState>.Succeeded(CitedStates.Current));
         var provider = Provider(new Lazy<ICitedConfigurations>(() => cited.Object));
 
         var written = await provider.Written(Store(ConnectionId), null!, TestContext.Current.CancellationToken);
@@ -96,7 +96,7 @@ public sealed class DataStoreConnectionCitationTests
         var cited = new Mock<ICitedConfigurations>(MockBehavior.Strict);
         cited
             .Setup(c => c.StateOf(It.IsAny<Citation>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICitedState>.Failure(DataStoreConfigurationProviderLog.ConnectionNotFound(NullLogger.Instance, "any message will do", ConnectionId)));
+            .ReturnsAsync(Failure.From(DataStoreConfigurationProviderLog<DataStoreConnectionCitationTests>.ConnectionNotFound(NullLogger<DataStoreConnectionCitationTests>.Instance, "any message will do", ConnectionId)));
         var provider = Provider(new Lazy<ICitedConfigurations>(() => cited.Object));
 
         var written = await provider.Written(Store(ConnectionId), null!, TestContext.Current.CancellationToken);
@@ -113,7 +113,7 @@ public sealed class DataStoreConnectionCitationTests
         var purposes = new Mock<Fdw.Services.Connections.Abstractions.IConnectionPurposeGate>(MockBehavior.Strict);
         purposes
             .Setup(gate => gate.Admit(ConnectionId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("the connection serves a purpose")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("the connection serves a purpose")));
         var provider = Provider(
             DataStoreDescriptionDoubles.Cited(CitedStates.Current), new Lazy<Fdw.Services.Connections.Abstractions.IConnectionPurposeGate>(() => purposes.Object));
 
@@ -131,10 +131,10 @@ public sealed class DataStoreConnectionCitationTests
     {
         var store = Store(ConnectionId);
         var purposes = new Mock<Fdw.Services.Connections.Abstractions.IConnectionPurposeGate>(MockBehavior.Strict);
-        purposes.Setup(gate => gate.Admit(ConnectionId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        purposes.Setup(gate => gate.Admit(ConnectionId, It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         purposes
             .Setup(gate => gate.AdmitOwnData(ConnectionId, store.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("the connection holds the platform's rows")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("the connection holds the platform's rows")));
         var provider = Provider(
             DataStoreDescriptionDoubles.Cited(CitedStates.Current), new Lazy<Fdw.Services.Connections.Abstractions.IConnectionPurposeGate>(() => purposes.Object));
 

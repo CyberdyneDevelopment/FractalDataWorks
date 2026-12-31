@@ -18,7 +18,7 @@ namespace Fdw.Services.Data.Tests;
 /// </summary>
 public sealed class RoleGatedBackgroundServiceTests
 {
-    private sealed class ScriptedRole(params IGenericResult<bool>[] answers) : ISlotRole
+    private sealed class ScriptedRole(params Result<bool>[] answers) : ISlotRole
     {
         public string? SlotName => null;
 
@@ -26,7 +26,7 @@ public sealed class RoleGatedBackgroundServiceTests
 
         public int Asked => _next;
 
-        public IGenericResult<bool> BackgroundWorkMayRun()
+        public Result<bool> BackgroundWorkMayRun()
         {
             var answer = answers[Math.Min(_next, answers.Length - 1)];
             _next++;
@@ -35,7 +35,7 @@ public sealed class RoleGatedBackgroundServiceTests
     }
 
     private sealed class Worker(ISlotRole role, Func<int, Task>? onPass = null)
-        : RoleGatedBackgroundService(role, NullLogger.Instance)
+        : RoleGatedBackgroundService(role, NullLogger<RoleGatedBackgroundService>.Instance)
     {
         private readonly List<int> _passes = [];
 
@@ -49,15 +49,15 @@ public sealed class RoleGatedBackgroundServiceTests
         {
             _passes.Add(_passes.Count + 1);
             if (onPass is not null)
-                await onPass(_passes.Count).ConfigureAwait(false);
+                await onPass(_passes.Count).WaitAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 
-    private static IGenericResult<bool> Yes() => GenericResult<bool>.Success(true);
+    private static Result<bool> Yes() => Result<bool>.Succeeded(true);
 
-    private static IGenericResult<bool> No() => GenericResult<bool>.Success(false);
+    private static Result<bool> No() => Result<bool>.Succeeded(false);
 
-    private static IGenericResult<bool> Unknown() => GenericResult<bool>.Failure(SlotRoleLog.RoleFileUnreadable(NullLogger.Instance, "role", "gone"));
+    private static Result<bool> Unknown() => Failure.From(SlotRoleLog<RoleGatedBackgroundServiceTests>.RoleFileUnreadable(NullLogger<RoleGatedBackgroundServiceTests>.Instance, "role", "gone"));
 
     private static async Task RunUntil(Worker worker, Func<bool> done, CancellationToken cancellationToken)
     {

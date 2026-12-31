@@ -11,7 +11,7 @@ internal sealed class DomainMemberPageScenario
     public MemberPageStore Store { get; } = new();
 
     /// <summary>Gets or sets what the read answered.</summary>
-    public IGenericResult<ConfigurationPage<IPagedMemberConfiguration>>? Page { get; set; }
+    public Result<ConfigurationPage<IPagedMemberConfiguration>>? Page { get; set; }
 
     /// <summary>Gets the members the page handed out.</summary>
     public List<IPagedMemberConfiguration> Members { get; } = [];

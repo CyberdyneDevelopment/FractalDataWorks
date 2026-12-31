@@ -71,7 +71,9 @@ public sealed class QueryTranslator
     /// Field names in a request are matched case-insensitively, so two fields that differ only by case
     /// could never be told apart. That is refused rather than resolved to whichever came first.
     /// </remarks>
-    public static IGenericResult<QueryTranslator> Create(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<QueryTranslator> Create(
         IEnumerable<QueryableField> fields, string subject, IQueryRefusals refusals, bool allowCalculated = false)
     {
         var byName = new Dictionary<string, QueryableField>(StringComparer.OrdinalIgnoreCase);
@@ -81,22 +83,24 @@ public sealed class QueryTranslator
                 return refusals.Invalid<QueryTranslator>($"{subject} has more than one field named '{field.Name}' ignoring case");
         }
 
-        return GenericResult<QueryTranslator>.Success(new QueryTranslator(byName, subject, refusals, allowCalculated));
+        return Result<QueryTranslator>.Succeeded(new QueryTranslator(byName, subject, refusals, allowCalculated));
     }
 
     /// <summary>Builds the query command a data gateway dispatches, reading one row past the page so a following page can be reported.</summary>
     /// <param name="request">The request body.</param>
     /// <param name="take">The page size, already resolved against the pagination settings.</param>
     /// <returns>The command, or a refusal naming the first thing that did not resolve.</returns>
-    public IGenericResult<QueryCommand<Dictionary<string, object?>>> Translate(QueryRequest request, int take)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<QueryCommand<Dictionary<string, object?>>> Translate(QueryRequest request, int take)
     {
         var query = Resolve(request);
-        if (query.IsFailure) return query.ToNewResult<QueryCommand<Dictionary<string, object?>>>();
+        if (!query.HasSucceeded(out var queryValue)) return query.PassUp<QueryCommand<Dictionary<string, object?>>>();
 
-        return GenericResult<QueryCommand<Dictionary<string, object?>>>.Success(new QueryCommand<Dictionary<string, object?>>
+        return Result<QueryCommand<Dictionary<string, object?>>>.Succeeded(new QueryCommand<Dictionary<string, object?>>
         {
-            Filter = query.Value.Filter,
-            Ordering = query.Value.Ordering,
+            Filter = queryValue.Filter,
+            Ordering = queryValue.Ordering,
             Paging = new PagingExpression { Skip = request.Skip, Take = take + 1 },
         });
     }
@@ -116,27 +120,29 @@ public sealed class QueryTranslator
     /// the store is asked for one row past <paramref name="rowCap"/> so a read over the cap can be told from one at it. A
     /// query that names no calculated field is the plain command with its page in the store.
     /// </remarks>
-    public IGenericResult<QueryPlan> Plan(QueryRequest request, int take, int rowCap)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<QueryPlan> Plan(QueryRequest request, int take, int rowCap)
     {
         var query = Resolve(request);
-        if (query.IsFailure) return query.ToNewResult<QueryPlan>();
+        if (!query.HasSucceeded(out var queryValue)) return query.PassUp<QueryPlan>();
 
-        var (pushed, remaining) = SplitFilter(query.Value.Filter?.Root);
-        var sortsInMemory = OrdersByCalculated(query.Value.Ordering);
+        var (pushed, remaining) = SplitFilter(queryValue.Filter?.Root);
+        var sortsInMemory = OrdersByCalculated(queryValue.Ordering);
         var inMemory = remaining is not null || sortsInMemory;
 
-        return GenericResult<QueryPlan>.Success(new QueryPlan
+        return Result<QueryPlan>.Succeeded(new QueryPlan
         {
             Command = new QueryCommand<Dictionary<string, object?>>
             {
                 Filter = pushed is null ? null : new FilterExpression { Root = pushed },
-                Ordering = sortsInMemory ? null : query.Value.Ordering,
+                Ordering = sortsInMemory ? null : queryValue.Ordering,
                 Paging = inMemory
                     ? new PagingExpression { Skip = 0, Take = rowCap + 1 }
                     : new PagingExpression { Skip = request.Skip, Take = take + 1 },
             },
             InMemoryFilter = remaining,
-            InMemoryOrdering = sortsInMemory ? query.Value.Ordering : null,
+            InMemoryOrdering = sortsInMemory ? queryValue.Ordering : null,
             Skip = request.Skip,
             Take = take,
             RowCap = rowCap,
@@ -162,13 +168,14 @@ public sealed class QueryTranslator
     /// <param name="request">The request body.</param>
     /// <param name="take">The page size, already resolved against the pagination settings.</param>
     /// <returns>The query, or a refusal naming the first thing that did not resolve.</returns>
-    public IGenericResult<DomainQuery> ToDomainQuery(ResourceQueryRequest request, int take)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<DomainQuery> ToDomainQuery(ResourceQueryRequest request, int take)
     {
         var query = Resolve(request);
-        return query.IsFailure
-            ? query.ToNewResult<DomainQuery>()
-            : GenericResult<DomainQuery>.Success(
-                new DomainQuery(query.Value.Filter, query.Value.Ordering, request.Skip, take, request.IncludeTotal, null));
+        return !query.HasSucceeded(out var queryValue)
+            ? query.PassUp<DomainQuery>()
+            : Result<DomainQuery>.Succeeded(new DomainQuery(queryValue.Filter, queryValue.Ordering, request.Skip, take, request.IncludeTotal, null));
     }
 
     /// <summary>Refuses a filter tree that names a field a caller may not filter on.</summary>
@@ -178,40 +185,44 @@ public sealed class QueryTranslator
     /// </remarks>
     /// <param name="node">The caller's filter tree, or null for no filter.</param>
     /// <returns>Success, or a refusal naming the first field the caller may not filter on.</returns>
-    public IGenericResult RequireFilterable(QueryFilterNode? node)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result RequireFilterable(QueryFilterNode? node)
     {
-        if (node is null) return GenericResult.Success();
+        if (node is null) return Result.Succeeded();
 
-        if (node.Field is not null && _fields.TryGetValue(node.Field, out var field) && FieldRefusal(node, field) is { } refused)
+        if (node.Field is not null && _fields.TryGetValue(node.Field, out var field) && FieldRefusal(node, field) is { IsSuccess: false } refused)
             return refused;
 
-        if (node.Nodes is null) return GenericResult.Success();
+        if (node.Nodes is null) return Result.Succeeded();
 
         foreach (var child in node.Nodes)
         {
             var checkedChild = RequireFilterable(child);
-            if (checkedChild.IsFailure) return checkedChild;
+            if (!checkedChild.IsSuccess) return checkedChild;
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    // The first reason the caller may not filter on this field with this condition, or null when it may: the field is not
+    // The first reason the caller may not filter on this field with this condition, or a success when it may: the field is not
     // filterable, or the condition's operator is not one the field takes (FDW-1102).
-    private IGenericResult? FieldRefusal(QueryFilterNode node, QueryableField field)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result FieldRefusal(QueryFilterNode node, QueryableField field)
     {
         if (!field.IsFilterable)
-            return _refusals.Invalid<bool>($"'{field.Name}' is not a field of {_subject} that can be filtered on");
+            return _refusals.Invalid<bool>($"'{field.Name}' is not a field of {_subject} that can be filtered on").WithoutValue();
 
-        if (field.FilterOperators is not { } allowed) return null;
+        if (field.FilterOperators is not { } allowed) return Result.Succeeded();
 
         // A date range names no operator: it is the range form, which a field takes as Between.
         var used = node.StartDate is not null || node.EndDate is not null ? BetweenName : node.Operator;
-        if (used is null || allowed.Contains(used, StringComparer.OrdinalIgnoreCase)) return null;
+        if (used is null || allowed.Contains(used, StringComparer.OrdinalIgnoreCase)) return Result.Succeeded();
 
         return _refusals.Invalid<bool>(allowed.Count == 0
             ? field.NoOperatorsReason is { } reason ? reason : $"'{field.Name}' takes no filter operator"
-            : $"operator '{used}' cannot be used on '{field.Name}'; it takes {string.Join(", ", allowed)}");
+            : $"operator '{used}' cannot be used on '{field.Name}'; it takes {string.Join(", ", allowed)}").WithoutValue();
     }
 
     /// <summary>
@@ -222,42 +233,55 @@ public sealed class QueryTranslator
     /// <param name="calculations">Evaluates the calculations; null for a host that has none, which refuses any reference.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The tree with a literal where each reference was, or a refusal that names the field and the calculation.</returns>
-    public Task<IGenericResult<QueryFilterNode?>> ResolveCalculations(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<QueryFilterNode?>> ResolveCalculations(
         QueryFilterNode? node, IFilterCalculations? calculations, CancellationToken cancellationToken = default)
         => new FilterCalculationResolver(_fields, _refusals, calculations).Resolve(node, cancellationToken);
 
     /// <summary>Builds the filter a request's tree asks for, checked against the fields this translator knows.</summary>
     /// <param name="node">The filter tree, or null for no filter.</param>
     /// <returns>The filter (null when there is none), or a refusal naming the first thing that did not resolve.</returns>
-    public IGenericResult<IFilterExpression?> Filter(QueryFilterNode? node)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<IFilterExpression?> Filter(QueryFilterNode? node)
     {
-        if (node is null) return GenericResult<IFilterExpression?>.Success(null);
+        if (node is null) return Result<IFilterExpression?>.NoValue();
 
         var root = Node(node, FilterPath);
-        return root.IsFailure
-            ? root.ToNewResult<IFilterExpression?>()
-            : GenericResult<IFilterExpression?>.Success(new FilterExpression { Root = root.Value! });
+        return !root.HasSucceeded(out var rootValue)
+            ? root.PassUp<IFilterExpression?>()
+            : Result<IFilterExpression?>.Succeeded(new FilterExpression { Root = rootValue! });
     }
 
-    private IGenericResult<(IFilterExpression? Filter, IOrderingExpression? Ordering)> Resolve(QueryRequest request)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<(IFilterExpression? Filter, IOrderingExpression? Ordering)> Resolve(QueryRequest request)
     {
         if (request.Skip < 0)
             return _refusals.Invalid<(IFilterExpression?, IOrderingExpression?)>("skip must not be negative");
 
-        var filter = request.Filter is null ? null : Node(request.Filter, FilterPath);
-        if (filter is { IsFailure: true }) return filter.ToNewResult<(IFilterExpression?, IOrderingExpression?)>();
+        // The filter is optional; when present, its value is read only where it succeeded, so a cancel or a
+        // failure is passed up whole and FDW070 sees the guard.
+        IFilterExpression? filterExpression = null;
+        if (request.Filter is not null)
+        {
+            var filter = Node(request.Filter, FilterPath);
+            if (!filter.HasSucceeded(out var filterValue)) return filter.PassUp<(IFilterExpression?, IOrderingExpression?)>();
+            filterExpression = new FilterExpression { Root = filterValue! };
+        }
 
         var ordering = Ordering(request.Sort);
-        if (ordering.IsFailure) return ordering.ToNewResult<(IFilterExpression?, IOrderingExpression?)>();
+        if (!ordering.HasSucceeded(out var orderingValue)) return ordering.PassUp<(IFilterExpression?, IOrderingExpression?)>();
 
-        return GenericResult<(IFilterExpression?, IOrderingExpression?)>.Success((
-            filter is null ? null : new FilterExpression { Root = filter.Value! },
-            ordering.Value));
+        return Result<(IFilterExpression?, IOrderingExpression?)>.Succeeded((filterExpression, orderingValue));
     }
 
     // Every refusal of the tree's shape names the node by its path in the body -- filter, filter.nodes[0], filter.logic --
     // so a caller sent a null node or a group with no logic is told which member to fix (FDW-1125).
-    private IGenericResult<IFilterNode> Node(QueryFilterNode? node, string path)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<IFilterNode> Node(QueryFilterNode? node, string path)
     {
         if (node is null)
             return _refusals.Invalid<IFilterNode>(
@@ -273,7 +297,9 @@ public sealed class QueryTranslator
         return isGroup ? Group(node, path) : Condition(node);
     }
 
-    private IGenericResult<IFilterNode> Group(QueryFilterNode node, string path)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<IFilterNode> Group(QueryFilterNode node, string path)
     {
         if (node.Logic is null)
             return _refusals.Invalid<IFilterNode>($"{path}.logic is missing; a filter group's logic is And or Or");
@@ -289,14 +315,16 @@ public sealed class QueryTranslator
         for (var index = 0; index < node.Nodes.Count; index++)
         {
             var translated = Node(node.Nodes[index], string.Create(CultureInfo.InvariantCulture, $"{path}.nodes[{index}]"));
-            if (translated.IsFailure) return translated;
-            children.Add(translated.Value!);
+            if (!translated.HasSucceeded(out var translatedValue)) return translated;
+            children.Add(translatedValue!);
         }
 
-        return GenericResult<IFilterNode>.Success(new FilterGroup { Operator = logic, Nodes = children });
+        return Result<IFilterNode>.Succeeded(new FilterGroup { Operator = logic, Nodes = children });
     }
 
-    private IGenericResult<IFilterNode> Condition(QueryFilterNode node)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<IFilterNode> Condition(QueryFilterNode node)
     {
         if (node.Field is null || !_fields.TryGetValue(node.Field, out var field))
             return _refusals.Invalid<IFilterNode>($"filter field '{node.Field}' is not a field of {_subject}");
@@ -308,7 +336,8 @@ public sealed class QueryTranslator
                 $"filter condition on '{field.Name}' still holds a calculation: calculations are resolved with ResolveCalculations before a filter is translated");
         if (field.IsDescription)
             return Described(node, field);
-        if (Composite(node, field) is { } composite)
+        var composite = Composite(node, field);
+        if (!composite.IsNone)
             return composite;
         if (node.Operator is null)
             return _refusals.Invalid<IFilterNode>($"filter condition on '{field.Name}' names no operator");
@@ -318,14 +347,15 @@ public sealed class QueryTranslator
             return _refusals.Invalid<IFilterNode>($"filter operator '{node.Operator}' is not a registered operator");
 
         var value = Value(op, node.Value, field);
-        if (value.IsFailure) return value.ToNewResult<IFilterNode>();
+        if (!value.HasSucceeded(out var valueValue)) return value.PassUp<IFilterNode>();
 
-        return GenericResult<IFilterNode>.Success(
-            new FilterCondition { PropertyName = field.Column, Operator = op, Value = value.Value });
+        return Result<IFilterNode>.Succeeded(new FilterCondition { PropertyName = field.Column, Operator = op, Value = valueValue });
     }
 
     // A condition on the record's own description (FDW-8148): a text and how it is compared, which the domain provider answers over the description table.
-    private IGenericResult<IFilterNode> Described(QueryFilterNode node, QueryableField field)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<IFilterNode> Described(QueryFilterNode node, QueryableField field)
     {
         if (node.Operator is null)
             return _refusals.Invalid<IFilterNode>($"filter condition on '{field.Name}' names no operator");
@@ -335,17 +365,19 @@ public sealed class QueryTranslator
             return _refusals.Invalid<IFilterNode>($"filter operator '{node.Operator}' is not a registered operator");
 
         return node.Value is { ValueKind: JsonValueKind.String } text && text.GetString() is { Length: > 0 } said
-            ? GenericResult<IFilterNode>.Success(new OwnDescriptionFilter(new DomainSearch(said, op)))
+            ? Result<IFilterNode>.Succeeded(new OwnDescriptionFilter(new DomainSearch(said, op)))
             : _refusals.Invalid<IFilterNode>($"a filter on '{field.Name}' compares it with a text, and the value is none");
     }
 
-    private IGenericResult<object?> Value(IFilterOperator op, JsonElement? value, QueryableField field)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<object?> Value(IFilterOperator op, JsonElement? value, QueryableField field)
     {
         var fieldName = field.Name;
         var absent = value is not { } present || present.ValueKind == JsonValueKind.Null;
         if (!op.RequiresValue)
             return absent
-                ? GenericResult<object?>.Success(null)
+                ? Result<object?>.NoValue()
                 : _refusals.Invalid<object?>($"operator '{op.Name}' on '{fieldName}' takes no value");
         if (absent)
             return _refusals.Invalid<object?>($"operator '{op.Name}' on '{fieldName}' requires a value");
@@ -357,12 +389,14 @@ public sealed class QueryTranslator
             return Typed(value!.Value, valueType, fieldName);
 
         var items = ListOf(value, field, op.Name);
-        return items.IsFailure ? items.ToNewResult<object?>() : GenericResult<object?>.Success(items.Value);
+        return !items.HasSucceeded(out var itemsValue) ? items.PassUp<object?>() : itemsValue is null ? Result<object?>.NoValue() : Result<object?>.Succeeded(itemsValue);
     }
 
     // A list is a non-empty JSON array of at most MaxInValues values, each checked against the field's type, so one bad
     // element refuses the whole query. In and NotIn read theirs here.
-    private IGenericResult<List<object?>> ListOf(JsonElement? value, QueryableField field, string operatorName)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<List<object?>> ListOf(JsonElement? value, QueryableField field, string operatorName)
     {
         if (value is not { } list || list.ValueKind != JsonValueKind.Array || list.GetArrayLength() == 0)
             return _refusals.Invalid<List<object?>>($"operator '{operatorName}' on '{field.Name}' requires a non-empty array");
@@ -373,20 +407,22 @@ public sealed class QueryTranslator
         foreach (var element in list.EnumerateArray())
         {
             var item = Typed(element, field.ValueType, field.Name);
-            if (item.IsFailure) return item.ToNewResult<List<object?>>();
-            items.Add(item.Value);
+            if (!item.HasSucceeded(out var itemValue)) return item.PassUp<List<object?>>();
+            items.Add(itemValue);
         }
 
-        return GenericResult<List<object?>>.Success(items);
+        return Result<List<object?>>.Succeeded(items);
     }
 
     // The API's own condition forms, read into existing operators: a date range (startDate and/or endDate), Between and
-    // NotIn. Null means the node is an ordinary operator condition.
-    private IGenericResult<IFilterNode>? Composite(QueryFilterNode node, QueryableField field)
+    // NotIn. A None means the node is an ordinary operator condition.
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<IFilterNode> Composite(QueryFilterNode node, QueryableField field)
     {
         if (node.StartDate is not null || node.EndDate is not null) return DateRange(node, field);
         if (Named(node.Operator, BetweenName)) return Between(node, field);
-        return Named(node.Operator, NotInName) ? NotIn(node, field) : null;
+        return Named(node.Operator, NotInName) ? NotIn(node, field) : Result<IFilterNode>.NoValue();
     }
 
     private static bool Named(string? actual, string expected)
@@ -394,30 +430,34 @@ public sealed class QueryTranslator
 
     // Between is for number fields and takes {"start": .., "stop": ..}, both ends inclusive. A date field takes startDate and
     // endDate on its condition instead (DateRange), so Between on one is refused with that pointer.
-    private IGenericResult<IFilterNode> Between(QueryFilterNode node, QueryableField field)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<IFilterNode> Between(QueryFilterNode node, QueryableField field)
     {
         if (field.ValueType is not { } type || !NumberTypes.Contains(type))
             return _refusals.Invalid<IFilterNode>(
                 $"operator 'Between' on '{field.Name}' takes a number field; a date field takes startDate and endDate");
 
         var bounds = Bounds(node.Value, field.Name);
-        if (bounds.IsFailure) return bounds.ToNewResult<IFilterNode>();
+        if (!bounds.HasSucceeded(out var boundsValue)) return bounds.PassUp<IFilterNode>();
 
-        var low = Typed(bounds.Value.Low, type, field.Name);
-        if (low.IsFailure) return low.ToNewResult<IFilterNode>();
+        var low = Typed(boundsValue.Low, type, field.Name);
+        if (!low.HasSucceeded(out var lowValue)) return low.PassUp<IFilterNode>();
 
-        var high = Typed(bounds.Value.High, type, field.Name);
-        if (high.IsFailure) return high.ToNewResult<IFilterNode>();
+        var high = Typed(boundsValue.High, type, field.Name);
+        if (!high.HasSucceeded(out var highValue)) return high.PassUp<IFilterNode>();
 
-        return FilterValueComparer.Compare(low.Value, high.Value) > 0
+        return FilterValueComparer.Compare(lowValue, highValue) > 0
             ? _refusals.Invalid<IFilterNode>($"'start' on '{field.Name}' is after 'stop'")
-            : Bounded(field, low.Value, high.Value, wholeEndDay: false);
+            : Bounded(field, lowValue, highValue, wholeEndDay: false);
     }
 
     // A date field's range is startDate and/or endDate on its condition, in place of an operator and a value: DateTime and
     // DateTimeOffset fields only. Both ends are inclusive, and an endDate written with no time ("2026-01-31") keeps the whole
     // of that day. Either end may stand alone.
-    private IGenericResult<IFilterNode> DateRange(QueryFilterNode node, QueryableField field)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<IFilterNode> DateRange(QueryFilterNode node, QueryableField field)
     {
         if (field.ValueType is not { } type || !DateTypes.Contains(type))
             return _refusals.Invalid<IFilterNode>(
@@ -427,25 +467,29 @@ public sealed class QueryTranslator
                 $"filter condition on '{field.Name}' is an operator with a value or a startDate and endDate range, not both");
 
         var start = DateBound(node.StartDate, field);
-        if (start.IsFailure) return start.ToNewResult<IFilterNode>();
+        if (!start.HasSucceeded(out var startValue)) return start.PassUp<IFilterNode>();
 
         var end = DateBound(node.EndDate, field);
-        if (end.IsFailure) return end.ToNewResult<IFilterNode>();
+        if (!end.HasSucceeded(out var endValue)) return end.PassUp<IFilterNode>();
 
         // Without this, which of the two comes first would take a time zone nobody gave (FDW-10361).
-        if (FilterValueComparer.MixesOffsets(start.Value, end.Value))
+        if (FilterValueComparer.MixesOffsets(startValue, endValue))
             return _refusals.Invalid<IFilterNode>($"'startDate' and 'endDate' on '{field.Name}' both carry a time zone offset or neither does");
 
-        return FilterValueComparer.Compare(start.Value, end.Value) > 0
+        return FilterValueComparer.Compare(startValue, endValue) > 0
             ? _refusals.Invalid<IFilterNode>($"'startDate' on '{field.Name}' is after 'endDate'")
-            : Bounded(field, start.Value, end.Value, node.EndDate is { } last && IsDateOnly(last, field.Name));
+            : Bounded(field, startValue, endValue, node.EndDate is { } last && IsDateOnly(last, field.Name));
     }
 
     // An end that is not named is absent (null); a named one is always a typed, non-null date.
-    private IGenericResult<object?> DateBound(JsonElement? bound, QueryableField field)
-        => bound is { } given ? Typed(given, field.ValueType, field.Name) : GenericResult<object?>.Success(null);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<object?> DateBound(JsonElement? bound, QueryableField field)
+        => bound is { } given ? Typed(given, field.ValueType, field.Name) : Result<object?>.NoValue();
 
-    private IGenericResult<(JsonElement Low, JsonElement High)> Bounds(JsonElement? value, string fieldName)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<(JsonElement Low, JsonElement High)> Bounds(JsonElement? value, string fieldName)
     {
         var shape = $"operator 'Between' on '{fieldName}' takes a value of the form {{\"start\": ..., \"stop\": ...}}";
         if (value is not { } given || !IsObject(given))
@@ -462,7 +506,7 @@ public sealed class QueryTranslator
         }
 
         return count == 2 && low is { } start && high is { } stop
-            ? GenericResult<(JsonElement Low, JsonElement High)>.Success((start, stop))
+            ? Result<(JsonElement Low, JsonElement High)>.Succeeded((start, stop))
             : _refusals.Invalid<(JsonElement Low, JsonElement High)>(shape);
     }
 
@@ -477,15 +521,15 @@ public sealed class QueryTranslator
 
     // The conditions a range makes: the field at or after the low end and at or before the high end. A null end is absent (a
     // date range may name one end) and at least one is always present. A whole end day stops before the next midnight.
-    private static IGenericResult<IFilterNode> Bounded(QueryableField field, object? low, object? high, bool wholeEndDay)
+    [ReturnsResultCodes]
+    private static Result<IFilterNode> Bounded(QueryableField field, object? low, object? high, bool wholeEndDay)
     {
         var bounds = new List<IFilterNode>();
         if (low is not null) bounds.Add(Leaf(field, "GreaterThanOrEqual", low));
         if (high is not null)
             bounds.Add(wholeEndDay ? Leaf(field, "LessThan", NextDay(high)) : Leaf(field, "LessThanOrEqual", high));
 
-        return GenericResult<IFilterNode>.Success(
-            bounds.Count == 1 ? bounds[0] : new FilterGroup { Operator = LogicalOperator.And, Nodes = bounds });
+        return Result<IFilterNode>.Succeeded(bounds.Count == 1 ? bounds[0] : new FilterGroup { Operator = LogicalOperator.And, Nodes = bounds });
     }
 
     // Only a DateTime field takes a date with no time: it carries no offset, which a DateTimeOffset field requires.
@@ -493,17 +537,18 @@ public sealed class QueryTranslator
 
     // NotIn is every value excluded: the field differs from each one. A null in the list is refused with the list's other
     // values (ListOf), because a field is never "different from null" in SQL and the list would silently match nothing.
-    private IGenericResult<IFilterNode> NotIn(QueryFilterNode node, QueryableField field)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<IFilterNode> NotIn(QueryFilterNode node, QueryableField field)
     {
         if (field.ValueType is not { } type || !ListTypes.Contains(type))
             return _refusals.Invalid<IFilterNode>($"operator 'NotIn' on '{field.Name}' takes a string or whole-number field");
 
         var items = ListOf(node.Value, field, NotInName);
-        if (items.IsFailure) return items.ToNewResult<IFilterNode>();
+        if (!items.HasSucceeded(out var itemsValue)) return items.PassUp<IFilterNode>();
 
-        var excluded = items.Value!.Select(item => (IFilterNode)Leaf(field, "NotEqual", item)).ToList();
-        return GenericResult<IFilterNode>.Success(
-            excluded.Count == 1 ? excluded[0] : new FilterGroup { Operator = LogicalOperator.And, Nodes = excluded });
+        var excluded = itemsValue!.Select(item => (IFilterNode)Leaf(field, "NotEqual", item)).ToList();
+        return Result<IFilterNode>.Succeeded(excluded.Count == 1 ? excluded[0] : new FilterGroup { Operator = LogicalOperator.And, Nodes = excluded });
     }
 
     private static FilterCondition Leaf(QueryableField field, string operatorName, object? value)
@@ -514,7 +559,9 @@ public sealed class QueryTranslator
     // refusal that names the field, never an error from the store. A date or a time is ISO 8601 text. No time zone is
     // filled in (FDW-10361): a DateTimeOffset field takes only text that carries its offset, and text without one stays
     // as written for a DateTime field.
-    private IGenericResult<object?> Typed(JsonElement element, Type? type, string fieldName)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<object?> Typed(JsonElement element, Type? type, string fieldName)
     {
         if (type is null)
             return Scalar(element, fieldName);
@@ -529,7 +576,7 @@ public sealed class QueryTranslator
     }
 
     // One parser per declared type, so adding a type is one entry and no method grows with it.
-    private static readonly Dictionary<Type, Func<QueryTranslator, Reading, IGenericResult<object?>>> Parsers = new()
+    private static readonly Dictionary<Type, Func<QueryTranslator, Reading, Result<object?>>> Parsers = new()
     {
         [typeof(string)] = static (_, reading) => AsText(reading),
         [typeof(Guid)] = static (translator, reading) => translator.AsGuid(reading),
@@ -546,43 +593,58 @@ public sealed class QueryTranslator
         [typeof(TimeSpan)] = static (translator, reading) => translator.AsSpan(reading),
     };
 
-    private static IGenericResult<object?> AsText(Reading reading)
-        => GenericResult<object?>.Success(reading.IsBool ? (reading.Element.GetBoolean() ? "true" : "false") : reading.Text);
+    [ReturnsResultCodes]
+    private static Result<object?> AsText(Reading reading)
+        => Result<object?>.Succeeded(reading.IsBool ? (reading.Element.GetBoolean() ? "true" : "false") : reading.Text);
 
-    private IGenericResult<object?> AsGuid(Reading reading)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<object?> AsGuid(Reading reading)
         => reading.IsText && Guid.TryParse(reading.Text, out var guid)
-            ? GenericResult<object?>.Success(guid)
+            ? Result<object?>.Succeeded(guid)
             : Wrong(reading.FieldName, "a GUID", reading.Text);
 
-    private IGenericResult<object?> AsBool(Reading reading)
-        => reading.IsBool ? GenericResult<object?>.Success(reading.Element.GetBoolean())
-            : reading.IsText && bool.TryParse(reading.Text, out var flag) ? GenericResult<object?>.Success(flag)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<object?> AsBool(Reading reading)
+        => reading.IsBool ? Result<object?>.Succeeded(reading.Element.GetBoolean())
+            : reading.IsText && bool.TryParse(reading.Text, out var flag) ? Result<object?>.Succeeded(flag)
             : Wrong(reading.FieldName, "true or false", reading.Text);
 
-    private IGenericResult<object?> AsDecimal(Reading reading)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<object?> AsDecimal(Reading reading)
         => !reading.IsBool && decimal.TryParse(reading.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var money)
-            ? GenericResult<object?>.Success(money)
+            ? Result<object?>.Succeeded(money)
             : Wrong(reading.FieldName, "a number", reading.Text);
 
-    private IGenericResult<object?> AsReal(Reading reading, Type type)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<object?> AsReal(Reading reading, Type type)
         => !reading.IsBool && double.TryParse(reading.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var real)
            && !double.IsNaN(real) && !double.IsInfinity(real)
-            ? GenericResult<object?>.Success(type == typeof(float) ? (object)(float)real : real)
+            ? Result<object?>.Succeeded(type == typeof(float) ? (object)(float)real : real)
             : Wrong(reading.FieldName, "a number", reading.Text);
 
-    private IGenericResult<object?> AsMoment(Reading reading)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<object?> AsMoment(Reading reading)
         => reading.IsText && DateText.WithOffset(reading.Text) is { } moment
-            ? GenericResult<object?>.Success(moment)
+            ? Result<object?>.Succeeded(moment)
             : Wrong(reading.FieldName, "an ISO 8601 date and time with its time zone offset, as 2026-01-31T09:00:00-06:00 or 2026-01-31T15:00:00Z", reading.Text);
 
-    private IGenericResult<object?> AsDate(Reading reading)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<object?> AsDate(Reading reading)
         => reading.IsText && DateText.WithoutOffset(reading.Text) is { } written
-            ? GenericResult<object?>.Success(written)
+            ? Result<object?>.Succeeded(written)
             : Wrong(reading.FieldName, "an ISO 8601 date and time without a time zone offset, as 2026-01-31T09:00:00: the field keeps none", reading.Text);
 
-    private IGenericResult<object?> AsSpan(Reading reading)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<object?> AsSpan(Reading reading)
         => reading.IsText && TimeSpan.TryParse(reading.Text, CultureInfo.InvariantCulture, out var span)
-            ? GenericResult<object?>.Success(span)
+            ? Result<object?>.Succeeded(span)
             : Wrong(reading.FieldName, "a time span", reading.Text);
 
     // A JSON string, number or boolean read once: its text, and which of the three it was.
@@ -601,32 +663,38 @@ public sealed class QueryTranslator
         }
     }
 
-    private IGenericResult<object?> Whole(string text, Type type, string fieldName)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<object?> Whole(string text, Type type, string fieldName)
     {
         if (!long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var whole))
             return Wrong(fieldName, "a whole number", text);
 
-        if (type == typeof(long)) return GenericResult<object?>.Success(whole);
+        if (type == typeof(long)) return Result<object?>.Succeeded(whole);
         if (type == typeof(int))
             return whole is >= int.MinValue and <= int.MaxValue
-                ? GenericResult<object?>.Success((int)whole)
+                ? Result<object?>.Succeeded((int)whole)
                 : Wrong(fieldName, "a whole number in the range of the field", text);
         if (type == typeof(short))
             return whole is >= short.MinValue and <= short.MaxValue
-                ? GenericResult<object?>.Success((short)whole)
+                ? Result<object?>.Succeeded((short)whole)
                 : Wrong(fieldName, "a whole number in the range of the field", text);
         return whole is >= byte.MinValue and <= byte.MaxValue
-            ? GenericResult<object?>.Success((byte)whole)
+            ? Result<object?>.Succeeded((byte)whole)
             : Wrong(fieldName, "a whole number in the range of the field", text);
     }
 
     // The refusal names the field and what it holds. The value itself is not repeated in full: a caller's
     // text can be long, and the field is what a client needs to correct.
-    private IGenericResult<object?> Wrong(string fieldName, string expected, string text)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<object?> Wrong(string fieldName, string expected, string text)
         => _refusals.Invalid<object?>(
             $"value for '{fieldName}' must be {expected}, and '{(text.Length > 40 ? text.Substring(0, 40) + "..." : text)}' is not");
 
-    private IGenericResult<object?> Scalar(JsonElement element, string fieldName)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<object?> Scalar(JsonElement element, string fieldName)
     {
         var kind = JsonFilterScalarKinds.ByValueKind(element.ValueKind);
         if (ReferenceEquals(kind, JsonFilterScalarKinds.NotFound))
@@ -637,12 +705,14 @@ public sealed class QueryTranslator
         var read = kind.Read(element);
         return read is null
             ? _refusals.Invalid<object?>($"value for '{fieldName}' is a number outside the range a filter can carry")
-            : GenericResult<object?>.Success(read);
+            : Result<object?>.Succeeded(read);
     }
 
-    private IGenericResult<IOrderingExpression?> Ordering(IReadOnlyList<QuerySort?>? sort)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<IOrderingExpression?> Ordering(IReadOnlyList<QuerySort?>? sort)
     {
-        if (sort is not { Count: > 0 }) return GenericResult<IOrderingExpression?>.Success(null);
+        if (sort is not { Count: > 0 }) return Result<IOrderingExpression?>.NoValue();
 
         var ordered = new List<IOrderedField>();
         foreach (var term in sort)
@@ -664,6 +734,6 @@ public sealed class QueryTranslator
             ordered.Add(new OrderedField { PropertyName = field.Column, Direction = direction });
         }
 
-        return GenericResult<IOrderingExpression?>.Success(new OrderingExpression { OrderedFields = ordered });
+        return Result<IOrderingExpression?>.Succeeded(new OrderingExpression { OrderedFields = ordered });
     }
 }

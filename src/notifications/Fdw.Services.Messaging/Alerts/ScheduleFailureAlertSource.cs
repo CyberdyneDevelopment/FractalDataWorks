@@ -58,37 +58,40 @@ public sealed class ScheduleFailureAlertSource : IAlertSource
     public IReadOnlyList<string> OfferedActions { get; } = ["Acknowledge", "Snooze", "Silence", "Dismiss", "Discard"];
 
     /// <inheritdoc />
-    public async Task<IGenericResult<AlertSubject?>> Find(Guid id, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<AlertSubject?>> Find(Guid id, CancellationToken cancellationToken = default)
     {
-        MessagingLog.TraceAlertEntry(_logger, "Find an alert of a failed run");
+        MessagingLog<ScheduleFailureAlertSource>.TraceAlertEntry(_logger, "Find an alert of a failed run");
 
         try
         {
             if (_tracker is null)
-                return GenericResult<AlertSubject?>.Failure(MessagingLog.ScheduleFailureNeedsExecutions(_logger));
+                return Failure.From(MessagingLog<ScheduleFailureAlertSource>.ScheduleFailureNeedsExecutions(_logger));
 
             if (_authContext.Current is not { } context || !PermissionCoverage.Covers(context.Permissions, ReadPermission))
-                return GenericResult<AlertSubject?>.Success(null);
+                return Result<AlertSubject?>.NoValue();
 
             var found = await _tracker.GetItem(id, cancellationToken).ConfigureAwait(false);
-            if (found.IsFailure)
-                return FailureCategory.IsMissing(found) ? GenericResult<AlertSubject?>.Success(null) : found.ToNewResult<AlertSubject?>();
+            if (!found.HasSucceeded(out var foundValue))
+                return FailureCategory.IsMissing(found) ? Result<AlertSubject?>.NoValue() : found.PassUp<AlertSubject?>();
 
-            var item = found.Value!;
-            return GenericResult<AlertSubject?>.Success(IsFailedRun(item) ? new AlertSubject(item.Id, item.TenantId) : null);
+            var item = foundValue!;
+            return IsFailedRun(item) ? Result<AlertSubject?>.Succeeded(new AlertSubject(item.Id, item.TenantId)) : Result<AlertSubject?>.NoValue();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return GenericResult<AlertSubject?>.Failure(MessagingLog.AlertUnexpected(_logger, "find an alert of a failed run", ex.Message));
+            return Failure.From(MessagingLog<ScheduleFailureAlertSource>.AlertUnexpected(_logger, "find an alert of a failed run", ex.Message));
         }
     }
 
     /// <inheritdoc />
     /// <remarks>Nothing happens to the run when a person acts: the action is its whole record.</remarks>
-    public Task<IGenericResult> Acted(Guid id, IAlertAction action, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes]
+    public Task<Result> Acted(Guid id, IAlertAction action, CancellationToken cancellationToken = default)
     {
-        MessagingLog.TraceAlertEntry(_logger, "Act on an alert of a failed run");
-        return Task.FromResult(GenericResult.Success());
+        MessagingLog<ScheduleFailureAlertSource>.TraceAlertEntry(_logger, "Act on an alert of a failed run");
+        return Task.FromResult(Result.Succeeded());
     }
 
     // A run is what the list of executions holds by default (a Job); it is an alert once it has failed.

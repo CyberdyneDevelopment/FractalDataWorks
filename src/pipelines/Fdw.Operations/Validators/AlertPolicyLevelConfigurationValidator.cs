@@ -43,11 +43,11 @@ public sealed class AlertPolicyLevelConfigurationValidator : FdwConfigurationVal
             {
                 if (string.IsNullOrWhiteSpace(severity))
                 {
-                    Refuse(context, EscalationValidationLog.SeverityNotStated(NullLogger.Instance));
+                    Refuse(context, EscalationValidationLog<AlertPolicyLevelConfigurationValidator>.SeverityNotStated(NullLogger<AlertPolicyLevelConfigurationValidator>.Instance));
                 }
                 else if (ReferenceEquals(EscalationSeverities.ByName(severity), EscalationSeverities.NotFound))
                 {
-                    Refuse(context, EscalationValidationLog.SeverityUnknown(NullLogger.Instance, severity, string.Join(", ", EscalationSeverities.All().Select(option => option.Name).OrderBy(name => name, StringComparer.Ordinal))));
+                    Refuse(context, EscalationValidationLog<AlertPolicyLevelConfigurationValidator>.SeverityUnknown(NullLogger<AlertPolicyLevelConfigurationValidator>.Instance, severity, string.Join(", ", EscalationSeverities.All().Select(option => option.Name).OrderBy(name => name, StringComparer.Ordinal))));
                 }
             });
     }

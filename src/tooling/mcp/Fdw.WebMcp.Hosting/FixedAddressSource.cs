@@ -1,5 +1,6 @@
 using System;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.Extensions.Logging;
@@ -24,23 +25,25 @@ public sealed class FixedAddressSource : WebMcpSelfAddressSourceBase
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<Uri?> CheckRow(string configurationName, string? selfBaseAddress, ILogger logger)
+    [ReturnsResultCodes(60004, 61010)]
+    protected override Result<Uri?> CheckRow(string configurationName, string? selfBaseAddress, ILogger logger)
     {
         if (string.IsNullOrWhiteSpace(selfBaseAddress))
         {
-            return GenericResult<Uri?>.Failure(WebMcpLog.FixedSelfAddressMissing(logger, configurationName));
+            return Failure.From(WebMcpLog<FixedAddressSource>.FixedSelfAddressMissing(logger.ForOwner<FixedAddressSource>(), configurationName));
         }
 
         return Uri.TryCreate(selfBaseAddress, UriKind.Absolute, out var address) && WebMcpListeningAddresses.IsHttp(address)
-            ? GenericResult<Uri?>.Success(address)
-            : GenericResult<Uri?>.Failure(WebMcpLog.ConfigurationInvalid(logger, configurationName,
+            ? Result<Uri?>.Succeeded(address)
+            : Failure.From(WebMcpLog<FixedAddressSource>.ConfigurationInvalid(logger.ForOwner<FixedAddressSource>(), configurationName,
                 FormattableString.Invariant($"SelfBaseAddress '{selfBaseAddress}' is not an absolute http or https address")));
     }
 
     /// <inheritdoc/>
     /// <remarks>The address was checked when the row was read; a settings record without one did not come from this source's check.</remarks>
-    protected override IGenericResult<Uri> ResolveAddress(WebMcpHostSettings settings, IServer server, ILogger logger)
+    [ReturnsResultCodes(61010)]
+    protected override Result<Uri> ResolveAddress(WebMcpHostSettings settings, IServer server, ILogger logger)
         => settings.SelfBaseAddress is { } address
-            ? GenericResult<Uri>.Success(address)
-            : GenericResult<Uri>.Failure(WebMcpLog.FixedSelfAddressMissing(logger, WebMcpHosting.ConfigurationName));
+            ? Result<Uri>.Succeeded(address)
+            : Failure.From(WebMcpLog<FixedAddressSource>.FixedSelfAddressMissing(logger.ForOwner<FixedAddressSource>(), WebMcpHosting.ConfigurationName));
 }

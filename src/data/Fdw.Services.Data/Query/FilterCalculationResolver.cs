@@ -40,20 +40,24 @@ internal sealed class FilterCalculationResolver
         _calculations = calculations;
     }
 
-    public async Task<IGenericResult<QueryFilterNode?>> Resolve(QueryFilterNode? node, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<QueryFilterNode?>> Resolve(QueryFilterNode? node, CancellationToken cancellationToken)
     {
         if (node is null)
         {
-            return GenericResult<QueryFilterNode?>.Success(null);
+            return Result<QueryFilterNode?>.NoValue();
         }
 
         var resolved = await Node(node, cancellationToken).ConfigureAwait(false);
-        return resolved.IsFailure
-            ? resolved.ToNewResult<QueryFilterNode?>()
-            : GenericResult<QueryFilterNode?>.Success(resolved.Value);
+        return !resolved.HasSucceeded(out var resolvedValue)
+            ? resolved.PassUp<QueryFilterNode?>()
+            : resolvedValue is null ? Result<QueryFilterNode?>.NoValue() : Result<QueryFilterNode?>.Succeeded(resolvedValue);
     }
 
-    private async Task<IGenericResult<QueryFilterNode>> Node(QueryFilterNode node, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<QueryFilterNode>> Node(QueryFilterNode node, CancellationToken cancellationToken)
     {
         if (node.Nodes is not null)
         {
@@ -63,54 +67,58 @@ internal sealed class FilterCalculationResolver
         // A condition on a field the resource does not declare is the translator's to refuse, with its own words.
         if (node.Field is null || !_fields.TryGetValue(node.Field, out var field))
         {
-            return GenericResult<QueryFilterNode>.Success(node);
+            return Result<QueryFilterNode>.Succeeded(node);
         }
 
         var value = await Value(node.Value, field, cancellationToken).ConfigureAwait(false);
-        if (value.IsFailure)
+        if (!value.HasSucceeded(out var valueValue))
         {
-            return value.ToNewResult<QueryFilterNode>();
+            return value.PassUp<QueryFilterNode>();
         }
 
         var start = await Slot(node.StartDate, field, cancellationToken).ConfigureAwait(false);
-        if (start.IsFailure)
+        if (!start.HasSucceeded(out var startValue))
         {
-            return start.ToNewResult<QueryFilterNode>();
+            return start.PassUp<QueryFilterNode>();
         }
 
         var end = await Slot(node.EndDate, field, cancellationToken).ConfigureAwait(false);
-        return end.IsFailure
-            ? end.ToNewResult<QueryFilterNode>()
-            : GenericResult<QueryFilterNode>.Success(new QueryFilterNode
+        return !end.HasSucceeded(out var endValue)
+            ? end.PassUp<QueryFilterNode>()
+            : Result<QueryFilterNode>.Succeeded(new QueryFilterNode
             {
                 Field = node.Field,
                 Operator = node.Operator,
-                Value = value.Value,
-                StartDate = start.Value,
-                EndDate = end.Value,
+                Value = valueValue,
+                StartDate = startValue,
+                EndDate = endValue,
             });
     }
 
-    private async Task<IGenericResult<QueryFilterNode>> Group(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<QueryFilterNode>> Group(
         QueryFilterNode node, IReadOnlyList<QueryFilterNode?> children, CancellationToken cancellationToken)
     {
         var resolved = new List<QueryFilterNode?>(children.Count);
         foreach (var child in children)
         {
-            var next = child is null ? GenericResult<QueryFilterNode?>.Success(null) : await Resolve(child, cancellationToken).ConfigureAwait(false);
-            if (next.IsFailure)
+            var next = child is null ? Result<QueryFilterNode?>.NoValue() : await Resolve(child, cancellationToken).ConfigureAwait(false);
+            if (!next.HasSucceeded(out var nextValue))
             {
-                return next.ToNewResult<QueryFilterNode>();
+                return next.PassUp<QueryFilterNode>();
             }
 
-            resolved.Add(next.Value);
+            resolved.Add(nextValue);
         }
 
-        return GenericResult<QueryFilterNode>.Success(new QueryFilterNode { Logic = node.Logic, Nodes = resolved });
+        return Result<QueryFilterNode>.Succeeded(new QueryFilterNode { Logic = node.Logic, Nodes = resolved });
     }
 
     // A condition's value: a reference itself, a Between whose bounds may be references, or a literal that stays as it is.
-    private async Task<IGenericResult<JsonElement?>> Value(JsonElement? value, QueryableField field, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<JsonElement?>> Value(JsonElement? value, QueryableField field, CancellationToken cancellationToken)
     {
         if (value is not { } given || FilterCalculationReference.IsReference(given) || !IsObject(given))
         {
@@ -120,7 +128,9 @@ internal sealed class FilterCalculationResolver
         return await Bounds(given, field, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult<JsonElement?>> Bounds(JsonElement bounds, QueryableField field, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<JsonElement?>> Bounds(JsonElement bounds, QueryableField field, CancellationToken cancellationToken)
     {
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream))
@@ -130,42 +140,46 @@ internal sealed class FilterCalculationResolver
             {
                 writer.WritePropertyName(property.Name);
                 var bound = await Slot(property.Value, field, cancellationToken).ConfigureAwait(false);
-                if (bound.IsFailure)
+                if (!bound.HasSucceeded(out var boundValue))
                 {
                     return bound;
                 }
 
-                bound.Value!.Value.WriteTo(writer);
+                boundValue!.Value.WriteTo(writer);
             }
 
             writer.WriteEndObject();
         }
 
         using var document = JsonDocument.Parse(stream.ToArray());
-        return GenericResult<JsonElement?>.Success(document.RootElement.Clone());
+        return Result<JsonElement?>.Succeeded(document.RootElement.Clone());
     }
 
     // One value position: a reference is evaluated and replaced by its literal; anything else is returned as it was.
-    private async Task<IGenericResult<JsonElement?>> Slot(JsonElement? value, QueryableField field, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<JsonElement?>> Slot(JsonElement? value, QueryableField field, CancellationToken cancellationToken)
     {
         if (value is not { } given || !FilterCalculationReference.IsReference(given))
         {
-            return GenericResult<JsonElement?>.Success(value);
+            return value is null ? Result<JsonElement?>.NoValue() : Result<JsonElement?>.Succeeded(value);
         }
 
         var reference = FilterCalculationReference.Read(given, field.Name, _refusals);
-        if (reference.IsFailure)
+        if (!reference.HasSucceeded(out var referenceValue))
         {
-            return reference.ToNewResult<JsonElement?>();
+            return reference.PassUp<JsonElement?>();
         }
 
-        var evaluated = await Evaluate(reference.Value!, field, cancellationToken).ConfigureAwait(false);
-        return evaluated.IsFailure
-            ? evaluated.ToNewResult<JsonElement?>()
-            : GenericResult<JsonElement?>.Success(FilterCalculationLiterals.Literal(evaluated.Value!));
+        var evaluated = await Evaluate(referenceValue!, field, cancellationToken).ConfigureAwait(false);
+        return !evaluated.HasSucceeded(out var evaluatedValue)
+            ? evaluated.PassUp<JsonElement?>()
+            : Result<JsonElement?>.Succeeded(FilterCalculationLiterals.Literal(evaluatedValue!));
     }
 
-    private async Task<IGenericResult<FilterCalculationValue>> Evaluate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<FilterCalculationValue>> Evaluate(
         FilterCalculationReference reference, QueryableField field, CancellationToken cancellationToken)
     {
         if (_calculations is null)
@@ -178,23 +192,26 @@ internal sealed class FilterCalculationResolver
         foreach (var input in reference.Inputs)
         {
             var read = FilterCalculationLiterals.Input(input.Value, input.Key, reference.Name, _refusals);
-            if (read.IsFailure)
+            if (!read.HasSucceeded(out var readValue))
             {
-                return read.ToNewResult<FilterCalculationValue>();
+                return read.PassUp<FilterCalculationValue>();
             }
 
-            inputs[input.Key] = read.Value;
+            inputs[input.Key] = readValue;
         }
 
         var evaluated = await _calculations.Evaluate(reference.Name, inputs, cancellationToken).ConfigureAwait(false);
         if (evaluated.IsFailure)
         {
             return _refusals.Invalid<FilterCalculationValue>(
-                $"calculation '{reference.Name}' for '{field.Name}' could not be evaluated: {evaluated.CurrentMessage}");
+                $"calculation '{reference.Name}' for '{field.Name}' could not be evaluated: {evaluated.CurrentMessage}", evaluated.WithoutValue());
         }
+        // A result that is neither a success nor a failure is a cancel: it passes up whole, never as this failure (FDW-6064).
+        if (!evaluated.HasSucceeded(out var evaluatedValue))
+            return evaluated.PassUp<FilterCalculationValue>();
 
-        var checkedType = FilterCalculationLiterals.Check(evaluated.Value!, reference.Name, field, _refusals);
-        return checkedType.IsFailure ? checkedType.ToNewResult<FilterCalculationValue>() : evaluated;
+        var checkedType = FilterCalculationLiterals.Check(evaluatedValue!, reference.Name, field, _refusals);
+        return !checkedType.IsSuccess ? checkedType.PassUp<FilterCalculationValue>() : evaluated;
     }
 
     private static bool IsObject(JsonElement element)

@@ -20,6 +20,8 @@ namespace Fdw.Documents.Records.Abstractions.Links;
 /// read.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ILinkTargetSource
 {
     /// <summary>Gets the target kinds this source answers for, each as its owner's <see cref="DocumentLinkTargetKinds"/> option names it.</summary>
@@ -32,5 +34,5 @@ public interface ILinkTargetSource
     /// <param name="targetId">The target's public id.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>True when the target is there and current, false when it is not, or the source's own failure when it could not tell.</returns>
-    Task<IGenericResult<bool>> Exists(Guid tenantId, Guid organizationId, string targetKind, Guid targetId, CancellationToken cancellationToken = default);
+    Task<Result<bool>> Exists(Guid tenantId, Guid organizationId, string targetKind, Guid targetId, CancellationToken cancellationToken = default);
 }

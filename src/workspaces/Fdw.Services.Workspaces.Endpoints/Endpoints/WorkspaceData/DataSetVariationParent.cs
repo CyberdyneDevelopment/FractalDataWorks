@@ -27,7 +27,9 @@ internal static class DataSetVariationParent
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The root data set and parent, or the refusal.</returns>
-    internal static async Task<IGenericResult<DataSetVariationBase>> Resolve(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<DataSetVariationBase>> Resolve(
         IDataSetConfigurationProvider dataSets,
         IDataSetVariationConfigurationProvider variations,
         IWorkspaceImplementationConfiguration workspace,
@@ -42,37 +44,37 @@ internal static class DataSetVariationParent
         }
 
         var parent = await DataSetVariationQueries.Named(variations, workspace.Id, request.ParentName, ct).ConfigureAwait(false);
-        if (parent.IsFailure) return parent.ToNewResult<DataSetVariationBase>();
-        if (parent.Value is not { } row)
+        if (!parent.HasSucceeded(out var parentValue)) return parent.PassUp<DataSetVariationBase>();
+        if (parentValue is not { } row)
             return DataSetVariationChain.Invalid<DataSetVariationBase>(logger, request.Name, $"'{request.ParentName}' is not a view of workspace '{workspace.Name}'");
 
         var ancestors = await DataSetVariationChain.Ancestors(variations, row.ParentVariationId, request.ParentName, logger, ct).ConfigureAwait(false);
-        if (ancestors.IsFailure) return ancestors.ToNewResult<DataSetVariationBase>();
-        if (ancestors.Value!.Count + 2 > DataSetVariationChain.MaxDepth)
+        if (!ancestors.HasSucceeded(out var ancestorsValue)) return ancestors.PassUp<DataSetVariationBase>();
+        if (ancestorsValue!.Count + 2 > DataSetVariationChain.MaxDepth)
             return DataSetVariationChain.Invalid<DataSetVariationBase>(logger, request.Name, $"a chain of views holds at most {DataSetVariationChain.MaxDepth}, and this one would hold more");
 
         var main = await dataSets.Get(row.BaseDataSetId, ct).ConfigureAwait(false);
         var based = Based(main, row, request.ParentName, logger);
-        if (based.IsFailure || string.IsNullOrWhiteSpace(request.BaseDataSetName)) return based;
+        if (!based.HasSucceeded(out var basedValue) || string.IsNullOrWhiteSpace(request.BaseDataSetName)) return based;
 
-        return string.Equals(based.Value!.Main.Name, request.BaseDataSetName, StringComparison.OrdinalIgnoreCase)
+        return string.Equals(basedValue!.Main.Name, request.BaseDataSetName, StringComparison.OrdinalIgnoreCase)
             ? based
             : DataSetVariationChain.Invalid<DataSetVariationBase>(logger, request.Name, $"baseDataSetName '{request.BaseDataSetName}' is not the data set of its parent '{request.ParentName}'");
     }
 
-    private static IGenericResult<DataSetVariationBase> Based(
-        IGenericResult<IDataSetImplementationConfiguration> main, DataSetVariationDomainConfiguration? parent, string named, ILogger logger)
+    [ReturnsResultCodes(20005, 30004, 91010)]
+    [ReturnsCodesOfArgument(nameof(main))]
+    private static Result<DataSetVariationBase> Based(
+        Result<IDataSetImplementationConfiguration> main, DataSetVariationDomainConfiguration? parent, string named, ILogger logger)
     {
-        if (main.IsFailure) return main.ToNewResult<DataSetVariationBase>();
+        if (!main.HasSucceeded(out var mainValue)) return main.PassUp<DataSetVariationBase>();
 
         // A variation is a data set too (FDW-3638), but the base is always the root data set: a view of a view names its parent view.
-        if (main.Value is IDataSetVariationImplementationConfiguration)
+        if (mainValue is IDataSetVariationImplementationConfiguration)
             return DataSetVariationChain.Invalid<DataSetVariationBase>(logger, named, "it is itself a variation; name it as the parent view, not as the base data set");
 
-        return main.Value is { } found
-            ? GenericResult<DataSetVariationBase>.Success(new DataSetVariationBase(found, parent))
-            : GenericResult<DataSetVariationBase>.Failure(
-                WorkspacesResultCodes.ByName("DataSetNotVisible"), logger,
-                ResultDetails.Create("dataSet", named));
+        return mainValue is { } found
+            ? Result<DataSetVariationBase>.Succeeded(new DataSetVariationBase(found, parent))
+            : Failure.From(WorkspacesResultCodes.ByName("DataSetNotVisible"), logger, ResultDetails.Create("dataSet", named));
     }
 }

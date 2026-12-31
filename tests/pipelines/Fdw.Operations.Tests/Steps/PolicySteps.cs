@@ -23,6 +23,7 @@ namespace Fdw.Operations.Tests.Steps;
 [Binding]
 internal sealed class PolicySteps
 {
+    private static readonly Guid RunTenant = Guid.Parse("00000000-0000-0000-0000-0000000000a1");
     private static readonly DateTimeOffset Fired = new(2026, 12, 7, 9, 0, 0, TimeSpan.Zero);
 
     private readonly CapturingLogger _logger = new();
@@ -44,37 +45,37 @@ internal sealed class PolicySteps
     private List<NotifyPolicyRuleConfiguration> _notifyRules = [];
     private IReadOnlyList<Guid> _notified = [];
     private PolicyHoldRequest? _hold;
-    private IGenericResult? _acted;
+    private Result? _acted;
     private IReadOnlyList<string> _refusals = [];
 
     public PolicySteps()
     {
         _alerts.Setup(alerts => alerts.Open(It.IsAny<EscalationAlertRequest>(), It.IsAny<CancellationToken>()))
             .Callback(() => _asked.Add("the alerts"))
-            .ReturnsAsync(GenericResult<EscalationOpened>.Success(new EscalationOpened(EscalationOpenOutcomes.ByName("Opened"), null)));
+            .ReturnsAsync(Result<EscalationOpened>.Succeeded(new EscalationOpened(EscalationOpenOutcomes.ByName("Opened"), null)));
         _stopper.Setup(stopper => stopper.Stop(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Callback(() => _asked.Add("the run stopper")).ReturnsAsync(GenericResult.Success());
+            .Callback(() => _asked.Add("the run stopper")).ReturnsAsync(Result.Succeeded());
         _pipelines.Setup(disabler => disabler.Disable(It.IsAny<PolicyFiring<IEvaluationSubject>>(), It.IsAny<CancellationToken>()))
-            .Callback(() => _asked.Add("the pipeline disabler")).ReturnsAsync(GenericResult.Success());
+            .Callback(() => _asked.Add("the pipeline disabler")).ReturnsAsync(Result.Succeeded());
         _connections.Setup(disabler => disabler.Disable(It.IsAny<PolicyFiring<IEvaluationSubject>>(), It.IsAny<CancellationToken>()))
-            .Callback(() => _asked.Add("the connection disabler")).ReturnsAsync(GenericResult.Success());
+            .Callback(() => _asked.Add("the connection disabler")).ReturnsAsync(Result.Succeeded());
         _notifier.Setup(notifier => notifier.Notify(
-                It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<CancellationToken>()))
-            .Callback((IReadOnlyList<Guid> rules, string _, string _, IReadOnlyDictionary<string, object?> _, CancellationToken _) =>
+                RunTenant, It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<CancellationToken>()))
+            .Callback((Guid _, IReadOnlyList<Guid> rules, string _, string _, IReadOnlyDictionary<string, object?> _, CancellationToken _) =>
             {
                 _asked.Add("the notifier");
                 _notified = rules;
             })
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         _pauser.Setup(pauser => pauser.Pause(It.IsAny<PolicyFiring<IEvaluationSubject>>(), It.IsAny<CancellationToken>()))
-            .Callback(() => _asked.Add("the schedule pauser")).ReturnsAsync(GenericResult.Success());
+            .Callback(() => _asked.Add("the schedule pauser")).ReturnsAsync(Result.Succeeded());
         _holds.Setup(holds => holds.Open(It.IsAny<PolicyHoldRequest>(), It.IsAny<CancellationToken>()))
             .Callback((PolicyHoldRequest request, CancellationToken _) =>
             {
                 _asked.Add("the holds");
                 _hold = request;
             })
-            .ReturnsAsync((PolicyHoldRequest request, CancellationToken _) => GenericResult<PolicyHold>.Success(new PolicyHold(
+            .ReturnsAsync((PolicyHoldRequest request, CancellationToken _) => Result<PolicyHold>.Succeeded(new PolicyHold(
                 Guid.NewGuid(), request.TenantId, request.PolicyId, request.SubjectKind, request.SubjectId, request.EvaluationName, request.HeldFrom, request.HeldUntil,
                 null, null, request.OpenedBy)));
 
@@ -151,7 +152,7 @@ internal sealed class PolicySteps
     public async Task ARuleFiresIt(string pipeline) =>
         _acted = await _builders[_type]().Act(
             new PolicyFiring<IEvaluationSubject>(
-                new PipelineRun(Guid.NewGuid(), pipeline, Guid.NewGuid(), Guid.NewGuid(), Fired, "Failed", null, null, null, null, null, null, null, null, string.Empty), "runs-too-slow", 1,
+                new PipelineRun(Guid.NewGuid(), pipeline, RunTenant, Guid.NewGuid(), Fired, "Failed", null, null, null, null, null, null, null, null, string.Empty), "runs-too-slow", 1,
                 new Dictionary<string, object?>(StringComparer.Ordinal), "runMinutes >= 30"),
             TestContext.Current.CancellationToken);
 
@@ -161,7 +162,7 @@ internal sealed class PolicySteps
     [Then("it acts, asking only {string}")]
     public void ItActsAskingOnly(string service)
     {
-        var acted = Assert.IsAssignableFrom<IGenericResult>(_acted);
+        var acted = Assert.IsAssignableFrom<Result>(_acted);
         Assert.True(acted.IsSuccess, acted.CurrentMessage);
         Assert.Equal(new[] { service }, _asked);
     }
@@ -169,7 +170,7 @@ internal sealed class PolicySteps
     [Then("it acts, asking nothing")]
     public void ItActsAskingNothing()
     {
-        var acted = Assert.IsAssignableFrom<IGenericResult>(_acted);
+        var acted = Assert.IsAssignableFrom<Result>(_acted);
         Assert.True(acted.IsSuccess, acted.CurrentMessage);
         Assert.Empty(_asked);
     }
@@ -177,7 +178,7 @@ internal sealed class PolicySteps
     [Then("it is refused with {string}, asking nothing")]
     public void ItIsRefusedWith(string code)
     {
-        var acted = Assert.IsAssignableFrom<IGenericResult>(_acted);
+        var acted = Assert.IsAssignableFrom<Result>(_acted);
         Assert.True(acted.IsFailure);
         Assert.Contains(_logger.Entries, entry => string.Equals(entry.Event.Name, OperationsResultCodes.ByName(code).Code, StringComparison.Ordinal));
         Assert.Empty(_asked);

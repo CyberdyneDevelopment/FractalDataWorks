@@ -13,10 +13,11 @@ internal static class WorkspaceDocumentLimit
     /// <param name="path">Where the file is or would be, named in the refusal.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>Success, or the document layer's own <c>DocumentTooLarge</c> when a limit is stated and the size is over it.</returns>
-    public static IGenericResult Check(WorkspaceDocumentSettings settings, long length, string path, ILogger logger) =>
+    [ReturnsResultCodes(20452)]
+    public static Result Check(WorkspaceDocumentSettings settings, long length, string path, ILogger logger) =>
         settings.HasSizeLimit && length > settings.DocumentMaxBytes
-            ? GenericResult.Failure(
+            ? Failure.From(
                 DocumentResultCodes.ByName("DocumentTooLarge"), logger,
                 ResultDetails.Create("Path", path, "Length", length, "Limit", settings.DocumentMaxBytes))
-            : GenericResult.Success();
+            : Result.Succeeded();
 }

@@ -16,11 +16,12 @@ public sealed class RenameColumnTranslator : SqlCommandTranslatorBase<RenameColu
 {
     public RenameColumnTranslator() : base("RenameColumn", "Stub. Full implementation pending.") { }
 
-    public override Task<IGenericResult<QueryResult<string>>> Translate(RenameColumnCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(90005)]
+    public override Task<Result<QueryResult<string>>> Translate(RenameColumnCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<RenameColumnTranslator>.Instance;
-        RenameColumnTranslatorLog.Translating(logger, nameof(RenameColumnCommand));
-        return Task.FromResult<IGenericResult<QueryResult<string>>>(
-            GenericResult<QueryResult<string>>.Failure(RenameColumnTranslatorLog.NotYetImplemented(logger, nameof(RenameColumnCommand))));
+        RenameColumnTranslatorLog<RenameColumnTranslator>.Translating(logger, nameof(RenameColumnCommand));
+        return Task.FromResult<Result<QueryResult<string>>>(
+            Failure.From(RenameColumnTranslatorLog<RenameColumnTranslator>.NotYetImplemented(logger, nameof(RenameColumnCommand))));
     }
 }

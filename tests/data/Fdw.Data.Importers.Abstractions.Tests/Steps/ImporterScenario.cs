@@ -13,5 +13,5 @@ internal sealed class ImporterScenario
     /// <summary>The source as the scenario gave it; null is a source with no value.</summary>
     public string? Source { get; set; }
 
-    public IGenericResult<bool>? Checked { get; set; }
+    public Result<bool>? Checked { get; set; }
 }

@@ -22,7 +22,9 @@ internal static class DataOptionCustodianHolders
     /// <param name="tenant">The caller's tenant.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The holders' ids; or why they could not be read.</returns>
-    public static Task<IGenericResult<IReadOnlyList<Guid>>> Get(IPermissionHolders holders, ITenantContext tenant, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Task<Result<IReadOnlyList<Guid>>> Get(IPermissionHolders holders, ITenantContext tenant, CancellationToken cancellationToken = default)
         => tenant.TenantId is { } tenantId
             ? holders.Get(Permission, tenantId, cancellationToken)
             : holders.GetOnPlatform(Permission, cancellationToken);

@@ -71,28 +71,34 @@ public sealed class WorkspaceConfigurationProvider
 
     /// <inheritdoc />
     /// <remarks>The rows of <see cref="WorkspaceDomainConfiguration"/> as plain records.</remarks>
-    async Task<IGenericResult<ConfigurationPage<DomainConfiguration>>> IDomainRecordProvider<DomainConfiguration>.Get(DomainQuery query, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    async Task<Result<ConfigurationPage<DomainConfiguration>>> IDomainRecordProvider<DomainConfiguration>.Get(DomainQuery query, CancellationToken ct)
         => PlainRecords.Of(await Get(query, ct).ConfigureAwait(false), ct);
 
     /// <inheritdoc />
-    async Task<IGenericResult<IReadOnlyList<DomainConfiguration>>> IDomainRecordProvider<DomainConfiguration>.Get(IReadOnlyCollection<Guid> ids, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    async Task<Result<IReadOnlyList<DomainConfiguration>>> IDomainRecordProvider<DomainConfiguration>.Get(IReadOnlyCollection<Guid> ids, CancellationToken ct)
         => PlainRecords.Of(await Get(ids, ct).ConfigureAwait(false));
 
     /// <inheritdoc />
     public void SetOwnText(IWorkspaceImplementationConfiguration record, string text) => record.Description = text;
 
     /// <inheritdoc />
-    public async Task<IGenericResult> UpdateAlongside(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> UpdateAlongside(
         IWorkspaceImplementationConfiguration record, string domain, string implementationName, string name,
-        Func<ConfigurationWriteScope, CancellationToken, Task<IGenericResult>> alongside, CancellationToken cancellationToken = default)
+        Func<ConfigurationWriteScope, CancellationToken, Task<Result>> alongside, CancellationToken cancellationToken = default)
     {
         var begun = await BeginWriteScope(cancellationToken).ConfigureAwait(false);
-        if (begun.IsFailure) return begun;
+        if (!begun.HasSucceeded(out var begunValue)) return begun.PassUp();
 
-        await using var unit = begun.Value!;
+        await using var unit = begunValue!;
         var written = await Update(record, domain, implementationName, name, unit, cancellationToken).ConfigureAwait(false);
         if (written.IsSuccess) written = await alongside(unit, cancellationToken).ConfigureAwait(false);
-        if (written.IsFailure)
+        if (!written.IsSuccess)
         {
             await unit.Rollback(cancellationToken).ConfigureAwait(false);
             return written;
@@ -103,11 +109,15 @@ public sealed class WorkspaceConfigurationProvider
 
     /// <inheritdoc />
     /// <remarks>A workspace that carries no text removes the description it had; nothing is invented.</remarks>
-    public Task<IGenericResult> Written(IWorkspaceImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Written(IWorkspaceImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => _writer.Describe(DescriptionType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken);
 
     /// <inheritdoc />
     /// <remarks>A workspace's descriptions name it, so they go with it, in every language, before it is retired.</remarks>
-    public Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => _writer.DeleteAbout(DescriptionType, memberId, unit, cancellationToken);
 }

@@ -1,7 +1,7 @@
 using System;
 using System.Data;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
+using Fdw.Abstractions;
 using Fdw.Collections.Attributes;
 using Fdw.Data.Abstractions;
 
@@ -27,7 +27,7 @@ public sealed class PostgreSqlMoneyConverter()
             return null;
         }
 
-        return Convert.ToDecimal(dbValue, CultureInfo.InvariantCulture);
+        return DecimalValues.From(dbValue);
     }
 
     /// <inheritdoc/>

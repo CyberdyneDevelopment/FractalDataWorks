@@ -92,36 +92,40 @@ public sealed class DatabaseSessionStore : ISessionStore
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IssuedToken>> Create(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IssuedToken>> Create(
         string serviceName, string flowName, IssuanceRequest assertion, CancellationToken cancellationToken = default)
     {
         var created = await CreateSession(serviceName, flowName, assertion, null, cancellationToken).ConfigureAwait(false);
-        return created.IsFailure
-            ? created.ToNewResult<IssuedToken>()
-            : GenericResult<IssuedToken>.Success(created.Value.Token);
+        return !created.HasSucceeded(out var createdValue)
+            ? created.PassUp<IssuedToken>()
+            : Result<IssuedToken>.Succeeded(createdValue.Token);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IssuedToken>> Act(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IssuedToken>> Act(
         Guid parentSessionId, IssuanceRequest assertion, CancellationToken cancellationToken = default)
     {
         if (assertion is null)
-            return GenericResult<IssuedToken>.Failure(SessionLog.CreateArgumentsMissing(_logger));
+            return Failure.From(SessionLog<DatabaseSessionStore>.CreateArgumentsMissing(_logger));
 
         using var scope = new SystemAuthenticationContextScope(_authContextAccessor);
 
         // The chain is read first: its first row is the session acted from, and its length is what the limit measures.
         var ancestry = await Ancestry(parentSessionId, cancellationToken).ConfigureAwait(false);
-        if (ancestry.IsFailure)
-            return ancestry.ToNewResult<IssuedToken>();
+        if (!ancestry.HasSucceeded(out var ancestryValue))
+            return ancestry.PassUp<IssuedToken>();
 
-        var parent = ancestry.Value![0];
+        var parent = ancestryValue![0];
         var refusal = NotLive(parent, parent.ServiceName, DateTimeOffset.UtcNow);
         if (refusal is not null)
-            return GenericResult<IssuedToken>.Failure(SessionLog.SessionNotLive(_logger, "(act)", refusal));
+            return Failure.From(SessionLog<DatabaseSessionStore>.SessionNotLive(_logger, "(act)", refusal));
 
-        if (!ActingReturn.MayDeepen(ancestry.Value.Count))
-            return GenericResult<IssuedToken>.Failure(SessionLog.ActingTooDeep(_logger, ActingReturn.MaxDepth));
+        if (!ActingReturn.MayDeepen(ancestryValue.Count))
+            return Failure.From(SessionLog<DatabaseSessionStore>.ActingTooDeep(_logger, ActingReturn.MaxDepth));
 
         // The acting session never outlives the session it came from, and the claims it asserts carry that end.
         var capped = assertion with
@@ -130,86 +134,92 @@ public sealed class DatabaseSessionStore : ISessionStore
         };
 
         var created = await CreateSession(parent.ServiceName, parent.FlowName, capped, parent.Id, cancellationToken).ConfigureAwait(false);
-        if (created.IsFailure)
-            return created.ToNewResult<IssuedToken>();
+        if (!created.HasSucceeded(out var createdValue))
+            return created.PassUp<IssuedToken>();
 
         // The parent sleeps only once the session above it exists, and the new one is revoked again if it cannot, so a failure leaves
         // the person in the session they were in and never in two live ones.
         var slept = await Sleep(parent.Id, cancellationToken).ConfigureAwait(false);
-        if (slept.IsFailure)
+        if (!slept.IsSuccess)
         {
-            var undone = await Revoke(created.Value.Id, cancellationToken).ConfigureAwait(false);
-            if (undone.IsFailure)
-                SessionLog.ActingSessionNotUndone(_logger, created.Value.Id, undone.FailureReason().Message);
+            var undone = await Revoke(createdValue.Id, cancellationToken).ConfigureAwait(false);
+            // The caller is answered with the failure that made the undo necessary.
+            undone.LogAndEnd(reason => SessionLog<DatabaseSessionStore>.ActingSessionNotUndone(_logger, createdValue.Id, reason.Message));
 
-            return slept.ToNewResult<IssuedToken>();
+            return slept.PassUp<IssuedToken>();
         }
 
-        return GenericResult<IssuedToken>.Success(created.Value.Token);
+        return Result<IssuedToken>.Succeeded(createdValue.Token);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IssuedToken>> Return(Guid actingSessionId, int step, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IssuedToken>> Return(Guid actingSessionId, int step, CancellationToken cancellationToken = default)
     {
         var ancestry = await Ancestry(actingSessionId, cancellationToken).ConfigureAwait(false);
-        if (ancestry.IsFailure)
-            return ancestry.ToNewResult<IssuedToken>();
+        if (!ancestry.HasSucceeded(out var ancestryValue))
+            return ancestry.PassUp<IssuedToken>();
 
-        var current = ancestry.Value![0];
+        var current = ancestryValue![0];
         if (NotLive(current, current.ServiceName, DateTimeOffset.UtcNow) is { } notLive)
-            return GenericResult<IssuedToken>.Failure(SessionLog.SessionNotLive(_logger, "(return)", notLive));
+            return Failure.From(SessionLog<DatabaseSessionStore>.SessionNotLive(_logger, "(return)", notLive));
 
-        var plan = ActingReturn.Of([.. ancestry.Value!.Select(row => row.Id)], step, out var refusal);
+        var plan = ActingReturn.Of([.. ancestryValue!.Select(row => row.Id)], step, out var refusal);
         if (plan is null)
-            return GenericResult<IssuedToken>.Failure(SessionLog.ReturnRefused(_logger, refusal!));
+            return Failure.From(SessionLog<DatabaseSessionStore>.ReturnRefused(_logger, refusal!));
 
         // Ended top first and before the wake, so a failure part way never leaves two sessions awake: at worst the person has no live
         // session left in the chain and signs in again.
         foreach (var above in plan.Revoke)
         {
             var revoked = await Revoke(above, cancellationToken).ConfigureAwait(false);
-            if (revoked.IsFailure)
-                return revoked.ToNewResult<IssuedToken>();
+            if (!revoked.IsSuccess)
+                return revoked.PassUp<IssuedToken>();
         }
 
         var woken = await Wake(plan.Wake, cancellationToken).ConfigureAwait(false);
-        if (woken.IsSuccess)
-            SessionLog.ActingReturned(_logger, plan.Wake, plan.Revoke.Count);
+        if (woken.HasSucceeded(out _))
+            SessionLog<DatabaseSessionStore>.ActingReturned(_logger, plan.Wake, plan.Revoke.Count);
 
         return woken;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<ActingStep>>> Chain(Guid sessionId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<ActingStep>>> Chain(Guid sessionId, CancellationToken cancellationToken = default)
     {
         var ancestry = await Ancestry(sessionId, cancellationToken).ConfigureAwait(false);
-        if (ancestry.IsFailure)
-            return ancestry.ToNewResult<IReadOnlyList<ActingStep>>();
+        if (!ancestry.HasSucceeded(out var ancestryValue))
+            return ancestry.PassUp<IReadOnlyList<ActingStep>>();
 
-        var steps = new List<ActingStep>(ancestry.Value!.Count);
-        for (var i = ancestry.Value!.Count - 1; i >= 0; i--)
+        var steps = new List<ActingStep>(ancestryValue!.Count);
+        for (var i = ancestryValue!.Count - 1; i >= 0; i--)
         {
-            var row = ancestry.Value![i];
+            var row = ancestryValue![i];
             var assertion = await ReadAssertion(row, cancellationToken).ConfigureAwait(false);
-            if (assertion.IsFailure)
-                return assertion.ToNewResult<IReadOnlyList<ActingStep>>();
+            if (!assertion.HasSucceeded(out var assertionValue))
+                return assertion.PassUp<IReadOnlyList<ActingStep>>();
 
             steps.Add(new ActingStep
             {
                 Step = steps.Count,
                 SessionId = row.Id,
-                Role = assertion.Value!.Claims.TryGetValue(ClaimDefinitions.actingRole.Name, out var role) && role.Count > 0 ? role[0] : null,
+                Role = assertionValue!.Claims.TryGetValue(ClaimDefinitions.actingRole.Name, out var role) && role.Count > 0 ? role[0] : null,
                 StartedAt = row.CreatedAt,
                 IsCurrent = i == 0,
             });
         }
 
-        return GenericResult<IReadOnlyList<ActingStep>>.Success(steps);
+        return Result<IReadOnlyList<ActingStep>>.Succeeded(steps);
     }
 
     // The session and every session it was started from, current first, ending at the person's own. A parent that cannot be read, or a
     // chain that loops or runs past ActingReturn.MaxDepth, is a fault in the rows and is refused rather than cut short.
-    private async Task<IGenericResult<IReadOnlyList<SessionEntity>>> Ancestry(Guid sessionId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<SessionEntity>>> Ancestry(Guid sessionId, CancellationToken cancellationToken)
     {
         using var scope = new SystemAuthenticationContextScope(_authContextAccessor);
 
@@ -219,7 +229,7 @@ public sealed class DatabaseSessionStore : ISessionStore
         while (next is { } id)
         {
             if (chain.Count >= ActingReturn.MaxDepth || !seen.Add(id))
-                return GenericResult<IReadOnlyList<SessionEntity>>.Failure(SessionLog.ChainBroken(_logger, sessionId));
+                return Failure.From(SessionLog<DatabaseSessionStore>.ChainBroken(_logger, sessionId));
 
             var read = await _gateways.Execute<IEnumerable<SessionEntity>>(
                 AuthenticationStepTypes.StateConnection,
@@ -227,88 +237,91 @@ public sealed class DatabaseSessionStore : ISessionStore
                     .Where(r => r.Id).Equal(id)
                     .Build(),
                 cancellationToken).ConfigureAwait(false);
-            if (read.IsFailure)
-                return read.ToNewResult<IReadOnlyList<SessionEntity>>();
+            if (!read.HasSucceeded(out var readValue))
+                return read.PassUp<IReadOnlyList<SessionEntity>>();
 
-            if (read.Value!.FirstOrDefault() is not { } row)
-                return GenericResult<IReadOnlyList<SessionEntity>>.Failure(SessionLog.SessionNotLive(_logger, "(chain)", "no session has this id"));
+            if (readValue!.FirstOrDefault() is not { } row)
+                return Failure.From(SessionLog<DatabaseSessionStore>.SessionNotLive(_logger, "(chain)", "no session has this id"));
 
             chain.Add(row);
             next = row.ParentSessionId;
         }
 
-        return GenericResult<IReadOnlyList<SessionEntity>>.Success(chain);
+        return Result<IReadOnlyList<SessionEntity>>.Succeeded(chain);
     }
 
-    private async Task<IGenericResult<IssuanceRequest>> ReadAssertion(SessionEntity entity, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IssuanceRequest>> ReadAssertion(SessionEntity entity, CancellationToken cancellationToken)
     {
         var key = await FlowKey(entity.FlowName, cancellationToken).ConfigureAwait(false);
-        if (key.IsFailure)
-            return key.ToNewResult<IssuanceRequest>();
+        if (!key.HasSucceeded(out var keyValue))
+            return key.PassUp<IssuanceRequest>();
 
         var plaintext = await _encryption.Execute(
             new DecryptCommand
             {
-                SecretManagerName = key.Value.SecretManagerName,
-                SecretKeyName = key.Value.SecretKeyName,
+                SecretManagerName = keyValue.SecretManagerName,
+                SecretKeyName = keyValue.SecretKeyName,
                 Ciphertext = entity.ClaimsData,
             },
             cancellationToken).ConfigureAwait(false);
-        if (plaintext.IsFailure)
-            return plaintext.ToNewResult<IssuanceRequest>();
+        if (!plaintext.HasSucceeded(out var plaintextValue))
+            return plaintext.PassUp<IssuanceRequest>();
 
-        return JsonSerializer.Deserialize<IssuanceRequest>(plaintext.Value!) is { } assertion
-            ? GenericResult<IssuanceRequest>.Success(assertion)
-            : GenericResult<IssuanceRequest>.Failure(SessionLog.ClaimsUnreadable(_logger, entity.Id));
+        return JsonSerializer.Deserialize<IssuanceRequest>(plaintextValue!) is { } assertion
+            ? Result<IssuanceRequest>.Succeeded(assertion)
+            : Failure.From(SessionLog<DatabaseSessionStore>.ClaimsUnreadable(_logger, entity.Id));
     }
 
-    private async Task<IGenericResult<(IssuedToken Token, Guid Id)>> CreateSession(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<(IssuedToken Token, Guid Id)>> CreateSession(
         string serviceName, string flowName, IssuanceRequest assertion, Guid? parentSessionId, CancellationToken cancellationToken)
     {
         if (string.IsNullOrEmpty(serviceName) || string.IsNullOrEmpty(flowName) || assertion is null)
-            return GenericResult<(IssuedToken Token, Guid Id)>.Failure(SessionLog.CreateArgumentsMissing(_logger));
+            return Failure.From(SessionLog<DatabaseSessionStore>.CreateArgumentsMissing(_logger));
 
         using var scope = new SystemAuthenticationContextScope(_authContextAccessor);
 
         var key = await FlowKey(flowName, cancellationToken).ConfigureAwait(false);
-        if (key.IsFailure)
-            return key.ToNewResult<(IssuedToken Token, Guid Id)>();
+        if (!key.HasSucceeded(out var keyValue))
+            return key.PassUp<(IssuedToken Token, Guid Id)>();
 
         var idleMinutes = await PositiveSetting(SettingDefinitions.SessionTimeoutMinutes, cancellationToken).ConfigureAwait(false);
-        if (idleMinutes.IsFailure)
-            return idleMinutes.ToNewResult<(IssuedToken Token, Guid Id)>();
+        if (!idleMinutes.HasSucceeded(out var idleMinutesValue))
+            return idleMinutes.PassUp<(IssuedToken Token, Guid Id)>();
 
         var absoluteHours = await PositiveSetting(SettingDefinitions.SessionAbsoluteLifetimeHours, cancellationToken).ConfigureAwait(false);
-        if (absoluteHours.IsFailure)
-            return absoluteHours.ToNewResult<(IssuedToken Token, Guid Id)>();
+        if (!absoluteHours.HasSucceeded(out var absoluteHoursValue))
+            return absoluteHours.PassUp<(IssuedToken Token, Guid Id)>();
 
         var now = DateTimeOffset.UtcNow;
-        var absoluteExpiresAt = now.AddHours(absoluteHours.Value);
+        var absoluteExpiresAt = now.AddHours(absoluteHoursValue);
 
         // The configured lifetime is a ceiling, not a promise: a session never outlives the claims it
         // carries, the same rule a bearer token's expiry follows (FDW-862).
         if (assertion.ValidUntil is { } validUntil && validUntil < absoluteExpiresAt)
         {
             if (validUntil <= now)
-                return GenericResult<(IssuedToken Token, Guid Id)>.Failure(
-                    SessionLog.ClaimsAlreadyExpired(_logger, flowName, assertion.PrincipalId, validUntil));
+                return Failure.From(SessionLog<DatabaseSessionStore>.ClaimsAlreadyExpired(_logger, flowName, assertion.PrincipalId, validUntil));
 
             absoluteExpiresAt = validUntil;
         }
 
-        var idleTimeout = TimeSpan.FromMinutes(idleMinutes.Value);
+        var idleTimeout = TimeSpan.FromMinutes(idleMinutesValue);
         var idleExpiresAt = Earlier(now.Add(idleTimeout), absoluteExpiresAt);
 
         var claims = await _encryption.Execute(
             new EncryptCommand
             {
-                SecretManagerName = key.Value.SecretManagerName,
-                SecretKeyName = key.Value.SecretKeyName,
+                SecretManagerName = keyValue.SecretManagerName,
+                SecretKeyName = keyValue.SecretKeyName,
                 Plaintext = JsonSerializer.SerializeToUtf8Bytes(assertion),
             },
             cancellationToken).ConfigureAwait(false);
-        if (claims.IsFailure)
-            return claims.ToNewResult<(IssuedToken Token, Guid Id)>();
+        if (!claims.HasSucceeded(out var claimsValue))
+            return claims.PassUp<(IssuedToken Token, Guid Id)>();
 
         var sessionId = Base64Url(RandomNumberGenerator.GetBytes(32));
         var id = Guid.CreateVersion7();
@@ -323,7 +336,7 @@ public sealed class DatabaseSessionStore : ISessionStore
                 ServiceName = serviceName,
                 FlowName = flowName,
                 UserId = assertion.PrincipalId,
-                ClaimsData = claims.Value!,
+                ClaimsData = claimsValue!,
                 IdleTimeoutSeconds = (int)idleTimeout.TotalSeconds,
                 CreatedAt = now,
                 LastSeenAt = now,
@@ -333,14 +346,16 @@ public sealed class DatabaseSessionStore : ISessionStore
             });
 
         var written = await _gateways.Execute<int>(AuthenticationStepTypes.StateConnection, call, cancellationToken).ConfigureAwait(false);
-        if (written.IsFailure)
+        if (written.IsCancelled) return written.PassUp<(IssuedToken Token, Guid Id)>();
+
+        if (!written.HasSucceeded(out _))
         {
-            SessionLog.SessionWriteFailed(_logger, "create a session");
-            return written.ToNewResult<(IssuedToken Token, Guid Id)>();
+            SessionLog<DatabaseSessionStore>.SessionWriteFailed(_logger, "create a session");
+            return written.PassUp<(IssuedToken Token, Guid Id)>();
         }
 
-        SessionLog.SessionCreated(_logger, id, serviceName, flowName, absoluteExpiresAt);
-        return GenericResult<(IssuedToken Token, Guid Id)>.Success((new IssuedToken
+        SessionLog<DatabaseSessionStore>.SessionCreated(_logger, id, serviceName, flowName, absoluteExpiresAt);
+        return Result<(IssuedToken Token, Guid Id)>.Succeeded((new IssuedToken
         {
             AccessToken = sessionId,
             TokenType = SessionRecord.TokenType,
@@ -349,34 +364,19 @@ public sealed class DatabaseSessionStore : ISessionStore
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<SessionRecord>> Use(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<SessionRecord>> Use(
         string sessionId, string serviceName, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrEmpty(sessionId))
-            return GenericResult<SessionRecord>.Failure(SessionLog.SessionIdMissing(_logger, serviceName));
-
         using var scope = new SystemAuthenticationContextScope(_authContextAccessor);
 
-        var read = await _gateways.Execute<IEnumerable<SessionEntity>>(
-            AuthenticationStepTypes.StateConnection,
-            Query.From<SessionEntity>(AuthenticationStepTypes.StateConnection, PathName, Container)
-                .Where(r => r.SessionIdHash).Equal(Hash(sessionId))
-                .Build(),
-            cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
-            return read.ToNewResult<SessionRecord>();
-
         var now = DateTimeOffset.UtcNow;
-        if (NotLive(read.Value!.FirstOrDefault(), serviceName, now) is { } refusal)
-            return GenericResult<SessionRecord>.Failure(SessionLog.SessionNotLive(_logger, serviceName, refusal));
+        var live = await ReadLive(sessionId, serviceName, now, cancellationToken).ConfigureAwait(false);
+        if (!live.HasSucceeded(out var liveValue))
+            return live.PassUp<SessionRecord>();
 
-        var entity = read.Value!.First();
-
-        var readAssertion = await ReadAssertion(entity, cancellationToken).ConfigureAwait(false);
-        if (readAssertion.IsFailure)
-            return readAssertion.ToNewResult<SessionRecord>();
-
-        var assertion = readAssertion.Value!;
+        var (entity, assertion) = liveValue;
 
         // Why the slide is not written on every request: every session-authenticated request made a write
         // command and a read command against the session table only to move LastSeenAt forward a few
@@ -386,8 +386,8 @@ public sealed class DatabaseSessionStore : ISessionStore
         // guarded, a logout landing between that read and the write, is now the same window a read alone has.
         if (now - entity.LastSeenAt < WriteInterval(entity))
         {
-            SessionLog.SessionUsed(_logger, entity.Id, serviceName, entity.IdleExpiresAt);
-            return GenericResult<SessionRecord>.Success(ToRecord(entity, assertion));
+            SessionLog<DatabaseSessionStore>.SessionUsed(_logger, entity.Id, serviceName, entity.IdleExpiresAt);
+            return Result<SessionRecord>.Succeeded(ToRecord(entity, assertion));
         }
 
         // Guarded on the row still being live: a logout that lands between the read above and this
@@ -402,17 +402,64 @@ public sealed class DatabaseSessionStore : ISessionStore
                 .Where(nameof(SessionEntity.RevokedAt), new IsNullOperator(), null)
                 .Value(new SessionUseUpdate { LastSeenAt = now, IdleExpiresAt = idleExpiresAt }),
             cancellationToken).ConfigureAwait(false);
-        if (slid.IsFailure)
+        if (slid.IsCancelled) return slid.PassUp<SessionRecord>();
+
+        if (!slid.HasSucceeded(out var slidValue))
         {
-            SessionLog.SessionWriteFailed(_logger, "record a session's use");
-            return slid.ToNewResult<SessionRecord>();
+            SessionLog<DatabaseSessionStore>.SessionWriteFailed(_logger, "record a session's use");
+            return slid.PassUp<SessionRecord>();
         }
 
-        if (slid.Value != 1)
-            return GenericResult<SessionRecord>.Failure(SessionLog.SessionNotLive(_logger, serviceName, "it was revoked while in use"));
+        if (slidValue != 1)
+            return Failure.From(SessionLog<DatabaseSessionStore>.SessionNotLive(_logger, serviceName, "it was revoked while in use"));
 
-        SessionLog.SessionUsed(_logger, entity.Id, serviceName, idleExpiresAt);
-        return GenericResult<SessionRecord>.Success(ToRecord(entity, assertion));
+        SessionLog<DatabaseSessionStore>.SessionUsed(_logger, entity.Id, serviceName, idleExpiresAt);
+        return Result<SessionRecord>.Succeeded(ToRecord(entity, assertion));
+    }
+
+    /// <inheritdoc />
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<SessionRecord>> Check(
+        string sessionId, string serviceName, CancellationToken cancellationToken = default)
+    {
+        using var scope = new SystemAuthenticationContextScope(_authContextAccessor);
+
+        var live = await ReadLive(sessionId, serviceName, DateTimeOffset.UtcNow, cancellationToken).ConfigureAwait(false);
+        if (!live.HasSucceeded(out var liveValue))
+            return live.PassUp<SessionRecord>();
+
+        var (entity, assertion) = liveValue;
+        SessionLog<DatabaseSessionStore>.SessionChecked(_logger, entity.Id, serviceName, entity.IdleExpiresAt);
+        return Result<SessionRecord>.Succeeded(ToRecord(entity, assertion));
+    }
+
+    // Reads the live session an id names and what it asserts. The caller runs it as the system.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<(SessionEntity Entity, IssuanceRequest Assertion)>> ReadLive(
+        string sessionId, string serviceName, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(sessionId))
+            return Failure.From(SessionLog<DatabaseSessionStore>.SessionIdMissing(_logger, serviceName));
+
+        var read = await _gateways.Execute<IEnumerable<SessionEntity>>(
+            AuthenticationStepTypes.StateConnection,
+            Query.From<SessionEntity>(AuthenticationStepTypes.StateConnection, PathName, Container)
+                .Where(r => r.SessionIdHash).Equal(Hash(sessionId))
+                .Build(),
+            cancellationToken).ConfigureAwait(false);
+        if (!read.HasSucceeded(out var readValue))
+            return read.PassUp<(SessionEntity, IssuanceRequest)>();
+
+        if (NotLive(readValue!.FirstOrDefault(), serviceName, now) is { } refusal)
+            return Failure.From(SessionLog<DatabaseSessionStore>.SessionNotLive(_logger, serviceName, refusal));
+
+        var entity = readValue!.First();
+        var assertion = await ReadAssertion(entity, cancellationToken).ConfigureAwait(false);
+        return assertion.HasSucceeded(out var assertionValue)
+            ? Result<(SessionEntity, IssuanceRequest)>.Succeeded((entity, assertionValue!))
+            : assertion.PassUp<(SessionEntity, IssuanceRequest)>();
     }
 
     // How far the stored slide may fall behind the last request before it is written again: the cap the host
@@ -436,7 +483,9 @@ public sealed class DatabaseSessionStore : ISessionStore
     };
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Revoke(Guid id, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Revoke(Guid id, CancellationToken cancellationToken = default)
     {
         using var scope = new SystemAuthenticationContextScope(_authContextAccessor);
 
@@ -449,23 +498,27 @@ public sealed class DatabaseSessionStore : ISessionStore
                 .Where(nameof(SessionEntity.RevokedAt), new IsNullOperator(), null)
                 .Value(new SessionRevokeUpdate { RevokedAt = DateTimeOffset.UtcNow }),
             cancellationToken).ConfigureAwait(false);
-        if (revoked.IsFailure)
+        if (revoked.IsCancelled) return revoked.WithoutValue();
+
+        if (!revoked.HasSucceeded(out var revokedValue))
         {
-            SessionLog.SessionWriteFailed(_logger, "revoke a session");
-            return revoked;
+            SessionLog<DatabaseSessionStore>.SessionWriteFailed(_logger, "revoke a session");
+            return revoked.PassUp();
         }
 
         // Zero rows is a session that was already revoked or never existed. Reporting success for it
         // would say something was ended that was not.
-        if (revoked.Value != 1)
-            return GenericResult.Failure(SessionLog.SessionNotLive(_logger, "(revoke)", "no live session has this Id"));
+        if (revokedValue != 1)
+            return Failure.From(SessionLog<DatabaseSessionStore>.SessionNotLive(_logger, "(revoke)", "no live session has this Id"));
 
-        SessionLog.SessionRevoked(_logger, id);
-        return GenericResult.Success();
+        SessionLog<DatabaseSessionStore>.SessionRevoked(_logger, id);
+        return Result.Succeeded();
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Sleep(Guid id, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Sleep(Guid id, CancellationToken cancellationToken = default)
     {
         using var scope = new SystemAuthenticationContextScope(_authContextAccessor);
 
@@ -480,21 +533,25 @@ public sealed class DatabaseSessionStore : ISessionStore
                 .Where(nameof(SessionEntity.AsleepAt), new IsNullOperator(), null)
                 .Value(new SessionSleepUpdate { AsleepAt = DateTimeOffset.UtcNow }),
             cancellationToken).ConfigureAwait(false);
-        if (slept.IsFailure)
+        if (slept.IsCancelled) return slept.WithoutValue();
+
+        if (!slept.HasSucceeded(out var sleptValue))
         {
-            SessionLog.SessionWriteFailed(_logger, "put a session to sleep");
-            return slept;
+            SessionLog<DatabaseSessionStore>.SessionWriteFailed(_logger, "put a session to sleep");
+            return slept.PassUp();
         }
 
-        if (slept.Value != 1)
-            return GenericResult.Failure(SessionLog.SessionNotLive(_logger, "(sleep)", "no live, awake session has this Id"));
+        if (sleptValue != 1)
+            return Failure.From(SessionLog<DatabaseSessionStore>.SessionNotLive(_logger, "(sleep)", "no live, awake session has this Id"));
 
-        SessionLog.SessionSlept(_logger, id);
-        return GenericResult.Success();
+        SessionLog<DatabaseSessionStore>.SessionSlept(_logger, id);
+        return Result.Succeeded();
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IssuedToken>> Wake(Guid id, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IssuedToken>> Wake(Guid id, CancellationToken cancellationToken = default)
     {
         using var scope = new SystemAuthenticationContextScope(_authContextAccessor);
 
@@ -504,14 +561,14 @@ public sealed class DatabaseSessionStore : ISessionStore
                 .Where(r => r.Id).Equal(id)
                 .Build(),
             cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
-            return read.ToNewResult<IssuedToken>();
+        if (!read.HasSucceeded(out var readValue))
+            return read.PassUp<IssuedToken>();
 
         var now = DateTimeOffset.UtcNow;
-        if (NotWakeable(read.Value!.FirstOrDefault(), now) is { } refusal)
-            return GenericResult<IssuedToken>.Failure(SessionLog.SessionNotLive(_logger, "(wake)", refusal));
+        if (NotWakeable(readValue!.FirstOrDefault(), now) is { } refusal)
+            return Failure.From(SessionLog<DatabaseSessionStore>.SessionNotLive(_logger, "(wake)", refusal));
 
-        var entity = read.Value!.First();
+        var entity = readValue!.First();
 
         // Time asleep is not idleness: the idle clock starts again from the wake, never past the absolute end.
         var idleExpiresAt = Earlier(now.AddSeconds(entity.IdleTimeoutSeconds), entity.AbsoluteExpiresAt);
@@ -535,17 +592,19 @@ public sealed class DatabaseSessionStore : ISessionStore
                     IdleExpiresAt = idleExpiresAt,
                 }),
             cancellationToken).ConfigureAwait(false);
-        if (woken.IsFailure)
+        if (woken.IsCancelled) return woken.PassUp<IssuedToken>();
+
+        if (!woken.HasSucceeded(out var wokenValue))
         {
-            SessionLog.SessionWriteFailed(_logger, "wake a session");
-            return woken.ToNewResult<IssuedToken>();
+            SessionLog<DatabaseSessionStore>.SessionWriteFailed(_logger, "wake a session");
+            return woken.PassUp<IssuedToken>();
         }
 
-        if (woken.Value != 1)
-            return GenericResult<IssuedToken>.Failure(SessionLog.SessionNotLive(_logger, "(wake)", "it changed while it was being woken"));
+        if (wokenValue != 1)
+            return Failure.From(SessionLog<DatabaseSessionStore>.SessionNotLive(_logger, "(wake)", "it changed while it was being woken"));
 
-        SessionLog.SessionWoken(_logger, id, idleExpiresAt);
-        return GenericResult<IssuedToken>.Success(new IssuedToken
+        SessionLog<DatabaseSessionStore>.SessionWoken(_logger, id, idleExpiresAt);
+        return Result<IssuedToken>.Succeeded(new IssuedToken
         {
             AccessToken = sessionId,
             TokenType = SessionRecord.TokenType,
@@ -554,7 +613,9 @@ public sealed class DatabaseSessionStore : ISessionStore
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<string>> IssueCsrfToken(Guid id, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<string>> IssueCsrfToken(Guid id, CancellationToken cancellationToken = default)
     {
         using var scope = new SystemAuthenticationContextScope(_authContextAccessor);
 
@@ -568,17 +629,19 @@ public sealed class DatabaseSessionStore : ISessionStore
                 .Where(nameof(SessionEntity.RevokedAt), new IsNullOperator(), null)
                 .Value(new SessionCsrfUpdate { CsrfTokenHash = Hash(token) }),
             cancellationToken).ConfigureAwait(false);
-        if (issued.IsFailure)
+        if (issued.IsCancelled) return issued.PassUp<string>();
+
+        if (!issued.HasSucceeded(out var issuedValue))
         {
-            SessionLog.SessionWriteFailed(_logger, "issue a CSRF token");
-            return issued.ToNewResult<string>();
+            SessionLog<DatabaseSessionStore>.SessionWriteFailed(_logger, "issue a CSRF token");
+            return issued.PassUp<string>();
         }
 
-        if (issued.Value != 1)
-            return GenericResult<string>.Failure(SessionLog.SessionNotLive(_logger, "(csrf)", "no live session has this Id"));
+        if (issuedValue != 1)
+            return Failure.From(SessionLog<DatabaseSessionStore>.SessionNotLive(_logger, "(csrf)", "no live session has this Id"));
 
-        SessionLog.CsrfTokenIssued(_logger, id);
-        return GenericResult<string>.Success(token);
+        SessionLog<DatabaseSessionStore>.CsrfTokenIssued(_logger, id);
+        return Result<string>.Succeeded(token);
     }
 
     /// <summary>Hashes a session id or CSRF token the way every stored copy of one is hashed.</summary>
@@ -586,33 +649,39 @@ public sealed class DatabaseSessionStore : ISessionStore
     /// <returns>Its unkeyed SHA-256.</returns>
     internal static byte[] Hash(string value) => SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value));
 
-    private async Task<IGenericResult<(string SecretManagerName, string SecretKeyName)>> FlowKey(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<(string SecretManagerName, string SecretKeyName)>> FlowKey(
         string flowName, CancellationToken cancellationToken)
     {
         var flow = await _flows.Get(flowName, cancellationToken).ConfigureAwait(false);
-        if (flow.IsFailure)
-            return flow.ToNewResult<(string, string)>();
+        if (!flow.HasSucceeded(out var flowValue))
+            return flow.PassUp<(string, string)>();
 
-        return flow.Value!.SecretManagerName is { } secretManagerName && flow.Value.SecretKeyName is { } secretKeyName
-            ? GenericResult<(string, string)>.Success((secretManagerName, secretKeyName))
-            : GenericResult<(string, string)>.Failure(SessionLog.NoSessionKey(_logger, flowName));
+        return flowValue!.SecretManagerName is { } secretManagerName && flowValue.SecretKeyName is { } secretKeyName
+            ? Result<(string, string)>.Succeeded((secretManagerName, secretKeyName))
+            : Failure.From(SessionLog<DatabaseSessionStore>.NoSessionKey(_logger, flowName));
     }
 
-    private async Task<IGenericResult<int>> PositiveSetting(string settingName, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<int>> PositiveSetting(string settingName, CancellationToken cancellationToken)
     {
         var setting = await _serverSettings.Get(settingName, cancellationToken).ConfigureAwait(false);
-        if (setting.IsFailure)
+        if (setting.IsCancelled) return setting.PassUp<int>();
+
+        if (!setting.HasSucceeded(out var settingValue))
         {
-            SessionLog.SettingUnusable(_logger, settingName, "it could not be read");
-            return setting.ToNewResult<int>();
+            SessionLog<DatabaseSessionStore>.SettingUnusable(_logger, settingName, "it could not be read");
+            return setting.PassUp<int>();
         }
 
-        if (setting.Value is not { IsActive: true } row)
-            return GenericResult<int>.Failure(SessionLog.SettingUnusable(_logger, settingName, "it is not active"));
+        if (settingValue is not { IsActive: true } row)
+            return Failure.From(SessionLog<DatabaseSessionStore>.SettingUnusable(_logger, settingName, "it is not active"));
 
         return int.TryParse(row.SettingValue, NumberStyles.None, CultureInfo.InvariantCulture, out var value) && value > 0
-            ? GenericResult<int>.Success(value)
-            : GenericResult<int>.Failure(SessionLog.SettingUnusable(
+            ? Result<int>.Succeeded(value)
+            : Failure.From(SessionLog<DatabaseSessionStore>.SettingUnusable(
                 _logger, settingName, $"'{row.SettingValue}' is not a whole number greater than zero"));
     }
 

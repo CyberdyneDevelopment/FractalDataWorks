@@ -16,7 +16,7 @@ namespace Fdw.Services.Quality.Services;
 /// </summary>
 public sealed class CatalogService : ICatalogService
 {
-    private readonly ILogger _logger;
+    private readonly ILogger<CatalogService> _logger;
     private readonly IOptionsMonitor<List<GlossaryTermImplementationConfiguration>> _termsMonitor;
     private readonly IOptionsMonitor<List<DataSetAnnotationImplementationConfiguration>> _annotationsMonitor;
     private readonly List<GlossaryTermImplementationConfiguration> _inMemoryTerms = new();
@@ -39,9 +39,10 @@ public sealed class CatalogService : ICatalogService
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<IReadOnlyList<GlossaryTermImplementationConfiguration>>> SearchTerms(string? query, Guid? categoryId, CancellationToken ct = default)
+    [ReturnsResultCodes]
+    public Task<Result<IReadOnlyList<GlossaryTermImplementationConfiguration>>> SearchTerms(string? query, Guid? categoryId, CancellationToken ct = default)
     {
-        CatalogLog.SearchingTerms(_logger, query ?? string.Empty, categoryId);
+        CatalogLog<CatalogService>.SearchingTerms(_logger, query ?? string.Empty, categoryId);
 
         var results = _inMemoryTerms.AsEnumerable();
 
@@ -58,105 +59,106 @@ public sealed class CatalogService : ICatalogService
         }
 
         var list = results.ToList();
-        return Task.FromResult(GenericResult<IReadOnlyList<GlossaryTermImplementationConfiguration>>.Success(list));
+        return Task.FromResult(Result<IReadOnlyList<GlossaryTermImplementationConfiguration>>.Succeeded(list));
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<GlossaryTermImplementationConfiguration>> CreateTerm(GlossaryTermImplementationConfiguration term, CancellationToken ct = default)
+    [ReturnsResultCodes(41000, 91000)]
+    public Task<Result<GlossaryTermImplementationConfiguration>> CreateTerm(GlossaryTermImplementationConfiguration term, CancellationToken ct = default)
     {
         try
         {
             if (_inMemoryTerms.Any(t => t.Name.Equals(term.Name, StringComparison.OrdinalIgnoreCase)))
             {
-                return Task.FromResult(GenericResult<GlossaryTermImplementationConfiguration>.Failure(
-                    CatalogLog.DuplicateTermName(_logger, term.Name)));
+                return Task.FromResult<Result<GlossaryTermImplementationConfiguration>>(Failure.From(CatalogLog<CatalogService>.DuplicateTermName(_logger, term.Name)));
             }
 
             term.Id = term.Id == Guid.Empty ? Guid.NewGuid() : term.Id;
             _inMemoryTerms.Add(term);
 
-            CatalogLog.TermCreated(_logger, term.Name, term.CategoryId);
-            return Task.FromResult(GenericResult<GlossaryTermImplementationConfiguration>.Success(term));
+            CatalogLog<CatalogService>.TermCreated(_logger, term.Name, term.CategoryId);
+            return Task.FromResult(Result<GlossaryTermImplementationConfiguration>.Succeeded(term));
         }
         catch (Exception ex)
         {
-            return Task.FromResult(GenericResult<GlossaryTermImplementationConfiguration>.Failure(
-                CatalogLog.OperationFailed(_logger, ex, "CreateTerm")));
+            return Task.FromResult<Result<GlossaryTermImplementationConfiguration>>(Failure.From(CatalogLog<CatalogService>.OperationFailed(_logger, ex, "CreateTerm")));
         }
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<GlossaryTermImplementationConfiguration>> UpdateTerm(Guid id, GlossaryTermImplementationConfiguration term, CancellationToken ct = default)
+    [ReturnsResultCodes(31000)]
+    public Task<Result<GlossaryTermImplementationConfiguration>> UpdateTerm(Guid id, GlossaryTermImplementationConfiguration term, CancellationToken ct = default)
     {
         var existing = _inMemoryTerms.FirstOrDefault(t => t.Id == id);
         if (existing == null)
         {
-            return Task.FromResult(GenericResult<GlossaryTermImplementationConfiguration>.Failure(
-                CatalogLog.TermNotFound(_logger, id)));
+            return Task.FromResult<Result<GlossaryTermImplementationConfiguration>>(Failure.From(CatalogLog<CatalogService>.TermNotFound(_logger, id)));
         }
 
         _inMemoryTerms.Remove(existing);
         term.Id = id;
         _inMemoryTerms.Add(term);
 
-        CatalogLog.TermUpdated(_logger, term.Name);
-        return Task.FromResult(GenericResult<GlossaryTermImplementationConfiguration>.Success(term));
+        CatalogLog<CatalogService>.TermUpdated(_logger, term.Name);
+        return Task.FromResult(Result<GlossaryTermImplementationConfiguration>.Succeeded(term));
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult> DeleteTerm(Guid id, CancellationToken ct = default)
+    [ReturnsResultCodes(31000)]
+    public Task<Result> DeleteTerm(Guid id, CancellationToken ct = default)
     {
         var existing = _inMemoryTerms.FirstOrDefault(t => t.Id == id);
         if (existing == null)
         {
-            return Task.FromResult(GenericResult.Failure(
-                CatalogLog.TermNotFound(_logger, id)));
+            return Task.FromResult<Result>(Failure.From(CatalogLog<CatalogService>.TermNotFound(_logger, id)));
         }
 
         _inMemoryTerms.Remove(existing);
-        CatalogLog.TermDeleted(_logger, existing.Name);
-        return Task.FromResult(GenericResult.Success());
+        CatalogLog<CatalogService>.TermDeleted(_logger, existing.Name);
+        return Task.FromResult(Result.Succeeded());
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<GlossaryTermImplementationConfiguration>> GetTerm(Guid id, CancellationToken ct = default)
+    [ReturnsResultCodes(31000)]
+    public Task<Result<GlossaryTermImplementationConfiguration>> GetTerm(Guid id, CancellationToken ct = default)
     {
         var term = _inMemoryTerms.FirstOrDefault(t => t.Id == id);
         if (term == null)
         {
-            return Task.FromResult(GenericResult<GlossaryTermImplementationConfiguration>.Failure(
-                CatalogLog.TermNotFound(_logger, id)));
+            return Task.FromResult<Result<GlossaryTermImplementationConfiguration>>(Failure.From(CatalogLog<CatalogService>.TermNotFound(_logger, id)));
         }
 
-        return Task.FromResult(GenericResult<GlossaryTermImplementationConfiguration>.Success(term));
+        return Task.FromResult(Result<GlossaryTermImplementationConfiguration>.Succeeded(term));
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<DataSetAnnotationImplementationConfiguration>> GetAnnotation(string dataSetName, CancellationToken ct = default)
+    [ReturnsResultCodes(31001)]
+    public Task<Result<DataSetAnnotationImplementationConfiguration>> GetAnnotation(string dataSetName, CancellationToken ct = default)
     {
-        CatalogLog.LoadingAnnotation(_logger, dataSetName);
+        CatalogLog<CatalogService>.LoadingAnnotation(_logger, dataSetName);
 
         if (!_inMemoryAnnotations.TryGetValue(dataSetName, out var annotation))
         {
-            return Task.FromResult(GenericResult<DataSetAnnotationImplementationConfiguration>.Failure(
-                CatalogLog.AnnotationNotFound(_logger, dataSetName)));
+            return Task.FromResult<Result<DataSetAnnotationImplementationConfiguration>>(Failure.From(CatalogLog<CatalogService>.AnnotationNotFound(_logger, dataSetName)));
         }
 
-        return Task.FromResult(GenericResult<DataSetAnnotationImplementationConfiguration>.Success(annotation));
+        return Task.FromResult(Result<DataSetAnnotationImplementationConfiguration>.Succeeded(annotation));
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<DataSetAnnotationImplementationConfiguration>> UpdateAnnotation(string dataSetName, DataSetAnnotationImplementationConfiguration annotation, CancellationToken ct = default)
+    [ReturnsResultCodes]
+    public Task<Result<DataSetAnnotationImplementationConfiguration>> UpdateAnnotation(string dataSetName, DataSetAnnotationImplementationConfiguration annotation, CancellationToken ct = default)
     {
         annotation.DataSetName = dataSetName;
         _inMemoryAnnotations[dataSetName] = annotation;
 
-        CatalogLog.AnnotationUpdated(_logger, dataSetName);
-        return Task.FromResult(GenericResult<DataSetAnnotationImplementationConfiguration>.Success(annotation));
+        CatalogLog<CatalogService>.AnnotationUpdated(_logger, dataSetName);
+        return Task.FromResult(Result<DataSetAnnotationImplementationConfiguration>.Succeeded(annotation));
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<IReadOnlyList<CatalogSearchResult>>> Search(string query, CancellationToken ct = default)
+    [ReturnsResultCodes]
+    public Task<Result<IReadOnlyList<CatalogSearchResult>>> Search(string query, CancellationToken ct = default)
     {
         var results = new List<CatalogSearchResult>();
 
@@ -183,9 +185,9 @@ public sealed class CatalogService : ICatalogService
         }
 
         var sortedResults = results.OrderByDescending(r => r.Relevance).ToList();
-        CatalogLog.SearchCompleted(_logger, query, sortedResults.Count);
+        CatalogLog<CatalogService>.SearchCompleted(_logger, query, sortedResults.Count);
 
-        return Task.FromResult(GenericResult<IReadOnlyList<CatalogSearchResult>>.Success(sortedResults));
+        return Task.FromResult(Result<IReadOnlyList<CatalogSearchResult>>.Succeeded(sortedResults));
     }
 
     private static double CalculateRelevance(string query, string name, string? description)

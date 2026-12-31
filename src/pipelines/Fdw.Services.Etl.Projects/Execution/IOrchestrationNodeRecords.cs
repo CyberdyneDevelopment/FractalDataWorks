@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Results;
 using Fdw.Services.Buffering;
 
 namespace Fdw.Services.Etl.Projects.Execution;
@@ -32,15 +33,15 @@ public interface IOrchestrationNodeRecords
 
     /// <summary>Records how a child node ended.</summary>
     /// <param name="childItemId">The child's execution item.</param>
-    /// <param name="succeeded">Whether the child succeeded.</param>
+    /// <param name="outcome">How the child ended. A success closes the item Completed, a failure Failed and a cancel Cancelled (FDW-6065); the item keeps the outcome's message.</param>
     /// <param name="cancellationToken">Ends the caller's wait for room in the queue.</param>
     /// <returns>A task that completes when the record is queued.</returns>
-    Task ChildEnded(Guid childItemId, bool succeeded, CancellationToken cancellationToken = default);
+    Task ChildEnded(Guid childItemId, Result outcome, CancellationToken cancellationToken = default);
 
     /// <summary>Records how the orchestration run ended.</summary>
     /// <param name="executionId">The root execution item.</param>
-    /// <param name="succeeded">Whether the run succeeded.</param>
+    /// <param name="outcome">How the run ended. A success closes the item Completed, a failure Failed and a cancel Cancelled (FDW-6065); the item keeps the outcome's message.</param>
     /// <param name="cancellationToken">Ends the caller's wait for room in the queue.</param>
     /// <returns>A task that completes when the record is queued.</returns>
-    Task RootEnded(Guid executionId, bool succeeded, CancellationToken cancellationToken = default);
+    Task RootEnded(Guid executionId, Result outcome, CancellationToken cancellationToken = default);
 }

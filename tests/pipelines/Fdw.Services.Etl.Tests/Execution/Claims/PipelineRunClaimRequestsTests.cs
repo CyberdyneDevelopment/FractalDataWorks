@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Fdw.Results;
+using Fdw.Results.Testing;
 using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Etl.Execution;
 using Fdw.Services.Etl.Execution.Claims;
@@ -33,15 +34,15 @@ public sealed class PipelineRunClaimRequestsTests
         Parameters = parameters,
     };
 
-    private static IGenericResult<PipelineRunClaimRequest> Of(PipelineExecutionRequest request, PipelineRunClaim claim, string? template = null) =>
-        PipelineRunClaimRequests.Of(request, claim, template, "Reference.Api", "b", NullLogger.Instance);
+    private static Result<PipelineRunClaimRequest> Of(PipelineExecutionRequest request, PipelineRunClaim claim, string? template = null) =>
+        PipelineRunClaimRequests.Of(request, claim, template, "Reference.Api", "b", NullLogger<PipelineRunClaimRequestsTests>.Instance);
 
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
     public void TheRequestStatesTheRunItsPipelineTheTenantAndTheHostAndSlotThatClaimIt()
     {
-        var made = Of(Request(), PipelineRunClaim.Of(Run, Limits, cap: null)).Value.ShouldNotBeNull();
+        var made = Of(Request(), PipelineRunClaim.Of(Run, Limits, cap: null)).ShouldHaveSucceeded().ShouldNotBeNull();
 
         made.ExecutionId.ShouldBe(Execution);
         made.PipelineId.ShouldBe(Pipeline);
@@ -57,7 +58,7 @@ public sealed class PipelineRunClaimRequestsTests
     {
         var claim = PipelineRunClaim.Of(Run, Limits, new PipelineRunCap($"pipeline/{Pipeline}", Limit: 3, RefusesWhenFull: false));
 
-        var key = Of(Request(), claim).Value.ShouldNotBeNull().Keys.ShouldHaveSingleItem();
+        var key = Of(Request(), claim).ShouldHaveSucceeded().ShouldNotBeNull().Keys.ShouldHaveSingleItem();
 
         key.Type.Name.ShouldBe("PipelineCap");
         key.ClaimKey.ShouldBe(Pipeline.ToString("D"));
@@ -72,7 +73,7 @@ public sealed class PipelineRunClaimRequestsTests
         var parameters = new Dictionary<string, object?> { ["conversation"] = "c-9" };
         var claim = PipelineRunClaim.Of(Run, Limits, cap: null);
 
-        var key = Of(Request(parameters: parameters), claim, "{{conversation}}").Value.ShouldNotBeNull().Keys.ShouldHaveSingleItem();
+        var key = Of(Request(parameters: parameters), claim, "{{conversation}}").ShouldHaveSucceeded().ShouldNotBeNull().Keys.ShouldHaveSingleItem();
 
         key.Type.Name.ShouldBe("StatedKey");
         key.ClaimKey.ShouldBe($"{Tenant:D}:c-9");
@@ -86,7 +87,7 @@ public sealed class PipelineRunClaimRequestsTests
         var parameters = new Dictionary<string, object?> { ["conversation"] = "c-9" };
         var cap = new PipelineRunCap($"pipeline/{Pipeline}", Limit: 3, RefusesWhenFull: false);
 
-        var made = Of(Request(parameters: parameters), PipelineRunClaim.Of(Run, Limits, cap), "{{conversation}}").Value.ShouldNotBeNull();
+        var made = Of(Request(parameters: parameters), PipelineRunClaim.Of(Run, Limits, cap), "{{conversation}}").ShouldHaveSucceeded().ShouldNotBeNull();
 
         made.Keys.Select(key => key.Type.Name).OrderBy(name => name, StringComparer.Ordinal).ShouldBe(["PipelineCap", "StatedKey"]);
     }
@@ -98,8 +99,8 @@ public sealed class PipelineRunClaimRequestsTests
     {
         var made = Of(Request(), PipelineRunClaim.Of(Run, Limits, cap: null));
 
-        made.IsSuccess.ShouldBeTrue(made.CurrentMessage);
-        made.Value.ShouldNotBeNull().Keys.ShouldBeEmpty();
+        made.HasSucceeded(out var madeValue).ShouldBeTrue(made.CurrentMessage);
+        madeValue.ShouldNotBeNull().Keys.ShouldBeEmpty();
     }
 
     [Fact]

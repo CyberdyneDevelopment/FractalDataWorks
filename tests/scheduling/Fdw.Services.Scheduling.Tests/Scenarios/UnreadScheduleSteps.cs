@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Threading.Tasks;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Data.Abstractions;
@@ -16,7 +17,7 @@ namespace Fdw.Services.Scheduling.Tests.Scenarios;
 [Binding]
 internal sealed class UnreadScheduleSteps
 {
-    private const int LeftOutEventId = 550;
+    private const int LeftOutEventId = 11022;
 
     private readonly UnreadScheduleState _state;
 
@@ -26,7 +27,7 @@ internal sealed class UnreadScheduleSteps
     public void APassWithout(string name, string code) => _state.Answer = ReadWithout(name, code);
 
     [Given("a scheduler pass that reads every schedule")]
-    public void APassThatReadsEvery() => _state.Answer = GenericResult.Success();
+    public void APassThatReadsEvery() => _state.Answer = Result.Succeeded();
 
     [Given("the schedule list was read without {string} with the code {string}")]
     public void TheListWasReadWithout(string name, string code) => _state.Answer = ReadWithout(name, code);
@@ -35,8 +36,8 @@ internal sealed class UnreadScheduleSteps
     public async Task TheLoopRuns(int passes)
     {
         var role = new Mock<ISlotRole>();
-        role.Setup(r => r.BackgroundWorkMayRun()).Returns(GenericResult<bool>.Success(true));
-        var loop = new UnreadScheduleLoop(role.Object, _state.Log, _state.Answer, passes);
+        role.Setup(r => r.BackgroundWorkMayRun()).Returns(Result<bool>.Succeeded(true));
+        var loop = new UnreadScheduleLoop(role.Object, _state.Log.ForOwner<UnreadScheduleLoop>(), _state.Answer, passes);
 
         await loop.StartAsync(TestContext.Current.CancellationToken);
         await loop.Done.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
@@ -67,7 +68,7 @@ internal sealed class UnreadScheduleSteps
         notFired.Code.ShouldBe(code);
     }
 
-    private static IGenericResult ReadWithout(string name, string code) => GenericResult.Success(new LeftOutListMemberMessage(new LeftOutListMember
+    private static Result ReadWithout(string name, string code) => Result.Succeeded(new LeftOutListMemberMessage(new LeftOutListMember
     {
         Name = name,
         Implementation = "Gone",

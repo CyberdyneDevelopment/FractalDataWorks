@@ -5,18 +5,18 @@ namespace Fdw.Validation.Tests;
 
 public sealed class ValidationResultExtensionsTests
 {
-    private static readonly ILogger Logger = NullLogger.Instance;
+    private static readonly ILogger<ValidationResultExtensionsTests> Logger = NullLogger<ValidationResultExtensionsTests>.Instance;
 
     private static ValidationResult Refused(params (string Property, string Error)[] errors)
         => new(errors.Select(error => new ValidationFailure(error.Property, error.Error)).ToList());
 
-    // ToGenericResult (non-generic) tests
+    // ToResult (non-generic) tests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "CoreFramework")]
-    public void ToGenericResultReturnsSuccessWhenValid()
+    public void ToResultReturnsSuccessWhenValid()
     {
-        var result = new ValidationResult().ToGenericResult(Logger);
+        var result = new ValidationResult().ToResult(Logger);
 
         result.IsSuccess.ShouldBeTrue();
         result.Messages.ShouldBeEmpty();
@@ -25,9 +25,9 @@ public sealed class ValidationResultExtensionsTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "CoreFramework")]
-    public void ToGenericResultNamesEveryFailedRuleInOneRefusal()
+    public void ToResultNamesEveryFailedRuleInOneRefusal()
     {
-        var result = Refused(("Name", "Name is required"), ("Email", "Email is invalid")).ToGenericResult(Logger);
+        var result = Refused(("Name", "Name is required"), ("Email", "Email is invalid")).ToResult(Logger);
 
         result.IsFailure.ShouldBeTrue();
         var message = result.Messages.Single();
@@ -38,44 +38,44 @@ public sealed class ValidationResultExtensionsTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "CoreFramework")]
-    public void ToGenericResultCarriesANumberInTheValidationBand()
+    public void ToResultCarriesANumberInTheValidationBand()
     {
-        var result = Refused(("Name", "is required")).ToGenericResult(Logger);
+        var result = Refused(("Name", "is required")).ToResult(Logger);
 
         var message = result.Messages.Single();
         message.Code.ShouldBe("VALIDATION-20001");
         message.ShouldBeAssignableTo<IClientMessage>().ClientText.ShouldNotBeNull().ShouldContain("Name: is required");
     }
 
-    // ToGenericResult<T> (generic) tests
+    // ToResult<T> (generic) tests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "CoreFramework")]
-    public void ToGenericResultReturnsSuccessWithValue()
+    public void ToResultReturnsSuccessWithValue()
     {
-        var result = new ValidationResult().ToGenericResult("TestValue", Logger);
+        var result = new ValidationResult().ToResult("TestValue", Logger);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe("TestValue");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe("TestValue");
     }
 
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "CoreFramework")]
-    public void ToGenericResultReturnsFailureWithoutValue()
+    public void ToResultReturnsFailureWithoutValue()
     {
-        var result = Refused(("Name", "is required")).ToGenericResult("TestValue", Logger);
+        var result = Refused(("Name", "is required")).ToResult("TestValue", Logger);
 
         result.IsFailure.ShouldBeTrue();
-        Should.Throw<InvalidOperationException>(() => { var _ = result.Value; });
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "CoreFramework")]
-    public void GenericToGenericResultNamesEveryFailedRuleAndCarriesTheNumber()
+    public void TypedToResultNamesEveryFailedRuleAndCarriesTheNumber()
     {
-        var result = Refused(("Name", "Name is required"), ("Port", "Port must be greater than 0")).ToGenericResult("TestValue", Logger);
+        var result = Refused(("Name", "Name is required"), ("Port", "Port must be greater than 0")).ToResult("TestValue", Logger);
 
         result.IsFailure.ShouldBeTrue();
         var message = result.Messages.Single();

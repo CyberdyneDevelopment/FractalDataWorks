@@ -89,21 +89,21 @@ public abstract class List{Resource}EndpointBase
     /// <inheritdoc />
     public override async Task HandleAsync(CancellationToken ct)
     {
-        {Domain}EndpointLog.ListingResources(_logger);
+        {Domain}EndpointLog<List{Resource}EndpointBase>.ListingResources(_logger);
 
         try
         {
             var result = await _{resource}Provider.GetAll(ct).ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            if (!result.HasSucceeded(out var resources))
             {
-                {Domain}EndpointLog.ListResourcesFailed(_logger);
+                {Domain}EndpointLog<List{Resource}EndpointBase>.ListResourcesFailed(_logger);
                 await SendErrorResponse(result, ct).ConfigureAwait(false);
                 return;
             }
 
-            {Domain}EndpointLog.ResourcesListed(_logger, result.Value?.Count ?? 0);
-            await SendOkAsync(result.Value ?? [], ct).ConfigureAwait(false);
+            {Domain}EndpointLog<List{Resource}EndpointBase>.ResourcesListed(_logger, resources.Count);
+            await SendOkAsync(resources, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -111,12 +111,12 @@ public abstract class List{Resource}EndpointBase
         }
         catch (InvalidOperationException ex)
         {
-            {Domain}EndpointLog.ListResourcesException(_logger, ex);
+            {Domain}EndpointLog<List{Resource}EndpointBase>.ListResourcesException(_logger, ex);
             HttpContext.Response.StatusCode = 500;
         }
         catch (Exception ex)
         {
-            {Domain}EndpointLog.ListResourcesException(_logger, ex);
+            {Domain}EndpointLog<List{Resource}EndpointBase>.ListResourcesException(_logger, ex);
             HttpContext.Response.StatusCode = 500;
         }
     }
@@ -167,38 +167,38 @@ namespace Fdw.Services.{Domain}.Endpoints.Logging;
 /// MessageLogging for {Domain} endpoint operations.
 /// EventId range: {NNNN}-{NNNN}
 /// </summary>
-public static partial class {Domain}EndpointLog
+public static partial class {Domain}EndpointLog<T>
 {
     // List operations
     [MessageLogging(EventId = {N}00, Level = LogLevel.Trace,
         Message = "{Domain}: Listing resources")]
-    public static partial IGenericMessage ListingResources(ILogger logger);
+    public static partial IGenericMessage ListingResources(ILogger<T> logger);
 
     [MessageLogging(EventId = {N}01, Level = LogLevel.Information,
         Message = "{Domain}: Listed {count} resources")]
-    public static partial IGenericMessage ResourcesListed(ILogger logger, int count);
+    public static partial IGenericMessage ResourcesListed(ILogger<T> logger, int count);
 
     [MessageLogging(EventId = {N}02, Level = LogLevel.Warning,
         Message = "{Domain}: Failed to list resources")]
-    public static partial IGenericMessage ListResourcesFailed(ILogger logger);
+    public static partial IGenericMessage ListResourcesFailed(ILogger<T> logger);
 
     [MessageLogging(EventId = {N}03, Level = LogLevel.Error,
         Message = "{Domain}: Exception listing resources")]
     public static partial IGenericMessage ListResourcesException(
-        ILogger logger, Exception exception);
+        ILogger<T> logger, Exception exception);
 
     // Get operations
     [MessageLogging(EventId = {N}10, Level = LogLevel.Trace,
         Message = "{Domain}: Fetching resource '{name}'")]
-    public static partial IGenericMessage FetchingResource(ILogger logger, string name);
+    public static partial IGenericMessage FetchingResource(ILogger<T> logger, string name);
 
     [MessageLogging(EventId = {N}11, Level = LogLevel.Information,
         Message = "{Domain}: Resource '{name}' retrieved")]
-    public static partial IGenericMessage ResourceRetrieved(ILogger logger, string name);
+    public static partial IGenericMessage ResourceRetrieved(ILogger<T> logger, string name);
 
     [MessageLogging(EventId = {N}12, Level = LogLevel.Warning,
         Message = "{Domain}: Resource '{name}' not found")]
-    public static partial IGenericMessage ResourceNotFound(ILogger logger, string name);
+    public static partial IGenericMessage ResourceNotFound(ILogger<T> logger, string name);
 
     // Create operations ({N}20-{N}29)
     // Update operations ({N}30-{N}39)
@@ -288,27 +288,27 @@ public class {Domain}ApiClient : ApiClientBase
     }
 
     /// <summary>Lists all {resource}.</summary>
-    public virtual Task<IGenericResult<IReadOnlyList<{Resource}SummaryDto>>> GetAll(
+    public virtual Task<Result<IReadOnlyList<{Resource}SummaryDto>>> GetAll(
         CancellationToken ct = default)
         => Get<IReadOnlyList<{Resource}SummaryDto>>("{resource}", ct);
 
     /// <summary>Gets a {resource} by name.</summary>
-    public virtual Task<IGenericResult<{Resource}DetailDto>> Get(
+    public virtual Task<Result<{Resource}DetailDto>> Get(
         string name, CancellationToken ct = default)
         => Get<{Resource}DetailDto>($"{resource}/{name}", ct);
 
     /// <summary>Creates a new {resource}.</summary>
-    public virtual Task<IGenericResult<{Resource}DetailDto>> Create(
+    public virtual Task<Result<{Resource}DetailDto>> Create(
         Create{Resource}Request request, CancellationToken ct = default)
         => Post<Create{Resource}Request, {Resource}DetailDto>("{resource}", request, ct);
 
     /// <summary>Updates an existing {resource}.</summary>
-    public virtual Task<IGenericResult<{Resource}DetailDto>> Update(
+    public virtual Task<Result<{Resource}DetailDto>> Update(
         string name, Update{Resource}Request request, CancellationToken ct = default)
         => Put<Update{Resource}Request, {Resource}DetailDto>($"{resource}/{name}", request, ct);
 
     /// <summary>Deletes a {resource}.</summary>
-    public virtual Task<IGenericResult> Delete(
+    public virtual Task<Result> Delete(
         string name, CancellationToken ct = default)
         => Delete($"{resource}/{name}", ct);
 }
@@ -331,19 +331,19 @@ FractalDataWorks/public/src/
 │   ├── IWidgetProvider.cs                               # Provider interface
 │   └── IWidgetConfiguration.cs                          # Configuration interface
 │
-├── Fdw.Services.Widgets/                   # net10.0
+├── Fdw.Services.Widgets/                   # net11.0
 │   ├── WidgetTypes.cs                                   # ServiceTypeCollection
 │   ├── DefaultWidgetProvider.cs                         # Provider implementation
 │   └── Logging/WidgetLog.cs                             # Domain MessageLogging
 │
-├── Fdw.Services.Widgets.Clients/           # net10.0
+├── Fdw.Services.Widgets.Clients/           # net11.0
 │   ├── WidgetApiClient.cs                               # Typed HTTP client
 │   └── Models/                                          # Client DTOs
 │
 ├── Fdw.Services.Widgets.Clients.Abstractions/  # netstandard2.0
 │   └── Models/                                          # Shared DTO interfaces
 │
-└── Fdw.Services.Widgets.Endpoints/         # net10.0
+└── Fdw.Services.Widgets.Endpoints/         # net11.0
     ├── ListWidgetsEndpointBase.cs
     ├── GetWidgetEndpointBase.cs
     ├── CreateWidgetEndpointBase.cs

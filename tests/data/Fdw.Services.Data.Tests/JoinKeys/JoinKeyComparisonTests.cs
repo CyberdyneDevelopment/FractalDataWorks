@@ -49,8 +49,8 @@ public sealed class JoinKeyComparisonTests
 
         var federated = await FederatedDataSetTypeTests.Run(context);
 
-        federated.IsSuccess.ShouldBeTrue(federated.CurrentMessage);
-        (federated.Value.ShouldNotBeNull().Count(), await SqliteStoreJoin.Matches(leftType, leftKey, rightType, rightKey))
+        federated.HasSucceeded(out var federatedValue).ShouldBeTrue(federated.CurrentMessage);
+        (federatedValue.ShouldNotBeNull().Count(), await SqliteStoreJoin.Matches(leftType, leftKey, rightType, rightKey))
             .ShouldBe((inMemory, inStore), keys);
     }
 
@@ -69,14 +69,14 @@ public sealed class JoinKeyComparisonTests
         var rowStore = await RecordQueryEvaluator.Evaluate(
             [Row("LeftKey", leftKey)], Container("lefts", "LeftKey"), filter: null,
             joins: [new JoinExpression { TargetContainerName = "rights", JoinType = "INNER", JoinConditions = [("LeftKey", "RightKey")] }],
-            loadJoinedRows: (_, _) => Task.FromResult<IGenericResult<JoinedRowsResult>>(
-                GenericResult<JoinedRowsResult>.Success(new JoinedRowsResult(Container("rights", "RightKey"), rights))),
+            loadJoinedRows: (_, _) => Task.FromResult<Result<JoinedRowsResult>>(
+                Result<JoinedRowsResult>.Succeeded(new JoinedRowsResult(Container("rights", "RightKey"), rights))),
             joinPolicy: FederatedDataSetTypeTests.Joins(ignoresCase),
-            logger: NullLogger.Instance,
+            logger: NullLogger<JoinKeyComparisonTests>.Instance,
             cancellationToken: TestContext.Current.CancellationToken);
 
-        rowStore.IsSuccess.ShouldBeTrue(rowStore.CurrentMessage);
-        (rowStore.Value.ShouldNotBeNull().Count, await SqliteStoreJoin.Matches(leftType, leftKey, rightType, rightKey))
+        rowStore.HasSucceeded(out var rowStoreValue).ShouldBeTrue(rowStore.CurrentMessage);
+        (rowStoreValue.ShouldNotBeNull().Count, await SqliteStoreJoin.Matches(leftType, leftKey, rightType, rightKey))
             .ShouldBe((inMemory, inStore), keys);
     }
 

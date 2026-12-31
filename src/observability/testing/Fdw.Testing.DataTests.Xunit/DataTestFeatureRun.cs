@@ -16,47 +16,52 @@ namespace Fdw.Testing.DataTests.Xunit;
 /// <summary>What a generated test calls (FDW-9694).</summary>
 public static class DataTestFeatureRun
 {
-    private static readonly ILogger Log = NullLogger.Instance;
+    private static readonly ILogger<DataTestFeatureFile> Log = NullLogger<DataTestFeatureFile>.Instance;
 
     /// <summary>Runs the scenario, or Examples row, at a line of a feature and records it for the run's Cucumber Messages.</summary>
     /// <param name="feature">The feature.</param>
     /// <param name="line">The line of the scenario or row.</param>
     /// <param name="cancellationToken">A token that stops the run.</param>
     /// <returns>Success when the scenario passed; otherwise the scenario, the step that stopped it and why.</returns>
-    public static async Task<IGenericResult> Scenario(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result> Scenario(
         DataTestFeatureFile feature, int line, CancellationToken cancellationToken = default)
     {
         var read = Read(feature);
-        if (read.IsFailure) return read;
+        if (!read.HasSucceeded(out var readValue)) return read.PassUp();
 
-        var pickle = At(read.Value!, line);
-        if (pickle is null) return GenericResult.Failure(DataTestXunitLog.NoScenarioAtLine(Log, feature.Uri, line));
+        var pickle = At(readValue!, line);
+        if (pickle is null) return Failure.From(DataTestXunitLog<DataTestFeatureFile>.NoScenarioAtLine(Log, feature.Uri, line));
 
         var connection = DataTestConnections.Of(feature.Tests, Log);
-        if (connection.IsFailure) return connection;
+        if (!connection.HasSucceeded(out var connectionValue)) return connection.PassUp();
 
-        var context = await connection.Value!.Open(cancellationToken).ConfigureAwait(false);
-        if (context.IsFailure) return context;
+        var context = await connectionValue!.Open(cancellationToken).ConfigureAwait(false);
+        if (!context.HasSucceeded(out var contextValue)) return context.PassUp();
 
-        var ran = await DataTestScenarioRunner.Run(pickle, context.Value!, cancellationToken).ConfigureAwait(false);
-        var recorded = DataTestMessagesFile.Record(feature, read.Value!, ran, context.Value!.Clock, Log);
-        if (recorded.IsFailure) return recorded;
-        if (ran.Outcome.Id == ScenarioOutcomes.Passed.Id) return GenericResult.Success();
+        var ran = await DataTestScenarioRunner.Run(pickle, contextValue!, cancellationToken).ConfigureAwait(false);
+        var recorded = DataTestMessagesFile.Record(feature, readValue!, ran, contextValue!.Clock, Log);
+        if (!recorded.IsSuccess) return recorded;
+        if (ran.Outcome.Id == ScenarioOutcomes.Passed.Id) return Result.Succeeded();
 
         var stopped = ran.Steps.FirstOrDefault(step => step.Outcome.Id != ScenarioOutcomes.Passed.Id);
-        return GenericResult.Failure(stopped is null
-            ? DataTestXunitLog.ScenarioNotRun(Log, pickle.Name, ran.Outcome.Name)
-            : DataTestXunitLog.ScenarioFailed(
+        return Failure.From(stopped is null
+            ? DataTestXunitLog<DataTestFeatureFile>.ScenarioNotRun(Log, pickle.Name, ran.Outcome.Name)
+            : DataTestXunitLog<DataTestFeatureFile>.ScenarioFailed(
                 Log, pickle.Name, ran.Outcome.Name, stopped.Step.PickleStep.Text, feature.Uri, stopped.Step.Line,
                 stopped.Reason ?? string.Empty));
     }
 
-    internal static IGenericResult<DataTestDocument> Read(DataTestFeatureFile feature)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    internal static Result<DataTestDocument> Read(DataTestFeatureFile feature)
     {
         var vocabulary = DataTestVocabulary.FromKeywords(Log);
-        return vocabulary.IsFailure
-            ? vocabulary.ToNewResult<DataTestDocument>()
-            : DataTestFeatureReader.Read(vocabulary.Value!, new DataTestSource(feature.Uri, feature.Text, feature.Language), Log);
+        return !vocabulary.HasSucceeded(out var vocabularyValue) || vocabularyValue is not { } keywords
+            ? vocabulary.PassUp<DataTestDocument>()
+            : DataTestFeatureReader.Read(keywords, new DataTestSource(feature.Uri, feature.Text, feature.Language), Log);
     }
 
     // A pickle's last AST node is its Examples row, or its scenario when it has none.

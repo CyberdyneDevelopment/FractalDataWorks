@@ -13,6 +13,8 @@ namespace Fdw.DevSession.Abstractions;
 /// into the session. This is what lets a side agent work a non-conflicting aspect in parallel and then
 /// fold that work back cleanly.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IWorkspaceCoordinator
 {
     /// <summary>
@@ -24,7 +26,7 @@ public interface IWorkspaceCoordinator
     /// <param name="request">The scope the strand is requesting.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A result containing the granted <see cref="ScopeClaim"/>, or a failure when it would overlap.</returns>
-    Task<IGenericResult<ScopeClaim>> FenceStrand(Guid sessionId, ScopeRequest request, CancellationToken cancellationToken = default);
+    Task<Result<ScopeClaim>> FenceStrand(Guid sessionId, ScopeRequest request, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Lists the live strands in a session.
@@ -32,7 +34,7 @@ public interface IWorkspaceCoordinator
     /// <param name="sessionId">The session whose strands to list.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A result containing the session's strands, or a failure when the session is unknown.</returns>
-    Task<IGenericResult<IReadOnlyList<StrandInfo>>> ListStrands(Guid sessionId, CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<StrandInfo>>> ListStrands(Guid sessionId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Routes a fenced strand to the first <see cref="IStrandHandler"/> that can handle it and runs it.
@@ -42,7 +44,7 @@ public interface IWorkspaceCoordinator
     /// <param name="strand">The strand to route.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A result indicating whether the routed handler's work succeeded.</returns>
-    Task<IGenericResult> Route(Guid sessionId, StrandInfo strand, CancellationToken cancellationToken = default);
+    Task<Result> Route(Guid sessionId, StrandInfo strand, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Reconciles a finished strand back into the session — folding its claimed scope in and releasing the
@@ -52,5 +54,5 @@ public interface IWorkspaceCoordinator
     /// <param name="strandId">The strand to reconcile.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A result containing the reconciled <see cref="StrandInfo"/>, or a failure.</returns>
-    Task<IGenericResult<StrandInfo>> Reconcile(Guid sessionId, string strandId, CancellationToken cancellationToken = default);
+    Task<Result<StrandInfo>> Reconcile(Guid sessionId, string strandId, CancellationToken cancellationToken = default);
 }

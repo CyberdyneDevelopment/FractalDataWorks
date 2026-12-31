@@ -19,10 +19,10 @@ public sealed class DataSetTenantSaveTests() : TenantSaveTestsBase<IDataSetImple
     private protected override DomainConfigurationProviderBase<IDataSetImplementationConfiguration, DataSetDomainConfiguration> Provider(TenantRows<DataSetDomainConfiguration> rows)
     {
         var placement = new Mock<IConfigurationPlacement>();
-        placement.SetReturnsDefault(Task.FromResult(GenericResult.Success()));
+        placement.SetReturnsDefault(Task.FromResult(Result.Succeeded()));
         var writer = new Mock<IDescriptionWriter>();
-        writer.SetReturnsDefault(Task.FromResult(GenericResult.Success()));
-        writer.SetReturnsDefault(Task.FromResult<IGenericResult<string>>(GenericResult<string>.Success("en-US")));
+        writer.SetReturnsDefault(Task.FromResult(Result.Succeeded()));
+        writer.SetReturnsDefault(Task.FromResult<Result<string>>(Result<string>.Succeeded("en-US")));
         return new DataSetConfigurationProvider(
             NullLogger<DataSetConfigurationProvider>.Instance, rows.Gateways, TenantRows<DataSetDomainConfiguration>.Store, TenantRows<DataSetDomainConfiguration>.Schema,
             "DataSet", placement.Object, writer.Object, Mock.Of<IDescriptionReader>(), Mock.Of<IDescriptionQueries>(), Mock.Of<ITransformationAttachmentProvider>(),

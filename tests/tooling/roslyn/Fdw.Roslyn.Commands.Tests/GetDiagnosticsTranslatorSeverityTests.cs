@@ -34,6 +34,6 @@ public sealed class GetDiagnosticsTranslatorSeverityTests
         var result = await new GetDiagnosticsTranslator().Translate(
             new GetDiagnosticsCommand { Severity = "error" }, new AdhocWorkspace().CurrentSolution, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
     }
 }

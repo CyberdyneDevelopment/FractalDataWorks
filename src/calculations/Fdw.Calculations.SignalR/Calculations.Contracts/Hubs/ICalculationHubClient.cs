@@ -1,3 +1,4 @@
+using Fdw.Abstractions;
 using System.Threading.Tasks;
 
 namespace Fdw.Calculations.Contracts.Hubs;
@@ -5,6 +6,7 @@ namespace Fdw.Calculations.Contracts.Hubs;
 /// <summary>
 /// Client-side SignalR hub interface for calculation notifications.
 /// </summary>
+[HubClientContract]
 public interface ICalculationHubClient
 {
     /// <summary>Notifies that a calculation has started.</summary>

@@ -1,6 +1,7 @@
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections;
+using Fdw.Results;
 
 namespace Fdw.Services.Etl.Graphs.Planning;
 
@@ -30,9 +31,13 @@ public abstract class PushdownPartBase : TypeOptionBase<PushdownPartBase>, IPush
 
     /// <inheritdoc />
     /// <remarks>Empty here: only a read states a store, and a read's part says which.</remarks>
-    public virtual Task<string> ReadStore(PushdownScope scope, PipelineComponentConfiguration component, CancellationToken cancellationToken = default) =>
-        Task.FromResult(string.Empty);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<string>> ReadStore(PushdownScope scope, PipelineComponentConfiguration component, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<string>.Succeeded(string.Empty));
 
     /// <inheritdoc />
-    public abstract Task<PushdownAttempt> Resolve(PushdownScope scope, PipelineComponentConfiguration component, bool top, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<PushdownAttempt>> Resolve(PushdownScope scope, PipelineComponentConfiguration component, bool top, CancellationToken cancellationToken = default);
 }

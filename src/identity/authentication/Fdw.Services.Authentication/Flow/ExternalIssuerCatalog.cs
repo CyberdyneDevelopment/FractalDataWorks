@@ -52,7 +52,8 @@ public sealed class ExternalIssuerCatalog : IExternalIssuerCatalog
     /// one — and an unreadable authority cannot make a readable issuer untrue. The incompleteness
     /// travels with the set so that a caller about to REFUSE something knows it cannot.
     /// </remarks>
-    public async Task<IGenericResult<ExternalIssuerSet>> Read(CancellationToken cancellationToken = default)
+    [ReturnsResultCodes]
+    public async Task<Result<ExternalIssuerSet>> Read(CancellationToken cancellationToken = default)
     {
         var issuers = new List<string>();
         var complete = true;
@@ -60,10 +61,17 @@ public sealed class ExternalIssuerCatalog : IExternalIssuerCatalog
         foreach (var (name, federating) in _federating())
         {
             var read = await federating.GetIssuers(cancellationToken).ConfigureAwait(false);
-            if (read.IsFailure || read.Value is not { Count: > 0 } stated)
+            if (!read.HasSucceeded(out var readValue))
             {
-                ExternalIssuerCatalogLog.IssuerUnreadable(
-                    _logger, name, read.IsFailure ? read.FailureReason().Message : "no issuer returned");
+                // The caller is told by the set, which is not complete.
+                read.LogAndEnd(reason => ExternalIssuerCatalogLog<ExternalIssuerCatalog>.IssuerUnreadable(_logger, name, reason.Message));
+                complete = false;
+                continue;
+            }
+
+            if (readValue is not { Count: > 0 } stated)
+            {
+                ExternalIssuerCatalogLog<ExternalIssuerCatalog>.IssuerUnreadable(_logger, name, "no issuer returned");
                 complete = false;
                 continue;
             }
@@ -72,7 +80,7 @@ public sealed class ExternalIssuerCatalog : IExternalIssuerCatalog
             {
                 if (string.IsNullOrWhiteSpace(issuer))
                 {
-                    ExternalIssuerCatalogLog.IssuerUnreadable(_logger, name, "an empty issuer returned");
+                    ExternalIssuerCatalogLog<ExternalIssuerCatalog>.IssuerUnreadable(_logger, name, "an empty issuer returned");
                     complete = false;
                 }
                 else if (!issuers.Contains(issuer, StringComparer.Ordinal))
@@ -82,6 +90,6 @@ public sealed class ExternalIssuerCatalog : IExternalIssuerCatalog
             }
         }
 
-        return GenericResult<ExternalIssuerSet>.Success(new ExternalIssuerSet(issuers, complete));
+        return Result<ExternalIssuerSet>.Succeeded(new ExternalIssuerSet(issuers, complete));
     }
 }

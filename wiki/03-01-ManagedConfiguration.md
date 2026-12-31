@@ -182,7 +182,7 @@ nodes on the ConfigurationDb data-store tree and is resolved through `IConfigura
 ```csharp
 public interface IConfigurationContainerLookup
 {
-    IGenericResult<IDataContainer> Get(string configTypeName);     // single type by container Name (case-insensitive)
+    Result<IDataContainer> Get(string configTypeName);     // single type by container Name (case-insensitive)
     IReadOnlyList<IDataContainer> All();                            // every container across all stores/paths
     IReadOnlyList<IDataContainer> ByCategory(string sectionPath);   // all containers under a section path
 }
@@ -217,10 +217,10 @@ sequenceDiagram
     Cache->>DB: query on miss; serve cached on hit
     DB-->>Cache: rows
     Cache-->>Prov: mapped configuration instances
-    Prov-->>App: IGenericResult<…>
+    Prov-->>App: Result<…>
 ```
 
-Reads return `IGenericResult<…>`; results are cached by the built-in caching inside
+Reads return `Result<…>`; results are cached by the built-in caching inside
 `ConfigurationGateway`, backed by the singleton `DataGatewayResultCache` (owns the IMemoryCache + tag sidecar).
 Cache entries are invalidated on writes via `ICacheInvalidator.InvalidateByTag("{schema}.{table}")`.
 
@@ -281,9 +281,9 @@ no hard FK constraint on `ConnectionId` because the parent `Id` isn't unique acr
 // Schema/table metadata for a configuration type — via IConfigurationContainerLookup
 var lookup = serviceProvider.GetRequiredService<IConfigurationContainerLookup>();
 var containerResult = lookup.Get("MsSqlConnection");
-if (containerResult.IsSuccess)
+if (containerResult.HasSucceeded(out var container))
 {
-    var container = containerResult.Value;   // container.Name / path expose schema + table metadata
+    // container.Name / path expose schema + table metadata
 }
 
 // Configuration data — via the domain provider (NOT IOptionsMonitor<List<T>>)

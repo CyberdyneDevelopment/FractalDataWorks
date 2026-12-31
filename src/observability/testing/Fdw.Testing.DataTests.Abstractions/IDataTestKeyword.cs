@@ -10,6 +10,8 @@ namespace Fdw.Testing.DataTests.Abstractions;
 /// and its grammar: the phrases it reads the rest of the line by, and the parameters those phrases read. Parsing is pure (no I/O, no connection,
 /// no clock), so a runtime interpreter and a compile-time source generator read the same keywords.
 /// </summary>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IDataTestKeyword : ITypeOption<int, IDataTestKeyword>
 {
     /// <summary>Gets the keyword's role. A conjunction (And, But, <c>*</c>) is read by the keyword of the step before it.</summary>
@@ -33,5 +35,5 @@ public interface IDataTestKeyword : ITypeOption<int, IDataTestKeyword>
     /// <param name="text">The step text.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The typed step, or the refusal saying why the grammar does not read the text.</returns>
-    IGenericResult<IDataTestStep> Parse(DataTestStepText text, ILogger logger);
+    Result<IDataTestStep> Parse(DataTestStepText text, ILogger logger);
 }

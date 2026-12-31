@@ -43,16 +43,17 @@ public sealed class ResolveInheritDocTranslator : RoslynCommandTranslatorBase<Re
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<MutationResult<ResolveInheritDocResult>>> Translate(
+    [ReturnsResultCodes(31001, 31015)]
+    public override async Task<Result<MutationResult<ResolveInheritDocResult>>> Translate(
         ResolveInheritDocCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        ResolveInheritDocTranslatorLog.Resolving(Logger, command.FilePath ?? string.Empty, command.ProjectName ?? string.Empty);
+        ResolveInheritDocTranslatorLog<RoslynCommandTranslatorBase>.Resolving(Logger, command.FilePath ?? string.Empty, command.ProjectName ?? string.Empty);
 
         var scope = SelectScope(command, solution);
         if (!scope.IsSuccess)
-            return GenericResult<MutationResult<ResolveInheritDocResult>>.Failure(scope.Code!, Logger, scope.Details);
+            return Failure.From(scope.Code!, Logger, scope.Details);
 
         var filesScanned = 0;
         var sitesResolved = 0;
@@ -91,10 +92,9 @@ public sealed class ResolveInheritDocTranslator : RoslynCommandTranslatorBase<Re
         var result = new ResolveInheritDocResult(filesScanned, changedFiles.Count, sitesResolved, unresolved.Count, unresolved);
         var summary = $"Resolved {sitesResolved} inheritdoc site(s) across {changedFiles.Count} file(s); {unresolved.Count} unresolved.";
 
-        ResolveInheritDocTranslatorLog.Resolved(Logger, sitesResolved, changedFiles.Count, unresolved.Count);
+        ResolveInheritDocTranslatorLog<RoslynCommandTranslatorBase>.Resolved(Logger, sitesResolved, changedFiles.Count, unresolved.Count);
 
-        return GenericResult<MutationResult<ResolveInheritDocResult>>.Success(
-            new MutationResult<ResolveInheritDocResult>(summary, currentSolution, changedFiles, result));
+        return Result<MutationResult<ResolveInheritDocResult>>.Succeeded(new MutationResult<ResolveInheritDocResult>(summary, currentSolution, changedFiles, result));
     }
 
     private ScopeSelection SelectScope(ResolveInheritDocCommand command, Solution solution)
@@ -104,7 +104,7 @@ public sealed class ResolveInheritDocTranslator : RoslynCommandTranslatorBase<Re
             var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
             if (documentId is null)
             {
-                ResolveInheritDocTranslatorLog.DocumentNotFound(Logger, command.FilePath);
+                ResolveInheritDocTranslatorLog<RoslynCommandTranslatorBase>.DocumentNotFound(Logger, command.FilePath);
                 return ScopeSelection.Fail(RoslynResultCodes.ByName("DocumentNotFound"), ResultDetails.Create().With("FilePath", command.FilePath));
             }
 
@@ -116,7 +116,7 @@ public sealed class ResolveInheritDocTranslator : RoslynCommandTranslatorBase<Re
             var project = solution.Projects.FirstOrDefault(p => string.Equals(p.Name, command.ProjectName, StringComparison.Ordinal));
             if (project is null)
             {
-                ResolveInheritDocTranslatorLog.ProjectNotFound(Logger, command.ProjectName);
+                ResolveInheritDocTranslatorLog<RoslynCommandTranslatorBase>.ProjectNotFound(Logger, command.ProjectName);
                 return ScopeSelection.Fail(RoslynResultCodes.ByName("ProjectNotFound"), ResultDetails.Create().With("ProjectName", command.ProjectName));
             }
 

@@ -8,8 +8,9 @@ namespace Fdw.Services.Workspaces.Logging;
 /// MessageLogging for <see cref="WorkspaceAccessPolicy.MayAttachDataSet"/>: deciding whether the
 /// caller may grant a data set to a workspace (FDW-937).
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("WORKSPACES")]
-public static partial class DataSetGrantLog
+public static partial class DataSetGrantLog<T>
 {
     /// <summary>Logs that a data set grant is being decided.</summary>
     /// <param name="logger">The logger that records the event.</param>
@@ -18,7 +19,7 @@ public static partial class DataSetGrantLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11040, Level = LogLevel.Trace,
         Message = "Deciding whether the caller may attach data set {dataSetId} to workspace '{workspaceName}'")]
-    public static partial IGenericMessage DecidingGrant(ILogger logger, string workspaceName, string dataSetId);
+    public static partial IGenericMessage DecidingGrant(ILogger<T> logger, string workspaceName, string dataSetId);
 
     /// <summary>Logs that the caller holds a grant for the data set.</summary>
     /// <param name="logger">The logger that records the event.</param>
@@ -27,5 +28,5 @@ public static partial class DataSetGrantLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11041, Level = LogLevel.Debug,
         Message = "The caller may attach data set {dataSetId} to workspace '{workspaceName}'")]
-    public static partial IGenericMessage GrantHeld(ILogger logger, string workspaceName, string dataSetId);
+    public static partial IGenericMessage GrantHeld(ILogger<T> logger, string workspaceName, string dataSetId);
 }

@@ -19,7 +19,7 @@ public abstract class CreateThemeEndpointBase<TRequest, TDetail> : Endpoint<TReq
     where TDetail : class
 {
     /// <summary>Initializes a new instance of the <see cref="CreateThemeEndpointBase{TRequest, TDetail}"/> class.</summary>
-    protected CreateThemeEndpointBase(ILogger logger)
+    protected CreateThemeEndpointBase(ILogger<CreateThemeEndpointBase<TRequest, TDetail>> logger)
     {
         Logger = logger;
     }
@@ -31,7 +31,7 @@ public abstract class CreateThemeEndpointBase<TRequest, TDetail> : Endpoint<TReq
     protected virtual string WritePolicy => "configurations:write";
 
     /// <summary>Gets the logger instance. Resolved during HandleAsync.</summary>
-    protected new ILogger Logger { get; }
+    protected new ILogger<CreateThemeEndpointBase<TRequest, TDetail>> Logger { get; }
 
     /// <summary>Configures the endpoint route, policies, and OpenAPI metadata.</summary>
     public override void Configure()
@@ -58,23 +58,29 @@ public abstract class CreateThemeEndpointBase<TRequest, TDetail> : Endpoint<TReq
         var name = GetThemeName(req);
 
         var exists = await ThemeExists(name, ct).ConfigureAwait(false);
-        if (exists.IsFailure)
+        if (!exists.HasSucceeded(out var existsValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(exists, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (exists.Value)
+        if (existsValue)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UIThemesAnswerLog.ThemeNameTaken(Logger, name)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UIThemesAnswerLog<CreateThemeEndpointBase<TRequest, TDetail>>.ThemeNameTaken(Logger, name)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var created = await CreateTheme(req, ct).ConfigureAwait(false);
-        if (created.IsFailure || created.Value is not { } theme)
+        if (!created.HasSucceeded(out var createdValue))
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(created, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        if (createdValue is not { } theme)
         {
             // A success with no value is answered with the named failure that says so, never as a success the mapper cannot read.
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(created.IsFailure ? created : GenericResult.Failure(created.NoValueReason()), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(created.NoValueReason()), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -88,11 +94,15 @@ public abstract class CreateThemeEndpointBase<TRequest, TDetail> : Endpoint<TReq
     /// <param name="name">The name the request asks for.</param>
     /// <param name="ct">The request's cancellation token.</param>
     /// <returns>Whether the name is taken, or the failure the route answers with its code.</returns>
-    protected abstract Task<IGenericResult<bool>> ThemeExists(string name, CancellationToken ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<bool>> ThemeExists(string name, CancellationToken ct);
 
     /// <summary>Creates a new theme from the request and saves it.</summary>
     /// <param name="req">The create request.</param>
     /// <param name="ct">The request's cancellation token.</param>
     /// <returns>The created theme, or the failure the route answers with its code.</returns>
-    protected abstract Task<IGenericResult<TDetail>> CreateTheme(TRequest req, CancellationToken ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<TDetail>> CreateTheme(TRequest req, CancellationToken ct);
 }

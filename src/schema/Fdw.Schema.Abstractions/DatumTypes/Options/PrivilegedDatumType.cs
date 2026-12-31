@@ -5,7 +5,7 @@ namespace Fdw.Schema;
 
 /// <summary>Data that says who may see the record, not data about it: the tenant column. More than metadata, so asking for metadata never returns it.</summary>
 /// <remarks>
-/// Withheld from every read that names no columns of its own, whatever it includes, except one that states IncludePrivileged: the data gateway admits that
+/// Withheld from every read that names no columns of its own, whatever it includes, except one that states this datum type: the data gateway admits that
 /// read only for a caller that holds the permission the gateway's PrivilegedReadPermission option names (FDW-8718). Filters on it still work, since a filter
 /// needs no selecting. A record read without it and written back is refused by UpdateScope the way any withheld field is. Never shown to a person.
 /// </remarks>
@@ -32,6 +32,5 @@ public sealed class PrivilegedDatumType : DatumTypeBase
     }
 
     /// <inheritdoc />
-    /// <remarks>Only when the query includes privileged columns, which the data gateway admits for a permitted caller only.</remarks>
-    public override bool IsReturned(bool includeMetadata, bool includeDescriptions, bool includeKeys, bool includePrivileged) => includePrivileged;
+    public override bool IsDefaultResult => false;
 }

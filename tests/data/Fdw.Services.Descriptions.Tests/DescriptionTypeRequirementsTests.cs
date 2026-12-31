@@ -16,7 +16,7 @@ public sealed class DescriptionTypeRequirementsTests
     [Trait("Priority", "P0")]
     public void TheShippedTypesAllStateTheirReadPermission()
     {
-        DescriptionTypeRequirements.ReadPermissionsStated(DescriptionTypes.All(), NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        DescriptionTypeRequirements.ReadPermissionsStated(DescriptionTypes.All(), NullLogger<DescriptionTypeRequirementsTests>.Instance).IsSuccess.ShouldBeTrue();
     }
 
     [Theory]
@@ -27,7 +27,7 @@ public sealed class DescriptionTypeRequirementsTests
     {
         IDescriptionType[] types = [new Stated("Fine", "things:read"), new Stated("Silent", permission)];
 
-        var checkedTypes = DescriptionTypeRequirements.ReadPermissionsStated(types, NullLogger.Instance);
+        var checkedTypes = DescriptionTypeRequirements.ReadPermissionsStated(types, NullLogger<DescriptionTypeRequirementsTests>.Instance);
 
         checkedTypes.IsFailure.ShouldBeTrue();
         checkedTypes.CurrentMessage.ShouldNotBeNull().ShouldContain("Silent");

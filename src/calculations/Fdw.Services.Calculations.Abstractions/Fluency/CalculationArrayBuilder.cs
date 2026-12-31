@@ -36,19 +36,23 @@ public sealed class CalculationArrayBuilder
     /// The array, or a coded refusal: an unknown operator, a wrong arity or operand type, a reference to a result not defined
     /// earlier, a duplicate or shadowing name, or a limit exceeded.
     /// </returns>
-    public IGenericResult<CalculationArrayDefinition> Build(CalculationLimits limits, ILogger logger) => Build(limits, logger, allowDateTimeResults: false);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<CalculationArrayDefinition> Build(CalculationLimits limits, ILogger logger) => Build(limits, logger, allowDateTimeResults: false);
 
     /// <summary>Checks the array against the stated limits, saying whether a result may be a date-time, and returns it.</summary>
     /// <param name="limits">The stated limits.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="allowDateTimeResults">True when the caller reads a date-time result back through its value kind.</param>
     /// <returns>The array, or a coded refusal.</returns>
-    public IGenericResult<CalculationArrayDefinition> Build(CalculationLimits limits, ILogger logger, bool allowDateTimeResults)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<CalculationArrayDefinition> Build(CalculationLimits limits, ILogger logger, bool allowDateTimeResults)
     {
         var array = new CalculationArrayDefinition(_name, _results.ToArray());
         var validation = CalculationArrayValidator.Validate(array, limits, logger, allowDateTimeResults);
-        return validation.IsFailure
-            ? validation.ToNewResult<CalculationArrayDefinition>()
-            : GenericResult<CalculationArrayDefinition>.Success(array);
+        return !validation.IsSuccess
+            ? validation.PassUp<CalculationArrayDefinition>()
+            : Result<CalculationArrayDefinition>.Succeeded(array);
     }
 }

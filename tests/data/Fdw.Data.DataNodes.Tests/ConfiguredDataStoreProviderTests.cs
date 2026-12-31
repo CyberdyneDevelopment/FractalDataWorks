@@ -63,7 +63,7 @@ public sealed class ConfiguredDataStoreProviderTests
         var result = await sut.Get(name!, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         _configurationProvider.Verify(
             p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -76,14 +76,14 @@ public sealed class ConfiguredDataStoreProviderTests
         // Arrange
         _configurationProvider
             .Setup(p => p.Get("Store1", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Failure(new GenericMessage("not found")));
+            .ReturnsAsync(Failure.From(new GenericMessage("not found")));
         var sut = CreateSut();
 
         // Act
         var result = await sut.Get("Store1", TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         _builderSelector.Verify(
             s => s.Select(It.IsAny<DataStoreImplementationConfiguration>(), It.IsAny<ILogger>()), Times.Never);
     }
@@ -97,7 +97,7 @@ public sealed class ConfiguredDataStoreProviderTests
         // failed; folding the second into StoreNotFound read a broken lookup as a negative answer (FDW-4281).
         _configurationProvider
             .Setup(p => p.Get("Store1", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Failure(new GenericMessage("the configuration read broke")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the configuration read broke")));
         var sut = CreateSut();
 
         var result = await sut.Get("Store1", TestContext.Current.CancellationToken);
@@ -114,7 +114,7 @@ public sealed class ConfiguredDataStoreProviderTests
     {
         _configurationProvider
             .Setup(p => p.Get("Store1", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Success(default!));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.NoValue());
         var sut = CreateSut();
 
         var result = await sut.Get("Store1", TestContext.Current.CancellationToken);
@@ -131,14 +131,14 @@ public sealed class ConfiguredDataStoreProviderTests
         // Arrange
         _configurationProvider
             .Setup(p => p.Get("Store1", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Success(null!));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.NoValue());
         var sut = CreateSut();
 
         // Act
         var result = await sut.Get("Store1", TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         _builderSelector.Verify(
             s => s.Select(It.IsAny<DataStoreImplementationConfiguration>(), It.IsAny<ILogger>()), Times.Never);
     }
@@ -152,17 +152,17 @@ public sealed class ConfiguredDataStoreProviderTests
         var cfg = new DataStoreImplementationConfiguration { Name = "Store1" };
         _configurationProvider
             .Setup(p => p.Get("Store1", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Success(cfg));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(cfg));
         _builderSelector
             .Setup(s => s.Select(It.IsAny<DataStoreImplementationConfiguration>(), It.IsAny<ILogger>()))
-            .Returns(GenericResult<IDataStoreBuilder>.Failure(new GenericMessage("no builder")));
+            .Returns(Failure.From(new GenericMessage("no builder")));
         var sut = CreateSut();
 
         // Act
         var result = await sut.Get("Store1", TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -175,20 +175,20 @@ public sealed class ConfiguredDataStoreProviderTests
         var builder = new Mock<IDataStoreBuilder>();
         builder
             .Setup(b => b.Configure(It.IsAny<IGenericConfiguration>()))
-            .Returns(GenericResult.Failure(new GenericMessage("bad config")));
+            .Returns(Failure.From(new GenericMessage("bad config")));
         _configurationProvider
             .Setup(p => p.Get("Store1", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Success(cfg));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(cfg));
         _builderSelector
             .Setup(s => s.Select(It.IsAny<DataStoreImplementationConfiguration>(), It.IsAny<ILogger>()))
-            .Returns(GenericResult<IDataStoreBuilder>.Success(builder.Object));
+            .Returns(Result<IDataStoreBuilder>.Succeeded(builder.Object));
         var sut = CreateSut();
 
         // Act
         var result = await sut.Get("Store1", TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         builder.Verify(b => b.Build(It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -203,24 +203,24 @@ public sealed class ConfiguredDataStoreProviderTests
         var builder = new Mock<IDataStoreBuilder>();
         builder
             .Setup(b => b.Configure(It.IsAny<IGenericConfiguration>()))
-            .Returns(GenericResult.Success());
+            .Returns(Result.Succeeded());
         builder
             .Setup(b => b.Build(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStore>.Success(builtStore));
+            .ReturnsAsync(Result<IDataStore>.Succeeded(builtStore));
         _configurationProvider
             .Setup(p => p.Get("Store1", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Success(cfg));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(cfg));
         _builderSelector
             .Setup(s => s.Select(It.IsAny<DataStoreImplementationConfiguration>(), It.IsAny<ILogger>()))
-            .Returns(GenericResult<IDataStoreBuilder>.Success(builder.Object));
+            .Returns(Result<IDataStoreBuilder>.Succeeded(builder.Object));
         var sut = CreateSut();
 
         // Act
         var result = await sut.Get("Store1", TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeSameAs(builtStore);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeSameAs(builtStore);
     }
 
     [Fact]
@@ -233,23 +233,23 @@ public sealed class ConfiguredDataStoreProviderTests
         var builder = new Mock<IDataStoreBuilder>();
         builder
             .Setup(b => b.Configure(It.IsAny<IGenericConfiguration>()))
-            .Returns(GenericResult.Success());
+            .Returns(Result.Succeeded());
         builder
             .Setup(b => b.Build(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStore>.Failure(new GenericMessage("build failed")));
+            .ReturnsAsync(Failure.From(new GenericMessage("build failed")));
         _configurationProvider
             .Setup(p => p.Get("Store1", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Success(cfg));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(cfg));
         _builderSelector
             .Setup(s => s.Select(It.IsAny<DataStoreImplementationConfiguration>(), It.IsAny<ILogger>()))
-            .Returns(GenericResult<IDataStoreBuilder>.Success(builder.Object));
+            .Returns(Result<IDataStoreBuilder>.Succeeded(builder.Object));
         var sut = CreateSut();
 
         // Act
         var result = await sut.Get("Store1", TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     // ====================================================================
@@ -265,14 +265,14 @@ public sealed class ConfiguredDataStoreProviderTests
         var id = Guid.NewGuid();
         _configurationProvider
             .Setup(p => p.Get(id, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Failure(new GenericMessage("not found")));
+            .ReturnsAsync(Failure.From(new GenericMessage("not found")));
         var sut = CreateSut();
 
         // Act
         var result = await sut.Get(id, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         _configurationProvider.Verify(
             p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -286,14 +286,14 @@ public sealed class ConfiguredDataStoreProviderTests
         var id = Guid.NewGuid();
         _configurationProvider
             .Setup(p => p.Get(id, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Success(null!));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.NoValue());
         var sut = CreateSut();
 
         // Act
         var result = await sut.Get(id, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -305,14 +305,14 @@ public sealed class ConfiguredDataStoreProviderTests
         var id = Guid.NewGuid();
         _configurationProvider
             .Setup(p => p.Get(id, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Success(new DataStoreImplementationConfiguration { Id = id, Name = "   " }));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(new DataStoreImplementationConfiguration { Id = id, Name = "   " }));
         var sut = CreateSut();
 
         // Act
         var result = await sut.Get(id, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         _configurationProvider.Verify(
             p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -327,25 +327,25 @@ public sealed class ConfiguredDataStoreProviderTests
         var cfg = new DataStoreImplementationConfiguration { Id = id, Name = "Store1" };
         var builtStore = new Mock<IDataStore>().Object;
         var builder = new Mock<IDataStoreBuilder>();
-        builder.Setup(b => b.Configure(It.IsAny<IGenericConfiguration>())).Returns(GenericResult.Success());
-        builder.Setup(b => b.Build(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IDataStore>.Success(builtStore));
+        builder.Setup(b => b.Configure(It.IsAny<IGenericConfiguration>())).Returns(Result.Succeeded());
+        builder.Setup(b => b.Build(It.IsAny<CancellationToken>())).ReturnsAsync(Result<IDataStore>.Succeeded(builtStore));
         _configurationProvider
             .Setup(p => p.Get(id, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Success(cfg));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(cfg));
         _configurationProvider
             .Setup(p => p.Get("Store1", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Success(cfg));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(cfg));
         _builderSelector
             .Setup(s => s.Select(It.IsAny<DataStoreImplementationConfiguration>(), It.IsAny<ILogger>()))
-            .Returns(GenericResult<IDataStoreBuilder>.Success(builder.Object));
+            .Returns(Result<IDataStoreBuilder>.Succeeded(builder.Object));
         var sut = CreateSut();
 
         // Act
         var result = await sut.Get(id, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeSameAs(builtStore);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeSameAs(builtStore);
         _configurationProvider.Verify(p => p.Get("Store1", It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -361,14 +361,14 @@ public sealed class ConfiguredDataStoreProviderTests
         // Arrange
         _configurationProvider
             .Setup(p => p.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<DataStoreImplementationConfiguration>>.Failure(new GenericMessage("load failed")));
+            .ReturnsAsync(Failure.From(new GenericMessage("load failed")));
         var sut = CreateSut();
 
         // Act
         var result = await sut.Get(TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         _builderSelector.Verify(
             s => s.Select(It.IsAny<DataStoreImplementationConfiguration>(), It.IsAny<ILogger>()), Times.Never);
     }
@@ -381,15 +381,15 @@ public sealed class ConfiguredDataStoreProviderTests
         // Arrange
         _configurationProvider
             .Setup(p => p.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<DataStoreImplementationConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<IDataStoreImplementationConfiguration>>.Succeeded([]));
         var sut = CreateSut();
 
         // Act
         var result = await sut.Get(TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeEmpty();
     }
 
     [Fact]
@@ -400,16 +400,15 @@ public sealed class ConfiguredDataStoreProviderTests
         // Arrange
         _configurationProvider
             .Setup(p => p.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<DataStoreImplementationConfiguration>>.Success(
-                [new DataStoreImplementationConfiguration { Name = "   " }]));
+            .ReturnsAsync(Result<IReadOnlyList<IDataStoreImplementationConfiguration>>.Succeeded([new DataStoreImplementationConfiguration { Name = "   " }]));
         var sut = CreateSut();
 
         // Act
         var result = await sut.Get(TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeEmpty();
         _configurationProvider.Verify(
             p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -424,27 +423,27 @@ public sealed class ConfiguredDataStoreProviderTests
         var composed = new DataStoreImplementationConfiguration { Name = "StoreA", Description = "composed" };
         var builtStore = new Mock<IDataStore>().Object;
         var builder = new Mock<IDataStoreBuilder>();
-        builder.Setup(b => b.Configure(It.IsAny<IGenericConfiguration>())).Returns(GenericResult.Success());
-        builder.Setup(b => b.Build(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IDataStore>.Success(builtStore));
+        builder.Setup(b => b.Configure(It.IsAny<IGenericConfiguration>())).Returns(Result.Succeeded());
+        builder.Setup(b => b.Build(It.IsAny<CancellationToken>())).ReturnsAsync(Result<IDataStore>.Succeeded(builtStore));
         _configurationProvider
             .Setup(p => p.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<DataStoreImplementationConfiguration>>.Success([shallow]));
+            .ReturnsAsync(Result<IReadOnlyList<IDataStoreImplementationConfiguration>>.Succeeded([shallow]));
         _configurationProvider
             .Setup(p => p.Get(shallow.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Success(composed));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(composed));
         _builderSelector
             .Setup(s => s.Select(composed, It.IsAny<ILogger>()))
-            .Returns(GenericResult<IDataStoreBuilder>.Success(builder.Object));
+            .Returns(Result<IDataStoreBuilder>.Succeeded(builder.Object));
         var sut = CreateSut();
 
         // Act
         var result = await sut.Get(TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Count.ShouldBe(1);
-        result.Value[0].ShouldBeSameAs(builtStore);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Count.ShouldBe(1);
+        resultValue[0].ShouldBeSameAs(builtStore);
         _builderSelector.Verify(s => s.Select(composed, It.IsAny<ILogger>()), Times.Once);
     }
 
@@ -457,24 +456,24 @@ public sealed class ConfiguredDataStoreProviderTests
         var shallow = new DataStoreImplementationConfiguration { Id = Guid.NewGuid(), Name = "StoreA" };
         var builtStore = new Mock<IDataStore>().Object;
         var builder = new Mock<IDataStoreBuilder>();
-        builder.Setup(b => b.Configure(It.IsAny<IGenericConfiguration>())).Returns(GenericResult.Success());
-        builder.Setup(b => b.Build(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IDataStore>.Success(builtStore));
+        builder.Setup(b => b.Configure(It.IsAny<IGenericConfiguration>())).Returns(Result.Succeeded());
+        builder.Setup(b => b.Build(It.IsAny<CancellationToken>())).ReturnsAsync(Result<IDataStore>.Succeeded(builtStore));
         _configurationProvider
             .Setup(p => p.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<DataStoreImplementationConfiguration>>.Success([shallow]));
+            .ReturnsAsync(Result<IReadOnlyList<IDataStoreImplementationConfiguration>>.Succeeded([shallow]));
         _configurationProvider
             .Setup(p => p.Get(shallow.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Failure(new GenericMessage("composed fetch failed")));
+            .ReturnsAsync(Failure.From(new GenericMessage("composed fetch failed")));
         _builderSelector
             .Setup(s => s.Select(shallow, It.IsAny<ILogger>()))
-            .Returns(GenericResult<IDataStoreBuilder>.Success(builder.Object));
+            .Returns(Result<IDataStoreBuilder>.Succeeded(builder.Object));
         var sut = CreateSut();
 
         // Act
         var result = await sut.Get(TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.IsFailure.ShouldBeTrue();
         result.Messages.ShouldContain(message => message.Message == "composed fetch failed");
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("StoreA");
         _builderSelector.Verify(s => s.Select(shallow, It.IsAny<ILogger>()), Times.Never);
@@ -489,21 +488,21 @@ public sealed class ConfiguredDataStoreProviderTests
         var shallow = new DataStoreImplementationConfiguration { Id = Guid.NewGuid(), Name = "StoreA" };
         _configurationProvider
             .Setup(p => p.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<DataStoreImplementationConfiguration>>.Success([shallow]));
+            .ReturnsAsync(Result<IReadOnlyList<IDataStoreImplementationConfiguration>>.Succeeded([shallow]));
         _configurationProvider
             .Setup(p => p.Get(shallow.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Success(shallow));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(shallow));
         _builderSelector
             .Setup(s => s.Select(It.IsAny<DataStoreImplementationConfiguration>(), It.IsAny<ILogger>()))
-            .Returns(GenericResult<IDataStoreBuilder>.Failure(new GenericMessage("no builder")));
+            .Returns(Failure.From(new GenericMessage("no builder")));
         var sut = CreateSut();
 
         // Act
         var result = await sut.Get(TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeEmpty();
     }
 
     // ====================================================================
@@ -518,14 +517,14 @@ public sealed class ConfiguredDataStoreProviderTests
         // Arrange
         _configurationProvider
             .Setup(p => p.Get("Store1", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Failure(new GenericMessage("not found")));
+            .ReturnsAsync(Failure.From(new GenericMessage("not found")));
         var sut = CreateSut();
 
         // Act
         var result = await sut.Get("Store1", "Path1", TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -536,7 +535,7 @@ public sealed class ConfiguredDataStoreProviderTests
         // Arrange
         var pathMock = new Mock<IDataNodePath>().Object;
         var storeMock = new Mock<IDataStore>();
-        storeMock.Setup(s => s.Path("Path1")).Returns(GenericResult<IDataNodePath>.Success(pathMock));
+        storeMock.Setup(s => s.Path("Path1")).Returns(Result<IDataNodePath>.Succeeded(pathMock));
         SetupSuccessfulBuild("Store1", storeMock.Object);
         var sut = CreateSut();
 
@@ -544,8 +543,8 @@ public sealed class ConfiguredDataStoreProviderTests
         var result = await sut.Get("Store1", "Path1", TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeSameAs(pathMock);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeSameAs(pathMock);
     }
 
     [Fact]
@@ -557,7 +556,7 @@ public sealed class ConfiguredDataStoreProviderTests
         var storeMock = new Mock<IDataStore>();
         storeMock
             .Setup(s => s.Path("MissingPath"))
-            .Returns(GenericResult<IDataNodePath>.Failure(new GenericMessage("path not found")));
+            .Returns(Failure.From(new GenericMessage("path not found")));
         SetupSuccessfulBuild("Store1", storeMock.Object);
         var sut = CreateSut();
 
@@ -565,7 +564,7 @@ public sealed class ConfiguredDataStoreProviderTests
         var result = await sut.Get("Store1", "MissingPath", TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     // ====================================================================
@@ -581,14 +580,14 @@ public sealed class ConfiguredDataStoreProviderTests
         // FDW-4328: a container is got by reading the containers named, not by building the store.
         _configurationProvider
             .Setup(p => p.Get("Store1", It.IsAny<int>(), It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Failure(new GenericMessage("not found")));
+            .ReturnsAsync(Failure.From(new GenericMessage("not found")));
         var sut = CreateSut();
 
         // Act
         var result = await sut.Get("Store1", "Path1", "Container1", TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -599,9 +598,9 @@ public sealed class ConfiguredDataStoreProviderTests
         // Arrange
         var containerMock = new Mock<IDataContainer>().Object;
         var pathMock = new Mock<IDataNodePath>();
-        pathMock.Setup(p => p.Container("Container1")).Returns(GenericResult<IDataContainer>.Success(containerMock));
+        pathMock.Setup(p => p.Container("Container1")).Returns(Result<IDataContainer>.Succeeded(containerMock));
         var storeMock = new Mock<IDataStore>();
-        storeMock.Setup(s => s.Path("Path1")).Returns(GenericResult<IDataNodePath>.Success(pathMock.Object));
+        storeMock.Setup(s => s.Path("Path1")).Returns(Result<IDataNodePath>.Succeeded(pathMock.Object));
         SetupSuccessfulBuild("Store1", storeMock.Object);
         var sut = CreateSut();
 
@@ -609,8 +608,8 @@ public sealed class ConfiguredDataStoreProviderTests
         var result = await sut.Get("Store1", "Path1", "Container1", TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeSameAs(containerMock);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeSameAs(containerMock);
     }
 
     [Fact]
@@ -622,9 +621,9 @@ public sealed class ConfiguredDataStoreProviderTests
         var pathMock = new Mock<IDataNodePath>();
         pathMock
             .Setup(p => p.Container("MissingContainer"))
-            .Returns(GenericResult<IDataContainer>.Failure(new GenericMessage("container not found")));
+            .Returns(Failure.From(new GenericMessage("container not found")));
         var storeMock = new Mock<IDataStore>();
-        storeMock.Setup(s => s.Path("Path1")).Returns(GenericResult<IDataNodePath>.Success(pathMock.Object));
+        storeMock.Setup(s => s.Path("Path1")).Returns(Result<IDataNodePath>.Succeeded(pathMock.Object));
         SetupSuccessfulBuild("Store1", storeMock.Object);
         var sut = CreateSut();
 
@@ -632,7 +631,7 @@ public sealed class ConfiguredDataStoreProviderTests
         var result = await sut.Get("Store1", "Path1", "MissingContainer", TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     // ====================================================================
@@ -643,19 +642,19 @@ public sealed class ConfiguredDataStoreProviderTests
     {
         var cfg = new DataStoreImplementationConfiguration { Name = storeName };
         var builder = new Mock<IDataStoreBuilder>();
-        builder.Setup(b => b.Configure(It.IsAny<IGenericConfiguration>())).Returns(GenericResult.Success());
-        builder.Setup(b => b.Build(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IDataStore>.Success(builtStore));
+        builder.Setup(b => b.Configure(It.IsAny<IGenericConfiguration>())).Returns(Result.Succeeded());
+        builder.Setup(b => b.Build(It.IsAny<CancellationToken>())).ReturnsAsync(Result<IDataStore>.Succeeded(builtStore));
         _configurationProvider
             .Setup(p => p.Get(storeName, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Success(cfg));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(cfg));
 
         // The read of a container composes only the containers named (FDW-4328).
         _configurationProvider
             .Setup(p => p.Get(storeName, It.IsAny<int>(), It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Success(cfg));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(cfg));
         _builderSelector
             .Setup(s => s.Select(It.IsAny<DataStoreImplementationConfiguration>(), It.IsAny<ILogger>()))
-            .Returns(GenericResult<IDataStoreBuilder>.Success(builder.Object));
+            .Returns(Result<IDataStoreBuilder>.Succeeded(builder.Object));
     }
 
     // ====================================================================
@@ -682,7 +681,7 @@ public sealed class ConfiguredDataStoreProviderTests
         var id = Guid.NewGuid();
         _configurationProvider
             .Setup(p => p.Get(id, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Failure(CodedFailure(code)));
+            .ReturnsAsync(Failure.From(CodedFailure(code)));
         var sut = CreateSut();
 
         var result = await sut.Get(id, TestContext.Current.CancellationToken);
@@ -705,7 +704,7 @@ public sealed class ConfiguredDataStoreProviderTests
     {
         _configurationProvider
             .Setup(p => p.Get("Store1", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Failure(CodedFailure(code)));
+            .ReturnsAsync(Failure.From(CodedFailure(code)));
         var sut = CreateSut();
 
         var result = await sut.Get("Store1", TestContext.Current.CancellationToken);
@@ -723,7 +722,7 @@ public sealed class ConfiguredDataStoreProviderTests
         var id = Guid.NewGuid();
         _configurationProvider
             .Setup(p => p.Get(id, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Success(default!));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.NoValue());
         var sut = CreateSut();
 
         var result = await sut.Get(id, TestContext.Current.CancellationToken);
@@ -740,7 +739,7 @@ public sealed class ConfiguredDataStoreProviderTests
         var id = Guid.NewGuid();
         _configurationProvider
             .Setup(p => p.Get(id, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Failure(CodedFailure("TST-31100")));
+            .ReturnsAsync(Failure.From(CodedFailure("TST-31100")));
         var sut = CreateSut();
 
         var result = await sut.Get(id, TestContext.Current.CancellationToken);
@@ -756,7 +755,7 @@ public sealed class ConfiguredDataStoreProviderTests
     {
         _configurationProvider
             .Setup(p => p.Get("Store1", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Failure(CodedFailure("TST-31100")));
+            .ReturnsAsync(Failure.From(CodedFailure("TST-31100")));
         var sut = CreateSut();
 
         var result = await sut.Get("Store1", TestContext.Current.CancellationToken);
@@ -777,7 +776,7 @@ public sealed class ConfiguredDataStoreProviderTests
         var id = Guid.NewGuid();
         _configurationProvider
             .Setup(p => p.Get(id, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreImplementationConfiguration>.Success(new DataStoreImplementationConfiguration { Id = id, Name = name }));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(new DataStoreImplementationConfiguration { Id = id, Name = name }));
         var sut = CreateSut();
 
         var result = await sut.Get(id, TestContext.Current.CancellationToken);

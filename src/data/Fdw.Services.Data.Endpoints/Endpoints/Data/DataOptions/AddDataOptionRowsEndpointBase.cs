@@ -46,11 +46,15 @@ public abstract class AddDataOptionRowsEndpointBase : CrudCreateEndpointBase<Add
     protected override string GetResourceName(AddDataOptionRowsRequest request) => $"{request.Name}/{request.PathName}/{request.ContainerName}/options";
 
     /// <summary>Answers that nothing is in the way: the service refuses a pair that is already stored, naming it.</summary>
-    protected override Task<IGenericResult<bool>> CheckExists(AddDataOptionRowsRequest request, CancellationToken ct)
-        => Task.FromResult<IGenericResult<bool>>(GenericResult<bool>.Success(false));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<bool>> CheckExists(AddDataOptionRowsRequest request, CancellationToken ct)
+        => Task.FromResult<Result<bool>>(Result<bool>.Succeeded(false));
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<DataOptionRowsPayload>> Create(AddDataOptionRowsRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<DataOptionRowsPayload>> Create(AddDataOptionRowsRequest request, CancellationToken ct)
     {
         var added = await _rows.Add(
             new DataOptionRowsAddition
@@ -60,8 +64,8 @@ public abstract class AddDataOptionRowsEndpointBase : CrudCreateEndpointBase<Add
             },
             ct).ConfigureAwait(false);
 
-        return added.IsFailure || added.Value is null
-            ? added.ToNewResult<DataOptionRowsPayload>()
-            : GenericResult<DataOptionRowsPayload>.Success(new DataOptionRowsPayload { Items = [.. added.Value.Select(DataOptionRowMapping.ToPayload)] });
+        return !added.HasSucceeded(out var addedValue) || addedValue is null
+            ? added.PassUp<DataOptionRowsPayload>()
+            : Result<DataOptionRowsPayload>.Succeeded(new DataOptionRowsPayload { Items = [.. addedValue.Select(DataOptionRowMapping.ToPayload)] });
     }
 }

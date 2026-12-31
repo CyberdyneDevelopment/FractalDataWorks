@@ -42,7 +42,7 @@ public sealed class PipelineRunOutcomeReaderTests
     {
         var gateway = new Mock<IDataGateway>();
         gateway.Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<QueryCommand<Dictionary<string, object?>>>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(rows));
+            .ReturnsAsync(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(rows));
         return gateway;
     }
 
@@ -55,7 +55,7 @@ public sealed class PipelineRunOutcomeReaderTests
             {
                 var query = (QueryCommand<Dictionary<string, object?>>)command;
                 var paging = query.Paging.ShouldNotBeNull();
-                return GenericResult<IEnumerable<Dictionary<string, object?>>>.Success([.. rows
+                return Result<IEnumerable<Dictionary<string, object?>>>.Succeeded([.. rows
                     .Where(row => FilterNodeKinds.Matches(query.Filter!.Root!, condition => ((FilterOperatorBase)condition.Operator).Matches(row[condition.PropertyName], condition.Value)))
                     .OrderByDescending(row => (DateTimeOffset)row["StartedAt"]!)
                     .Skip(paging.Skip)
@@ -67,11 +67,11 @@ public sealed class PipelineRunOutcomeReaderTests
     // The history the count reads: the reader over the run table, with a tracker that recorded no kind for any run.
     private sealed class History(Mock<IDataGateway> store) : IPipelineRunHistory
     {
-        public Task<IGenericResult<IReadOnlyList<PipelineRunOutcome>>> Page(Guid tenantId, string pipelineName, int skip, int take, CancellationToken cancellationToken = default)
+        public Task<Result<IReadOnlyList<PipelineRunOutcome>>> Page(Guid tenantId, string pipelineName, int skip, int take, CancellationToken cancellationToken = default)
         {
             var tracker = new Mock<IExecutionTracker>();
-            tracker.Setup(t => t.GetEvents(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<IExecutionEvent>>.Success([]));
-            return PipelineRunOutcomeReader.Page(store.Object, tracker.Object, NullLogger.Instance, "Ops", tenantId, pipelineName, skip, take, cancellationToken);
+            tracker.Setup(t => t.GetEvents(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<IReadOnlyList<IExecutionEvent>>.Succeeded([]));
+            return PipelineRunOutcomeReader.Page(store.Object, tracker.Object, NullLogger<History>.Instance, "Ops", tenantId, pipelineName, skip, take, cancellationToken);
         }
     }
 
@@ -88,12 +88,12 @@ public sealed class PipelineRunOutcomeReaderTests
     {
         var tracker = new Mock<IExecutionTracker>();
         tracker.Setup(t => t.GetEvents(id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IExecutionEvent>>.Success(events));
+            .ReturnsAsync(Result<IReadOnlyList<IExecutionEvent>>.Succeeded(events));
         return tracker;
     }
 
-    private static Task<IGenericResult<IReadOnlyList<PipelineRunOutcome>>> Read(Mock<IDataGateway> gateway, Mock<IExecutionTracker> tracker) =>
-        PipelineRunOutcomeReader.Page(gateway.Object, tracker.Object, NullLogger.Instance, "Ops", Tenant, "Orders", 0, 10, TestContext.Current.CancellationToken);
+    private static Task<Result<IReadOnlyList<PipelineRunOutcome>>> Read(Mock<IDataGateway> gateway, Mock<IExecutionTracker> tracker) =>
+        PipelineRunOutcomeReader.Page(gateway.Object, tracker.Object, NullLogger<History>.Instance, "Ops", Tenant, "Orders", 0, 10, TestContext.Current.CancellationToken);
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -113,13 +113,30 @@ public sealed class PipelineRunOutcomeReaderTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
+    public async Task ARunWhoseKindIsACancelIsNotCounted()
+    {
+        // FDW-6065: a cancel was classified as an unclassified failure, which a threshold counts. Its kind is now recorded as not counted and is read so.
+        var id = Guid.NewGuid();
+        var cancelled = RunFailureClassification.Of(Cancelled.From(new GenericMessage("the run was cancelled")));
+        var item = new Mock<IExecutionEvent>();
+        item.SetupGet(e => e.EventType).Returns(RunFailureClassification.Event);
+        item.SetupGet(e => e.Data).Returns(cancelled.ToEventData());
+
+        var read = await Read(Gateway(Row(id, "Failed", Done)), Tracker(id, item.Object));
+
+        read.ShouldHaveSucceeded().ShouldNotBeNull().ShouldHaveSingleItem().Counts.ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
     public async Task ARefusedRunDoesNotCountEvenWhenItsCategoryIsNotTransient()
     {
         var id = Guid.NewGuid();
 
         var read = await Read(Gateway(Row(id, "Failed", Done)), Tracker(id, Kind(false, "Conflict", "CONN-40001", refused: true)));
 
-        var outcome = read.Value.ShouldNotBeNull().ShouldHaveSingleItem();
+        var outcome = read.ShouldHaveSucceeded().ShouldNotBeNull().ShouldHaveSingleItem();
         outcome.Succeeded.ShouldBeFalse();
         outcome.Counts.ShouldBeFalse();
     }
@@ -133,7 +150,7 @@ public sealed class PipelineRunOutcomeReaderTests
 
         var read = await Read(Gateway(Row(id, "Succeeded", Done)), Tracker(id));
 
-        var outcome = read.Value.ShouldNotBeNull().ShouldHaveSingleItem();
+        var outcome = read.ShouldHaveSucceeded().ShouldNotBeNull().ShouldHaveSingleItem();
         outcome.Succeeded.ShouldBeTrue();
         outcome.At.ShouldBe(Done);
     }
@@ -147,7 +164,7 @@ public sealed class PipelineRunOutcomeReaderTests
 
         var read = await Read(Gateway(Row(id, "Failed", Done)), Tracker(id, Kind(false, "Validation", "FDW-20000")));
 
-        var outcome = read.Value.ShouldNotBeNull().ShouldHaveSingleItem();
+        var outcome = read.ShouldHaveSucceeded().ShouldNotBeNull().ShouldHaveSingleItem();
         outcome.Succeeded.ShouldBeFalse();
         outcome.Counts.ShouldBeTrue();
         outcome.Category.ShouldBe("Validation");
@@ -163,7 +180,7 @@ public sealed class PipelineRunOutcomeReaderTests
 
         var read = await Read(Gateway(Row(id, "Failed", Done)), Tracker(id, Kind(true, "Dependency", "FDW-71000")));
 
-        read.Value.ShouldNotBeNull().ShouldHaveSingleItem().Counts.ShouldBeFalse();
+        read.ShouldHaveSucceeded().ShouldNotBeNull().ShouldHaveSingleItem().Counts.ShouldBeFalse();
     }
 
     [Fact]
@@ -175,7 +192,7 @@ public sealed class PipelineRunOutcomeReaderTests
 
         var read = await Read(Gateway(Row(id, "Failed", Done)), Tracker(id));
 
-        var outcome = read.Value.ShouldNotBeNull().ShouldHaveSingleItem();
+        var outcome = read.ShouldHaveSucceeded().ShouldNotBeNull().ShouldHaveSingleItem();
         outcome.Counts.ShouldBeTrue();
         outcome.Category.ShouldBeNull();
         outcome.Code.ShouldBeNull();
@@ -192,7 +209,7 @@ public sealed class PipelineRunOutcomeReaderTests
     {
         var read = await Read(Store([Row(Guid.NewGuid(), status, null)]), new Mock<IExecutionTracker>());
 
-        read.Value.ShouldNotBeNull().ShouldBeEmpty();
+        read.ShouldHaveSucceeded().ShouldNotBeNull().ShouldBeEmpty();
     }
 
     [Theory]
@@ -209,7 +226,7 @@ public sealed class PipelineRunOutcomeReaderTests
             new History(Store([.. newestFirst.Select((status, age) => Row(Guid.NewGuid(), status, Done.AddMinutes(-age)))])),
             Tenant, "Orders", null, true, true, TestContext.Current.CancellationToken);
 
-        var count = counted.Value.ShouldNotBeNull();
+        var count = counted.ShouldHaveSucceeded();
         count.Count.ShouldBe(3);
         count.Ended.ShouldBeTrue();
     }
@@ -233,7 +250,7 @@ public sealed class PipelineRunOutcomeReaderTests
 
         var read = await Read(Gateway(Row(id, "TimedOut", Done)), Tracker(id));
 
-        var outcome = read.Value.ShouldNotBeNull().ShouldHaveSingleItem();
+        var outcome = read.ShouldHaveSucceeded().ShouldNotBeNull().ShouldHaveSingleItem();
         outcome.TimedOut.ShouldBeTrue();
         outcome.Succeeded.ShouldBeFalse();
         outcome.Counts.ShouldBeFalse();

@@ -41,21 +41,29 @@ public sealed class DataTestVocabulary
     public IReadOnlyList<string> Languages => [.. _dialects.Keys.OrderBy(language => language, StringComparer.Ordinal)];
 
     /// <summary>Builds the vocabulary of every option of <see cref="DataTestKeywords"/>.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="logger">The logger.</param>
     /// <returns>The vocabulary, or every problem that stops it.</returns>
-    public static IGenericResult<DataTestVocabulary> FromKeywords(ILogger logger) => Build(DataTestKeywords.All(), logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<DataTestVocabulary> FromKeywords<TOwner>(ILogger<TOwner> logger) => Build(DataTestKeywords.All(), logger);
 
     /// <summary>
     /// Checks <paramref name="keywords"/> and builds their vocabulary. Any keyword can take part, as one a host builds at run time for a formula,
     /// not only an option of <see cref="DataTestKeywords"/>.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="keywords">The keywords.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The vocabulary, or a failure carrying a Critical message for every problem found.</returns>
-    public static IGenericResult<DataTestVocabulary> Build(IEnumerable<IDataTestKeyword> keywords, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<DataTestVocabulary> Build<TOwner>(IEnumerable<IDataTestKeyword> keywords, ILogger<TOwner> logger)
     {
         var declared = keywords.ToList();
-        if (declared.Count == 0) return GenericResult<DataTestVocabulary>.Failure(DataTestVocabularyLog.NoKeywords(logger));
+        if (declared.Count == 0) return Failure.From(DataTestVocabularyLog<TOwner>.NoKeywords(logger));
 
         var languages = declared.SelectMany(keyword => keyword.Languages).Distinct(StringComparer.Ordinal).ToList();
         var problems = new List<IGenericMessage>();
@@ -73,9 +81,9 @@ public sealed class DataTestVocabulary
                 dialectWords.ActionWords, dialectWords.OutcomeWords, dialectWords.ConjunctionWords, []);
         }
 
-        if (problems.Count > 0) return GenericResult<DataTestVocabulary>.Failure(problems);
-        DataTestVocabularyLog.VocabularyBuilt(logger, declared.Count, string.Join(", ", languages));
-        return GenericResult<DataTestVocabulary>.Success(new DataTestVocabulary(declared, dialects, words));
+        if (problems.Count > 0) return Failure.From(problems);
+        DataTestVocabularyLog<TOwner>.VocabularyBuilt(logger, declared.Count, string.Join(", ", languages));
+        return Result<DataTestVocabulary>.Succeeded(new DataTestVocabulary(declared, dialects, words));
     }
 
     /// <summary>Whether a feature can be written in <paramref name="language"/>.</summary>
@@ -102,26 +110,26 @@ public sealed class DataTestVocabulary
     /// <returns>The dialect.</returns>
     internal GherkinDialect DialectFor(string language) => _dialects[language];
 
-    private static IEnumerable<IGenericMessage> KeywordProblems(List<IDataTestKeyword> keywords, List<string> languages, ILogger logger)
+    private static IEnumerable<IGenericMessage> KeywordProblems<TOwner>(List<IDataTestKeyword> keywords, List<string> languages, ILogger<TOwner> logger)
     {
         foreach (var keyword in keywords)
         {
             if (!languages.Any(language => keyword.WordsIn(language).Count > 0))
-                yield return DataTestVocabularyLog.KeywordHasNoWords(logger, keyword.Name);
+                yield return DataTestVocabularyLog<TOwner>.KeywordHasNoWords(logger, keyword.Name);
             if (!keyword.Role.TakesPredecessorKeyword && keyword.Phrases.Count == 0)
-                yield return DataTestVocabularyLog.KeywordHasNoPhrases(logger, keyword.Name, keyword.Role.Name);
+                yield return DataTestVocabularyLog<TOwner>.KeywordHasNoPhrases(logger, keyword.Name, keyword.Role.Name);
             foreach (var phrase in keyword.Phrases)
             {
                 foreach (var problem in phrase.Problems)
-                    yield return DataTestVocabularyLog.PhraseUnreadable(logger, keyword.Name, phrase.Pattern, problem);
+                    yield return DataTestVocabularyLog<TOwner>.PhraseUnreadable(logger, keyword.Name, phrase.Pattern, problem);
             }
         }
     }
 
     // Why the words are keyed without regard to case: Gherkin matches a keyword by its case, and two keywords whose words differ only by case read
     // as one to the person writing the feature. TryGetKeyword then asks the parser's exact match.
-    private static Dictionary<string, IDataTestKeyword> LanguageWords(List<IDataTestKeyword> keywords, string language, GherkinDialect gherkin,
-        DataTestDialectWords dialectWords, List<IGenericMessage> problems, ILogger logger)
+    private static Dictionary<string, IDataTestKeyword> LanguageWords<TOwner>(List<IDataTestKeyword> keywords, string language, GherkinDialect gherkin,
+        DataTestDialectWords dialectWords, List<IGenericMessage> problems, ILogger<TOwner> logger)
     {
         var structural = DataTestStructuralWords.All(gherkin);
         var words = new Dictionary<string, IDataTestKeyword>(StringComparer.OrdinalIgnoreCase);
@@ -130,11 +138,11 @@ public sealed class DataTestVocabulary
             foreach (var word in keyword.WordsIn(language))
             {
                 if (string.IsNullOrWhiteSpace(word))
-                    problems.Add(DataTestVocabularyLog.WordEmpty(logger, keyword.Name, language));
+                    problems.Add(DataTestVocabularyLog<TOwner>.WordEmpty(logger, keyword.Name, language));
                 else if (structural.TryGetValue(word, out var structure))
-                    problems.Add(DataTestVocabularyLog.WordIsStructural(logger, keyword.Name, word, structure, language));
+                    problems.Add(DataTestVocabularyLog<TOwner>.WordIsStructural(logger, keyword.Name, word, structure, language));
                 else if (words.TryGetValue(word, out var other))
-                    problems.Add(DataTestVocabularyLog.WordCollides(logger, keyword.Name, other.Name, word, language));
+                    problems.Add(DataTestVocabularyLog<TOwner>.WordCollides(logger, keyword.Name, other.Name, word, language));
                 else
                 {
                     words[word] = keyword;

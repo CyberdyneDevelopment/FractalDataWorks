@@ -32,7 +32,7 @@ public sealed class PostgreSqlReturnedColumnsTests
         IField[] fields = [Field("id", isIdentity: true).Object, Field("name").Object, Field("email").Object];
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields);
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns("customers");
         container.Setup(c => c.Path).Returns(new PostgreSqlDatabasePath(null, "public", "customers"));
@@ -66,8 +66,8 @@ public sealed class PostgreSqlReturnedColumnsTests
     {
         var result = await new PostgreSqlInsertTranslator().Translate(InsertOf("id", "email"), Container().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.CommandText.ShouldContain("VALUES (@p0, @p1) RETURNING \"id\", \"email\";");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.CommandText.ShouldContain("VALUES (@p0, @p1) RETURNING \"id\", \"email\";");
     }
 
     [Fact]
@@ -75,8 +75,8 @@ public sealed class PostgreSqlReturnedColumnsTests
     {
         var result = await new PostgreSqlInsertTranslator().Translate(InsertOf(), Container().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.CommandText.ShouldNotContain("RETURNING");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.CommandText.ShouldNotContain("RETURNING");
     }
 
     [Fact]
@@ -91,10 +91,10 @@ public sealed class PostgreSqlReturnedColumnsTests
     [Fact]
     public async Task AnUpdateThatNamesColumnsEndsInReturningAfterWhere()
     {
-        var result = await new PostgreSqlUpdateTranslator().Translate(UpdateOf("id", "name"), Container().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await new PostgreSqlUpdateTranslator().Translate(UpdateOf("id", "name"), Container().Object, NullLogger<PostgreSqlUpdateTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var sql = resultValue!.CommandText;
         sql.ShouldContain(" WHERE ");
         sql.ShouldEndWith(" RETURNING \"id\", \"name\"");
     }

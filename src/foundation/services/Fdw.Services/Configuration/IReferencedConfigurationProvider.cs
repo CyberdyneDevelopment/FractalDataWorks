@@ -25,5 +25,7 @@ public interface IReferencedConfigurationProvider<in TImplementationConfiguratio
     /// <param name="unit">The unit the delete runs in; the removal commits or rolls back with it.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success once every referencing row is removed; otherwise the failure that stopped it, and the delete does not go ahead.</returns>
-    Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default);
 }

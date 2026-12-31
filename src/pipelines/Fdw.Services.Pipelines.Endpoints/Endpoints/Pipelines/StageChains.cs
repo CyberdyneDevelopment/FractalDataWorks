@@ -22,23 +22,20 @@ public sealed record StageChains(IReadOnlyDictionary<string, Guid> Ids, IReadOnl
 
     /// <summary>
     /// Gets the refusal that saving a request with these problems answers with: the coded invalid-step failure naming the
-    /// first problem's stage and reason, or <see langword="null"/> when no chain has a problem.
+    /// first problem's stage and reason, or a success when no chain has a problem.
     /// </summary>
-    /// <typeparam name="T">The value type of the result the caller returns.</typeparam>
     /// <param name="logger">The logger the refusal is written to.</param>
-    /// <returns>The failure, or null when there is nothing to refuse.</returns>
-    public IGenericResult<T>? Refusal<T>(ILogger logger)
+    /// <returns>The failure, or a success when there is nothing to refuse.</returns>
+    [ReturnsResultCodes(20001)]
+    public Result Refusal(ILogger logger)
     {
         if (Problems.Count == 0)
         {
-            return null;
+            return Result.Succeeded();
         }
 
         var first = Problems[0];
-        return GenericResult<T>.Failure(
-            EtlResultCodes.ByName("InvalidPipelineStep"),
-            logger,
-            first.StagePath is null
+        return Failure.From(EtlResultCodes.ByName("InvalidPipelineStep"), logger, first.StagePath is null
                 ? ResultDetails.Create("StepName", first.Stage, "Reason", first.Reason)
                 : ResultDetails.Create("StepName", first.Stage, "Reason", first.Reason, PipelineStagePath.DetailKey, PipelineStagePath.Join([.. first.StagePath])));
     }

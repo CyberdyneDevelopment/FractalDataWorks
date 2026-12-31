@@ -33,7 +33,7 @@ public abstract class SecretManagerCommandHandlerBase<TCommand, TResult>
     /// <param name="name">The command type name (e.g., "GetSecret").</param>
     protected SecretManagerCommandHandlerBase(string name) : base(name)
     {
-        ExecuteFunc = new Func<TCommand, ISecretManagerExecutionContext, CancellationToken, Task<IGenericResult<TResult>>>(Execute);
+        ExecuteFunc = new Func<TCommand, ISecretManagerExecutionContext, CancellationToken, Task<Result<TResult>>>(Execute);
     }
 
     /// <inheritdoc />
@@ -51,15 +51,17 @@ public abstract class SecretManagerCommandHandlerBase<TCommand, TResult>
     public override Delegate ExecuteFunc { get; }
 
     /// <inheritdoc />
-    public override async Task<IGenericResult<object?>> InvokeBoxed(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<object?>> InvokeBoxed(
         ISecretManagerCommand command,
         ISecretManagerExecutionContext context,
         CancellationToken cancellationToken)
     {
         var result = await Execute((TCommand)command, context, cancellationToken).ConfigureAwait(false);
-        return result.IsSuccess
-            ? GenericResult<object?>.Success(result.Value)
-            : result.ToNewResult<object?>();
+        return result.HasSucceeded(out var resultValue)
+            ? resultValue is null ? Result<object?>.NoValue() : Result<object?>.Succeeded(resultValue)
+            : result.PassUp<object?>();
     }
 
     /// <summary>
@@ -69,24 +71,26 @@ public abstract class SecretManagerCommandHandlerBase<TCommand, TResult>
     /// <param name="context">The execution context.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The strongly-typed result.</returns>
-    protected abstract Task<IGenericResult<TResult>> Execute(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<TResult>> Execute(
         TCommand command,
         ISecretManagerExecutionContext context,
         CancellationToken cancellationToken);
 
     /// <inheritdoc />
-    public override IGenericResult Validate(ISecretManagerCommand command, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result Validate(ISecretManagerCommand command, ILogger logger)
     {
         if (command is null)
         {
-            return GenericResult.Failure(SecretManagerResultCodes.ByName("CommandNull"), logger);
+            return Failure.From(SecretManagerResultCodes.ByName("CommandNull"), logger);
         }
 
         if (command is not TCommand)
         {
-            return GenericResult.Failure(
-                SecretManagerResultCodes.ByName("CommandTypeMismatch"),
-                logger,
+            return Failure.From(SecretManagerResultCodes.ByName("CommandTypeMismatch"), logger,
                 ResultDetails.Create()
                     .With("ExpectedType", typeof(TCommand).Name)
                     .With("ActualType", command.GetType().Name));
@@ -94,9 +98,7 @@ public abstract class SecretManagerCommandHandlerBase<TCommand, TResult>
 
         if (!string.Equals(command.CommandType, CommandType, StringComparison.Ordinal))
         {
-            return GenericResult.Failure(
-                SecretManagerResultCodes.ByName("CommandTypeNameMismatch"),
-                logger,
+            return Failure.From(SecretManagerResultCodes.ByName("CommandTypeNameMismatch"), logger,
                 ResultDetails.Create()
                     .With("ExpectedType", CommandType)
                     .With("ActualType", command.CommandType));
@@ -111,8 +113,10 @@ public abstract class SecretManagerCommandHandlerBase<TCommand, TResult>
     /// <param name="command">The command to validate.</param>
     /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>Validation result.</returns>
-    protected virtual IGenericResult ValidateTypedCommand(TCommand command, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected virtual Result ValidateTypedCommand(TCommand command, ILogger logger)
     {
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

@@ -25,13 +25,14 @@ public sealed class WaitsEvaluator : EvaluatorBase<RunQueue, WaitsEvaluationConf
     /// <summary>Initializes a new instance of the <see cref="WaitsEvaluator"/> class.</summary>
     /// <param name="configuration">The evaluation's configuration.</param>
     /// <param name="logger">The logger.</param>
-    public WaitsEvaluator(WaitsEvaluationConfiguration configuration, ILogger logger)
+    public WaitsEvaluator(WaitsEvaluationConfiguration configuration, ILogger<WaitsEvaluator> logger)
         : base(configuration, logger)
     {
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<Measurement>> Measure(RunQueue subject, CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult<Measurement>.Success(
+    [ReturnsResultCodes]
+    public override Task<Result<Measurement>> Measure(RunQueue subject, CancellationToken cancellationToken = default)
+        => Task.FromResult(Result<Measurement>.Succeeded(
             Measurement.Of(new Dictionary<string, object?>(StringComparer.Ordinal) { [WaitingRuns] = subject.WaitingRuns })));
 }

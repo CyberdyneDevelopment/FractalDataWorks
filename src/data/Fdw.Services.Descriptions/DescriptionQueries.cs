@@ -73,12 +73,14 @@ public sealed class DescriptionQueries : IDescriptionQueries
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<IFilterNode>>> Matching(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<IFilterNode>>> Matching(
         string keyField, string descriptionType, IReadOnlyList<string> containedTypes, DomainSearch search, CancellationToken cancellationToken = default)
     {
         var reach = await Reach(cancellationToken).ConfigureAwait(false);
-        if (reach.IsFailure || reach.Value is not { } reached)
-            return reach.ToNewResult<IReadOnlyList<IFilterNode>>();
+        if (!reach.HasSucceeded(out var reachValue) || reachValue is not { } reached)
+            return reach.PassUp<IReadOnlyList<IFilterNode>>();
 
         var searched = new List<(string ThingColumn, IReadOnlyList<string> Types)>();
         if (reached.OwnDescription)
@@ -86,62 +88,66 @@ public sealed class DescriptionQueries : IDescriptionQueries
         if (reached.ContainedDescriptions && containedTypes.Count > 0)
             searched.Add((nameof(DescriptionDomainConfiguration.OwnerId), containedTypes));
         if (searched.Count == 0)
-            return GenericResult<IReadOnlyList<IFilterNode>>.Success([]);
+            return Result<IReadOnlyList<IFilterNode>>.Succeeded([]);
 
         var comparison = await Comparison(search, cancellationToken).ConfigureAwait(false);
-        if (comparison.IsFailure || comparison.Value is not { } compared)
-            return comparison.ToNewResult<IReadOnlyList<IFilterNode>>();
+        if (!comparison.HasSucceeded(out var comparisonValue) || comparisonValue is not { } compared)
+            return comparison.PassUp<IReadOnlyList<IFilterNode>>();
 
-        DescriptionsLog.Searching(_logger, descriptionType, containedTypes.Count, reached.Name);
-        return GenericResult<IReadOnlyList<IFilterNode>>.Success(
-            [.. searched.Select(found => Describing(keyField, found.ThingColumn, found.Types, compared))]);
+        DescriptionsLog<DescriptionQueries>.Searching(_logger, descriptionType, containedTypes.Count, reached.Name);
+        return Result<IReadOnlyList<IFilterNode>>.Succeeded([.. searched.Select(found => Describing(keyField, found.ThingColumn, found.Types, compared))]);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<IFilterNode>>> MatchingWithRows(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<IFilterNode>>> MatchingWithRows(
         string keyField, string descriptionType, IReadOnlyList<DescribedRows> contained, DomainSearch search, CancellationToken cancellationToken = default)
     {
         var reach = await Reach(cancellationToken).ConfigureAwait(false);
-        if (reach.IsFailure || reach.Value is not { } reached)
-            return reach.ToNewResult<IReadOnlyList<IFilterNode>>();
+        if (!reach.HasSucceeded(out var reachValue) || reachValue is not { } reached)
+            return reach.PassUp<IReadOnlyList<IFilterNode>>();
 
         IReadOnlyList<DescribedRows> through = reached.ContainedDescriptions ? contained : [];
         if (!reached.OwnDescription && through.Count == 0)
-            return GenericResult<IReadOnlyList<IFilterNode>>.Success([]);
+            return Result<IReadOnlyList<IFilterNode>>.Succeeded([]);
 
         var comparison = await Comparison(search, cancellationToken).ConfigureAwait(false);
-        if (comparison.IsFailure || comparison.Value is not { } compared)
-            return comparison.ToNewResult<IReadOnlyList<IFilterNode>>();
+        if (!comparison.HasSucceeded(out var comparisonValue) || comparisonValue is not { } compared)
+            return comparison.PassUp<IReadOnlyList<IFilterNode>>();
 
         var nodes = new List<IFilterNode>();
         if (reached.OwnDescription)
             nodes.Add(Describing(keyField, nameof(DescriptionDomainConfiguration.ThingId), [descriptionType], compared));
         nodes.AddRange(through.Select(rows => Containing(rows, compared)));
 
-        DescriptionsLog.Searching(_logger, descriptionType, through.Count, reached.Name);
-        return GenericResult<IReadOnlyList<IFilterNode>>.Success(nodes);
+        DescriptionsLog<DescriptionQueries>.Searching(_logger, descriptionType, through.Count, reached.Name);
+        return Result<IReadOnlyList<IFilterNode>>.Succeeded(nodes);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IFilterNode>> Describing(string keyField, string descriptionType, DomainSearch search, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IFilterNode>> Describing(string keyField, string descriptionType, DomainSearch search, CancellationToken cancellationToken = default)
     {
         var comparison = await Comparison(search, cancellationToken).ConfigureAwait(false);
-        if (comparison.IsFailure || comparison.Value is not { } compared)
-            return comparison.ToNewResult<IFilterNode>();
+        if (!comparison.HasSucceeded(out var comparisonValue) || comparisonValue is not { } compared)
+            return comparison.PassUp<IFilterNode>();
 
-        DescriptionsLog.Describing(_logger, descriptionType, search.Match.Name);
-        return GenericResult<IFilterNode>.Success(
-            Describing(keyField, nameof(DescriptionDomainConfiguration.ThingId), [descriptionType], compared));
+        DescriptionsLog<DescriptionQueries>.Describing(_logger, descriptionType, search.Match.Name);
+        return Result<IFilterNode>.Succeeded(Describing(keyField, nameof(DescriptionDomainConfiguration.ThingId), [descriptionType], compared));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IJoinExpression>> OwnText(string descriptionType, string keyField, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IJoinExpression>> OwnText(string descriptionType, string keyField, CancellationToken cancellationToken = default)
     {
         var language = await _descriptions.Language(cancellationToken).ConfigureAwait(false);
-        if (language.IsFailure || language.Value is not { } tag)
-            return language.ToNewResult<IJoinExpression>();
+        if (!language.HasSucceeded(out var languageValue) || languageValue is not { } tag)
+            return language.PassUp<IJoinExpression>();
 
-        return GenericResult<IJoinExpression>.Success(new JoinExpression
+        return Result<IJoinExpression>.Succeeded(new JoinExpression
         {
             TargetContainerName = _container,
             JoinType = "Left",
@@ -157,17 +163,21 @@ public sealed class DescriptionQueries : IDescriptionQueries
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyDictionary<Guid, string>>> OwnTexts(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyDictionary<Guid, string>>> OwnTexts(
         string descriptionType, IReadOnlyCollection<Guid> thingIds, CancellationToken cancellationToken = default)
     {
         var read = await _reader.ReadMany(descriptionType, DescriptionTextSubType.OptionName, thingIds, cancellationToken).ConfigureAwait(false);
-        return read.IsFailure || read.Value is not { } entries
-            ? read.ToNewResult<IReadOnlyDictionary<Guid, string>>()
-            : GenericResult<IReadOnlyDictionary<Guid, string>>.Success(entries.ToDictionary(entry => entry.Key, entry => entry.Value.Text));
+        return !read.HasSucceeded(out var readValue) || readValue is not { } entries
+            ? read.PassUp<IReadOnlyDictionary<Guid, string>>()
+            : Result<IReadOnlyDictionary<Guid, string>>.Succeeded(entries.ToDictionary(entry => entry.Key, entry => entry.Value.Text));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Take(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Take(
         IReadOnlyDictionary<string, object?> row, IJoinExpression join, string descriptionType, Guid thingId, Action<string> take, CancellationToken cancellationToken = default)
     {
         if (join.Gathered is not { } gathered || !row.TryGetValue(gathered.CountColumn, out var counted))
@@ -175,21 +185,23 @@ public sealed class DescriptionQueries : IDescriptionQueries
 
         // A left join with nothing to gather answers a row whose gathered columns hold nothing: the thing has no description.
         if (counted is null or DBNull)
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         var numbered = await Numbered(row, gathered, Number(counted), descriptionType, thingId, cancellationToken).ConfigureAwait(false);
-        if (numbered.IsFailure)
+        if (!numbered.IsSuccess)
             return numbered;
 
         if (!row.TryGetValue(gathered.TextColumn, out var gatheredText) || gatheredText is not string text)
             return Missing(descriptionType, thingId, gathered.TextColumn);
 
         take(text);
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // Parts are a text only when they are numbered 1 to their count, each once.
-    private async Task<IGenericResult> Numbered(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Numbered(
         IReadOnlyDictionary<string, object?> row, IGatheredRows gathered, long parts, string descriptionType, Guid thingId, CancellationToken cancellationToken)
     {
         if (!row.TryGetValue(gathered.DistinctColumn, out var distinct) || distinct is null
@@ -201,29 +213,31 @@ public sealed class DescriptionQueries : IDescriptionQueries
 
         return Number(first) != FirstPart || Number(distinct) != parts || Number(last) != parts
             ? await Broken(descriptionType, thingId, $"{parts} part(s), {Number(distinct)} distinct, from {Number(first)} to {Number(last)}", cancellationToken).ConfigureAwait(false)
-            : GenericResult.Success();
+            : Result.Succeeded();
     }
 
     /// <inheritdoc />
-    public IGenericResult DeclaredBeside(string dataStoreName, string containerName)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Result DeclaredBeside(string dataStoreName, string containerName)
     {
         var gateway = _gateways.Get(dataStoreName);
-        if (gateway.IsFailure)
-            return gateway;
+        if (!gateway.HasSucceeded(out var gatewayValue))
+            return gateway.PassUp();
 
-        var containers = gateway.Value!.DataStores
+        var containers = gatewayValue!.DataStores
             .Where(store => string.Equals(store.Name, dataStoreName, StringComparison.Ordinal))
             .SelectMany(store => store.Paths)
             .SelectMany(path => path.Containers)
             .Select(container => container.Name)
             .ToList();
         if (!containers.Contains(containerName, StringComparer.Ordinal))
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         var declared = containers.Count(name => string.Equals(name, _container, StringComparison.Ordinal));
         return declared == 1
-            ? GenericResult.Success()
-            : GenericResult.Failure(DescriptionsLog.ContainerNotDeclared(_logger, dataStoreName, containerName, _container, declared));
+            ? Result.Succeeded()
+            : Failure.From(DescriptionsLog<DescriptionQueries>.ContainerNotDeclared(_logger, dataStoreName, containerName, _container, declared));
     }
 
     private static long Number(object value) => Convert.ToInt64(value, CultureInfo.InvariantCulture);
@@ -243,20 +257,21 @@ public sealed class DescriptionQueries : IDescriptionQueries
     ];
 
     // A part holds a piece of a text, so a part answers "contains" and, when it is the first, "starts with"; the whole text only when no part follows it.
-    private async Task<IGenericResult<Compared>> Comparison(DomainSearch search, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<Compared>> Comparison(DomainSearch search, CancellationToken cancellationToken)
     {
         var match = search.Match;
         var wholeText = !match.IsPatternMatch && string.Equals(match.SqlOperator, "=", StringComparison.Ordinal);
         if (!wholeText && !(match.IsPatternMatch && match.MatchesAnythingAfter))
         {
-            return GenericResult<Compared>.Failure(
-                DescriptionsResultCodes.ByName("DescriptionSearchUnsupported"), _logger, ResultDetails.Create("match", match.Name));
+            return Failure.From(DescriptionsResultCodes.ByName("DescriptionSearchUnsupported"), _logger, ResultDetails.Create("match", match.Name));
         }
 
         var language = await _descriptions.Language(cancellationToken).ConfigureAwait(false);
-        return language.IsFailure || language.Value is not { } tag
-            ? language.ToNewResult<Compared>()
-            : GenericResult<Compared>.Success(new Compared(search, tag, wholeText || !match.MatchesAnythingBefore, wholeText));
+        return !language.HasSucceeded(out var languageValue) || languageValue is not { } tag
+            ? language.PassUp<Compared>()
+            : Result<Compared>.Succeeded(new Compared(search, tag, wholeText || !match.MatchesAnythingBefore, wholeText));
     }
 
     private RelatedRowsFilter Describing(string keyField, string thingColumn, IReadOnlyList<string> types, Compared compared)
@@ -308,75 +323,79 @@ public sealed class DescriptionQueries : IDescriptionQueries
 
     // The reach in force for the caller's tenant. A read that fails fails the search; only a read that finds none stated takes the declared value.
     [ServiceLocatorAllowed("The reach is read by a scoped settings service, and this singleton reads it in a scope of its own")]
-    private async Task<IGenericResult<IDescriptionSearchReach>> Reach(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IDescriptionSearchReach>> Reach(CancellationToken cancellationToken)
     {
         const string name = SettingDefinitions.DescriptionSearchReach;
         var scope = _scopes.CreateAsyncScope();
         await using (scope.ConfigureAwait(false))
         {
             var settings = Settings(scope.ServiceProvider);
-            if (settings.IsFailure || settings.Value is not { } inherited)
-                return settings.ToNewResult<IDescriptionSearchReach>();
+            if (!settings.HasSucceeded(out var settingsValue) || settingsValue is not { } inherited)
+                return settings.PassUp<IDescriptionSearchReach>();
 
             var level = _authentication.Current?.ActiveTenantId is { } tenant ? SettingScope.ForTenant(tenant) : SettingScope.ForPlatform();
             var read = await inherited.InForce(level, [name], cancellationToken).ConfigureAwait(false);
-            if (read.IsFailure)
+            if (read.IsCancelled) return read.PassUp<IDescriptionSearchReach>();
+
+            if (!read.HasSucceeded(out var readValue))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                return GenericResult.Caused(read, DescriptionsLog.SearchReachUnread(_logger, name, read.FailureReason().Message))
-                    .ToNewResult<IDescriptionSearchReach>();
+                return read.Caused(DescriptionsLog<DescriptionQueries>.SearchReachUnread(_logger, name, read.FailureReason().Message)).WithoutValue()
+                    .PassUp<IDescriptionSearchReach>();
             }
 
-            if (read.Value is not { } inForce)
-                return read.ToNewResult<IDescriptionSearchReach>();
+            if (readValue is not { } inForce)
+                return read.PassUp<IDescriptionSearchReach>();
 
             if (inForce.Count > 0)
                 return Chosen(inForce[0].Value);
 
             var declared = DeclaredSetting.Name(_declaring, name, _logger);
-            return !declared.IsSuccess || declared.Value is null ? declared.ToNewResult<IDescriptionSearchReach>() : Chosen(declared.Value);
+            return !declared.HasSucceeded(out var declaredValue) || declaredValue is null ? declared.PassUp<IDescriptionSearchReach>() : Chosen(declaredValue);
         }
     }
 
     // The scope's settings service. It is built on IOrganizationScope, which the authorization service type registers: on a host without it the container's refusal is
     // answered as a coded failure of the search.
     [ServiceLocatorAllowed("The settings service is scoped, and resolved from the scope the reach is read in")]
-    private IGenericResult<IInheritedSettings> Settings(IServiceProvider services)
+    [ReturnsResultCodes(61402)]
+    private Result<IInheritedSettings> Settings(IServiceProvider services)
     {
         try
         {
-            return GenericResult<IInheritedSettings>.Success(services.GetRequiredService<IInheritedSettings>());
+            return Result<IInheritedSettings>.Succeeded(services.GetRequiredService<IInheritedSettings>());
         }
         catch (InvalidOperationException ex)
         {
-            return GenericResult<IInheritedSettings>.Failure(
-                DescriptionsLog.SearchReachServiceUnavailable(_logger, ex, SettingDefinitions.DescriptionSearchReach, ex.Message));
+            return Failure.From(DescriptionsLog<DescriptionQueries>.SearchReachServiceUnavailable(_logger, ex, SettingDefinitions.DescriptionSearchReach, ex.Message));
         }
     }
 
-    private IGenericResult<IDescriptionSearchReach> Chosen(string value)
+    [ReturnsResultCodes(61401)]
+    private Result<IDescriptionSearchReach> Chosen(string value)
     {
         var reach = DescriptionSearchReaches.ByName(value);
         return ReferenceEquals(reach, DescriptionSearchReaches.NotFound)
-            ? GenericResult<IDescriptionSearchReach>.Failure(DescriptionsLog.SearchReachUnknown(
+            ? Failure.From(DescriptionsLog<DescriptionQueries>.SearchReachUnknown(
                 _logger, SettingDefinitions.DescriptionSearchReach, value, string.Join(", ", DescriptionSearchReaches.All().Select(option => option.Name))))
-            : GenericResult<IDescriptionSearchReach>.Success(reach);
+            : Result<IDescriptionSearchReach>.Succeeded(reach);
     }
 
-    private IGenericResult Missing(string type, Guid thingId, string column) =>
-        GenericResult.Failure(
-            DescriptionsResultCodes.ByName("DescriptionGatheredColumnMissing"), _logger,
-            ResultDetails.Create("type", type, "thingId", thingId.ToString("D")).With("column", column));
+    [ReturnsResultCodes(91401)]
+    private Result Missing(string type, Guid thingId, string column) =>
+        Failure.From(DescriptionsResultCodes.ByName("DescriptionGatheredColumnMissing"), _logger, ResultDetails.Create("type", type, "thingId", thingId.ToString("D")).With("column", column));
 
-    private async Task<IGenericResult> Broken(string type, Guid thingId, string ordinals, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Broken(string type, Guid thingId, string ordinals, CancellationToken cancellationToken)
     {
         var language = await _descriptions.Language(cancellationToken).ConfigureAwait(false);
-        if (language.IsFailure || language.Value is not { } tag)
-            return language;
+        if (!language.HasSucceeded(out var languageValue) || languageValue is not { } tag)
+            return language.PassUp();
 
-        return GenericResult.Failure(
-            DescriptionsResultCodes.ByName("DescriptionPartsBroken"), _logger,
-            ResultDetails.Create("type", type, "thingId", thingId.ToString("D"), "language", tag).With("ordinals", ordinals));
+        return Failure.From(DescriptionsResultCodes.ByName("DescriptionPartsBroken"), _logger, ResultDetails.Create("type", type, "thingId", thingId.ToString("D"), "language", tag).With("ordinals", ordinals));
     }
 
     // A search a description can answer: the text, the language of today and whether only a first part, or a whole text of one part, answers it.

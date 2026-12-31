@@ -15,6 +15,8 @@ namespace Fdw.Services.Descriptions.Abstractions;
 /// language's text and no other column. The language is the setting <c>DescriptionLanguage</c> for the caller's tenant, and a read fails with the coded
 /// message of <see cref="IDescriptionService.Language"/> when nobody stated one.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IDescriptionReader
 {
     /// <summary>Reads the descriptions of things of one type.</summary>
@@ -23,7 +25,7 @@ public interface IDescriptionReader
     /// <param name="thingIds">The logical Ids of the things; none answers nothing.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The descriptions found, by the Id of the thing described; or the reason the type or sub-type was refused, the language not stated or the read failed.</returns>
-    Task<IGenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>> ReadMany(
+    Task<Result<IReadOnlyDictionary<Guid, DescriptionEntry>>> ReadMany(
         string type, string subType, IReadOnlyCollection<Guid> thingIds, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -37,7 +39,7 @@ public interface IDescriptionReader
     /// <param name="fill">Sets a thing's description.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success once every thing that has a description holds it (a thing with none keeps what it has; nothing stands in for it), or the reason the read failed.</returns>
-    Task<IGenericResult> Fill<T>(
+    Task<Result> Fill<T>(
         string type, string subType, IReadOnlyList<T> things, Func<T, Guid> idOf, Action<T, string> fill, CancellationToken cancellationToken = default);
 
     /// <summary>Finds the things of one type whose description contains a text.</summary>
@@ -46,7 +48,7 @@ public interface IDescriptionReader
     /// <param name="text">The text to find; a text that is empty or blank finds nothing.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The logical Ids of the things found, whole and not cut at a size; or the reason the type or sub-type was refused, the language not stated or the read failed.</returns>
-    Task<IGenericResult<IReadOnlyCollection<Guid>>> Find(string type, string subType, string text, CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyCollection<Guid>>> Find(string type, string subType, string text, CancellationToken cancellationToken = default);
 
     /// <summary>Reads every stored version of the description of one thing in the language of today, oldest first, for a history that shows how the text changed.</summary>
     /// <param name="type">The name of a <see cref="DescriptionTypes"/> option.</param>
@@ -54,7 +56,7 @@ public interface IDescriptionReader
     /// <param name="thingId">The logical Id of the thing.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The versions, none for a thing that never had a description; or the reason the type or sub-type was refused, the language not stated or the read failed.</returns>
-    Task<IGenericResult<IReadOnlyList<DescriptionVersion>>> Versions(string type, string subType, Guid thingId, CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<DescriptionVersion>>> Versions(string type, string subType, Guid thingId, CancellationToken cancellationToken = default);
 
     /// <summary>Reads the descriptions of the things that belong to the owners named, such as the fields of a set of data sets.</summary>
     /// <param name="type">The name of a <see cref="DescriptionTypes"/> option whose things have an owner.</param>
@@ -62,6 +64,6 @@ public interface IDescriptionReader
     /// <param name="ownerIds">The logical Ids of the owners; none answers nothing.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The descriptions found, by the Id of the thing described; or the reason the type or sub-type was refused, the language not stated or the read failed.</returns>
-    Task<IGenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>> ReadOwnedBy(
+    Task<Result<IReadOnlyDictionary<Guid, DescriptionEntry>>> ReadOwnedBy(
         string type, string subType, IReadOnlyCollection<Guid> ownerIds, CancellationToken cancellationToken = default);
 }

@@ -25,7 +25,9 @@ internal static class WorkspaceFieldOwnershipValidator
     /// <param name="dataSetId">The data set this side of the relationship names.</param>
     /// <param name="fieldId">The field id to validate, or null when this side isn't being set.</param>
     /// <param name="ct">A token to cancel the operation.</param>
-    public static async Task<IGenericResult> Validate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result> Validate(
         IDataSetConfigurationProvider dataSets,
         ILogger logger,
         string workspaceName,
@@ -34,18 +36,16 @@ internal static class WorkspaceFieldOwnershipValidator
         Guid? fieldId,
         CancellationToken ct)
     {
-        if (fieldId is null) return GenericResult.Success();
+        if (fieldId is null) return Result.Succeeded();
 
         var dataSet = await dataSets.Get(dataSetId, ct).ConfigureAwait(false);
-        if (dataSet.IsFailure) return dataSet;
+        if (!dataSet.HasSucceeded(out var dataSetValue)) return dataSet.PassUp();
 
-        if (dataSet.Value is null || dataSet.Value.Fields.All(f => f.Id != fieldId.Value))
+        if (dataSetValue is null || dataSetValue.Fields.All(f => f.Id != fieldId.Value))
         {
-            return GenericResult.Failure(
-                WorkspacesResultCodes.ByName("WorkspaceChildNotFound"), logger,
-                ResultDetails.Create("name", workspaceName, "kind", $"{side} field", "id", fieldId.Value.ToString()));
+            return Failure.From(WorkspacesResultCodes.ByName("WorkspaceChildNotFound"), logger, ResultDetails.Create("name", workspaceName, "kind", $"{side} field", "id", fieldId.Value.ToString()));
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

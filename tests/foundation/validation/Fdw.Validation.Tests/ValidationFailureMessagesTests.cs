@@ -26,7 +26,7 @@ public sealed class CodedRefusalValidator : AbstractValidator<CodedRefusalConfig
         RuleFor(x => x.Choice).Custom((_, context) => context.AddFailure(CodedFailure()));
     }
 
-    public static IGenericMessage CodedMessage() => ConfigurationValidatorLog.NoValidatorDeclared(NullLogger.Instance, "Choice");
+    public static IGenericMessage CodedMessage() => ConfigurationValidatorLog<CodedRefusalValidator>.NoValidatorDeclared(NullLogger<CodedRefusalValidator>.Instance, "Choice");
 
     private static ValidationFailure CodedFailure()
     {
@@ -42,7 +42,7 @@ public sealed class CodedRefusalOption : ValidatedConfiguration<CodedRefusalConf
 }
 
 /// <summary>
-/// A refusal keeps the code of every rule that has a coded message of its own: the validator runner and <c>ToGenericResult</c> pass it through as
+/// A refusal keeps the code of every rule that has a coded message of its own: the validator runner and <c>ToResult</c> pass it through as
 /// itself and wrap only the other rules (FDW-4738). It was joined with them into one 20003 or 20001 message, so the code was lost.
 /// </summary>
 public sealed class ValidationFailureMessagesTests
@@ -57,7 +57,7 @@ public sealed class ValidationFailureMessagesTests
     {
         var coded = CodedRefusalValidator.CodedMessage();
 
-        var messages = ValidationFailureMessages.From(new ValidationResult([Coded(coded)]), details => ValidationLog.InputRejected(NullLogger.Instance, details));
+        var messages = ValidationFailureMessages.From(new ValidationResult([Coded(coded)]), details => ValidationLog<ValidationFailureMessagesTests>.InputRejected(NullLogger<ValidationFailureMessagesTests>.Instance, details));
 
         messages.ShouldHaveSingleItem().ShouldBeSameAs(coded);
     }
@@ -70,7 +70,7 @@ public sealed class ValidationFailureMessagesTests
         var coded = CodedRefusalValidator.CodedMessage();
         var refused = new ValidationResult([new ValidationFailure("Name", "Name is required"), Coded(coded), new ValidationFailure("Port", "Port must be greater than 0")]);
 
-        var messages = ValidationFailureMessages.From(refused, details => ValidationLog.InputRejected(NullLogger.Instance, details));
+        var messages = ValidationFailureMessages.From(refused, details => ValidationLog<ValidationFailureMessagesTests>.InputRejected(NullLogger<ValidationFailureMessagesTests>.Instance, details));
 
         messages.Count.ShouldBe(2);
         messages[0].ShouldBeSameAs(coded);
@@ -87,7 +87,7 @@ public sealed class ValidationFailureMessagesTests
         var progress = GenericMessage.Create(MessageSeverity.Information, "progress", "TEST-11000", null);
         var refused = new ValidationResult([new ValidationFailure("Choice", "not allowed") { CustomState = progress }]);
 
-        var messages = ValidationFailureMessages.From(refused, details => ValidationLog.InputRejected(NullLogger.Instance, details));
+        var messages = ValidationFailureMessages.From(refused, details => ValidationLog<ValidationFailureMessagesTests>.InputRejected(NullLogger<ValidationFailureMessagesTests>.Instance, details));
 
         messages.ShouldHaveSingleItem().Code.ShouldBe("VALIDATION-20001");
         messages[0].Message.ShouldContain("Choice: not allowed");
@@ -96,12 +96,12 @@ public sealed class ValidationFailureMessagesTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "CoreFramework")]
-    public void ToGenericResultCarriesTheCodedMessageOfARule()
+    public void ToResultCarriesTheCodedMessageOfARule()
     {
         var coded = CodedRefusalValidator.CodedMessage();
         var refused = new ValidationResult([Coded(coded), new ValidationFailure("Name", "Name is required")]);
 
-        var result = refused.ToGenericResult(NullLogger.Instance);
+        var result = refused.ToResult(NullLogger<ValidationFailureMessagesTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
         result.Messages.Select(message => message.Code).ShouldBe([coded.Code, "VALIDATION-20001"]);
@@ -113,7 +113,7 @@ public sealed class ValidationFailureMessagesTests
     [Trait("Category", "CoreFramework")]
     public void TheRunnerAnswersARefusedConfigurationWithTheCodedMessageThenOneMessageForTheOtherRules()
     {
-        var result = ConfigurationValidatorRunner.Validate(new CodedRefusalConfig(), NullLogger.Instance);
+        var result = ConfigurationValidatorRunner.Validate(new CodedRefusalConfig(), NullLogger<ValidationFailureMessagesTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
         result.Messages.Select(message => message.Code).ShouldBe([CodedRefusalValidator.CodedMessage().Code, "VALIDATION-20003"]);

@@ -20,7 +20,10 @@ public interface IDataSetStatusView
     /// pipeline writes, the status of the pipelines that write the data sets it reads, or <c>NotApplicable</c> when it reads none; or the coded failure when no status option
     /// applies.
     /// </returns>
-    IGenericResult<IDataSetStatus?> StatusOf(IDataSetImplementationConfiguration dataSet);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result<IDataSetStatus?> StatusOf(IDataSetImplementationConfiguration dataSet);
 
     /// <summary>Works out one data set's status the way <see cref="StatusOf"/> does, and follows a Graph data set through the data sets it nests (FDW-5299).</summary>
     /// <param name="dataSet">The data set.</param>
@@ -33,6 +36,8 @@ public interface IDataSetStatusView
     /// Why this is a separate member and not a change of <see cref="StatusOf"/>: what a Graph reads sits in its child rows, which a list does not read, and the nested data sets have to be read
     /// by name, so following a nest is a read. A page with no Graph data set reads nothing more. An implementer that knows nothing of nesting answers <see cref="StatusOf"/>.
     /// </remarks>
-    Task<IGenericResult<IDataSetStatus?>> StatusOfNested(IDataSetImplementationConfiguration dataSet, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IDataSetStatus?>> StatusOfNested(IDataSetImplementationConfiguration dataSet, CancellationToken cancellationToken = default) =>
         Task.FromResult(StatusOf(dataSet));
 }

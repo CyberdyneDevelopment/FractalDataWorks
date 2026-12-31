@@ -22,10 +22,10 @@ public abstract class RemoveOrganizationMemberEndpointBase : Endpoint<Organizati
     private readonly IAdministrativeAudit _audit;
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<RemoveOrganizationMemberEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="RemoveOrganizationMemberEndpointBase"/> class.</summary>
-    protected RemoveOrganizationMemberEndpointBase(ILogger logger, IOrganizationMembers members, IAdministrativeAudit audit)
+    protected RemoveOrganizationMemberEndpointBase(ILogger<RemoveOrganizationMemberEndpointBase> logger, IOrganizationMembers members, IAdministrativeAudit audit)
     {
         EndpointLogger = logger;
         _members = members;
@@ -48,87 +48,110 @@ public abstract class RemoveOrganizationMemberEndpointBase : Endpoint<Organizati
         // Asked before anything is written: without the store the person would keep their sign-ins (FDW-8406).
         if (TryResolve<ITokenRevocationStore>() is not { } revocations)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthorizationEndpointLog.SignInStoreMissing(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthorizationEndpointLog<RemoveOrganizationMemberEndpointBase>.SignInStoreMissing(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var removed = await _members.Remove(req.OrganizationId, req.UserId, ct).ConfigureAwait(false);
-        if (removed.IsFailure || removed.Value is null)
+        if (!removed.HasSucceeded(out var removedValue) || removedValue is null)
         {
-            await AnswerNotRemoved(req, revocations, removed, ct).ConfigureAwait(false);
+            await AnswerNotRemoved(req, revocations, removed.PassUp(), ct).ConfigureAwait(false);
             return;
         }
 
         // After the store, so no sign-in made in between keeps the access (FDW-8406).
-        var ended = await RoleHolderSessions.End(revocations, [req.UserId.ToString()], removed.Value, EndpointLogger, ct).ConfigureAwait(false);
+        var ended = await RoleHolderSessions.End(revocations, [req.UserId.ToString()], removedValue, EndpointLogger, ct).ConfigureAwait(false);
 
         // Recorded even when they are not ended: the removal is stored.
-        var audited = await OrganizationChangeAudit.Member(_audit, "OrganizationMemberRemoved", req.OrganizationId, req.UserId, removed.Value, null, ct).ConfigureAwait(false);
-        if (audited.IsFailure)
-        {
-            AuthorizationEndpointLog.OrganizationChangeNotAudited(EndpointLogger, "removal", req.UserId.ToString(), req.OrganizationId, audited.CurrentMessage);
-        }
-
+        var audited = await OrganizationChangeAudit.Member(_audit, "OrganizationMemberRemoved", req.OrganizationId, req.UserId, removedValue, null).ConfigureAwait(false);
         await Finish(req, ended, audited, ct).ConfigureAwait(false);
     }
 
     // A removal sent again finds no member. It still ends the person's sign-ins, which a first try may have failed to do (FDW-8406), and
     // answers what the removal answered.
-    private async Task AnswerNotRemoved(
-        OrganizationMemberKeyRequest req, ITokenRevocationStore revocations, IGenericResult removed, CancellationToken ct)
+    private async Task AnswerNotRemoved(OrganizationMemberKeyRequest req, ITokenRevocationStore revocations, Result removed, CancellationToken ct)
     {
-        if (await IsNoMember(req, ct).ConfigureAwait(false))
+        if (removed.IsCancelled)
         {
-            var ended = await revocations.RevokeAll(req.UserId, DateTimeOffset.UtcNow, ct).ConfigureAwait(false);
-            if (ended.IsFailure)
+            await Send.ResultAsync(RoleChangeRefusal.Of(removed, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        var absent = await IsNoMember(req, ct).ConfigureAwait(false);
+        if (absent.HasSucceeded(out var isNoMember))
+        {
+            if (isNoMember)
             {
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(
-                    GenericResult.Caused(ended, AuthorizationEndpointLog.OrganizationMemberRemovedSignInsNotEnded(EndpointLogger, req.UserId, req.OrganizationId)),
-                    HttpContext)).ConfigureAwait(false);
-                return;
+                var ended = await revocations.RevokeAll(req.UserId, DateTimeOffset.UtcNow, ct).ConfigureAwait(false);
+                if (!ended.IsSuccess)
+                {
+                    await Send.ResultAsync(ResultHttpStatusMapper.Answer(NotEnded(req, ended), HttpContext)).ConfigureAwait(false);
+                    return;
+                }
             }
+        }
+        else
+        {
+            // The refusal of the removal is the whole answer.
+            absent.PassUp().LogAndEnd(reason => AuthorizationEndpointLog<RemoveOrganizationMemberEndpointBase>.OrganizationMemberNotLookedUp(EndpointLogger, req.UserId, req.OrganizationId, reason.Message));
         }
 
         await Send.ResultAsync(RoleChangeRefusal.Of(removed, HttpContext)).ConfigureAwait(false);
     }
 
-    // Whether the caller may change the organization and sees a person who is not in it. Anything that cannot be read answers no: the
-    // refusal of the removal is then the whole answer.
-    private async Task<bool> IsNoMember(OrganizationMemberKeyRequest req, CancellationToken ct)
+    // Whether the caller may change the organization and sees a person who is not in it.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<bool>> IsNoMember(OrganizationMemberKeyRequest req, CancellationToken ct)
     {
         var mayWrite = await Resolve<IOrganizationScope>().TenantOf(OrganizationRights.Write, req.OrganizationId, ct).ConfigureAwait(false);
-        if (mayWrite.IsFailure)
+        if (!mayWrite.HasSucceeded(out _))
         {
-            return false;
+            return mayWrite.PassUp<bool>();
         }
 
         var members = await _members.List(req.OrganizationId, ct).ConfigureAwait(false);
-        if (members.IsFailure || members.Value is null || members.Value.Any(member => member.UserId == req.UserId))
+        if (!members.HasSucceeded(out var membersValue) || membersValue is null)
         {
-            return false;
+            return members.PassUp<bool>();
+        }
+
+        if (membersValue.Any(member => member.UserId == req.UserId))
+        {
+            return Result<bool>.Succeeded(false);
         }
 
         var person = await Resolve<IUserConfigurationProvider>().Get(req.UserId, ct).ConfigureAwait(false);
-        return person.IsSuccess && person.Value is not null;
+        return person.HasSucceeded(out var personValue) ? Result<bool>.Succeeded(personValue is not null) : person.PassUp<bool>();
     }
 
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result NotEnded(OrganizationMemberKeyRequest req, Result ended)
+        => ended.Caused(AuthorizationEndpointLog<RemoveOrganizationMemberEndpointBase>.OrganizationMemberRemovedSignInsNotEnded(EndpointLogger, req.UserId, req.OrganizationId));
+
     // What follows a stored removal, then the answer: sign-ins that could not be ended are what the caller is told first.
-    private async Task Finish(OrganizationMemberKeyRequest req, IGenericResult ended, IGenericResult audited, CancellationToken ct)
+    private async Task Finish(OrganizationMemberKeyRequest req, Result ended, Result audited, CancellationToken ct)
     {
-        var followed = audited.IsSuccess
-            ? await AfterRemoved(req.OrganizationId, req.UserId, ct).ConfigureAwait(false)
-            : audited;
-        if (ended.IsFailure)
+        if (!audited.IsSuccess)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(
-                GenericResult.Caused(ended, AuthorizationEndpointLog.OrganizationMemberRemovedSignInsNotEnded(EndpointLogger, req.UserId, req.OrganizationId)),
-                HttpContext)).ConfigureAwait(false);
+            AuthorizationEndpointLog<RemoveOrganizationMemberEndpointBase>.OrganizationChangeNotAudited(EndpointLogger, "removal", req.UserId.ToString(), req.OrganizationId, audited.CurrentMessage);
+            Result answer = ended.IsSuccess ? audited : Failure.Combine([NotEnded(req, ended), audited]);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(answer, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (audited.IsFailure)
+        var followed = await AfterRemoved(req.OrganizationId, req.UserId, ct).ConfigureAwait(false);
+        if (!ended.IsSuccess)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(audited, HttpContext)).ConfigureAwait(false);
+            Result answer = followed.IsSuccess ? NotEnded(req, ended) : Failure.Combine([NotEnded(req, ended), followed]);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(answer, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        if (followed.IsCancelled)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(followed, HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -149,8 +172,10 @@ public abstract class RemoveOrganizationMemberEndpointBase : Endpoint<Organizati
     /// <param name="userId">The person removed.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A failure is answered to the caller as the removal's own failure.</returns>
-    protected virtual Task<IGenericResult> AfterRemoved(Guid organizationId, Guid userId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected virtual Task<Result> AfterRemoved(Guid organizationId, Guid userId, CancellationToken cancellationToken)
     {
-        return Task.FromResult(GenericResult.Success());
+        return Task.FromResult(Result.Succeeded());
     }
 }

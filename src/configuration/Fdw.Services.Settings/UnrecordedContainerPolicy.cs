@@ -43,7 +43,7 @@ public sealed class UnrecordedContainerPolicy : IUnrecordedContainerPolicy
 
     private readonly IServerSettingConfigurationProvider _server;
     private readonly ITenantSettingConfigurationProvider _tenants;
-    private readonly ILogger _logger;
+    private readonly ILogger<UnrecordedContainerPolicy> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="UnrecordedContainerPolicy"/> class.</summary>
     /// <param name="server">The platform's settings.</param>
@@ -58,15 +58,17 @@ public sealed class UnrecordedContainerPolicy : IUnrecordedContainerPolicy
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<bool>> Allows(Guid? tenantId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<bool>> Allows(Guid? tenantId, CancellationToken cancellationToken = default)
     {
         var platform = await PlatformRow(cancellationToken).ConfigureAwait(false);
-        if (platform.IsFailure)
+        if (!platform.HasSucceeded(out var platformValue))
         {
-            return platform.ToNewResult<bool>();
+            return platform.PassUp<bool>();
         }
 
-        if (platform.Value is not { IsActive: true } server)
+        if (platformValue is not { IsActive: true } server)
         {
             return Declared();
         }
@@ -77,7 +79,9 @@ public sealed class UnrecordedContainerPolicy : IUnrecordedContainerPolicy
         }
 
         var tenants = await _tenants.Get(cancellationToken).ConfigureAwait(false);
-        if (tenants.IsFailure || tenants.Value is not { } tenantRows)
+        if (tenants.IsCancelled) return tenants.PassUp<bool>();
+
+        if (!tenants.HasSucceeded(out var tenantsValue) || tenantsValue is not { } tenantRows)
         {
             return Unread(tenants, cancellationToken);
         }
@@ -87,36 +91,44 @@ public sealed class UnrecordedContainerPolicy : IUnrecordedContainerPolicy
 
     // The platform's row of the setting: its domain record first, then the member (FDW-8053). No record is a setting the platform does not state, answered as
     // a success that holds nothing; a record whose member is missing is a broken row, never a setting nobody stated; a read that fails is a failure.
-    private async Task<IGenericResult<IServerSettingImplementationConfiguration?>> PlatformRow(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IServerSettingImplementationConfiguration?>> PlatformRow(CancellationToken cancellationToken)
     {
         var records = await _server.Get(Named(), cancellationToken).ConfigureAwait(false);
-        if (records.IsFailure || records.Value is not { } page)
+        if (records.IsCancelled) return records.PassUp<IServerSettingImplementationConfiguration?>();
+
+        if (!records.HasSucceeded(out var recordsValue) || recordsValue is not { } page)
         {
-            return Unread(records, cancellationToken).ToNewResult<IServerSettingImplementationConfiguration?>();
+            return Unread(records, cancellationToken).PassUp<IServerSettingImplementationConfiguration?>();
         }
 
         var found = await page.Items.ToListAsync(cancellationToken).ConfigureAwait(false);
+        if (page.Outcome.IsCancelled) return page.Outcome.PassUp<IServerSettingImplementationConfiguration?>();
+
         if (page.Outcome.IsFailure)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return GenericResult.Caused(page.Outcome, UnrecordedContainerSettingLog.SettingUnread(_logger, SettingName, page.Outcome.FailureReason().Message))
-                .ToNewResult<IServerSettingImplementationConfiguration?>();
+            return page.Outcome.Caused(UnrecordedContainerSettingLog<UnrecordedContainerPolicy>.SettingUnread(_logger, SettingName, page.Outcome.FailureReason().Message))
+                .PassUp<IServerSettingImplementationConfiguration?>();
         }
 
         if (found.Count == 0)
         {
-            return GenericResult<IServerSettingImplementationConfiguration?>.Success(null);
+            return Result<IServerSettingImplementationConfiguration?>.NoValue();
         }
 
         var row = await _server.Get(SettingName, cancellationToken).ConfigureAwait(false);
-        if (row.IsFailure)
+        if (row.IsCancelled) return row.PassUp<IServerSettingImplementationConfiguration?>();
+
+        if (!row.HasSucceeded(out var rowValue))
         {
-            return Unread(row, cancellationToken).ToNewResult<IServerSettingImplementationConfiguration?>();
+            return Unread(row, cancellationToken).PassUp<IServerSettingImplementationConfiguration?>();
         }
 
-        return row.Value is { } member
-            ? GenericResult<IServerSettingImplementationConfiguration?>.Success(member)
-            : GenericResult<IServerSettingImplementationConfiguration?>.Failure(UnrecordedContainerSettingLog.SettingRowIncomplete(_logger, SettingName));
+        return rowValue is { } member
+            ? Result<IServerSettingImplementationConfiguration?>.Succeeded(member)
+            : Failure.From(UnrecordedContainerSettingLog<UnrecordedContainerPolicy>.SettingRowIncomplete(_logger, SettingName));
     }
 
     // The domain records that carry the setting's name: current rows only, which is what a domain query reads.
@@ -138,34 +150,38 @@ public sealed class UnrecordedContainerPolicy : IUnrecordedContainerPolicy
 
     private static bool Same(string name) => string.Equals(name, SettingName, StringComparison.OrdinalIgnoreCase);
 
-    private IGenericResult<bool> Unread<T>(IGenericResult<T> read, CancellationToken cancellationToken)
+    [ReturnsResultCodes(91010)]
+    [ReturnsCodesOfArgument(nameof(read))]
+    private Result<bool> Unread<T>(Result<T> read, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return GenericResult.Caused(read, UnrecordedContainerSettingLog.SettingUnread(_logger, SettingName, read.NoValueReason().Message)).ToNewResult<bool>();
+        return read.Caused(UnrecordedContainerSettingLog<UnrecordedContainerPolicy>.SettingUnread(_logger, SettingName, read.NoValueReason().Message)).WithoutValue().PassUp<bool>();
     }
 
-    private IGenericResult<bool> Chosen(string value)
+    [ReturnsResultCodes(22962)]
+    private Result<bool> Chosen(string value)
     {
         if (string.Equals(value, UnrecordedContainerOption.Allowed, StringComparison.OrdinalIgnoreCase)
             || string.Equals(value, UnrecordedContainerOption.Refused, StringComparison.OrdinalIgnoreCase))
         {
-            UnrecordedContainerSettingLog.Resolved(_logger, value, SourceSetting);
-            return GenericResult<bool>.Success(string.Equals(value, UnrecordedContainerOption.Allowed, StringComparison.OrdinalIgnoreCase));
+            UnrecordedContainerSettingLog<UnrecordedContainerPolicy>.Resolved(_logger, value, SourceSetting);
+            return Result<bool>.Succeeded(string.Equals(value, UnrecordedContainerOption.Allowed, StringComparison.OrdinalIgnoreCase));
         }
 
-        return GenericResult<bool>.Failure(UnrecordedContainerSettingLog.SettingUnknown(
+        return Failure.From(UnrecordedContainerSettingLog<UnrecordedContainerPolicy>.SettingUnknown(
             _logger, SettingName, value, UnrecordedContainerOption.Allowed, UnrecordedContainerOption.Refused));
     }
 
-    private IGenericResult<bool> Declared()
+    [ReturnsResultCodes(22962, 92963)]
+    private Result<bool> Declared()
     {
         if (ServiceTypeDefaults.TryResolve(UnrecordedContainerOption.Instance, UnrecordedContainerOption.UnrecordedContainersInRuns, out var declared)
             && declared is string value)
         {
-            UnrecordedContainerSettingLog.Resolved(_logger, value, SourceDeclared);
+            UnrecordedContainerSettingLog<UnrecordedContainerPolicy>.Resolved(_logger, value, SourceDeclared);
             return Chosen(value);
         }
 
-        return GenericResult<bool>.Failure(UnrecordedContainerSettingLog.SettingNotDeclared(_logger, SettingName));
+        return Failure.From(UnrecordedContainerSettingLog<UnrecordedContainerPolicy>.SettingNotDeclared(_logger, SettingName));
     }
 }

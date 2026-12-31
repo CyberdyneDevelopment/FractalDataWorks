@@ -44,7 +44,7 @@ public sealed class FlowLookup : IFlowComponent
     private readonly FlowUnmatched _unmatched;
     private readonly int _batchSize;
     private readonly KeyValuesComparer _comparer;
-    private readonly ILogger _logger;
+    private readonly ILogger<Graphs.Building.FlowBuildContext> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="FlowLookup"/> class.</summary>
     /// <param name="name">The component's name.</param>
@@ -63,7 +63,7 @@ public sealed class FlowLookup : IFlowComponent
         FlowUnmatched unmatched,
         int batchSize,
         bool ignoreCase,
-        ILogger? logger = null)
+        ILogger<Graphs.Building.FlowBuildContext>? logger = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
@@ -90,7 +90,7 @@ public sealed class FlowLookup : IFlowComponent
         _batchSize = batchSize;
         _comparer = new KeyValuesComparer(ignoreCase);
         Outputs = unmatched.Output is null ? [OutputName] : [OutputName, unmatched.Output];
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<Graphs.Building.FlowBuildContext>.Instance;
     }
 
     /// <inheritdoc />
@@ -103,7 +103,9 @@ public sealed class FlowLookup : IFlowComponent
     public IReadOnlyList<string> Outputs { get; }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Run(IFlowPorts ports, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(20907, 90002, 91010)]
+    [ReturnsResultCodeRange(20914, 20916)]
+    public async Task<Result> Run(IFlowPorts ports, CancellationToken cancellationToken = default)
     {
         // The reference table and what the pump takes for the main input while it is built are held by the lookup until it ends (FDW-5231).
         var held = FlowHeld.Of(ports);
@@ -117,35 +119,43 @@ public sealed class FlowLookup : IFlowComponent
         }
     }
 
-    private async Task<IGenericResult> Look(IFlowPorts ports, FlowHeldGauge? held, CancellationToken cancellationToken)
+    [ReturnsResultCodes(20907, 90002, 91010)]
+    [ReturnsResultCodeRange(20914, 20916)]
+    private async Task<Result> Look(IFlowPorts ports, FlowHeldGauge? held, CancellationToken cancellationToken)
     {
         var main = FlowInputPump.Start(ports.Input(InputName), held, cancellationToken);
         var table = await BuildReference(ports.Input(ReferenceName), held, cancellationToken).ConfigureAwait(false);
-        if (table.IsFailure)
+        if (!table.HasSucceeded(out var tableValue))
         {
-            return table;
+            return table.PassUp();
         }
 
-        var matched = new FlowBatchWriter(ports.Output(OutputName), _batchSize, cancellationToken);
+        var matched = new FlowBatchWriter(ports.Output(OutputName), _batchSize);
         var unmatched = _unmatched.Output is null
             ? null
-            : new FlowBatchWriter(ports.Output(_unmatched.Output), _batchSize, cancellationToken);
-        var looked = await Stream(main, table.Value!, matched, unmatched, cancellationToken).ConfigureAwait(false);
+            : new FlowBatchWriter(ports.Output(_unmatched.Output), _batchSize);
+        var looked = await Stream(main, tableValue!, matched, unmatched, cancellationToken).ConfigureAwait(false);
         await main.Completion.ConfigureAwait(false);
-        if (looked.IsFailure)
+        if (!looked.IsSuccess)
         {
             return looked;
         }
 
+        // A failed flush of the unmatched rows fails the step, as the matched rows' does (FDW-8872).
         if (unmatched is not null)
         {
-            await unmatched.Flush().ConfigureAwait(false);
+            var flushed = await unmatched.Flush(cancellationToken).ConfigureAwait(false);
+            if (!flushed.IsSuccess)
+            {
+                return flushed;
+            }
         }
 
-        return await matched.Flush().ConfigureAwait(false);
+        return await matched.Flush(cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult<Dictionary<object?[], IDictionary<string, object?>>>> BuildReference(
+    [ReturnsResultCodes(20907, 20915)]
+    private async Task<Result<Dictionary<object?[], IDictionary<string, object?>>>> BuildReference(
         IFlowInput input, FlowHeldGauge? held, CancellationToken cancellationToken)
     {
         var table = new Dictionary<object?[], IDictionary<string, object?>>(_comparer);
@@ -156,8 +166,7 @@ public sealed class FlowLookup : IFlowComponent
             {
                 if (!RecordKeyReader.TryRead(row, _referenceKeys, out var key, out var missing))
                 {
-                    return GenericResult<Dictionary<object?[], IDictionary<string, object?>>>.Failure(
-                        FlowLog.FieldMissing(_logger, Name, ReferenceName, missing!));
+                    return Failure.From(FlowLog<Graphs.Building.FlowBuildContext>.FieldMissing(_logger, Name, ReferenceName, missing!));
                 }
 
                 if (key.Any(value => value is null))
@@ -167,16 +176,16 @@ public sealed class FlowLookup : IFlowComponent
 
                 if (!table.TryAdd(KeyValuesComparer.Normalise(key), row))
                 {
-                    return GenericResult<Dictionary<object?[], IDictionary<string, object?>>>.Failure(
-                        FlowLog.DuplicateReferenceKey(_logger, Name, string.Join(", ", key)));
+                    return Failure.From(FlowLog<Graphs.Building.FlowBuildContext>.DuplicateReferenceKey(_logger, Name, string.Join(", ", key)));
                 }
             }
         }
 
-        return GenericResult<Dictionary<object?[], IDictionary<string, object?>>>.Success(table);
+        return Result<Dictionary<object?[], IDictionary<string, object?>>>.Succeeded(table);
     }
 
-    private async Task<IGenericResult> Stream(
+    [ReturnsResultCodes(20907, 20914, 20916)]
+    private async Task<Result> Stream(
         FlowInputPump main,
         Dictionary<object?[], IDictionary<string, object?>> table,
         FlowBatchWriter matched,
@@ -187,37 +196,39 @@ public sealed class FlowLookup : IFlowComponent
         {
             foreach (var row in batch.Rows)
             {
-                var sent = await SendRow(row, table, matched, unmatched).ConfigureAwait(false);
-                if (sent.IsFailure)
+                var sent = await SendRow(row, table, matched, unmatched, cancellationToken).ConfigureAwait(false);
+                if (!sent.IsSuccess)
                 {
                     return sent;
                 }
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    private async Task<IGenericResult> SendRow(
+    [ReturnsResultCodes(20907, 20914, 20916)]
+    private async Task<Result> SendRow(
         IDictionary<string, object?> row,
         Dictionary<object?[], IDictionary<string, object?>> table,
         FlowBatchWriter matched,
-        FlowBatchWriter? unmatched)
+        FlowBatchWriter? unmatched,
+        CancellationToken cancellationToken)
     {
         if (!RecordKeyReader.TryRead(row, _keys, out var key, out var missing))
         {
-            return GenericResult.Failure(FlowLog.FieldMissing(_logger, Name, InputName, missing!));
+            return Failure.From(FlowLog<Graphs.Building.FlowBuildContext>.FieldMissing(_logger, Name, InputName, missing!));
         }
 
         if (key.Any(value => value is null) || !table.TryGetValue(KeyValuesComparer.Normalise(key), out var reference))
         {
             if (unmatched is null)
             {
-                return GenericResult.Failure(FlowLog.LookupNoMatch(_logger, Name, string.Join(", ", key)));
+                return Failure.From(FlowLog<Graphs.Building.FlowBuildContext>.LookupNoMatch(_logger, Name, string.Join(", ", key)));
             }
 
-            await unmatched.Add(row).ConfigureAwait(false);
-            return GenericResult.Success();
+            await unmatched.Add(row, cancellationToken).ConfigureAwait(false);
+            return Result.Succeeded();
         }
 
         var built = new Dictionary<string, object?>(row, StringComparer.OrdinalIgnoreCase);
@@ -225,18 +236,18 @@ public sealed class FlowLookup : IFlowComponent
         {
             if (built.ContainsKey(map.Target))
             {
-                return GenericResult.Failure(FlowLog.FieldCollision(_logger, Name, map.Target));
+                return Failure.From(FlowLog<Graphs.Building.FlowBuildContext>.FieldCollision(_logger, Name, map.Target));
             }
 
             if (!reference.TryGetValue(map.Source!, out var value))
             {
-                return GenericResult.Failure(FlowLog.FieldMissing(_logger, Name, ReferenceName, map.Source!));
+                return Failure.From(FlowLog<Graphs.Building.FlowBuildContext>.FieldMissing(_logger, Name, ReferenceName, map.Source!));
             }
 
             built[map.Target] = value;
         }
 
-        await matched.Add(built).ConfigureAwait(false);
-        return GenericResult.Success();
+        await matched.Add(built, cancellationToken).ConfigureAwait(false);
+        return Result.Succeeded();
     }
 }

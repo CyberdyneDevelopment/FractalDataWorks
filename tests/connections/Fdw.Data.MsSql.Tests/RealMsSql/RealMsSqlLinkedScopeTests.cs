@@ -211,7 +211,7 @@ public sealed class RealMsSqlLinkedScopeTests(ScopedDomainsFixture fixture) : IC
         _ => throw new ArgumentOutOfRangeException(nameof(holder), holder, null),
     };
 
-    private Task ChangesNothing(string kind, Func<Task<IGenericResult>> write) => ScopedDomains.ChangesNothing(fixture, kind, write);
+    private Task ChangesNothing(string kind, Func<Task<Result>> write) => ScopedDomains.ChangesNothing(fixture, kind, write);
 
     // A workspace holds the thing by a link that does not own it.
     private async Task Link(string holder, Guid id, string kind, Guid member)
@@ -244,7 +244,7 @@ public sealed class RealMsSqlLinkedScopeTests(ScopedDomainsFixture fixture) : IC
         _access.Setup(access => access.MayManageItems(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Answer(write));
     }
 
-    private static IGenericResult Answer(bool allowed) => allowed ? GenericResult.Success() : GenericResult.Failure(new GenericMessage("the caller may not"));
+    private static Result Answer(bool allowed) => allowed ? Result.Succeeded() : Failure.From(new GenericMessage("the caller may not"));
 
     // One domain whose links are real, for a person of a tenant that has two workspaces and two apps.
     private async Task<IScopedDomain> Domain(string holder, string kind, DataSetOwner? owner = null)
@@ -294,7 +294,7 @@ public sealed class RealMsSqlLinkedScopeTests(ScopedDomainsFixture fixture) : IC
         foreach (var (id, name) in new[] { (_sales, Sales), (_finance, Finance) })
         {
             workspaces.Setup(w => w.Get(name, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(new WorkspaceConfiguration { Id = id, Name = name, Implementation = "Workspace" }.WithDataContents()));
+                .ReturnsAsync(Result<IWorkspaceImplementationConfiguration>.Succeeded(new WorkspaceConfiguration { Id = id, Name = name, Implementation = "Workspace" }.WithDataContents()));
         }
 
         var services = new ServiceCollection();
@@ -311,7 +311,7 @@ public sealed class RealMsSqlLinkedScopeTests(ScopedDomainsFixture fixture) : IC
         foreach (var (id, name) in new[] { (_sales, Sales), (_finance, Finance) })
         {
             apps.Setup(a => a.Get(name, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IAppImplementationConfiguration>.Success(new AppImplementationConfiguration { Id = id, Name = name, Slug = name }));
+                .ReturnsAsync(Result<IAppImplementationConfiguration>.Succeeded(new AppImplementationConfiguration { Id = id, Name = name, Slug = name }));
         }
 
         return new AppLinks(
@@ -319,6 +319,6 @@ public sealed class RealMsSqlLinkedScopeTests(ScopedDomainsFixture fixture) : IC
             new AppLinkTables(ScopedDomainsFixture.StoreName, "app", "AppResource", "TenantApp"), Caller(), NullLogger<AppLinks>.Instance);
     }
 
-    private static void Succeeds(IGenericResult result)
+    private static void Succeeds(Result result)
         => result.IsSuccess.ShouldBeTrue(string.Join(" | ", result.Messages.Select(message => message.Message)));
 }

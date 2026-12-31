@@ -23,7 +23,7 @@ public sealed class ComponentTypeBuilderTests
     [Trait("Category", "CoreFramework")]
     public void AComponentTypeWithNoBuilderIsNamed()
     {
-        var found = GraphFlowBuilder.TypeBuilderMismatches([new LoneComponentType("Orphan")], [], [], NullLogger.Instance).ShouldHaveSingleItem();
+        var found = GraphFlowBuilder.TypeBuilderMismatches([new LoneComponentType("Orphan")], [], [], NullLogger<ComponentTypeBuilderTests>.Instance).ShouldHaveSingleItem();
 
         found.Code.ShouldBe(NoBuilder);
         found.Message.ShouldContain("Orphan");
@@ -35,7 +35,7 @@ public sealed class ComponentTypeBuilderTests
     [Trait("Category", "CoreFramework")]
     public void AnActionTypeWhoseOnlyBuilderIsAComponentBuilderHasNoBuilder()
     {
-        var found = GraphFlowBuilder.TypeBuilderMismatches([new LoneComponentType("Ask")], [], [new NamedComponentBuilder("Ask")], NullLogger.Instance).ShouldHaveSingleItem();
+        var found = GraphFlowBuilder.TypeBuilderMismatches([new LoneComponentType("Ask")], [], [new NamedComponentBuilder("Ask")], NullLogger<ComponentTypeBuilderTests>.Instance).ShouldHaveSingleItem();
 
         found.Code.ShouldBe(NoBuilder);
     }
@@ -46,7 +46,7 @@ public sealed class ComponentTypeBuilderTests
     public void AComponentTypeWithTwoBuildersIsNamed()
     {
         var found = GraphFlowBuilder.TypeBuilderMismatches(
-            [new LoneComponentType("Ask")], [new NeedingStepBuilder("Ask")], [new NamedComponentBuilder("Ask")], NullLogger.Instance).ShouldHaveSingleItem();
+            [new LoneComponentType("Ask")], [new NeedingStepBuilder("Ask")], [new NamedComponentBuilder("Ask")], NullLogger<ComponentTypeBuilderTests>.Instance).ShouldHaveSingleItem();
 
         found.Code.ShouldBe(TwoBuilders);
         found.Message.ShouldContain("Ask");
@@ -57,7 +57,7 @@ public sealed class ComponentTypeBuilderTests
     [Trait("Category", "CoreFramework")]
     public void ABuilderThatNamesNoComponentTypeIsNamed()
     {
-        var found = GraphFlowBuilder.TypeBuilderMismatches([], [new NeedingStepBuilder("Stray")], [], NullLogger.Instance).ShouldHaveSingleItem();
+        var found = GraphFlowBuilder.TypeBuilderMismatches([], [new NeedingStepBuilder("Stray")], [], NullLogger<ComponentTypeBuilderTests>.Instance).ShouldHaveSingleItem();
 
         found.Code.ShouldBe(NamesNoType);
         found.Message.ShouldContain("Stray");
@@ -68,7 +68,7 @@ public sealed class ComponentTypeBuilderTests
     [Trait("Category", "CoreFramework")]
     public void EachMismatchIsItsOwnMessage()
     {
-        var found = GraphFlowBuilder.TypeBuilderMismatches([new LoneComponentType("Orphan")], [new NeedingStepBuilder("Stray")], [], NullLogger.Instance);
+        var found = GraphFlowBuilder.TypeBuilderMismatches([new LoneComponentType("Orphan")], [new NeedingStepBuilder("Stray")], [], NullLogger<ComponentTypeBuilderTests>.Instance);
 
         found.Select(message => message.Code).Order(StringComparer.Ordinal).ShouldBe([NoBuilder, NamesNoType]);
     }
@@ -78,6 +78,6 @@ public sealed class ComponentTypeBuilderTests
     [Trait("Category", "CoreFramework")]
     public void FdwsOwnComponentTypesAndBuildersMatch()
     {
-        GraphFlowBuilder.TypeBuilderMismatches(ComponentTypes.All(), FlowStepBuilders.All(), FlowComponentBuilders.All(), NullLogger.Instance).ShouldBeEmpty();
+        GraphFlowBuilder.TypeBuilderMismatches(ComponentTypes.All(), FlowStepBuilders.All(), FlowComponentBuilders.All(), NullLogger<ComponentTypeBuilderTests>.Instance).ShouldBeEmpty();
     }
 }

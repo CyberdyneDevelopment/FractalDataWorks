@@ -27,10 +27,10 @@ public abstract class CreateRoleEndpointBase : Endpoint<CreateRoleRequest, RoleS
     /// <summary>
     /// Gets the logger instance.
     /// </summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<CreateRoleEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="CreateRoleEndpointBase"/> class.</summary>
-    protected CreateRoleEndpointBase(ILogger logger, IRoleConfigurationProvider roleProvider)
+    protected CreateRoleEndpointBase(ILogger<CreateRoleEndpointBase> logger, IRoleConfigurationProvider roleProvider)
     {
         EndpointLogger = logger;
         _roleProvider = roleProvider;
@@ -69,7 +69,7 @@ public abstract class CreateRoleEndpointBase : Endpoint<CreateRoleRequest, RoleS
         // Whether a role belongs to one tenant is the caller's choice; there is no default (FDW-3823).
         if (req.IsTenantScoped is not { } isTenantScoped)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthorizationEndpointLog.CreateRoleIsTenantScopedRequired(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthorizationEndpointLog<CreateRoleEndpointBase>.CreateRoleIsTenantScopedRequired(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -85,10 +85,10 @@ public abstract class CreateRoleEndpointBase : Endpoint<CreateRoleRequest, RoleS
         // Create stamps the record it was handed -- name, domain, implementation and the domain row's
         // durable Id -- and returns no value of its own, so the record IS what was written.
         var audited = await RoleChangeAudit.RecordRole(Resolve<IAdministrativeAudit>(), User, "RoleCreated", req.Name,
-            null, RoleChangeAudit.Describe(config.DisplayName, config.Description), ct).ConfigureAwait(false);
-        if (audited.IsFailure)
+            null, RoleChangeAudit.Describe(config.DisplayName, config.Description)).ConfigureAwait(false);
+        if (!audited.IsSuccess)
         {
-            AuthorizationEndpointLog.RoleDefinitionNotAudited(EndpointLogger, "RoleCreated", req.Name, audited.CurrentMessage);
+            AuthorizationEndpointLog<CreateRoleEndpointBase>.RoleDefinitionNotAudited(EndpointLogger, "RoleCreated", req.Name, audited.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(audited, HttpContext)).ConfigureAwait(false);
             return;
         }

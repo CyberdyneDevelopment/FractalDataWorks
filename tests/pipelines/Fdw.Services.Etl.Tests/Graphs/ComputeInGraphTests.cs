@@ -46,11 +46,11 @@ public sealed class ComputeInGraphTests
     private static Mock<IEffectiveSettingsProvider> Settings()
     {
         var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationResults, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(200)));
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationNodes, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(5000)));
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationDepth, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(32)));
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxSetOutputRows, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(1000)));
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxSetLookupRows, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(1000)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationResults, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(200)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationNodes, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(5000)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationDepth, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(32)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxSetOutputRows, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(1000)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxSetLookupRows, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(1000)));
         return settings;
     }
 
@@ -82,10 +82,10 @@ public sealed class ComputeInGraphTests
             .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .Returns((Guid id, int level, ConfigurationReadOptions options, CancellationToken ct) => provider.Object.Get(id, ct));
         provider.Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ITransformationImplementationConfiguration>.Success(Ratio()));
-        var built = await BuiltCalculationResolver.Resolve(tool.Stages, provider.Object, Settings().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
-        return built.Value!;
+            .ReturnsAsync(Result<ITransformationImplementationConfiguration>.Succeeded(Ratio()));
+        var built = await BuiltCalculationResolver.Resolve(tool.Stages, provider.Object, Settings().Object, NullLogger<ComputeInGraphTests>.Instance, TestContext.Current.CancellationToken);
+        built.HasSucceeded(out var builtValue).ShouldBeTrue(built.CurrentMessage);
+        return builtValue!;
     }
 
     private static FlowBuildContext ContextWith(GraphPipelineConfiguration graph, BuiltCompilation built) =>
@@ -94,28 +94,28 @@ public sealed class ComputeInGraphTests
             graph.Id,
             Guid.NewGuid(),
             new PagedSourceGateway(PagedSourceGateway.Rows(4), []).Provider.ByName("Main"),
-            new PipelineLoadExecutor(new LoadTargetResolver(null, null), null, null, NullLogger.Instance),
+            new PipelineLoadExecutor(new LoadTargetResolver(null, null), null, null, NullLogger<PipelineLoadExecutor>.Instance),
             null,
             DateTimeOffset.UtcNow,
             new Dictionary<string, object?>(),
             [],
-            NullLogger.Instance,
+            NullLogger<FlowBuildContext>.Instance,
             TimeSpan.Zero,
             10,
-            GenericResult<bool>.Success(true),
+            Result<bool>.Succeeded(true),
             FlowBuildContributions.None,
             null,
             null,
             built);
 
-    private async Task<IGenericResult> Run(PipelineComponentConfiguration tool)
+    private async Task<Result> Run(PipelineComponentConfiguration tool)
     {
         var graph = tool.ErrorOutput is { } error
             ? Graph([DataSetSource("src"), tool], [Link("src", "ratio")], Dropped("ratio"), Dropped("ratio", error))
             : Graph([DataSetSource("src"), tool], [Link("src", "ratio")], Dropped("ratio"));
         var built = GraphFlowBuilder.Build(graph, ContextWith(graph, await Compiled(tool)));
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
-        return await built.Value!.Run(StepContext(new FlowVariables(), new FlowRunTally(_executor)), TestContext.Current.CancellationToken);
+        built.HasSucceeded(out var builtValue).ShouldBeTrue(built.CurrentMessage);
+        return await builtValue!.Run(StepContext(new FlowVariables(), new FlowRunTally(_executor)), TestContext.Current.CancellationToken);
     }
 
     [Fact]

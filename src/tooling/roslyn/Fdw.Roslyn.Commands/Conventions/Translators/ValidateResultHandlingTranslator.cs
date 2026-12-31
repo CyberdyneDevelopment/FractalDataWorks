@@ -17,10 +17,8 @@ namespace Fdw.Roslyn.Commands.Conventions.Translators;
 
 /// <summary>
 /// Translator for <see cref="ValidateResultHandlingCommand"/>.
-/// Finds invocations of <c>IGenericResult</c>-returning methods whose result is
-/// discarded — either the call is a bare expression statement, or the result
-/// variable is never read for an <c>IsSuccess</c>/<c>Value</c>/<c>Match</c> check
-/// before going out of scope.
+/// Finds calls of methods that answer a result (<c>Result</c>, <c>Result&lt;T&gt;</c>, <c>Unsuccessful</c>) and discard it: the call,
+/// awaited or not, is a statement of its own, or is assigned to <c>_</c>.
 /// </summary>
 [TypeOption(typeof(RoslynCommandTranslators), "ValidateResultHandling")]
 public sealed class ValidateResultHandlingTranslator
@@ -30,17 +28,18 @@ public sealed class ValidateResultHandlingTranslator
     /// Initializes a new instance of the <see cref="ValidateResultHandlingTranslator"/> class.
     /// </summary>
     public ValidateResultHandlingTranslator()
-        : base("ValidateResultHandlingTranslator", "Audits IGenericResult call sites for discarded results")
+        : base("ValidateResultHandlingTranslator", "Audits the calls that answer a result for discarded ones")
     {
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<ResultHandlingValidationData>>> Translate(
+    [ReturnsResultCodes]
+    public override async Task<Result<QueryResult<ResultHandlingValidationData>>> Translate(
         ValidateResultHandlingCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        ValidateResultHandlingTranslatorLog.Scanning(Logger, command.ProjectFilter ?? RoslynReportPlaceholders.All);
+        ValidateResultHandlingTranslatorLog<RoslynCommandTranslatorBase>.Scanning(Logger, command.ProjectFilter ?? RoslynReportPlaceholders.All);
 
         var issues = new List<ResultHandlingIssue>();
 
@@ -73,17 +72,17 @@ public sealed class ValidateResultHandlingTranslator
                         if (semanticModel.GetSymbolInfo(invocation, cancellationToken).Symbol is not IMethodSymbol methodSymbol)
                             continue;
 
-                        if (!ReturnsResult(methodSymbol)) continue;
+                        if (!ResultUnionReturns.AnswersResult(methodSymbol)) continue;
 
-                        // Discarded if the invocation is the entire statement (no receiver of its value).
-                        var parent = invocation.Parent;
+                        // Discarded if the invocation, with its await, is the entire statement (no receiver of its value).
+                        var parent = Awaited(invocation).Parent;
                         if (parent is ExpressionStatementSyntax)
                         {
                             var lineSpan = invocation.GetLocation().GetLineSpan();
                             issues.Add(new ResultHandlingIssue
                             {
                                 Severity = "Warning",
-                                Message = $"Result of '{methodSymbol.Name}' is discarded — no IsSuccess / Match / await check.",
+                                Message = $"Result of '{methodSymbol.Name}' is discarded: nothing checks IsSuccess, matches a case or returns it.",
                                 Project = project.Name,
                                 FilePath = documentPath,
                                 Line = lineSpan.StartLinePosition.Line + 1,
@@ -91,8 +90,7 @@ public sealed class ValidateResultHandlingTranslator
                                 MethodName = methodSymbol.Name,
                             });
                         }
-                        // Discarded if assigned to a discard ("_ = X()") or its containing
-                        // local variable is never referenced.
+                        // Discarded if assigned to a discard ("_ = X()").
                         else if (parent is AssignmentExpressionSyntax assign
                                  && assign.Left is IdentifierNameSyntax id
                                  && string.Equals(id.Identifier.Text, "_", StringComparison.Ordinal))
@@ -114,7 +112,7 @@ public sealed class ValidateResultHandlingTranslator
             }
             catch (Exception ex)
             {
-                ValidateResultHandlingTranslatorLog.ProjectScanFailed(Logger, project.Name, ex.GetType().Name, ex.Message);
+                ValidateResultHandlingTranslatorLog<RoslynCommandTranslatorBase>.ProjectScanFailed(Logger, project.Name, ex.GetType().Name, ex.Message);
                 issues.Add(new ResultHandlingIssue
                 {
                     Severity = "Error",
@@ -138,37 +136,23 @@ public sealed class ValidateResultHandlingTranslator
             Issues = issues,
         };
 
-        var summary = $"Found {issues.Count} discarded IGenericResult call site(s)";
+        var summary = $"Found {issues.Count} discarded result(s)";
         var result = new QueryResult<ResultHandlingValidationData>(summary, data);
 
-        ValidateResultHandlingTranslatorLog.Found(Logger, issues.Count);
+        ValidateResultHandlingTranslatorLog<RoslynCommandTranslatorBase>.Found(Logger, issues.Count);
 
-        return GenericResult<QueryResult<ResultHandlingValidationData>>.Success(result, summary);
+        return Result<QueryResult<ResultHandlingValidationData>>.Succeeded(result);
     }
 
-    private static bool ReturnsResult(IMethodSymbol method)
+    // The call with what only waits for it: `X()`, `X().ConfigureAwait(false)`, `await X()` and `await X().ConfigureAwait(false)` discard the same result.
+    private static ExpressionSyntax Awaited(InvocationExpressionSyntax invocation)
     {
-        var rt = method.ReturnType;
-        if (IsResultType(rt)) return true;
-        // Unwrap Task<T>, ValueTask<T>
-        if (rt is INamedTypeSymbol named && named.IsGenericType && named.TypeArguments.Length == 1)
+        ExpressionSyntax call = invocation;
+        if (call.Parent is MemberAccessExpressionSyntax { Name.Identifier.Text: "ConfigureAwait", Parent: InvocationExpressionSyntax configured })
         {
-            var n = named.Name;
-            if (string.Equals(n, "Task", StringComparison.Ordinal) || string.Equals(n, "ValueTask", StringComparison.Ordinal))
-                return IsResultType(named.TypeArguments[0]);
+            call = configured;
         }
-        return false;
-    }
 
-    private static bool IsResultType(ITypeSymbol type)
-    {
-        var name = type.Name;
-        if (string.Equals(name, "IGenericResult", StringComparison.Ordinal)) return true;
-        if (string.Equals(name, "GenericResult", StringComparison.Ordinal)) return true;
-        foreach (var iface in type.AllInterfaces)
-        {
-            if (string.Equals(iface.Name, "IGenericResult", StringComparison.Ordinal)) return true;
-        }
-        return false;
+        return call.Parent is AwaitExpressionSyntax awaited ? awaited : call;
     }
 }

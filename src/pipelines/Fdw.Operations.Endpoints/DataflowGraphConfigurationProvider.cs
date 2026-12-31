@@ -42,7 +42,9 @@ public class DataflowGraphConfigurationProvider
     private readonly IDataStoreConfigurationProvider _dataStores;
     private readonly ILogger<DataflowGraphConfigurationProvider> _logger;
 
-    private Task<IGenericResult<IConfigurationGateway>> Gateway()
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result<IConfigurationGateway>> Gateway(CancellationToken cancellationToken)
         => Task.FromResult(_gatewayProvider.Get(DataStoreName));
 
     /// <summary>
@@ -67,24 +69,28 @@ public class DataflowGraphConfigurationProvider
     /// <summary>
     /// Returns all current DataSet summary rows for graph node construction.
     /// </summary>
-    public virtual async Task<IGenericResult<IReadOnlyList<DataSetRecord>>> LoadDataSets(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual async Task<Result<IReadOnlyList<DataSetRecord>>> LoadDataSets(
         CancellationToken cancellationToken = default)
     {
         var command = new QueryCommand<DataSetRecord>();
 
-        var gatewayResult = await Gateway().ConfigureAwait(false);
-        if (gatewayResult.IsFailure || gatewayResult.Value is not { } gateway)
-            return GenericResult<IReadOnlyList<DataSetRecord>>.Failure(
-                DataflowGraphConfigurationProviderLog.GatewayUnavailable(_logger, DataStoreName));
+        var gatewayResult = await Gateway(cancellationToken).ConfigureAwait(false);
+        if (gatewayResult.IsCancelled)
+            return gatewayResult.PassUp<IReadOnlyList<DataSetRecord>>();
+
+        if (!gatewayResult.HasSucceeded(out var gatewayResultValue) || gatewayResultValue is not { } gateway)
+            return gatewayResult.Caused(DataflowGraphConfigurationProviderLog<DataflowGraphConfigurationProvider>.GatewayUnavailable(_logger, DataStoreName)).PassUp<IReadOnlyList<DataSetRecord>>();
 
         var result = await gateway.Execute<IEnumerable<DataSetRecord>>(
                 command, new DataStoreTarget(DataStoreName, DataPath, "DataSet"), cancellationToken)
             .ConfigureAwait(false);
 
-        if (!result.IsSuccess)
-            return result.ToNewResult<IReadOnlyList<DataSetRecord>>();
+        if (!result.HasSucceeded(out var resultValue))
+            return result.PassUp<IReadOnlyList<DataSetRecord>>();
 
-        return GenericResult<IReadOnlyList<DataSetRecord>>.Success(result.Value?.ToList() ?? []);
+        return Result<IReadOnlyList<DataSetRecord>>.Succeeded(resultValue?.ToList() ?? []);
     }
 
     /// <summary>
@@ -94,7 +100,9 @@ public class DataflowGraphConfigurationProvider
     /// A store's description is not a column of <c>data.DataStore</c> (FDW-6208): the data store provider fills it from the descriptions table, so the graph
     /// takes each store from that provider and never queries the table itself. The store's own record is all a node draws, so nothing below it is read.
     /// </remarks>
-    public virtual Task<IGenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>> LoadDataStores(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<IReadOnlyList<IDataStoreImplementationConfiguration>>> LoadDataStores(
         CancellationToken cancellationToken = default)
         => _dataStores.Get(ConfigurationLevels.RecordOnly, cancellationToken);
 
@@ -105,72 +113,81 @@ public class DataflowGraphConfigurationProvider
     /// A source row does not name its data set: it hangs from the data set by RowId. The data set
     /// domain composes each data set with its sources, so the edge comes from that aggregate.
     /// </remarks>
-    public virtual Task<IGenericResult<IReadOnlyList<IDataSetImplementationConfiguration>>> LoadDataSetSources(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<IReadOnlyList<IDataSetImplementationConfiguration>>> LoadDataSetSources(
         CancellationToken cancellationToken = default)
         => _dataSets.Get(cancellationToken);
 
     /// <summary>
     /// Returns the DataSet category tree, read once, so each data set node can name the path of the category it sits under.
     /// </summary>
-    public virtual Task<IGenericResult<CategoryTree>> LoadDataSetCategories(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<CategoryTree>> LoadDataSetCategories(CancellationToken cancellationToken = default)
         => CategoryTrees.Load(_categories, DataSetCategoryConfiguration.ImplementationName, _logger, cancellationToken);
 
     /// <summary>
     /// Returns every data set variation, read as domain rows in one query. A variation is not a data
     /// set: it is its own domain and holds no sources, so the rows alone carry what the graph draws.
     /// </summary>
-    public virtual async Task<IGenericResult<IReadOnlyList<DataSetVariationDomainConfiguration>>> LoadVariations(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual async Task<Result<IReadOnlyList<DataSetVariationDomainConfiguration>>> LoadVariations(
         CancellationToken cancellationToken = default)
     {
         var page = await _variations.Get(new DomainQuery(null, null, 0, AllVariations, false, null), cancellationToken)
             .ConfigureAwait(false);
-        if (page.IsFailure)
-            return page.ToNewResult<IReadOnlyList<DataSetVariationDomainConfiguration>>();
+        if (!page.HasSucceeded(out var pageValue))
+            return page.PassUp<IReadOnlyList<DataSetVariationDomainConfiguration>>();
 
         var rows = new List<DataSetVariationDomainConfiguration>();
-        await foreach (var row in page.Value!.Items.WithCancellation(cancellationToken).ConfigureAwait(false))
+        await foreach (var row in pageValue!.Items.WithCancellation(cancellationToken).ConfigureAwait(false))
             rows.Add(row);
 
-        return page.Value.Outcome.IsFailure
-            ? page.Value.Outcome.ToNewResult<IReadOnlyList<DataSetVariationDomainConfiguration>>()
-            : GenericResult<IReadOnlyList<DataSetVariationDomainConfiguration>>.Success(rows);
+        return !pageValue.Outcome.IsSuccess
+            ? pageValue.Outcome.PassUp<IReadOnlyList<DataSetVariationDomainConfiguration>>()
+            : Result<IReadOnlyList<DataSetVariationDomainConfiguration>>.Succeeded(rows);
     }
 
     /// <summary>
     /// Returns whether a pipeline with the given name exists (case-insensitive).
     /// Used to validate the optional ?pipelineName filter before graph construction.
     /// </summary>
-    public virtual async Task<IGenericResult<bool>> PipelineExists(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual async Task<Result<bool>> PipelineExists(
         string name, CancellationToken cancellationToken = default)
     {
         try
         {
             var command = new QueryCommand<System.Collections.Generic.Dictionary<string, object?>>();
 
-            var gatewayResult = await Gateway().ConfigureAwait(false);
-            if (gatewayResult.IsFailure || gatewayResult.Value is not { } gateway)
-                return GenericResult<bool>.Failure(
-                    DataflowGraphConfigurationProviderLog.GatewayUnavailable(_logger, DataStoreName));
+            var gatewayResult = await Gateway(cancellationToken).ConfigureAwait(false);
+            if (gatewayResult.IsCancelled)
+                return gatewayResult.PassUp<bool>();
+
+            if (!gatewayResult.HasSucceeded(out var gatewayResultValue) || gatewayResultValue is not { } gateway)
+                return gatewayResult.Caused(DataflowGraphConfigurationProviderLog<DataflowGraphConfigurationProvider>.GatewayUnavailable(_logger, DataStoreName)).PassUp<bool>();
 
             var result = await gateway
                 .Execute<IEnumerable<System.Collections.Generic.Dictionary<string, object?>>>(
                     command, new DataStoreTarget(DataStoreName, PipePath, "Pipeline"), cancellationToken)
                 .ConfigureAwait(false);
 
-            if (!result.IsSuccess)
-                return result.ToNewResult<bool>();
+            if (!result.HasSucceeded(out var resultValue) || resultValue is null)
+                return result.PassUp<bool>();
 
-            var exists = (result.Value ?? []).Any(p =>
+            var exists = resultValue.Any(p =>
                 p.TryGetValue("Name", out var n)
                 && n is string s
                 && string.Equals(s, name, System.StringComparison.OrdinalIgnoreCase));
 
-            return GenericResult<bool>.Success(exists);
+            return Result<bool>.Succeeded(exists);
         }
         catch (Exception ex)
         {
-            return GenericResult<bool>.Failure(
-                DataflowGraphConfigurationProviderLog.PipelineFilterCheckFailed(_logger, ex));
+            return Failure.From(DataflowGraphConfigurationProviderLog<DataflowGraphConfigurationProvider>.PipelineFilterCheckFailed(_logger, ex));
         }
     }
 }

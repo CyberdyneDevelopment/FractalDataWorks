@@ -55,10 +55,10 @@ public sealed class TemplateFillTests
     [Trait("Category", "Etl")]
     public void AGivenParameterIsFilledInEverywhereItsReferenceStandsAndIsNoLongerAParameter()
     {
-        var result = TemplateFill.Apply(Template(), Version, "Orders", Values(("SourceTable", "dbo.Orders"), ("Tier", "silver")), NullLogger.Instance);
+        var result = TemplateFill.Apply(Template(), Version, "Orders", Values(("SourceTable", "dbo.Orders"), ("Tier", "silver")), NullLogger<TemplateFillTests>.Instance);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var made = result.Value!;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var made = resultValue!;
         made.Name.ShouldBe("Orders");
         made.Description.ShouldBe("Loads dbo.Orders");
         Setting(made, "src", "script").ShouldBe("SELECT Id FROM dbo.Orders WHERE Year = @Year -- {{Region}}");
@@ -71,9 +71,9 @@ public sealed class TemplateFillTests
     [Trait("Category", "Etl")]
     public void AParameterThatIsNotGivenStaysAParameterAndItsReferenceStaysInTheText()
     {
-        var result = TemplateFill.Apply(Template(), Version, "Orders", Values(("SourceTable", "dbo.Orders")), NullLogger.Instance);
+        var result = TemplateFill.Apply(Template(), Version, "Orders", Values(("SourceTable", "dbo.Orders")), NullLogger<TemplateFillTests>.Instance);
 
-        var made = result.Value!;
+        var made = result.ShouldHaveSucceeded()!;
         made.Parameters.Select(p => p.Name).ShouldBe(["Tier", "Region", "Year"]);
         Setting(made, "src", "script").ShouldContain("{{Region}}");
         Setting(made, "split", "outputs").ShouldContain("{{Tier}}");
@@ -86,7 +86,7 @@ public sealed class TemplateFillTests
     {
         var template = Template();
 
-        TemplateFill.Apply(template, Version, "Orders", Values(("SourceTable", "dbo.Orders")), NullLogger.Instance);
+        TemplateFill.Apply(template, Version, "Orders", Values(("SourceTable", "dbo.Orders")), NullLogger<TemplateFillTests>.Instance);
 
         template.Name.ShouldBe("TeamsTemplate");
         template.Parameters.Count.ShouldBe(4);
@@ -98,8 +98,8 @@ public sealed class TemplateFillTests
     [Trait("Category", "Etl")]
     public void AValueIsReadAsTheTypeTheParameterDeclares()
     {
-        var typed = TemplateFill.Apply(Template(), Version, "Orders", Values(("Year", "2026")), NullLogger.Instance);
-        var wrong = TemplateFill.Apply(Template(), Version, "Orders", Values(("Year", "last year")), NullLogger.Instance);
+        var typed = TemplateFill.Apply(Template(), Version, "Orders", Values(("Year", "2026")), NullLogger<TemplateFillTests>.Instance);
+        var wrong = TemplateFill.Apply(Template(), Version, "Orders", Values(("Year", "last year")), NullLogger<TemplateFillTests>.Instance);
 
         typed.IsSuccess.ShouldBeTrue(typed.CurrentMessage);
         wrong.IsFailure.ShouldBeTrue();
@@ -111,8 +111,8 @@ public sealed class TemplateFillTests
     [Trait("Category", "Etl")]
     public void ANameTheTemplateDoesNotDeclareAndANameGivenTwiceAreRefused()
     {
-        TemplateFill.Apply(Template(), Version, "Orders", Values(("Nowhere", "x")), NullLogger.Instance).IsFailure.ShouldBeTrue();
-        TemplateFill.Apply(Template(), Version, "Orders", Values(("Tier", "a"), ("Tier", "b")), NullLogger.Instance).IsFailure.ShouldBeTrue();
+        TemplateFill.Apply(Template(), Version, "Orders", Values(("Nowhere", "x")), NullLogger<TemplateFillTests>.Instance).IsFailure.ShouldBeTrue();
+        TemplateFill.Apply(Template(), Version, "Orders", Values(("Tier", "a"), ("Tier", "b")), NullLogger<TemplateFillTests>.Instance).IsFailure.ShouldBeTrue();
     }
 
     [Fact]
@@ -120,7 +120,7 @@ public sealed class TemplateFillTests
     [Trait("Category", "Etl")]
     public void ATextValueThatCouldChangeWhatAScriptDoesIsRefused()
     {
-        var result = TemplateFill.Apply(Template(), Version, "Orders", Values(("SourceTable", "dbo.Team; DROP TABLE x")), NullLogger.Instance);
+        var result = TemplateFill.Apply(Template(), Version, "Orders", Values(("SourceTable", "dbo.Team; DROP TABLE x")), NullLogger<TemplateFillTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("SourceTable");
@@ -134,7 +134,7 @@ public sealed class TemplateFillTests
         var template = Template();
         template.IsTemplate = true;
 
-        var made = TemplateFill.Apply(template, Version, "Orders", Values(("SourceTable", "dbo.Orders")), NullLogger.Instance).Value!;
+        var made = TemplateFill.Apply(template, Version, "Orders", Values(("SourceTable", "dbo.Orders")), NullLogger<TemplateFillTests>.Instance).ShouldHaveSucceeded()!;
 
         made.IsTemplate.ShouldBeFalse();
         made.TemplateName.ShouldBe("TeamsTemplate");
@@ -147,11 +147,11 @@ public sealed class TemplateFillTests
     [Trait("Category", "Etl")]
     public void ATemplateWithNothingGivenComesBackAsACopyWithTheNewName()
     {
-        var result = TemplateFill.Apply(Template(), Version, "Copy", [], NullLogger.Instance);
+        var result = TemplateFill.Apply(Template(), Version, "Copy", [], NullLogger<TemplateFillTests>.Instance);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Name.ShouldBe("Copy");
-        result.Value.Parameters.Count.ShouldBe(4);
-        result.Value.Components.Select(c => c.Name).ShouldBe(["src", "split"]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Name.ShouldBe("Copy");
+        resultValue.Parameters.Count.ShouldBe(4);
+        resultValue.Components.Select(c => c.Name).ShouldBe(["src", "split"]);
     }
 }

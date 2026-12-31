@@ -23,10 +23,10 @@ public abstract class CreateOrganizationRoleEndpointBase : Endpoint<Organization
     private readonly IAdministrativeAudit _audit;
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<CreateOrganizationRoleEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="CreateOrganizationRoleEndpointBase"/> class.</summary>
-    protected CreateOrganizationRoleEndpointBase(ILogger logger, IOrganizationRoles roles, IAdministrativeAudit audit)
+    protected CreateOrganizationRoleEndpointBase(ILogger<CreateOrganizationRoleEndpointBase> logger, IOrganizationRoles roles, IAdministrativeAudit audit)
     {
         EndpointLogger = logger;
         _roles = roles;
@@ -47,18 +47,18 @@ public abstract class CreateOrganizationRoleEndpointBase : Endpoint<Organization
     public override async Task HandleAsync(OrganizationRoleRequest req, CancellationToken ct)
     {
         var defined = await _roles.Define(req.OrganizationId, req.RoleName, req.Description, [.. req.Permissions], ct).ConfigureAwait(false);
-        if (defined.IsFailure || defined.Value is null)
+        if (!defined.HasSucceeded(out var definedValue) || definedValue is null)
         {
-            await Send.ResultAsync(RoleChangeRefusal.Of(defined, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(RoleChangeRefusal.Of(defined.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var role = defined.Value;
+        var role = definedValue;
         var audited = await OrganizationChangeAudit.Role(_audit, "OrganizationRoleDefined", req.OrganizationId, role.Name, null,
-            OrganizationChangeAudit.Describe(role.Description, role.Permissions), ct).ConfigureAwait(false);
-        if (audited.IsFailure)
+            OrganizationChangeAudit.Describe(role.Description, role.Permissions)).ConfigureAwait(false);
+        if (!audited.IsSuccess)
         {
-            AuthorizationEndpointLog.OrganizationChangeNotAudited(EndpointLogger, "definition", role.Name, req.OrganizationId, audited.CurrentMessage);
+            AuthorizationEndpointLog<CreateOrganizationRoleEndpointBase>.OrganizationChangeNotAudited(EndpointLogger, "definition", role.Name, req.OrganizationId, audited.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(audited, HttpContext)).ConfigureAwait(false);
             return;
         }

@@ -46,7 +46,9 @@ internal static class PushdownFilter
     /// <param name="qualifier">The alias or name the query qualifies the table's columns by.</param>
     /// <param name="scope">The scope its values are evaluated in.</param>
     /// <returns>The filter tree, or the refusal.</returns>
-    public static IGenericResult<QueryFilterNode> Translate(BooleanExpression condition, SqlTable table, string qualifier, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<QueryFilterNode> Translate(BooleanExpression condition, SqlTable table, string qualifier, SqlScope scope)
     {
         var handler = condition is { } known ? PushdownConditionHandlers.ByName(known.GetType().Name) : PushdownConditionHandlers.NotFound;
         return ReferenceEquals(handler, PushdownConditionHandlers.NotFound)
@@ -54,20 +56,24 @@ internal static class PushdownFilter
             : handler.Translate(condition, table, qualifier, scope);
     }
 
-    internal static IGenericResult<QueryFilterNode> Logical(BooleanBinaryExpression logical, SqlTable table, string qualifier, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    internal static Result<QueryFilterNode> Logical(BooleanBinaryExpression logical, SqlTable table, string qualifier, SqlScope scope)
     {
         var left = Translate(logical.FirstExpression, table, qualifier, scope);
-        if (left.IsFailure)
+        if (!left.HasSucceeded(out var leftValue))
             return left;
 
         var right = Translate(logical.SecondExpression, table, qualifier, scope);
-        if (right.IsFailure)
+        if (!right.HasSucceeded(out var rightValue))
             return right;
 
-        return Ok(new QueryFilterNode { Logic = logical.BinaryExpressionType.ToString(), Nodes = [left.Value, right.Value] });
+        return Ok(new QueryFilterNode { Logic = logical.BinaryExpressionType.ToString(), Nodes = [leftValue, rightValue] });
     }
 
-    internal static IGenericResult<QueryFilterNode> Comparison(BooleanComparisonExpression comparison, SqlTable table, string qualifier, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    internal static Result<QueryFilterNode> Comparison(BooleanComparisonExpression comparison, SqlTable table, string qualifier, SqlScope scope)
     {
         if (!Comparisons.TryGetValue(comparison.ComparisonType.ToString(), out var ops))
             return Refused(comparison, scope);
@@ -78,72 +84,85 @@ internal static class PushdownFilter
             : (comparison.SecondExpression, comparison.FirstExpression);
 
         var column = Column(columnSide, table, qualifier, comparison, scope);
-        if (column.IsFailure)
-            return column.ToNewResult<QueryFilterNode>();
+        if (!column.HasSucceeded(out var columnValue))
+            return column.PassUp<QueryFilterNode>();
 
         var value = Value(valueSide, comparison, scope);
-        if (value.IsFailure)
-            return value.ToNewResult<QueryFilterNode>();
+        if (!value.HasSucceeded(out var valueValue))
+            return value.PassUp<QueryFilterNode>();
 
-        return Ok(new QueryFilterNode { Field = column.Value, Operator = columnFirst ? ops.Operator : ops.Flipped, Value = value.Value });
+        return Ok(new QueryFilterNode { Field = columnValue, Operator = columnFirst ? ops.Operator : ops.Flipped, Value = valueValue });
     }
 
-    internal static IGenericResult<QueryFilterNode> IsNull(BooleanIsNullExpression isNull, SqlTable table, string qualifier, SqlScope scope)
+    [ReturnsResultCodes(20001, 91010)]
+    internal static Result<QueryFilterNode> IsNull(BooleanIsNullExpression isNull, SqlTable table, string qualifier, SqlScope scope)
     {
         var column = Column(isNull.Expression, table, qualifier, isNull, scope);
-        return column.IsFailure
-            ? column.ToNewResult<QueryFilterNode>()
-            : Ok(new QueryFilterNode { Field = column.Value, Operator = isNull.IsNot ? "IsNotNull" : "IsNull" });
+        return !column.HasSucceeded(out var columnValue)
+            ? column.PassUp<QueryFilterNode>()
+            : Ok(new QueryFilterNode { Field = columnValue, Operator = isNull.IsNot ? "IsNotNull" : "IsNull" });
     }
 
-    internal static IGenericResult<QueryFilterNode> In(InPredicate list, SqlTable table, string qualifier, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    internal static Result<QueryFilterNode> In(InPredicate list, SqlTable table, string qualifier, SqlScope scope)
     {
         if (list.Subquery is not null || list.NotDefined)
             return Refused(list, scope);
 
         var column = Column(list.Expression, table, qualifier, list, scope);
-        if (column.IsFailure)
-            return column.ToNewResult<QueryFilterNode>();
+        if (!column.HasSucceeded(out var columnValue))
+            return column.PassUp<QueryFilterNode>();
 
         var values = new List<object?>(list.Values.Count);
         foreach (var expression in list.Values)
         {
             var value = Constant(expression, list, scope);
-            if (value.IsFailure)
-                return value.ToNewResult<QueryFilterNode>();
+            if (!value.HasSucceeded(out var valueValue))
+                return value.PassUp<QueryFilterNode>();
 
-            values.Add(value.Value);
+            values.Add(valueValue);
         }
 
-        return Ok(new QueryFilterNode { Field = column.Value, Operator = "In", Value = JsonSerializer.SerializeToElement(values) });
+        return Ok(new QueryFilterNode { Field = columnValue, Operator = "In", Value = JsonSerializer.SerializeToElement(values) });
     }
 
     // LIKE 'x%' starts with, '%x' ends with, '%x%' contains, 'x' equals; any other pattern stays refused.
-    internal static IGenericResult<QueryFilterNode> Like(LikePredicate like, SqlTable table, string qualifier, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    internal static Result<QueryFilterNode> Like(LikePredicate like, SqlTable table, string qualifier, SqlScope scope)
     {
         if (like.NotDefined || like.EscapeExpression is not null)
             return Refused(like, scope);
 
         var column = Column(like.FirstExpression, table, qualifier, like, scope);
-        if (column.IsFailure)
-            return column.ToNewResult<QueryFilterNode>();
+        if (!column.HasSucceeded(out var columnValue))
+            return column.PassUp<QueryFilterNode>();
 
         var pattern = Constant(like.SecondExpression, like, scope);
-        if (pattern.IsFailure)
-            return pattern.ToNewResult<QueryFilterNode>();
+        if (!pattern.HasSucceeded(out var patternValue))
+            return pattern.PassUp<QueryFilterNode>();
 
-        return pattern.Value is string text && LikePatterns.TryRead(text, out var op, out var literal)
-            ? Ok(new QueryFilterNode { Field = column.Value, Operator = op, Value = JsonSerializer.SerializeToElement(literal) })
+        return patternValue is string text && LikePatterns.TryRead(text, out var op, out var literal)
+            ? Ok(new QueryFilterNode { Field = columnValue, Operator = op, Value = JsonSerializer.SerializeToElement(literal) })
             : Refused(like, scope);
     }
 
-    internal static IGenericResult<QueryFilterNode> Between(BooleanTernaryExpression between, SqlTable table, string qualifier, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    internal static Result<QueryFilterNode> Between(BooleanTernaryExpression between, SqlTable table, string qualifier, SqlScope scope)
     {
         var column = Column(between.FirstExpression, table, qualifier, between, scope);
         var low = Value(between.SecondExpression, between, scope);
         var high = Value(between.ThirdExpression, between, scope);
-        if (column.IsFailure || low.IsFailure || high.IsFailure)
-            return new IGenericResult[] { column, low, high }.First(r => r.IsFailure).ToNewResult<QueryFilterNode>();
+        if (!column.HasSucceeded(out var columnValue))
+            return column.PassUp<QueryFilterNode>();
+
+        if (!low.HasSucceeded(out var lowValue))
+            return low.PassUp<QueryFilterNode>();
+
+        if (!high.HasSucceeded(out var highValue))
+            return high.PassUp<QueryFilterNode>();
 
         var inside = between.TernaryExpressionType != BooleanTernaryExpressionType.NotBetween;
         return Ok(new QueryFilterNode
@@ -151,17 +170,18 @@ internal static class PushdownFilter
             Logic = inside ? "And" : "Or",
             Nodes =
             [
-                new QueryFilterNode { Field = column.Value, Operator = inside ? "GreaterThanOrEqual" : "LessThan", Value = low.Value },
-                new QueryFilterNode { Field = column.Value, Operator = inside ? "LessThanOrEqual" : "GreaterThan", Value = high.Value },
+                new QueryFilterNode { Field = columnValue, Operator = inside ? "GreaterThanOrEqual" : "LessThan", Value = lowValue },
+                new QueryFilterNode { Field = columnValue, Operator = inside ? "LessThanOrEqual" : "GreaterThan", Value = highValue },
             ],
         });
     }
 
     // The table column a reference names, by its own name, under the table's qualifier if one is written.
-    private static IGenericResult<string> Column(ScalarExpression expression, SqlTable table, string qualifier, TSqlFragment condition, SqlScope scope)
+    [ReturnsResultCodes(20001, 91010)]
+    private static Result<string> Column(ScalarExpression expression, SqlTable table, string qualifier, TSqlFragment condition, SqlScope scope)
     {
         if (expression is not ColumnReferenceExpression { MultiPartIdentifier: { } parts })
-            return Refused(condition, scope).ToNewResult<string>();
+            return Refused(condition, scope).PassUp<string>();
 
         var written = parts.Identifiers.Select(i => i.Value).ToList();
         var qualified = written.Count < 2 || string.Equals(written[^2], qualifier, StringComparison.OrdinalIgnoreCase);
@@ -169,35 +189,41 @@ internal static class PushdownFilter
         if (!qualified || column is null)
             return SqlRefusal.Refuse<string>(SqlServerErrors.InvalidColumnName(string.Join('.', written), expression.StartLine), scope.Context.Logger);
 
-        return column.IsQueryable ? GenericResult<string>.Success(column.Name) : Refused(condition, scope).ToNewResult<string>();
+        return column.IsQueryable ? Result<string>.Succeeded(column.Name) : Refused(condition, scope).PassUp<string>();
     }
 
     // A comparand: evaluated now, before the query runs. A NULL never compares true, so it is refused with the reason.
-    private static IGenericResult<JsonElement?> Value(ScalarExpression expression, TSqlFragment condition, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<JsonElement?> Value(ScalarExpression expression, TSqlFragment condition, SqlScope scope)
     {
         var value = Constant(expression, condition, scope);
-        if (value.IsFailure)
-            return value.ToNewResult<JsonElement?>();
+        if (!value.HasSucceeded(out var valueValue))
+            return value.PassUp<JsonElement?>();
 
-        if (value.Value is null)
+        if (valueValue is null)
         {
             return SqlRefusal.Refuse<JsonElement?>(SqlServerErrors.NotSupported(
                 $"{SqlText.Of(condition)}: a comparison with NULL is never true; use IS NULL", condition.StartLine), scope.Context.Logger);
         }
 
-        return value.Value is byte[]
-            ? Refused(condition, scope).ToNewResult<JsonElement?>()
-            : GenericResult<JsonElement?>.Success(JsonSerializer.SerializeToElement(value.Value));
+        return valueValue is byte[]
+            ? Refused(condition, scope).PassUp<JsonElement?>()
+            : Result<JsonElement?>.Succeeded(JsonSerializer.SerializeToElement(valueValue));
     }
 
-    private static IGenericResult<object?> Constant(ScalarExpression expression, TSqlFragment condition, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<object?> Constant(ScalarExpression expression, TSqlFragment condition, SqlScope scope)
         => FragmentSearch.ReadsColumns(expression)
-            ? Refused(condition, scope).ToNewResult<object?>()
+            ? Refused(condition, scope).PassUp<object?>()
             : SqlExpressions.Evaluate(expression, scope);
 
-    private static IGenericResult<QueryFilterNode> Ok(QueryFilterNode node) => GenericResult<QueryFilterNode>.Success(node);
+    [ReturnsResultCodes]
+    private static Result<QueryFilterNode> Ok(QueryFilterNode node) => Result<QueryFilterNode>.Succeeded(node);
 
-    private static IGenericResult<QueryFilterNode> Refused(TSqlFragment condition, SqlScope scope)
+    [ReturnsResultCodes(20001)]
+    private static Result<QueryFilterNode> Refused(TSqlFragment condition, SqlScope scope)
         => SqlRefusal.Refuse<QueryFilterNode>(
             SqlServerErrors.NotSupported($"{SqlText.Of(condition)} (a condition the data set's store cannot run)", condition.StartLine),
             scope.Context.Logger);

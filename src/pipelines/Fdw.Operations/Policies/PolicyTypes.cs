@@ -50,7 +50,7 @@ public partial class PolicyTypes
         // The domain provider this collection builds, built at start so a refused attach stops the host (FDW-8314).
         AttachesAtStart<PolicyConfigurationProvider>();
         // The policy provider writes each description with the descriptions writer, in the unit of the write: a host without the Descriptions service type is refused here.
-        Requires<IDescriptionWriter>(PolicyLog.DescriptionWriterNotRegistered);
+        Requires<IDescriptionWriter>(PolicyLog<ServiceRequirement>.DescriptionWriterNotRegistered);
 
         Registration((builder, loggerFactory) =>
         {
@@ -68,13 +68,18 @@ public partial class PolicyTypes
             {
                 var provider = new PolicyServiceProvider(sp.GetService<ILoggerFactory>()?.CreateLogger<PolicyServiceProvider>() ?? NullLogger<PolicyServiceProvider>.Instance);
                 var stLogger = sp.GetService<ILoggerFactory>()?.CreateLogger<PolicyTypes>() ?? NullLogger<PolicyTypes>.Instance;
-                ServiceTypeLog.DomainProviderConstructing(stLogger, nameof(PolicyTypes), provider.GetType().Name);
+                ServiceTypeLog<PolicyTypes>.DomainProviderConstructing(stLogger, nameof(PolicyTypes), provider.GetType().Name);
                 var configurations = sp.GetRequiredService<IPolicyConfigurationProvider>();
                 var attached = provider.Register(configurations);
-                if (attached.IsSuccess)
-                    ServiceTypeLog.DomainConfigurationSourceAttached(stLogger, nameof(PolicyTypes), provider.GetType().Name, configurations.GetType().Name);
-                else
-                    ServiceTypeLog.DomainConfigurationSourceRejected(stLogger, nameof(PolicyTypes), provider.GetType().Name, configurations.GetType().Name, attached.CurrentMessage);
+                if (!attached.IsSuccess)
+                {
+                    ServiceTypeLog<PolicyTypes>.DomainConfigurationSourceRejected(stLogger, nameof(PolicyTypes), provider.GetType().Name, configurations.GetType().Name, attached.CurrentMessage);
+
+                    // A factory of a container answers only a provider or an exception.
+                    throw new UnsuccessfulResultException(attached);
+                }
+
+                ServiceTypeLog<PolicyTypes>.DomainConfigurationSourceAttached(stLogger, nameof(PolicyTypes), provider.GetType().Name, configurations.GetType().Name);
 
                 return provider;
             });
@@ -90,7 +95,7 @@ public partial class PolicyTypes
             foreach (var option in Options)
             {
                 var optionRegistered = option.Register(builder, loggerFactory);
-                if (optionRegistered.IsFailure)
+                if (!optionRegistered.IsSuccess)
                     return optionRegistered;
             }
 
@@ -99,18 +104,18 @@ public partial class PolicyTypes
             foreach (var type in Options.OfType<IPolicyTypeWiring>())
             {
                 var wired = type.RegisterTypeServices(builder);
-                if (wired.IsFailure)
+                if (!wired.IsSuccess)
                     return wired;
             }
 
             var declaredOptions = Options;
             var optionNames = string.Join(", ", declaredOptions.Select(option => option.Name));
             if (declaredOptions.Length == 0)
-                ServiceTypeLog.DomainRegisteredWithNoOptions(log, nameof(PolicyTypes), typeof(IPolicyServiceProvider).ToString());
+                ServiceTypeLog<PolicyTypes>.DomainRegisteredWithNoOptions(log, nameof(PolicyTypes), typeof(IPolicyServiceProvider).ToString());
             else
-                ServiceTypeLog.DomainRegistered(log, nameof(PolicyTypes), declaredOptions.Length, optionNames, typeof(IPolicyServiceProvider).ToString());
+                ServiceTypeLog<PolicyTypes>.DomainRegistered(log, nameof(PolicyTypes), declaredOptions.Length, optionNames, typeof(IPolicyServiceProvider).ToString());
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
         var initializeOptions = InitializationFunc;
@@ -119,19 +124,19 @@ public partial class PolicyTypes
         Initialization((host, loggerFactory) =>
         {
             var initialized = initializeOptions(host, loggerFactory);
-            if (initialized.IsFailure)
+            if (!initialized.IsSuccess)
                 return initialized;
 
             foreach (var type in Options.OfType<IPolicyTypeWiring>())
             {
                 var attached = type.AttachConfigurationProvider(host);
-                if (attached.IsFailure)
+                if (!attached.IsSuccess)
                     return attached;
             }
 
             // The policy list searches the descriptions (FDW-9493): a store that holds policies and declares no descriptions is refused here, not at the first list.
             var declared = host.Services.GetRequiredService<IDescriptionQueries>().DeclaredBeside(ConfigurationConnection, "Policy");
-            return declared.IsFailure ? declared.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+            return declared.IsSuccess ? Result<IHost>.Succeeded(host) : declared.PassUp<IHost>();
         });
     }
 }

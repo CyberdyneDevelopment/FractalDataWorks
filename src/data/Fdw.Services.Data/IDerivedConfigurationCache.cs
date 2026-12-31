@@ -15,6 +15,8 @@ namespace Fdw.Services.Data;
 /// Offered by the concrete gateway and deliberately not a member of <c>IConfigurationGateway</c>,
 /// which many test doubles implement.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IDerivedConfigurationCache
 {
     /// <summary>
@@ -41,9 +43,9 @@ public interface IDerivedConfigurationCache
     /// refuse a value and cannot keep one that rule refuses.
     /// </para>
     /// </remarks>
-    Task<IGenericResult<T>> Derive<T>(
+    Task<Result<T>> Derive<T>(
         string name,
-        Func<Task<IGenericResult<T>>> build,
+        Func<Task<Result<T>>> build,
         Func<T, bool> isWorthKeeping,
         CancellationToken cancellationToken = default);
 }

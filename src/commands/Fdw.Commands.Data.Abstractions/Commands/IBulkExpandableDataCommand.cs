@@ -19,5 +19,8 @@ public interface IBulkExpandableDataCommand : IExpandableDataCommand
     /// <param name="container">The container the commands are dispatched with, for the checks that need to see it.</param>
     /// <param name="maxSerialInsert">The most rows the connection runs serially before it takes its bulk route.</param>
     /// <returns>The commands, each answering the rows it affected; or why this command cannot be expanded for the container.</returns>
-    IGenericResult<IReadOnlyList<ExpandedCommand>> Expand(IStorageContainer container, int maxSerialInsert);
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 79999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result<IReadOnlyList<ExpandedCommand>> Expand(IStorageContainer container, int maxSerialInsert);
 }

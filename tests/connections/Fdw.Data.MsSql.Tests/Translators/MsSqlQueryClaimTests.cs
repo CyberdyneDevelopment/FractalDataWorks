@@ -28,10 +28,10 @@ public sealed class MsSqlQueryClaimTests
     [Trait("Category", "Concurrency")]
     public async Task AClaimIsReadUnderAnUpdateLockByAnIndexSeek()
     {
-        var translated = await _sut.Translate(Query(claims: true), Container().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var translated = await _sut.Translate(Query(claims: true), Container().Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
         translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
-        translated.Value!.CommandText.ShouldContain(" WITH (UPDLOCK, ROWLOCK, FORCESEEK) WHERE ");
+        translated.ShouldHaveSucceeded().CommandText.ShouldContain(" WITH (UPDLOCK, ROWLOCK, FORCESEEK) WHERE ");
     }
 
     [Fact]
@@ -39,12 +39,12 @@ public sealed class MsSqlQueryClaimTests
     [Trait("Category", "Concurrency")]
     public async Task AClaimLeavesOnlyItsKeyOpenToTheSeek()
     {
-        var translated = await _sut.Translate(Query(claims: true, CurrentMember()), Container().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var translated = await _sut.Translate(Query(claims: true, CurrentMember()), Container().Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
-        translated.Value!.CommandText.ShouldEndWith(
+        translated.HasSucceeded(out var sql).ShouldBeTrue(translated.CurrentMessage);
+        sql!.CommandText.ShouldEndWith(
             " WITH (UPDLOCK, ROWLOCK, FORCESEEK) WHERE [Id] = @p0 AND CASE WHEN [IsCurrent] = 1 AND [IsDeleted] = 0 THEN 1 ELSE 0 END = 1");
-        translated.Value.Parameters["@p0"].Value.ShouldBe(5);
+        sql.Parameters["@p0"].Value.ShouldBe(5);
     }
 
     [Fact]
@@ -54,10 +54,10 @@ public sealed class MsSqlQueryClaimTests
     {
         var nested = new FilterExpression { Root = new FilterGroup { Operator = LogicalOperator.And, Nodes = [CurrentMember().Root!, Equal("IsEnabled", true)] } };
 
-        var translated = await _sut.Translate(Query(claims: true, nested), Container().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var translated = await _sut.Translate(Query(claims: true, nested), Container().Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
-        translated.Value!.CommandText.ShouldEndWith(
+        translated.HasSucceeded(out var sql).ShouldBeTrue(translated.CurrentMessage);
+        sql!.CommandText.ShouldEndWith(
             " WHERE [Id] = @p0 AND CASE WHEN [IsCurrent] = 1 AND [IsDeleted] = 0 AND [IsEnabled] = 1 THEN 1 ELSE 0 END = 1");
     }
 
@@ -66,10 +66,10 @@ public sealed class MsSqlQueryClaimTests
     [Trait("Category", "Concurrency")]
     public async Task AReadThatClaimsNothingKeepsItsFlagConditionsForAFilteredIndex()
     {
-        var translated = await _sut.Translate(Query(claims: false, CurrentMember()), Container().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var translated = await _sut.Translate(Query(claims: false, CurrentMember()), Container().Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
-        translated.Value!.CommandText.ShouldEndWith(" WHERE ([Id] = @p0 AND [IsCurrent] = 1 AND [IsDeleted] = 0)");
+        translated.HasSucceeded(out var sql).ShouldBeTrue(translated.CurrentMessage);
+        sql!.CommandText.ShouldEndWith(" WHERE ([Id] = @p0 AND [IsCurrent] = 1 AND [IsDeleted] = 0)");
     }
 
     [Fact]
@@ -77,10 +77,10 @@ public sealed class MsSqlQueryClaimTests
     [Trait("Category", "Concurrency")]
     public async Task AQueryThatClaimsNothingTakesNoHint()
     {
-        var translated = await _sut.Translate(Query(claims: false), Container().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var translated = await _sut.Translate(Query(claims: false), Container().Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
         translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
-        translated.Value!.CommandText.ShouldNotContain("UPDLOCK");
+        translated.ShouldHaveSucceeded().CommandText.ShouldNotContain("UPDLOCK");
     }
 
     [Fact]
@@ -95,7 +95,7 @@ public sealed class MsSqlQueryClaimTests
             ClaimsRows = true,
         };
 
-        var translated = await _sut.Translate(paged, Container().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var translated = await _sut.Translate(paged, Container().Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
         translated.IsFailure.ShouldBeTrue();
         translated.Messages.Select(message => message.Code).ShouldContain("DATAABSTRACTIONS-62041");
@@ -123,14 +123,14 @@ public sealed class MsSqlQueryClaimTests
         IField[] fields = [idField.Object];
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields);
 
         var container = new Mock<IDataContainer>();
         container.Setup(c => c.Name).Returns("DataSet");
         container.As<IStorageContainer>().Setup(c => c.Name).Returns("DataSet");
         container.As<IStorageContainer>().Setup(c => c.Path).Returns(new DatabasePath(string.Empty, "data", "DataSet"));
         container.Setup(c => c.Schema).Returns(schema.Object);
-        container.Setup(c => c.ReferencingKeys).Returns(GenericResult<IReadOnlyList<ReferencingKeyBinding>>.Success([]));
+        container.Setup(c => c.ReferencingKeys).Returns(Result<IReadOnlyList<ReferencingKeyBinding>>.Succeeded([]));
         container.Setup(c => c.Keys).Returns(new List<IContainerKey>());
         return container;
     }

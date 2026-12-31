@@ -19,14 +19,14 @@ public class VsCodeContributesExportTests
 {
     private sealed class Handler : IVsCodeCommandHandler
     {
-        public Task<IGenericResult<object?>> Invoke(EditorContext context, CancellationToken cancellationToken = default)
-            => Task.FromResult<IGenericResult<object?>>(GenericResult<object?>.Success(null));
+        public Task<Result<object?>> Invoke(EditorContext context, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<object?>>(Result<object?>.NoValue());
     }
 
     private sealed class QuoteHandler : IVsCodeCommandHandler
     {
-        public Task<IGenericResult<object?>> Invoke(EditorContext context, CancellationToken cancellationToken = default)
-            => Task.FromResult<IGenericResult<object?>>(GenericResult<object?>.Success(null));
+        public Task<Result<object?>> Invoke(EditorContext context, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<object?>>(Result<object?>.NoValue());
     }
 
     private sealed class PlainCommand : VsCodeCommandTypeBase<Handler>

@@ -23,7 +23,7 @@ namespace Fdw.Services.Tests.Steps;
 [Binding]
 internal sealed class WorkspacePromotionSteps(WorkspacePromotionScenario scenario)
 {
-    private IGenericResult? _expected;
+    private Result? _expected;
 
     [Given("a Data Development workspace {string} that the caller may write")]
     public void ADevelopmentWorkspace(string name) => scenario.Add(name, holdsDevelopmentWork: true);
@@ -107,7 +107,7 @@ internal sealed class WorkspacePromotionSteps(WorkspacePromotionScenario scenari
     public void MayNotChangeTheContainer(string container)
     {
         _expected = Coded("the owner of the data container refuses the change", "LEND-100301");
-        scenario.Stated("DataContainer", container).Refusals.Add(_expected);
+        scenario.Stated("DataContainer", container).Refusals.Add(_expected.GetValueOrDefault());
     }
 
     [Given("a second caller promoted the data container {string} out of {string} after this caller read it")]
@@ -133,41 +133,41 @@ internal sealed class WorkspacePromotionSteps(WorkspacePromotionScenario scenari
 
     [Given("the data set {string} holds the Owns row of {string} but its stored owner is another workspace")]
     public void AStoredOwnerThatIsNotTheSource(string dataSet, string workspace) =>
-        scenario.Stated("DataSet", dataSet).Refusals.Add(GenericResult.Failure(
+        scenario.Stated("DataSet", dataSet).Refusals.Add(Failure.From(
             WorkspacesResultCodes.ByName("PromotionOwnerNotReconciled"),
             ResultDetails.Create("kind", "DataSet", "label", dataSet, "name", workspace).With("owner", Guid.CreateVersion7().ToString("D"))));
 
     [Given("the caller may see but not write {string}")]
     public void MaySeeButNotWrite(string workspace)
     {
-        _expected = GenericResult.Failure(WorkspacesResultCodes.ByName("WorkspaceWriteNotPermitted"), ResultDetails.Create("name", workspace));
-        scenario.RefuseWrite(workspace, _expected);
+        _expected = Failure.From(WorkspacesResultCodes.ByName("WorkspaceWriteNotPermitted"), ResultDetails.Create("name", workspace));
+        scenario.RefuseWrite(workspace, _expected.GetValueOrDefault());
     }
 
     [Given("the caller may not see {string}")]
     public void MayNotSee(string workspace)
     {
-        _expected = GenericResult.Failure(WorkspacesResultCodes.ByName("WorkspaceNotVisible"), ResultDetails.Create("name", workspace, "reason", "no such workspace"));
-        scenario.RefuseWrite(workspace, _expected);
+        _expected = Failure.From(WorkspacesResultCodes.ByName("WorkspaceNotVisible"), ResultDetails.Create("name", workspace, "reason", "no such workspace"));
+        scenario.RefuseWrite(workspace, _expected.GetValueOrDefault());
     }
 
     [Given("the owner gate of the kind refuses the release of the data store {string}")]
     public void TheGateRefuses(string store)
     {
         _expected = Coded("the owner of the data store refuses its release", "GATE-90001");
-        scenario.RefuseRelease(scenario.Stated("DataStore", store), _expected);
+        scenario.RefuseRelease(scenario.Stated("DataStore", store), _expected.GetValueOrDefault());
     }
 
     [Given("the caller holds no update permission on the data set {string}")]
     public void NoUpdatePermission(string dataSet) =>
-        scenario.Stated("DataSet", dataSet).Refusals.Add(GenericResult.Failure(
+        scenario.Stated("DataSet", dataSet).Refusals.Add(Failure.From(
             WorkspacesResultCodes.ByName("DataSetUpdateNotPermitted"), ResultDetails.Create("label", dataSet, "name", "Sandbox")));
 
     [Given("the read of the workspace {string} fails")]
     public void TheReadFails(string workspace)
     {
         _expected = Coded("the store refused the read of the workspace", "READ-90001");
-        scenario.FailRead(workspace, _expected);
+        scenario.FailRead(workspace, _expected.GetValueOrDefault());
     }
 
     [Given("the write of the data store {string} fails")]
@@ -318,7 +318,7 @@ internal sealed class WorkspacePromotionSteps(WorkspacePromotionScenario scenari
     public void TheDataSetKeepsItsId(string dataSet)
     {
         var id = scenario.Stated("DataSet", dataSet).Id;
-        Answer.Value.ShouldNotBeNull().ShouldContain(record => record.ResourceId == id && record.ResourceType == "DataSet");
+        Answer.ShouldHaveSucceeded().ShouldNotBeNull().ShouldContain(record => record.ResourceId == id && record.ResourceType == "DataSet");
         Owns(scenario.LastTarget, "DataSet", dataSet).ShouldBeTrue();
     }
 
@@ -437,10 +437,10 @@ internal sealed class WorkspacePromotionSteps(WorkspacePromotionScenario scenari
             WorkspacesResultCodes.ByName(row["code"]).Code.ShouldBe($"Workspaces-{row["number"]}", row["code"]);
     }
 
-    private IGenericResult<IReadOnlyList<WorkspacePromotionRecord>> Answer =>
+    private Result<IReadOnlyList<WorkspacePromotionRecord>> Answer =>
         scenario.Answer ?? throw new InvalidOperationException("No promotion has been made yet.");
 
-    private static IGenericResult Coded(string text, string code) => GenericResult.Failure(new GenericMessage(MessageSeverity.Error, text, code));
+    private static Result Coded(string text, string code) => Failure.From(new GenericMessage(MessageSeverity.Error, text, code));
 
     private Task Promote(string source, string target, params (string Kind, string Name)[] items) =>
         scenario.Promote(source, target, [.. items.Select(item => new PromotionItemRequest(item.Kind, scenario.Stated(item.Kind, item.Name).Id))], TestContext.Current.CancellationToken);

@@ -28,7 +28,7 @@ public sealed class FlowExecuteSql : IFlowStep
     private readonly string _text;
     private readonly IReadOnlyList<FlowSqlParameter> _parameters;
     private readonly string? _resultVariable;
-    private readonly ILogger _logger;
+    private readonly ILogger<Graphs.Building.FlowBuildContext> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="FlowExecuteSql"/> class.</summary>
     /// <param name="name">The step's name.</param>
@@ -45,7 +45,7 @@ public sealed class FlowExecuteSql : IFlowStep
         string text,
         IReadOnlyList<FlowSqlParameter> parameters,
         string? resultVariable,
-        ILogger? logger = null)
+        ILogger<Graphs.Building.FlowBuildContext>? logger = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentException.ThrowIfNullOrWhiteSpace(dataStore);
@@ -56,20 +56,22 @@ public sealed class FlowExecuteSql : IFlowStep
         _text = text;
         _parameters = parameters;
         _resultVariable = resultVariable;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<Graphs.Building.FlowBuildContext>.Instance;
     }
 
     /// <inheritdoc />
     public string Name { get; }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Run(FlowStepContext context, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Run(FlowStepContext context, CancellationToken cancellationToken = default)
     {
         // Checked before the script runs: a script that has changed data cannot be taken back by a variable that is not there.
         if (_resultVariable is not null)
         {
             var target = FlowVariableTarget.Check(context.Variables, Name, _resultVariable, _logger);
-            if (target.IsFailure)
+            if (!target.IsSuccess)
             {
                 return target;
             }
@@ -77,9 +79,9 @@ public sealed class FlowExecuteSql : IFlowStep
 
         // Why the text is rendered here: a token names a variable as the steps before this one left it (FDW-1970).
         var text = ScriptTokens.Render(Name, _text, context.Variables.Snapshot(), _logger);
-        if (text.IsFailure || text.Value is null)
+        if (!text.HasSucceeded(out var textValue) || textValue is null)
         {
-            return text;
+            return text.PassUp();
         }
 
         List<ScriptParameter> values;
@@ -89,23 +91,28 @@ public sealed class FlowExecuteSql : IFlowStep
         }
         catch (InvalidOperationException ex) when (VariableListNotWritable.TryRead(ex, out var listName))
         {
-            return GenericResult.Failure(FlowDataOptionsLog.ListNotWritable(_logger, Name, "parameters", listName));
+            return Failure.From(FlowDataOptionsLog<Graphs.Building.FlowBuildContext>.ListNotWritable(_logger, Name, "parameters", listName));
         }
 
         var ran = await _gateway
-            .Execute(new ScriptRunCommand(text.Value, values), _dataStore, cancellationToken)
+            .Execute(new ScriptRunCommand(textValue, values), _dataStore, cancellationToken)
             .ConfigureAwait(false);
-        if (ran.IsFailure)
+        if (ran.IsCancelled)
         {
-            return FlowFailures.Caused(FlowScriptLog.RunFailed(_logger, Name, _dataStore, FlowFailureReason.Of(ran, _logger, Name, _dataStore)), ran);
+            return ran.WithoutValue();
         }
 
-        FlowScriptLog.RunFinished(_logger, Name, _dataStore, ran.Value);
+        if (!ran.HasSucceeded(out var ranValue))
+        {
+            return FlowFailures.Caused(FlowScriptLog<Graphs.Building.FlowBuildContext>.RunFailed(_logger, Name, _dataStore, FlowFailureReason.Of(ran.WithoutValue(), _logger, Name, _dataStore)), ran.WithoutValue());
+        }
+
+        FlowScriptLog<Graphs.Building.FlowBuildContext>.RunFinished(_logger, Name, _dataStore, ranValue);
         if (_resultVariable is not null)
         {
-            context.Variables.TrySet(_resultVariable, ran.Value);
+            context.Variables.TrySet(_resultVariable, ranValue);
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

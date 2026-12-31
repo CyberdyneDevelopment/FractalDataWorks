@@ -27,6 +27,8 @@ namespace Fdw.Services.Configuration;
 /// otherwise start a fill of its own. The write side is <see cref="IConfigurationWriteObserver{TImplementationConfiguration}"/>.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IConfigurationReadObserver<in TImplementationConfiguration>
     where TImplementationConfiguration : IImplementationConfiguration
 {
@@ -35,5 +37,5 @@ public interface IConfigurationReadObserver<in TImplementationConfiguration>
     /// <param name="asOf">The instant asked for, which a provider of this kind refuses before it is called, so it is always <see langword="null"/> here.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success once every record is filled; otherwise the failure that stopped it, and the read answers it.</returns>
-    Task<IGenericResult> Read(IReadOnlyList<TImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default);
+    Task<Result> Read(IReadOnlyList<TImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default);
 }

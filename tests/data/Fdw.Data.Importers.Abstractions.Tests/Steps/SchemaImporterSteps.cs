@@ -37,8 +37,8 @@ internal sealed class SchemaImporterSteps
     {
         var result = _scenario.Checked.ShouldNotBeNull();
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeTrue();
     }
 
     [Then("its configuration key is {string}")]

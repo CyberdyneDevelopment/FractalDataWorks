@@ -9,9 +9,10 @@ namespace Fdw.Services.Resiliency.RetryNotify;
 /// <summary>
 /// MessageLogging methods for RetryNotify resiliency strategy.
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [ExcludeFromCodeCoverage]
 [MessageLoggingTypeCode("RETRYNOTIFY")]
-public static partial class RetryNotifyLog
+public static partial class RetryNotifyLog<T>
 {
     // ═══════════════════════════════════════════════════════════════════════════
     // RetryNotify Strategy Events (7120-7129)
@@ -25,7 +26,7 @@ public static partial class RetryNotifyLog
         Level = LogLevel.Error,
         Message = "RetryNotify received wrong configuration type: expected RetryNotifyResiliencyConfiguration, got '{configType}'")]
     public static partial IGenericMessage WrongConfigurationType(
-        ILogger logger,
+        ILogger<T> logger,
         string configType);
 
     /// <summary>
@@ -36,7 +37,7 @@ public static partial class RetryNotifyLog
         Level = LogLevel.Error,
         Message = "RetryNotify requires IRetryNotifyResiliencyContext: executionId={executionId}, contextType='{contextType}'")]
     public static partial IGenericMessage WrongContextType(
-        ILogger logger,
+        ILogger<T> logger,
         Guid executionId,
         string contextType);
 
@@ -48,7 +49,7 @@ public static partial class RetryNotifyLog
         Level = LogLevel.Error,
         Message = "RetryNotify exhausted all attempts: executionId={executionId}, maxRetries={maxRetries}, reason='{reason}'")]
     public static partial IGenericMessage RetriesExhausted(
-        ILogger logger,
+        ILogger<T> logger,
         Guid executionId,
         int maxRetries,
         string reason);
@@ -61,7 +62,7 @@ public static partial class RetryNotifyLog
         Level = LogLevel.Error,
         Message = "RetryNotify policy '{policyName}' does not state {field}; whoever defines the policy states every value")]
     public static partial IGenericMessage PolicyValueNotStated(
-        ILogger logger,
+        ILogger<T> logger,
         string policyName,
         string field);
 
@@ -73,7 +74,7 @@ public static partial class RetryNotifyLog
         Level = LogLevel.Error,
         Message = "RetryNotify policy '{policyName}' names backoff kind '{backoffKind}'; the kinds are Exponential, Fixed and Random")]
     public static partial IGenericMessage BackoffKindUnknown(
-        ILogger logger,
+        ILogger<T> logger,
         string policyName,
         string backoffKind);
 }

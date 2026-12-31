@@ -8,8 +8,9 @@ namespace Fdw.Data.Abstractions.Logging;
 /// MessageLogging for <see cref="DefaultDataMapper{TSource, TTarget}"/> — the fallback mapper used
 /// when no explicit mapper is registered for a source/target converter pair.
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("MAPPER")]
-public static partial class DefaultDataMapperLog
+public static partial class DefaultDataMapperLog<T>
 {
     /// <summary>
     /// Logs (at Debug) that no explicit mapper was registered for the pair, so the default,
@@ -17,5 +18,5 @@ public static partial class DefaultDataMapperLog
     /// </summary>
     [MessageLogging(EventId = 11004, Level = LogLevel.Debug,
         Message = "[DefaultDataMapper] No explicit mapper registered for '{sourceConverter}' -> '{targetConverter}'; using default CLR bridge")]
-    public static partial IGenericMessage UsingDefaultMapper(ILogger logger, string sourceConverter, string targetConverter);
+    public static partial IGenericMessage UsingDefaultMapper(ILogger<T> logger, string sourceConverter, string targetConverter);
 }

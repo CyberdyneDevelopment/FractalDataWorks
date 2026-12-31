@@ -25,6 +25,7 @@ namespace Fdw.Services.Authorization.Endpoints;
 internal static class RoleChangeScope
 {
     /// <summary>The tenant that owns the role, when the caller may change it.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="role">The role.</param>
     /// <param name="platformAdministrator">Whether the caller administers the platform.</param>
     /// <param name="actingTenant">The tenant the caller acts in; null when it acts in none.</param>
@@ -33,35 +34,37 @@ internal static class RoleChangeScope
     /// <param name="shared">The refusal of a shared role changed by a caller who is not a platform administrator.</param>
     /// <param name="otherTenant">The refusal of a tenant's role changed from another tenant.</param>
     /// <returns>The owning tenant; otherwise the refusal the route gave.</returns>
-    internal static IGenericResult<Guid> Owner(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static Result<Guid> Owner<TOwner>(
         IRoleImplementationConfiguration role,
         bool platformAdministrator,
         Guid? actingTenant,
-        ILogger logger,
+        ILogger<TOwner> logger,
         Func<IGenericMessage> notRecorded,
         Func<IGenericMessage> shared,
         Func<IGenericMessage> otherTenant)
     {
         if (role.TenantId is not { } owner)
         {
-            AuthorizationEndpointLog.RoleTenantNotRecorded(logger, role.Name);
-            return GenericResult<Guid>.Failure(notRecorded());
+            AuthorizationEndpointLog<TOwner>.RoleTenantNotRecorded(logger, role.Name);
+            return Failure.From(notRecorded());
         }
 
         if (!role.IsTenantScoped)
         {
             if (platformAdministrator)
-                return GenericResult<Guid>.Success(owner);
+                return Result<Guid>.Succeeded(owner);
 
-            AuthorizationEndpointLog.SharedRoleChangeRefused(logger, role.Name);
-            return GenericResult<Guid>.Failure(shared());
+            AuthorizationEndpointLog<TOwner>.SharedRoleChangeRefused(logger, role.Name);
+            return Failure.From(shared());
         }
 
         if (actingTenant == owner)
-            return GenericResult<Guid>.Success(owner);
+            return Result<Guid>.Succeeded(owner);
 
-        AuthorizationEndpointLog.TenantRoleChangeRefused(logger, role.Name, owner.ToString("D"),
+        AuthorizationEndpointLog<TOwner>.TenantRoleChangeRefused(logger, role.Name, owner.ToString("D"),
             actingTenant is { } acting ? acting.ToString("D") : "(none)");
-        return GenericResult<Guid>.Failure(otherTenant());
+        return Failure.From(otherTenant());
     }
 }

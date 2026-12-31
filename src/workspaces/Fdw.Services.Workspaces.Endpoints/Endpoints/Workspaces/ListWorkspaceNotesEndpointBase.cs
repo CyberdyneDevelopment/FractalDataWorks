@@ -87,124 +87,139 @@ public abstract class ListWorkspaceNotesEndpointBase : CrudGetEndpointBase<ListW
     /// Split by what each step decides (FDW007): <see cref="Filters"/> refuses a filter that is sent and is not a value, <see cref="Visible"/> decides whether the
     /// caller may see the workspace, and this method reads the notes the filters select and projects them.
     /// </remarks>
-    protected override async Task<IGenericResult<WorkspaceNoteListResponse?>> FindByIdentifier(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<WorkspaceNoteListResponse?>> FindByIdentifier(
         ListWorkspaceNotesRequest request, CancellationToken ct)
     {
         var filters = Filters(request);
-        if (filters.IsFailure) return filters.ToNewResult<WorkspaceNoteListResponse?>();
-        if (filters.Value is not { } filter) return NoValue(request.Name);
+        if (!filters.HasSucceeded(out var filtersValue)) return filters.PassUp<WorkspaceNoteListResponse?>();
+        if (filtersValue is not { } filter) return NoValue(request.Name);
 
         var visible = await Visible(request.Name, ct).ConfigureAwait(false);
-        if (visible.IsFailure) return visible.ToNewResult<WorkspaceNoteListResponse?>();
+        if (!visible.HasSucceeded(out var visibleValue)) return visible.PassUp<WorkspaceNoteListResponse?>();
 
         // Null is a real answer -- no workspace by that name, or one hidden from the caller -- and the base turns it into a 404.
         // A workspace with no notes is a different answer: an empty list.
-        if (visible.Value is not { } workspace) return GenericResult<WorkspaceNoteListResponse?>.Success(null);
+        if (visibleValue is not { } workspace) return Result<WorkspaceNoteListResponse?>.NoValue();
 
         // With a subject stated the notes are the ones about that thing in this workspace and in every workspace it was promoted out of that the caller may
         // view, each with the workspace it was raised in (FDW-8984); otherwise they are this workspace's own.
         var read = filter.About is { } discussed
             ? await Discussion(workspace, discussed.Kind, discussed.Id, request.Name, ct).ConfigureAwait(false)
             : await Raised(workspace, request.Name, ct).ConfigureAwait(false);
-        if (read.IsFailure) return read.ToNewResult<WorkspaceNoteListResponse?>();
-        if (read.Value is not { } notesRead) return NoValue(request.Name);
+        if (!read.HasSucceeded(out var readValue)) return read.PassUp<WorkspaceNoteListResponse?>();
+        if (readValue is not { } notesRead) return NoValue(request.Name);
 
         var current = notesRead.Notes;
         IReadOnlyList<INoteImplementationConfiguration> selected = [.. current.Where(n => Matches(n, request, filter.Kind))];
 
         var threads = await _projector.Threads(notesRead.WorkspaceNames, current, selected, ct).ConfigureAwait(false);
-        if (threads.IsFailure) return threads.ToNewResult<WorkspaceNoteListResponse?>();
-        if (threads.Value is not { } items) return NoValue(request.Name);
+        if (!threads.HasSucceeded(out var threadsValue)) return threads.PassUp<WorkspaceNoteListResponse?>();
+        if (threadsValue is not { } items) return NoValue(request.Name);
 
-        WorkspaceNoteLog.DiscussionRead(Logger, request.Name, selected.Count, current.Count, items.Count);
-        return GenericResult<WorkspaceNoteListResponse?>.Success(new WorkspaceNoteListResponse { Items = items });
+        WorkspaceNoteLog<CrudGetEndpointBase<ListWorkspaceNotesRequest, WorkspaceNoteListResponse>>.DiscussionRead(Logger, request.Name, selected.Count, current.Count, items.Count);
+        return Result<WorkspaceNoteListResponse?>.Succeeded(new WorkspaceNoteListResponse { Items = items });
     }
 
     // The filters a request states. A filter that is sent and is not a value is refused, never ignored: an unknown kind that matched everything would answer
     // a different question. A subject is a kind and an id together: half of one is refused, and a whole one is checked against the kinds a workspace can
     // hold (FDW-8984).
-    private IGenericResult<NoteFilters> Filters(ListWorkspaceNotesRequest request)
+    [ReturnsResultCodes(20036, 90000, 91010)]
+    [ReturnsResultCodeRange(20013, 20015)]
+    private Result<NoteFilters> Filters(ListWorkspaceNotesRequest request)
     {
         var kind = KindFilter(request);
-        if (kind.IsFailure) return kind.ToNewResult<NoteFilters>();
+        if (!kind.HasSucceeded(out var kindValue)) return kind.PassUp<NoteFilters>();
 
         var stated = WorkspaceSubjectFilter.Stated(request.Name, request.SubjectKind, request.SubjectId, Logger);
-        if (stated.IsFailure) return stated.ToNewResult<NoteFilters>();
+        if (!stated.HasSucceeded(out var statedValue)) return stated.PassUp<NoteFilters>();
 
         // Stated says a whole subject was sent (half of one was refused above), so the kind and the id are both present here.
-        (string Kind, Guid Id)? about = stated.Value && request.SubjectKind is { } subjectKind && request.SubjectId is { } subjectId ? (subjectKind, subjectId) : null;
+        (string Kind, Guid Id)? about = statedValue && request.SubjectKind is { } subjectKind && request.SubjectId is { } subjectId ? (subjectKind, subjectId) : null;
         if (about is { } whole)
         {
             var subject = WorkspaceNoteSubjects.Validate(request.Name, whole.Kind, Logger);
-            if (subject.IsFailure) return subject.ToNewResult<NoteFilters>();
+            if (!subject.IsSuccess) return subject.PassUp<NoteFilters>();
         }
 
-        return GenericResult<NoteFilters>.Success(new NoteFilters(kind.Value, about));
+        return Result<NoteFilters>.Succeeded(new NoteFilters(kindValue, about));
     }
 
     // The kind filter: none when the request sends none, the named kind when it sends one, refused when the name is not a kind.
-    private IGenericResult<IWorkspaceNoteKind?> KindFilter(ListWorkspaceNotesRequest request)
+    [ReturnsResultCodes(90000, 91010)]
+    [ReturnsResultCodeRange(20013, 20014)]
+    private Result<IWorkspaceNoteKind?> KindFilter(ListWorkspaceNotesRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.Kind))
-            return GenericResult<IWorkspaceNoteKind?>.Success(null);
+            return Result<IWorkspaceNoteKind?>.NoValue();
 
         var named = WorkspaceNoteRules.Kind(request.Name, request.Kind, Logger);
-        if (named.IsFailure) return named.ToNewResult<IWorkspaceNoteKind?>();
-        if (named.Value is null)
+        if (named.IsNone)
         {
-            return GenericResult<IWorkspaceNoteKind?>.Failure(
+            return Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue"), Logger, ResultDetails.Create("name", request.Name));
         }
 
-        return GenericResult<IWorkspaceNoteKind?>.Success(named.Value);
+        if (!named.HasSucceeded(out var namedValue) || namedValue is null) return named.PassUp<IWorkspaceNoteKind?>();
+
+        return Result<IWorkspaceNoteKind?>.Succeeded(namedValue);
     }
 
     // The workspace when the caller may see it; success with none when there is no workspace of that name or it is hidden from the caller (both a 404), and an
     // undetermined decision passed on.
-    private async Task<IGenericResult<IWorkspaceImplementationConfiguration?>> Visible(string name, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IWorkspaceImplementationConfiguration?>> Visible(string name, CancellationToken ct)
     {
         var workspace = await _workspaces.Get(name, ct).ConfigureAwait(false);
-        if (workspace.IsFailure) return workspace.ToNewResult<IWorkspaceImplementationConfiguration?>();
-        if (workspace.Value is null) return GenericResult<IWorkspaceImplementationConfiguration?>.Success(null);
+        if (workspace.IsNone) return Result<IWorkspaceImplementationConfiguration?>.NoValue();
+        if (!workspace.HasSucceeded(out var workspaceValue) || workspaceValue is null) return workspace.PassUp<IWorkspaceImplementationConfiguration?>();
 
-        var permitted = await _access.MayView(workspace.Value, ct).ConfigureAwait(false);
+        var permitted = await _access.MayView(workspaceValue, ct).ConfigureAwait(false);
+        if (permitted.IsCancelled) return permitted.PassUp<IWorkspaceImplementationConfiguration?>();
         if (permitted.IsFailure)
         {
             return WorkspaceAccessRefusals.Hides(permitted)
-                ? GenericResult<IWorkspaceImplementationConfiguration?>.Success(null)
-                : permitted.ToNewResult<IWorkspaceImplementationConfiguration?>();
+                ? Result<IWorkspaceImplementationConfiguration?>.NoValue()
+                : permitted.PassUp<IWorkspaceImplementationConfiguration?>();
         }
 
-        return GenericResult<IWorkspaceImplementationConfiguration?>.Success(workspace.Value);
+        return Result<IWorkspaceImplementationConfiguration?>.Succeeded(workspaceValue);
     }
 
     // A read that succeeded with no value is a fault of the provider, reported as the notes route reports it.
-    private IGenericResult<WorkspaceNoteListResponse?> NoValue(string name) =>
-        GenericResult<WorkspaceNoteListResponse?>.Failure(WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue"), Logger, ResultDetails.Create("name", name));
+    [ReturnsResultCodes(90000)]
+    private Result<WorkspaceNoteListResponse?> NoValue(string name) =>
+        Failure.From(WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue"), Logger, ResultDetails.Create("name", name));
 
-    private async Task<IGenericResult<NotesRead>> Raised(IWorkspaceImplementationConfiguration workspace, string name, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<NotesRead>> Raised(IWorkspaceImplementationConfiguration workspace, string name, CancellationToken ct)
     {
         var notes = await _notes.Get(ct).ConfigureAwait(false);
-        if (notes.IsFailure) return notes.ToNewResult<NotesRead>();
-
-        if (notes.Value is null)
+        if (notes.IsNone)
         {
-            return GenericResult<NotesRead>.Failure(
+            return Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue"), Logger,
                 ResultDetails.Create("name", name));
         }
 
-        return GenericResult<NotesRead>.Success(new NotesRead(
-            [.. notes.Value.Where(n => n.WorkspaceId == workspace.Id && n.IsCurrent && !n.IsDeleted)],
+        if (!notes.HasSucceeded(out var notesValue) || notesValue is null) return notes.PassUp<NotesRead>();
+
+        return Result<NotesRead>.Succeeded(new NotesRead(
+            [.. notesValue.Where(n => n.WorkspaceId == workspace.Id && n.IsCurrent && !n.IsDeleted)],
             new Dictionary<Guid, string> { [workspace.Id] = workspace.Name }));
     }
 
-    private async Task<IGenericResult<NotesRead>> Discussion(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<NotesRead>> Discussion(
         IWorkspaceImplementationConfiguration workspace, string subjectKind, Guid subjectId, string name, CancellationToken ct)
     {
         var about = await Resolve<IWorkspaceDiscussionReader>().About(workspace, subjectKind, subjectId, ct).ConfigureAwait(false);
-        if (about.IsFailure) return about.ToNewResult<NotesRead>();
-        if (about.Value is not { } found) return NoValueRead(name);
+        if (!about.HasSucceeded(out var aboutValue)) return about.PassUp<NotesRead>();
+        if (aboutValue is not { } found) return NoValueRead(name);
 
         // Every note the reader found was raised in a workspace it names; one that states none is a fault of the reader, refused and never left out quietly.
         var workspaceNames = new Dictionary<Guid, string>();
@@ -214,11 +229,12 @@ public abstract class ListWorkspaceNotesEndpointBase : CrudGetEndpointBase<ListW
             workspaceNames.TryAdd(raisedIn, note.WorkspaceName);
         }
 
-        return GenericResult<NotesRead>.Success(new NotesRead([.. found.Select(note => note.Note)], workspaceNames));
+        return Result<NotesRead>.Succeeded(new NotesRead([.. found.Select(note => note.Note)], workspaceNames));
     }
 
-    private IGenericResult<NotesRead> NoValueRead(string name) =>
-        GenericResult<NotesRead>.Failure(WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue"), Logger, ResultDetails.Create("name", name));
+    [ReturnsResultCodes(90000)]
+    private Result<NotesRead> NoValueRead(string name) =>
+        Failure.From(WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue"), Logger, ResultDetails.Create("name", name));
 
     // The filters a request states: the note kind, and the subject when a whole one is sent.
     private sealed record NoteFilters(IWorkspaceNoteKind? Kind, (string Kind, Guid Id)? About);

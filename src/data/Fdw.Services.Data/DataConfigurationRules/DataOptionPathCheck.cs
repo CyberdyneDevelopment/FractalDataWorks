@@ -13,10 +13,13 @@ namespace Fdw.Services.Data.DataConfigurationRules;
 public static class DataOptionPathCheck
 {
     /// <summary>Resolves the path and method to the kind they name, or says why they do not.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <param name="path">The names from the DataConfigurationRules root down to a kind; at least one.</param>
     /// <param name="method">The method the path ends in; not blank.</param>
     /// <returns>The kind; or the coded refusal that names the level that failed.</returns>
-    public static IGenericResult<IRuleKind> Resolve(ILogger logger, IReadOnlyList<string> path, string method)
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<IRuleKind> Resolve<TOwner>(ILogger<TOwner> logger, IReadOnlyList<string> path, string method)
         => DataConfigurationRuleChecks.Kind(logger, string.Empty, path, method);
 }

@@ -25,7 +25,7 @@ namespace Fdw.Services.Data.Endpoints;
 public abstract class GetCategoryTreeEndpointBase : Endpoint<CategoryTreeRequest, CategoryTreePayload>
 {
     private readonly ICategoryConfigurationProvider _categories;
-    private readonly ILogger _logger;
+    private readonly ILogger<GetCategoryTreeEndpointBase> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="GetCategoryTreeEndpointBase"/> class.</summary>
     /// <param name="logger">The logger.</param>
@@ -71,7 +71,7 @@ public abstract class GetCategoryTreeEndpointBase : Endpoint<CategoryTreeRequest
         }
 
         var answer = await Answer(string.IsNullOrWhiteSpace(req.Type) ? null : req.Type, ct).ConfigureAwait(false);
-        if (answer.IsFailure || answer.Value is not { } payload)
+        if (!answer.HasSucceeded(out var answerValue) || answerValue is not { } payload)
         {
             var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(answer, HttpContext);
             await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).ConfigureAwait(false);
@@ -84,38 +84,41 @@ public abstract class GetCategoryTreeEndpointBase : Endpoint<CategoryTreeRequest
     // The tree the request asks for: every category of the type, or, with ?q= or ?id=, the categories found and every category above them (FDW-8147). The
     // categories found are read in one query; the tree is read once, as without a search, and the ancestors are taken from it, so no read is made per category
     // found. A search the request states wrongly is refused before anything is read.
-    private async Task<IGenericResult<CategoryTreePayload>> Answer(string? type, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<CategoryTreePayload>> Answer(string? type, CancellationToken ct)
     {
         var search = ListSearch.Parse(HttpContext, _logger);
-        if (search.IsFailure || search.Value is not { } asked)
-            return search.ToNewResult<CategoryTreePayload>();
+        if (!search.HasSucceeded(out var searchValue) || searchValue is not { } asked)
+            return search.PassUp<CategoryTreePayload>();
 
         IReadOnlySet<Guid>? found = null;
         if (asked.Search is not null || asked.Ids.Count > 0)
         {
             var read = await CategoryTrees.Found(_categories, type, asked.Ids, asked.Search, ct).ConfigureAwait(false);
-            if (read.IsFailure || read.Value is not { } ids)
-                return read.ToNewResult<CategoryTreePayload>();
+            if (!read.HasSucceeded(out var readValue) || readValue is not { } ids)
+                return read.PassUp<CategoryTreePayload>();
             found = ids;
         }
 
         var tree = type is null
             ? await CategoryTrees.Load(_categories, _logger, ct).ConfigureAwait(false)
             : await CategoryTrees.Load(_categories, type, _logger, ct).ConfigureAwait(false);
-        if (tree.IsFailure || tree.Value is not { } whole)
-            return tree.ToNewResult<CategoryTreePayload>();
+        if (!tree.HasSucceeded(out var treeValue) || treeValue is not { } whole)
+            return tree.PassUp<CategoryTreePayload>();
 
-        var shown = found is null ? GenericResult<CategoryTree>.Success(whole) : Kept(whole, found);
-        if (shown.IsFailure || shown.Value is not { } kept)
-            return shown.ToNewResult<CategoryTreePayload>();
+        var shown = found is null ? Result<CategoryTree>.Succeeded(whole) : Kept(whole, found);
+        if (!shown.HasSucceeded(out var shownValue) || shownValue is not { } kept)
+            return shown.PassUp<CategoryTreePayload>();
 
-        CategoryEndpointLog.TreeRead(_logger, kept.Roots.Count);
-        return GenericResult<CategoryTreePayload>.Success(new CategoryTreePayload { Categories = [.. kept.Roots.Select(root => CategoryMapper.Branch(root, found))] });
+        CategoryEndpointLog<GetCategoryTreeEndpointBase>.TreeRead(_logger, kept.Roots.Count);
+        return Result<CategoryTreePayload>.Succeeded(new CategoryTreePayload { Categories = [.. kept.Roots.Select(root => CategoryMapper.Branch(root, found))] });
     }
 
     // The categories found and every category above them, as a tree of their own: a found category keeps a child only when the child was found too, or sits
     // above one that was.
-    private IGenericResult<CategoryTree> Kept(CategoryTree whole, IReadOnlySet<Guid> found)
+    [ReturnsResultCodes(20016)]
+    private Result<CategoryTree> Kept(CategoryTree whole, IReadOnlySet<Guid> found)
     {
         Dictionary<Guid, CategoryNode> kept = [];
         foreach (var id in found)
@@ -128,6 +131,6 @@ public abstract class GetCategoryTreeEndpointBase : Endpoint<CategoryTreeRequest
         var tree = CategoryTree.TryBuild(kept.Values, out var problems);
         return tree is null
             ? CategoryRefusal.Of<CategoryTree>($"the categories found do not make a tree: {string.Join("; ", problems)}", _logger)
-            : GenericResult<CategoryTree>.Success(tree);
+            : Result<CategoryTree>.Succeeded(tree);
     }
 }

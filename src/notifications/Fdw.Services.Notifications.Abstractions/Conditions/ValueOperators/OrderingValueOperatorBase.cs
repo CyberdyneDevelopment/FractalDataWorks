@@ -21,22 +21,21 @@ public abstract class OrderingValueOperatorBase : NotificationValueOperatorBase
     }
 
     /// <inheritdoc />
-    public sealed override IGenericResult<bool> Compare(string ruleName, string actualValue, string comparisonValue, ILogger logger)
+    [ReturnsResultCodes(21003)]
+    public sealed override Result<bool> Compare(string ruleName, string actualValue, string comparisonValue, ILogger logger)
     {
         var actualIsNumber = double.TryParse(actualValue, NumberStyles.Any, CultureInfo.InvariantCulture, out var actualNumber);
         var comparisonIsNumber = double.TryParse(comparisonValue, NumberStyles.Any, CultureInfo.InvariantCulture, out var comparisonNumber);
 
         if (actualIsNumber != comparisonIsNumber)
         {
-            return GenericResult<bool>.Failure(
-                NotificationConditionResultCodes.ByName("ConditionValueTypesDiffer"),
-                logger,
-                ResultDetails.Create("Rule", ruleName, "Operator", Name)
+            return Failure.From(NotificationConditionResultCodes.ByName("ConditionValueTypesDiffer"),
+                logger, ResultDetails.Create("Rule", ruleName, "Operator", Name)
                     .With("Number", actualIsNumber ? "actual value" : "comparison value")
                     .With("Text", actualIsNumber ? "comparison value" : "actual value"));
         }
 
-        return GenericResult<bool>.Success(Holds(actualIsNumber
+        return Result<bool>.Succeeded(Holds(actualIsNumber
             ? actualNumber.CompareTo(comparisonNumber)
             : string.Compare(actualValue, comparisonValue, StringComparison.Ordinal)));
     }

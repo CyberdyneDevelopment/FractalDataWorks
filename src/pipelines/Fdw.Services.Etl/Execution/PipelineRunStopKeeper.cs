@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Abstractions;
 using Fdw.Operations.Abstractions.Execution;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -13,7 +14,7 @@ internal sealed class PipelineRunStopKeeper : IAsyncDisposable
     private readonly IServiceScopeFactory _scopes;
     private readonly PipelineRunHandle _run;
     private readonly Func<PipelineRunStop> _stop;
-    private readonly ILogger _logger;
+    private readonly ILogger<PipelineRunStopKeeper> _logger;
     private readonly SemaphoreSlim _wake = new(0);
     private readonly SemaphoreSlim _ended = new(0, 1);
     private readonly CancellationTokenRegistration _stopAsked;
@@ -23,7 +24,7 @@ internal sealed class PipelineRunStopKeeper : IAsyncDisposable
     /// <param name="run">The run.</param>
     /// <param name="stop">Reads the stop of the run.</param>
     /// <param name="logger">The logger.</param>
-    public PipelineRunStopKeeper(IServiceScopeFactory scopes, PipelineRunHandle run, Func<PipelineRunStop> stop, ILogger logger)
+    public PipelineRunStopKeeper(IServiceScopeFactory scopes, PipelineRunHandle run, Func<PipelineRunStop> stop, ILogger<PipelineRunStopKeeper> logger)
     {
         _scopes = scopes;
         _run = run;
@@ -44,6 +45,7 @@ internal sealed class PipelineRunStopKeeper : IAsyncDisposable
         _ended.Dispose();
     }
 
+    [RunsToCompletion("The record tells the next start why the run stopped; a stop would leave it missing.")]
     private async Task Keep()
     {
         try
@@ -59,15 +61,16 @@ internal sealed class PipelineRunStopKeeper : IAsyncDisposable
             {
                 var kept = await PipelineRunStopRecord.Write(
                     scope.ServiceProvider.GetRequiredService<IExecutionTracker>(), _run.ExecutionId, _stop(), CancellationToken.None).ConfigureAwait(false);
-                if (kept.IsFailure)
+                if (!kept.IsSuccess)
                 {
-                    PipelineRunRecoveryLog.StopNotKept(_logger, _run.ExecutionId, kept.CurrentMessage);
+                    // The run is stopping already; the record only tells the next start why.
+                    kept.LogAndEnd(reason => PipelineRunRecoveryLog<PipelineRunStopKeeper>.StopNotKept(_logger, _run.ExecutionId, reason.Message));
                 }
             }
         }
         catch (Exception ex)
         {
-            PipelineRunRecoveryLog.StopNotKept(_logger, _run.ExecutionId, ex.Message);
+            PipelineRunRecoveryLog<PipelineRunStopKeeper>.StopNotKept(_logger, _run.ExecutionId, ex.Message);
         }
         finally
         {

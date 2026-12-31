@@ -40,12 +40,12 @@ internal sealed class RunEvaluationFlowReportSteps
 
         public IReadOnlyList<string> Outputs { get; } = [];
 
-        public Task<IGenericResult> Run(IFlowPorts ports, CancellationToken cancellationToken = default) => Task.FromResult<IGenericResult>(GenericResult.Success());
+        public Task<Result> Run(IFlowPorts ports, CancellationToken cancellationToken = default) => Task.FromResult<Result>(Result.Succeeded());
     }
 
     private sealed class FinishesComponents(IReadOnlyList<IFlowComponent> components) : IFlowExecutor
     {
-        public Task<IGenericResult<FlowRunReport>> Run(FlowGraph graph, FlowRunOptions options, CancellationToken cancellationToken = default) =>
+        public Task<Result<FlowRunReport>> Run(FlowGraph graph, FlowRunOptions options, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
         public Task<FlowRunOutcome> Execute(FlowGraph graph, FlowRunOptions options, CancellationToken cancellationToken = default)
@@ -55,19 +55,19 @@ internal sealed class RunEvaluationFlowReportSteps
                 Assert.IsAssignableFrom<IFlowRunTimedProgress>(options.Progress).ComponentFinished(component, [], TimeSpan.FromMilliseconds(5));
             }
 
-            return Task.FromResult(new FlowRunOutcome(GenericResult.Success(), null));
+            return Task.FromResult(new FlowRunOutcome(Result.Succeeded(), null));
         }
     }
 
     private sealed class SlowEvaluator : IEvaluations<ComponentRun>
     {
-        public Task<IGenericResult<IReadOnlyCollection<Guid>>> AttachedAmong(
+        public Task<Result<IReadOnlyCollection<Guid>>> AttachedAmong(
             IEvaluationSubjectKind attachedAt, IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IGenericResult<IReadOnlyCollection<Guid>>>(GenericResult<IReadOnlyCollection<Guid>>.Success(subjectIds));
+            Task.FromResult<Result<IReadOnlyCollection<Guid>>>(Result<IReadOnlyCollection<Guid>>.Succeeded(subjectIds));
 
         public List<string> Reported { get; } = [];
 
-        public async Task<IGenericResult<EvaluationReport>> Judge(ComponentRun subject, CancellationToken cancellationToken = default)
+        public async Task<Result<EvaluationReport>> Judge(ComponentRun subject, CancellationToken cancellationToken = default)
         {
             await Task.Delay(30, cancellationToken);
             lock (Reported)
@@ -75,20 +75,20 @@ internal sealed class RunEvaluationFlowReportSteps
                 Reported.Add(subject.Name);
             }
 
-            return GenericResult<EvaluationReport>.Success(new EvaluationReport(0, [], []));
+            return Result<EvaluationReport>.Succeeded(new EvaluationReport(0, [], []));
         }
 
-        public Task<IGenericResult<EvaluationReport>> Judge(ComponentRun subject, IReadOnlyList<Evaluation<ComponentRun>> evaluations, CancellationToken cancellationToken = default) =>
+        public Task<Result<EvaluationReport>> Judge(ComponentRun subject, IReadOnlyList<Evaluation<ComponentRun>> evaluations, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("Run evaluation reporting never judges a held set of evaluations.");
 
-        public Task<IGenericResult<IReadOnlyList<Evaluation<ComponentRun>>>> Attached(
+        public Task<Result<IReadOnlyList<Evaluation<ComponentRun>>>> Attached(
             ComponentRun subject, IEvaluationSubjectKind attachedAt, Guid attachedTo, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("Run evaluation reporting never reads the evaluations attached elsewhere.");
 
-        public Task<IGenericResult<IReadOnlyList<EvaluationMatch>>> Holds(ComponentRun subject, CancellationToken cancellationToken = default) =>
+        public Task<Result<IReadOnlyList<EvaluationMatch>>> Holds(ComponentRun subject, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("Run evaluation reporting never asks which rules hold.");
 
-        public Task<IGenericResult<IReadOnlyList<EvaluationMatch>>> Holds(
+        public Task<Result<IReadOnlyList<EvaluationMatch>>> Holds(
             ComponentRun subject, IReadOnlyList<Evaluation<ComponentRun>> evaluations, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("Run evaluation reporting never asks which rules hold.");
     }
@@ -126,7 +126,7 @@ internal sealed class RunEvaluationFlowReportSteps
     [When("the reporting executor runs the flow")]
     public async Task TheExecutorRuns() =>
         _outcome = await new RunEvaluationFlowExecutor(
-                new FinishesComponents(_components), _pipeline, Guid.NewGuid(), Guid.NewGuid(), Ids, _evaluator, TimeSpan.FromSeconds(30), TimeProvider.System, NullLogger.Instance)
+                new FinishesComponents(_components), _pipeline, Guid.NewGuid(), Guid.NewGuid(), Ids, _evaluator, TimeSpan.FromSeconds(30), TimeProvider.System, NullLogger<Etl.Graphs.GraphPipeline>.Instance)
             .Execute(new FlowGraph([], [], []), new FlowRunOptions { LinkCapacity = 2, Progress = _told }, TestContext.Current.CancellationToken);
 
     [Then("the flow succeeds")]

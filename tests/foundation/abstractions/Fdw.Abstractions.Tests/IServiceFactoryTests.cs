@@ -55,7 +55,7 @@ public class IServiceFactoryTests
             m.GetParameters()[0].ParameterType == typeof(IGenericConfiguration));
 
         createMethod.ShouldNotBeNull();
-        createMethod!.ReturnType.ShouldBe(typeof(IGenericResult<IGenericService>));
+        createMethod!.ReturnType.ShouldBe(typeof(Result<IGenericService>));
     }
 
     [Fact]
@@ -97,14 +97,15 @@ public class IServiceFactoryTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "CoreFramework")]
-    public void IServiceFactoryGenericIsCovariant()
+    public void IServiceFactoryGenericIsInvariantBecauseItsResultIsAUnion()
     {
         // Assert
         var type = typeof(IServiceFactory<>);
         var typeParam = type.GetGenericArguments()[0];
         var attributes = typeParam.GenericParameterAttributes;
 
-        (attributes & System.Reflection.GenericParameterAttributes.Covariant).ShouldNotBe(System.Reflection.GenericParameterAttributes.None);
+        // Why invariant in 2.0 (FDW-8212): Create answers a Result<TService>, a union, whose type parameter is invariant.
+        (attributes & System.Reflection.GenericParameterAttributes.Covariant).ShouldBe(System.Reflection.GenericParameterAttributes.None);
     }
 
     [Fact]
@@ -150,7 +151,7 @@ public class IServiceFactoryTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "CoreFramework")]
-    public void IServiceFactoryWithConfigurationServiceTypeIsCovariant()
+    public void IServiceFactoryWithConfigurationServiceTypeIsInvariantBecauseItsResultIsAUnion()
     {
         // Assert
         var type = typeof(IServiceFactory<,>);
@@ -158,7 +159,8 @@ public class IServiceFactoryTests
         var serviceTypeParam = typeParams[0];
         var attributes = serviceTypeParam.GenericParameterAttributes;
 
-        (attributes & System.Reflection.GenericParameterAttributes.Covariant).ShouldNotBe(System.Reflection.GenericParameterAttributes.None);
+        // Why invariant in 2.0 (FDW-8212): Create answers a Result<TService>, a union, whose type parameter is invariant.
+        (attributes & System.Reflection.GenericParameterAttributes.Covariant).ShouldBe(System.Reflection.GenericParameterAttributes.None);
     }
 
     [Fact]
@@ -199,7 +201,7 @@ public class IServiceFactoryTests
         var mockFactory = new Mock<IServiceFactory>();
         var mockConfig = Mock.Of<IGenericConfiguration>();
         var mockService = Mock.Of<IGenericService>();
-        var mockResult = Mock.Of<IGenericResult<IGenericService>>(r => r.Value == mockService);
+        var mockResult = Result<IGenericService>.Succeeded(mockService);
 
         mockFactory
             .Setup(f => f.Create<IGenericService>(It.IsAny<IGenericConfiguration>()))
@@ -210,7 +212,7 @@ public class IServiceFactoryTests
 
         // Assert
         result.ShouldBe(mockResult);
-        result.Value.ShouldBe(mockService);
+        result.ShouldHaveSucceeded().ShouldBe(mockService);
     }
 
     [Fact]
@@ -222,7 +224,7 @@ public class IServiceFactoryTests
         var mockFactory = new Mock<IServiceFactory>();
         var mockConfig = Mock.Of<IGenericConfiguration>();
         var mockService = Mock.Of<IGenericService>();
-        var mockResult = Mock.Of<IGenericResult<IGenericService>>(r => r.Value == mockService);
+        var mockResult = Result<IGenericService>.Succeeded(mockService);
 
         mockFactory
             .Setup(f => f.Create(It.IsAny<IGenericConfiguration>()))
@@ -233,7 +235,7 @@ public class IServiceFactoryTests
 
         // Assert
         result.ShouldBe(mockResult);
-        result.Value.ShouldBe(mockService);
+        result.ShouldHaveSucceeded().ShouldBe(mockService);
     }
 
     [Fact]
@@ -245,7 +247,7 @@ public class IServiceFactoryTests
         var mockFactory = new Mock<IServiceFactory<IGenericService>>();
         var mockConfig = Mock.Of<IGenericConfiguration>();
         var mockService = Mock.Of<IGenericService>();
-        var mockResult = Mock.Of<IGenericResult<IGenericService>>(r => r.Value == mockService);
+        var mockResult = Result<IGenericService>.Succeeded(mockService);
 
         mockFactory
             .Setup(f => f.Create(It.IsAny<IGenericConfiguration>()))
@@ -256,6 +258,6 @@ public class IServiceFactoryTests
 
         // Assert
         result.ShouldBe(mockResult);
-        result.Value.ShouldBe(mockService);
+        result.ShouldHaveSucceeded().ShouldBe(mockService);
     }
 }

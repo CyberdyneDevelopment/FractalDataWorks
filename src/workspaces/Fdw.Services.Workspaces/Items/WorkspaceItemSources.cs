@@ -19,7 +19,9 @@ public static class WorkspaceItemSources
     /// Success; otherwise <c>WorkspaceItemSourceInvalid</c> for a type that says its package lists it and has no source or several, a source of a type that is listed another
     /// way or that nobody registered, or a part of a type that is not registered or is a part itself.
     /// </returns>
-    public static IGenericResult Check(IReadOnlyCollection<IWorkspaceItemType> itemTypes, IReadOnlyCollection<string> sources, ILogger logger)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Result Check(IReadOnlyCollection<IWorkspaceItemType> itemTypes, IReadOnlyCollection<string> sources, ILogger logger)
     {
         foreach (var itemType in itemTypes)
         {
@@ -28,7 +30,7 @@ public static class WorkspaceItemSources
         }
 
         var unknown = sources.FirstOrDefault(source => !itemTypes.Any(itemType => string.Equals(itemType.Name, source, StringComparison.Ordinal)));
-        return unknown is null ? GenericResult.Success() : Refused(unknown, "a source is registered for it and no item type has that name", logger);
+        return unknown is null ? Result.Succeeded() : Refused(unknown, "a source is registered for it and no item type has that name", logger);
     }
 
     private static string? Reason(IWorkspaceItemType itemType, IReadOnlyCollection<IWorkspaceItemType> itemTypes, int sources)
@@ -44,6 +46,8 @@ public static class WorkspaceItemSources
         return found.Listing.PartOf is null ? null : $"it is part of {whole}, which is itself part of another type";
     }
 
-    private static IGenericResult Refused(string itemType, string reason, ILogger logger)
-        => GenericResult.Failure(WorkspacesResultCodes.ByName("WorkspaceItemSourceInvalid"), logger, ResultDetails.Create("itemType", itemType, "reason", reason));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static Result Refused(string itemType, string reason, ILogger logger)
+        => Failure.From(WorkspacesResultCodes.ByName("WorkspaceItemSourceInvalid"), logger, ResultDetails.Create("itemType", itemType, "reason", reason));
 }

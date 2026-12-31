@@ -18,12 +18,12 @@ public abstract class ComputeGroupedStatSetEndpointBase : Endpoint<GroupedStatSe
 /// <summary>
     /// Gets the logger instance.
     /// </summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<ComputeGroupedStatSetEndpointBase> EndpointLogger { get; }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ComputeGroupedStatSetEndpointBase"/> class.
     /// </summary>
-    protected ComputeGroupedStatSetEndpointBase(ILogger logger, IStatSetService statSetService)
+    protected ComputeGroupedStatSetEndpointBase(ILogger<ComputeGroupedStatSetEndpointBase> logger, IStatSetService statSetService)
     {
         EndpointLogger = logger;
         _statSetService = statSetService;
@@ -50,17 +50,18 @@ public abstract class ComputeGroupedStatSetEndpointBase : Endpoint<GroupedStatSe
     public override async Task HandleAsync(GroupedStatSetRequest req, CancellationToken ct)
     {
         
-        CalculationEndpointLog.ExecutingCalculation(EndpointLogger, "statset-grouped", "ComputeGroupedStatSet");
+        CalculationEndpointLog<ComputeGroupedStatSetEndpointBase>.ExecutingCalculation(EndpointLogger, "statset-grouped", "ComputeGroupedStatSet");
 
         var result = await _statSetService.ComputeGroupedStatSet(req, ct).ConfigureAwait(false);
 
-        if (!result.IsSuccess)
+        if (!result.HasSucceeded(out var resultValue))
         {
-            CalculationEndpointLog.ValidationFailed(EndpointLogger, result.FailureReason().Message);
+            if (result.IsFailure)
+                CalculationEndpointLog<ComputeGroupedStatSetEndpointBase>.ValidationFailed(EndpointLogger, result.FailureReason().Message);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(result.Value!, ct).ConfigureAwait(false);
+        await Send.OkAsync(resultValue!, ct).ConfigureAwait(false);
     }
 }

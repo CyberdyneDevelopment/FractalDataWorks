@@ -20,7 +20,8 @@ public static class WorkspaceSubjectLabelSources
     /// Success; <c>WorkspaceSubjectLabelKindClaimedTwice</c> naming the kind and the sources for the first kind two sources state; or
     /// <c>WorkspaceSubjectLabelKindUnknown</c> naming the source for a source whose kind a note may not be about. Nothing is merged and no source is chosen.
     /// </returns>
-    public static IGenericResult Check(IEnumerable<IWorkspaceSubjectLabelSource> sources, ILogger logger)
+    [ReturnsResultCodeRange(90060, 90061)]
+    public static Result Check(IEnumerable<IWorkspaceSubjectLabelSource> sources, ILogger logger)
     {
         var listed = sources.ToList();
 
@@ -30,7 +31,7 @@ public static class WorkspaceSubjectLabelSources
         if (twice is not null)
         {
             var named = string.Join(", ", twice.Select(source => source.GetType().Name));
-            return GenericResult.Failure(
+            return Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceSubjectLabelKindClaimedTwice"), logger,
                 ResultDetails.Create("subjectKind", twice.Key, "sources", named));
         }
@@ -38,11 +39,11 @@ public static class WorkspaceSubjectLabelSources
         var unknown = listed.FirstOrDefault(source => !WorkspaceNoteSubjects.Admits(source.Kind));
         if (unknown is not null)
         {
-            return GenericResult.Failure(
+            return Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceSubjectLabelKindUnknown"), logger,
                 ResultDetails.Create("subjectKind", unknown.Kind, "source", unknown.GetType().Name, "kinds", WorkspaceNoteSubjects.KindNames()));
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

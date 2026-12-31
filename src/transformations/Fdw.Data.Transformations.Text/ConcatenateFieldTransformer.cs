@@ -41,19 +41,20 @@ public sealed class ConcatenateFieldTransformer : FieldTransformationBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<object?>> Transform(
+    [ReturnsResultCodes]
+    public override Task<Result<object?>> Transform(
         object? input,
         TransformationContext context,
         CancellationToken cancellationToken = default)
     {
         if (input is null)
         {
-            return Task.FromResult(GenericResult<object?>.Success(null));
+            return Task.FromResult(Result<object?>.NoValue());
         }
 
         context.Parameters.TryGetValue("prefix", out var prefix);
         context.Parameters.TryGetValue("suffix", out var suffix);
 
-        return Task.FromResult(GenericResult<object?>.Success(string.Concat(prefix, input.ToString(), suffix)));
+        return Task.FromResult(Result<object?>.Succeeded(string.Concat(prefix, input.ToString(), suffix)));
     }
 }

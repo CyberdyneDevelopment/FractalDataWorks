@@ -17,10 +17,9 @@ public class MsSqlDdlGeneratorQuotingTests
     private readonly MsSqlDdlGenerator _sut = new();
 
     // The statement of a result that succeeded; a failure or a missing statement fails the test here, so the assertions read a checked value.
-    private static string SqlOf(IGenericResult<string> result)
+    private static string SqlOf(Result<string> result)
     {
-        result.IsSuccess.ShouldBeTrue();
-        return result.Value.ShouldNotBeNull();
+        return result.ShouldHaveSucceeded().ShouldNotBeNull();
     }
 
     [Theory]
@@ -34,8 +33,8 @@ public class MsSqlDdlGeneratorQuotingTests
     {
         var result = _sut.QuoteIdentifier(name);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(expected);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(expected);
     }
 
     [Theory]
@@ -174,7 +173,7 @@ public class MsSqlDdlGeneratorQuotingTests
 
         var result = _sut.GenerateSql(cmd);
 
-        var lines = result.Value!.Split('\n');
+        var lines = result.ShouldHaveSucceeded()!.Split('\n');
         lines.Single(line => line.Contains("[Id]", StringComparison.Ordinal) && !line.Contains("CONSTRAINT", StringComparison.Ordinal))
             .ShouldContain("IDENTITY");
         lines.Single(line => line.Contains("[Label]", StringComparison.Ordinal)).ShouldNotContain("IDENTITY");
@@ -202,11 +201,11 @@ public class MsSqlDdlGeneratorQuotingTests
         ];
 
         foreach (var command in commands)
-            _sut.GenerateSql(command).Value!.TrimEnd().ShouldNotEndWith("GO");
+            _sut.GenerateSql(command).ShouldHaveSucceeded()!.TrimEnd().ShouldNotEndWith("GO");
 
         var script = _sut.GenerateScript(commands.Take(3).ToList());
 
-        script.Value!.Split('\n').Count(line => string.Equals(line.Trim(), "GO", StringComparison.Ordinal)).ShouldBe(3);
+        script.ShouldHaveSucceeded()!.Split('\n').Count(line => string.Equals(line.Trim(), "GO", StringComparison.Ordinal)).ShouldBe(3);
     }
 
     [Fact]

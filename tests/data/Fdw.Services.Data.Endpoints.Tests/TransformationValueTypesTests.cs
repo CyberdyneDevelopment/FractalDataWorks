@@ -23,10 +23,10 @@ public sealed class TransformationValueTypesTests
     private static TransformationKindContext Context()
     {
         var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationResults, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(500)));
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationNodes, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(20000)));
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationDepth, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(32)));
-        return new TransformationKindContext(settings.Object, NullLogger.Instance);
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationResults, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(500)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationNodes, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(20000)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationDepth, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(32)));
+        return new TransformationKindContext(settings.Object, NullLogger<TransformationKindContext>.Instance);
     }
 
     private static BuiltFormulaNodePayload Node(string op, string? name = null, string? mode = null, decimal? value = null, params BuiltFormulaNodePayload[] operands)
@@ -37,8 +37,8 @@ public sealed class TransformationValueTypesTests
         var prepared = await new BuiltTransformationKind().Prepare(
             new CreateTransformationRequest { Name = name, Implementation = "Built", Inputs = [new() { Name = "seconds", ValueType = "Number" }], Results = results },
             Context(), TestContext.Current.CancellationToken);
-        prepared.IsSuccess.ShouldBeTrue(prepared.CurrentMessage);
-        return prepared.Value.ShouldBeOfType<BuiltTransformationConfiguration>();
+        prepared.HasSucceeded(out var preparedValue).ShouldBeTrue(prepared.CurrentMessage);
+        return preparedValue.ShouldBeOfType<BuiltTransformationConfiguration>();
     }
 
     private static BuiltResultPayload Yesterday() => new()
@@ -51,7 +51,7 @@ public sealed class TransformationValueTypesTests
     [Fact]
     public async Task ABuiltTransformationWithADateTimeResultSavesAndItsOutputSaysDateTime()
     {
-        var summary = await TransformationEndpointSupport.ToSummary(await Built("Yesterday", Yesterday()), Context(), TestContext.Current.CancellationToken);
+        var summary = (await TransformationEndpointSupport.ToSummary(await Built("Yesterday", Yesterday()), Context(), TestContext.Current.CancellationToken)).ShouldHaveSucceeded();
 
         var output = summary.Outputs.ShouldHaveSingleItem();
         output.ValueType.ShouldBe("DateTime");
@@ -66,7 +66,7 @@ public sealed class TransformationValueTypesTests
             new BuiltResultPayload { Name = "base", IsKept = false, Formula = Node("Field", "seconds") },
             new BuiltResultPayload { Name = "twice", IsKept = true, Formula = Node("Multiply", operands: [Node("Ref", "base"), Node("Constant", value: 2m)]) });
 
-        var summary = await TransformationEndpointSupport.ToSummary(number, Context(), TestContext.Current.CancellationToken);
+        var summary = (await TransformationEndpointSupport.ToSummary(number, Context(), TestContext.Current.CancellationToken)).ShouldHaveSucceeded();
 
         summary.Outputs.Select(output => (output.Name, output.ValueType, output.DataType))
             .ShouldBe(new[] { ("base", (string?)"Number", (string?)"Decimal"), ("twice", "Number", "Decimal") });
@@ -80,7 +80,9 @@ public sealed class TransformationValueTypesTests
 
         var summary = await TransformationEndpointSupport.ToSummary(stored, Context(), TestContext.Current.CancellationToken);
 
-        var output = summary.Outputs.ShouldHaveSingleItem();
+        // The success carries why (FDW-10708).
+        summary.Messages.ShouldNotBeEmpty();
+        var output = summary.ShouldHaveSucceeded().Outputs.ShouldHaveSingleItem();
         output.ValueType.ShouldBeNull();
         output.DataType.ShouldBeNull();
     }
@@ -90,7 +92,7 @@ public sealed class TransformationValueTypesTests
     {
         var detail = await TransformationEndpointSupport.ToDetail(await Built("Yesterday", Yesterday()), Context(), TestContext.Current.CancellationToken);
 
-        detail.IsSuccess.ShouldBeTrue();
-        detail.Value!.Outputs.ShouldHaveSingleItem().ValueType.ShouldBe("DateTime");
+        detail.HasSucceeded(out var detailValue).ShouldBeTrue();
+        detailValue!.Outputs.ShouldHaveSingleItem().ValueType.ShouldBe("DateTime");
     }
 }

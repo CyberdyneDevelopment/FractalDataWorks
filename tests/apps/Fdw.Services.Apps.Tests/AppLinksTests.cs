@@ -34,27 +34,27 @@ public sealed class AppLinksTests
     private AppLinks Links(Guid? tenant, Guid[] had, params Guid[] linked)
     {
         _gateway.Setup(g => g.Execute<IEnumerable<TenantAppRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<TenantAppRow>>.Success([.. had.Select(app => new TenantAppRow { Id = Guid.CreateVersion7(), TenantId = Tenant, AppId = app })]));
+            .ReturnsAsync(Result<IEnumerable<TenantAppRow>>.Succeeded([.. had.Select(app => new TenantAppRow { Id = Guid.CreateVersion7(), TenantId = Tenant, AppId = app })]));
         _gateway.Setup(g => g.Execute<IEnumerable<AppResourceRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<AppResourceRow>>.Success(
+            .ReturnsAsync(Result<IEnumerable<AppResourceRow>>.Succeeded(
                 [.. linked.Select(app => new AppResourceRow { Id = Guid.CreateVersion7(), TenantId = Tenant, AppId = app, ResourceType = Orders.Kind, ResourceId = Orders.Id })]));
         _gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<int>.Success(1));
+            .ReturnsAsync(Result<int>.Succeeded(1));
         _gateway.Setup(g => g.BeginTransaction("PlatformConfiguration", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataGatewayTransaction>.Success(_unit.Object));
+            .ReturnsAsync(Result<IDataGatewayTransaction>.Succeeded(_unit.Object));
         _unit.Setup(u => u.Execute<IEnumerable<TenantAppRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Returns((IDataCommand command, DataStoreTarget target, CancellationToken token) => _gateway.Object.Execute<IEnumerable<TenantAppRow>>(command, target, token));
         _unit.Setup(u => u.Execute<IEnumerable<AppResourceRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Returns((IDataCommand command, DataStoreTarget target, CancellationToken token) => _gateway.Object.Execute<IEnumerable<AppResourceRow>>(command, target, token));
         _unit.Setup(u => u.Execute<ConfigurationWriteResult>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], null)));
+            .ReturnsAsync(Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult([], null)));
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(g => g.Get("PlatformConfiguration")).Returns(GenericResult<IConfigurationGateway>.Success(_gateway.Object));
+        gateways.Setup(g => g.Get("PlatformConfiguration")).Returns(Result<IConfigurationGateway>.Succeeded(_gateway.Object));
 
         var apps = new Mock<IAppConfigurationProvider>();
-        apps.Setup(a => a.Get(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<IAppImplementationConfiguration>>.Success([Portal, Audit]));
-        apps.Setup(a => a.Get(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IAppImplementationConfiguration>.Success(null!));
-        apps.Setup(a => a.Get("Portal", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IAppImplementationConfiguration>.Success(Portal));
+        apps.Setup(a => a.Get(It.IsAny<CancellationToken>())).ReturnsAsync(Result<IReadOnlyList<IAppImplementationConfiguration>>.Succeeded([Portal, Audit]));
+        apps.Setup(a => a.Get(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<IAppImplementationConfiguration>.NoValue());
+        apps.Setup(a => a.Get("Portal", It.IsAny<CancellationToken>())).ReturnsAsync(Result<IAppImplementationConfiguration>.Succeeded(Portal));
 
         var person = new Mock<IAuthenticationContext>();
         person.Setup(p => p.IsAuthenticated).Returns(true);
@@ -72,10 +72,10 @@ public sealed class AppLinksTests
     private static bool Answers(IInvocation made, Type answer)
         => made.Method.IsGenericMethod && made.Method.GetGenericArguments()[0] == answer;
 
-    private async Task<IGenericResult> Attach(AppLinks links, string app)
+    private async Task<Result> Attach(AppLinks links, string app)
     {
-        var begun = await ConfigurationWriteScope.Begin(_gateway.Object, "PlatformConfiguration", NullLogger.Instance, TestContext.Current.CancellationToken);
-        await using var unit = begun.Value.ShouldNotBeNull();
+        var begun = await ConfigurationWriteScope.Begin(_gateway.Object, "PlatformConfiguration", NullLogger<AppLinksTests>.Instance, TestContext.Current.CancellationToken);
+        await using var unit = begun.ShouldHaveSucceeded().ShouldNotBeNull();
         return await links.Attach(Orders, app, unit, TestContext.Current.CancellationToken);
     }
 
@@ -140,6 +140,6 @@ public sealed class AppLinksTests
     {
         var listed = await Links(Tenant, [], Portal.Id, Guid.CreateVersion7(), Audit.Id).AppsOf(Orders, TestContext.Current.CancellationToken);
 
-        listed.Value.ShouldNotBeNull().ShouldBe([new AppLink(Audit.Id, "Audit"), new AppLink(Portal.Id, "Portal")]);
+        listed.ShouldHaveSucceeded().ShouldNotBeNull().ShouldBe([new AppLink(Audit.Id, "Audit"), new AppLink(Portal.Id, "Portal")]);
     }
 }

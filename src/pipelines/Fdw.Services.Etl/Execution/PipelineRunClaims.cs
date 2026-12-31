@@ -31,25 +31,27 @@ public static class PipelineRunClaims
     private static readonly IReadOnlyDictionary<string, object?> NoParameters = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Works out the claim of a run.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="request">The run.</param>
-    /// <param name="configuration">The pipeline, read whole; <see langword="null"/> when it could not be read.</param>
+    /// <param name="configuration">The pipeline, read whole; <see langword="null"/> when no pipeline has the id.</param>
     /// <param name="limits">The limits read for the run.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The claim, or the failure naming the pipeline and the value it does not state.</returns>
-    public static IGenericResult<PipelineRunClaim> For(
+    [ReturnsResultCodes(22111, 91010)]
+    public static Result<PipelineRunClaim> For<TOwner>(
         PipelineExecutionRequest request,
         IPipelineImplementationConfiguration? configuration,
         PipelineRunLimitValues limits,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         var needed = Needs(request, configuration, limits, logger);
-        return needed.IsFailure || needed.Value is not { } claim
-            ? needed
-            : GenericResult<PipelineRunClaim>.Success(claim with { StatedKey = StatedKeyOf(request, configuration, logger) });
+        return needed.HasSucceeded(out var neededValue) && neededValue is { } claim
+            ? Result<PipelineRunClaim>.Succeeded(claim with { StatedKey = StatedKeyOf(request, configuration, logger) })
+            : needed;
     }
 
     // The key the pipeline states for the run (FDW-8012), expanded as the claim step expands it. A template that cannot be expanded is logged by the expansion; the run's claim step refuses the run with it.
-    private static string? StatedKeyOf(PipelineExecutionRequest request, IPipelineImplementationConfiguration? configuration, ILogger logger)
+    private static string? StatedKeyOf<TOwner>(PipelineExecutionRequest request, IPipelineImplementationConfiguration? configuration, ILogger<TOwner> logger)
     {
         if (configuration is not IClaimKeyPipelineConfiguration { ClaimKeyTemplate: { Length: > 0 } template })
         {
@@ -57,40 +59,49 @@ public static class PipelineRunClaims
         }
 
         var expanded = PipelineRunClaimKeyTemplate.Expand(template, request.Parameters is { } supplied ? supplied : NoParameters, logger);
-        return expanded.IsSuccess ? expanded.Value : null;
+        if (!expanded.HasSucceeded(out var expandedValue))
+        {
+            // Ended here: the run's claim step refuses the run with it.
+            expanded.LogAndEnd(reason => reason);
+            return null;
+        }
+
+        return expandedValue;
     }
 
-    private static IGenericResult<PipelineRunClaim> Needs(
+    [ReturnsResultCodes(22111, 91010)]
+    private static Result<PipelineRunClaim> Needs<TOwner>(
         PipelineExecutionRequest request,
         IPipelineImplementationConfiguration? configuration,
         PipelineRunLimitValues limits,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         var run = new PipelineRunIdentity(request.ExecutionId, request.PipelineId, request.PipelineName, request.TenantId, request.ScheduleName, request.ScheduleId);
         if (configuration is not GraphPipelineConfiguration graph)
         {
-            return GenericResult<PipelineRunClaim>.Success(PipelineRunClaim.Of(run, limits, null));
+            return Result<PipelineRunClaim>.Succeeded(PipelineRunClaim.Of(run, limits, null));
         }
 
         var cap = CapOf(request, graph, logger);
-        return cap.IsFailure || cap.Value is null
-            ? cap.ToNewResult<PipelineRunClaim>()
-            : GenericResult<PipelineRunClaim>.Success(PipelineRunClaim.Of(run, limits, cap.Value));
+        return cap.HasSucceeded(out var capValue) && capValue is { } runCap
+            ? Result<PipelineRunClaim>.Succeeded(PipelineRunClaim.Of(run, limits, runCap))
+            : cap.PassUp<PipelineRunClaim>();
     }
 
     // The pipeline is named by its id; runs of it count together whatever its name is at the time.
-    private static IGenericResult<PipelineRunCap> CapOf(PipelineExecutionRequest request, GraphPipelineConfiguration graph, ILogger logger)
+    [ReturnsResultCodes(22111)]
+    private static Result<PipelineRunCap> CapOf<TOwner>(PipelineExecutionRequest request, GraphPipelineConfiguration graph, ILogger<TOwner> logger)
     {
         if (graph.MaxParallelRuns < 1)
         {
-            return GenericResult<PipelineRunCap>.Failure(
-                PipelineRunSchedulerLog.ParallelismInvalid(logger, request.PipelineName, "maxParallelRuns", $"{graph.MaxParallelRuns} is not at least one"));
+            return Failure.From(
+                PipelineRunSchedulerLog<TOwner>.ParallelismInvalid(logger, request.PipelineName, "maxParallelRuns", $"{graph.MaxParallelRuns} is not at least one"));
         }
 
         var behavior = OverflowBehaviors.ByName(graph.OverflowBehavior);
         if (ReferenceEquals(behavior, OverflowBehaviors.NotFound))
         {
-            return GenericResult<PipelineRunCap>.Failure(PipelineRunSchedulerLog.ParallelismInvalid(
+            return Failure.From(PipelineRunSchedulerLog<TOwner>.ParallelismInvalid(
                 logger, request.PipelineName, "overflowBehavior", $"'{graph.OverflowBehavior}' is not one of {nameof(OverflowBehaviors)}"));
         }
 
@@ -100,11 +111,11 @@ public static class PipelineRunClaims
             var problems = PipelineDelayedStart.TryRead(graph.DelayedStartSeconds, graph.DelayedStartTimeOfDay, graph.DelayedStartTimeZoneId, out delay);
             if (problems.Count > 0)
             {
-                return GenericResult<PipelineRunCap>.Failure(PipelineRunSchedulerLog.ParallelismInvalid(
+                return Failure.From(PipelineRunSchedulerLog<TOwner>.ParallelismInvalid(
                     logger, request.PipelineName, "delayedStart", string.Join("; ", problems.Select(problem => problem.Message))));
             }
         }
 
-        return GenericResult<PipelineRunCap>.Success(new PipelineRunCap(string.Concat("pipeline/", request.PipelineId), graph.MaxParallelRuns, behavior.RefusesWhenFull, delay));
+        return Result<PipelineRunCap>.Succeeded(new PipelineRunCap(string.Concat("pipeline/", request.PipelineId), graph.MaxParallelRuns, behavior.RefusesWhenFull, delay));
     }
 }

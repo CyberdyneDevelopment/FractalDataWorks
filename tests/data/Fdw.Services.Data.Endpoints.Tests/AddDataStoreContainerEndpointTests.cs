@@ -43,7 +43,7 @@ public class AddDataStoreContainerEndpointTests
         public static List<DataContainerFieldConfiguration> CallBuildFields(
             IEnumerable<CreateDataStoreContainerFieldRequest> fields) => BuildFields(fields);
 
-        public IGenericResult<List<DataContainerKeyConfiguration>> CallBuildKeys(
+        public Result<List<DataContainerKeyConfiguration>> CallBuildKeys(
             AddDataStoreContainerRequest request, DataContainerConfiguration container, IDataStoreImplementationConfiguration store) =>
             BuildKeys(request, container, store);
 
@@ -87,7 +87,7 @@ public class AddDataStoreContainerEndpointTests
 
         var result = new Endpoint().CallBuildKeys(request, container, EmptyStore());
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -102,7 +102,7 @@ public class AddDataStoreContainerEndpointTests
 
         var result = new Endpoint().CallBuildKeys(request, container, EmptyStore());
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -126,7 +126,7 @@ public class AddDataStoreContainerEndpointTests
 
         var result = new Endpoint().CallBuildKeys(request, container, EmptyStore());
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -152,7 +152,7 @@ public class AddDataStoreContainerEndpointTests
 
         var result = new Endpoint().CallBuildKeys(request, container, EmptyStore());
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -209,14 +209,14 @@ public class AddDataStoreContainerEndpointTests
 
         var result = new Endpoint().CallBuildKeys(request, container, EmptyStore());
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Count.ShouldBe(1);
-        result.Value![0].Id.ShouldBe(Guid.Parse("11111111-0000-0000-0000-000000000001"));
-        result.Value![0].KeyFields.Count.ShouldBe(1);
-        result.Value![0].KeyFields[0].DataContainerFieldId.ShouldBe(idField.Id);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Count.ShouldBe(1);
+        resultValue![0].Id.ShouldBe(Guid.Parse("11111111-0000-0000-0000-000000000001"));
+        resultValue![0].KeyFields.Count.ShouldBe(1);
+        resultValue![0].KeyFields[0].DataContainerFieldId.ShouldBe(idField.Id);
         // data.DataContainerKeyField.KeyType is NOT NULL (FDW-853): a key field must carry its
         // owning key's type, not just the field it names.
-        result.Value![0].KeyFields[0].KeyType.ShouldBe("Surrogate");
+        resultValue![0].KeyFields[0].KeyType.ShouldBe("Surrogate");
     }
 
     [Fact]
@@ -235,7 +235,7 @@ public class AddDataStoreContainerEndpointTests
         var ordersContainer = new DataContainerConfiguration { Name = "Orders", Fields = [fkField] };
 
         var store = EmptyStore();
-        store.Paths = [new DataPathConfiguration { Name = "dbo", Containers = [customersContainer] }];
+        store.Paths = [new DataPathConfiguration { Name = "dbo", PathValue = "dbo", Containers = [customersContainer] }];
 
         var request = new AddDataStoreContainerRequest
         {
@@ -255,8 +255,8 @@ public class AddDataStoreContainerEndpointTests
 
         var result = new Endpoint().CallBuildKeys(request, ordersContainer, store);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value![0].ReferencedKeyId.ShouldBe(customerKey.Id);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue![0].ReferencedKeyId.ShouldBe(customerKey.Id);
     }
 
     // A store whose paths "spglobal" and "tmp" each hold a container named Reference, each with a key named PK_Reference of its own (FDW-8880).
@@ -267,8 +267,8 @@ public class AddDataStoreContainerEndpointTests
         var store = EmptyStore();
         store.Paths =
         [
-            new DataPathConfiguration { Name = "spglobal", Containers = [new DataContainerConfiguration { Name = "Reference", Keys = [spglobalKey] }] },
-            new DataPathConfiguration { Name = "tmp", Containers = [new DataContainerConfiguration { Name = "Reference", Keys = [tmpKey] }] },
+            new DataPathConfiguration { Name = "spglobal", PathValue = "spglobal", Containers = [new DataContainerConfiguration { Name = "Reference", Keys = [spglobalKey] }] },
+            new DataPathConfiguration { Name = "tmp", PathValue = "tmp", Containers = [new DataContainerConfiguration { Name = "Reference", Keys = [tmpKey] }] },
         ];
         return (store, spglobalKey, tmpKey);
     }
@@ -299,9 +299,9 @@ public class AddDataStoreContainerEndpointTests
         var toSpglobal = new Endpoint().CallBuildKeys(ForeignKeyToReference(spglobalKey.Id), orders, store);
 
         toTmp.IsSuccess.ShouldBeTrue(toTmp.CurrentMessage);
-        toTmp.Value![0].ReferencedKeyId.ShouldBe(tmpKey.Id);
+        toTmp.ShouldHaveSucceeded()[0].ReferencedKeyId.ShouldBe(tmpKey.Id);
         toSpglobal.IsSuccess.ShouldBeTrue(toSpglobal.CurrentMessage);
-        toSpglobal.Value![0].ReferencedKeyId.ShouldBe(spglobalKey.Id);
+        toSpglobal.ShouldHaveSucceeded()[0].ReferencedKeyId.ShouldBe(spglobalKey.Id);
     }
 
     [Fact]

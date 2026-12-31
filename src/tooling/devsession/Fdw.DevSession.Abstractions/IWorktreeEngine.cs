@@ -11,6 +11,8 @@ namespace Fdw.DevSession.Abstractions;
 /// own the actual git operations (CLI or LibGit2Sharp) and fail loud on invalid input — there are
 /// no silent defaults for repo path, base ref, branch, or worktree location.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IWorktreeEngine
 {
     /// <summary>
@@ -19,7 +21,7 @@ public interface IWorktreeEngine
     /// <param name="request">The isolation request describing repo, base ref, and branch name.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A result containing the created <see cref="IsolatedCopy"/>, or a failure.</returns>
-    Task<IGenericResult<IsolatedCopy>> CreateBranch(IsolationRequest request, CancellationToken cancellationToken = default);
+    Task<Result<IsolatedCopy>> CreateBranch(IsolationRequest request, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Creates an isolated branch and a checked-out working tree at <see cref="IsolationRequest.WorktreePath"/>.
@@ -27,7 +29,7 @@ public interface IWorktreeEngine
     /// <param name="request">The isolation request; its working-tree path must be supplied.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A result containing the created <see cref="IsolatedCopy"/>, or a failure.</returns>
-    Task<IGenericResult<IsolatedCopy>> CreateWorktree(IsolationRequest request, CancellationToken cancellationToken = default);
+    Task<Result<IsolatedCopy>> CreateWorktree(IsolationRequest request, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Commits all pending changes in the isolated copy.
@@ -36,7 +38,7 @@ public interface IWorktreeEngine
     /// <param name="message">The commit message.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A result containing the new commit SHA, or a failure.</returns>
-    Task<IGenericResult<string>> Commit(IsolatedCopy copy, string message, CancellationToken cancellationToken = default);
+    Task<Result<string>> Commit(IsolatedCopy copy, string message, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Pushes the isolated copy's branch to the named remote (works against GitHub or nexus-vcs Smart-HTTP).
@@ -45,7 +47,7 @@ public interface IWorktreeEngine
     /// <param name="remote">The remote name or URL to push to.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A result containing the pushed remote ref, or a failure.</returns>
-    Task<IGenericResult<string>> Push(IsolatedCopy copy, string remote, CancellationToken cancellationToken = default);
+    Task<Result<string>> Push(IsolatedCopy copy, string remote, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Merges one branch into another within the repository.
@@ -55,7 +57,7 @@ public interface IWorktreeEngine
     /// <param name="targetBranch">The branch to merge into.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A result containing the merge commit SHA, or a failure.</returns>
-    Task<IGenericResult<string>> Merge(string repoPath, string sourceBranch, string targetBranch, CancellationToken cancellationToken = default);
+    Task<Result<string>> Merge(string repoPath, string sourceBranch, string targetBranch, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Tears down the isolated copy, removing its working tree. The branch is retained so its history survives.
@@ -63,5 +65,5 @@ public interface IWorktreeEngine
     /// <param name="copy">The isolated copy to remove.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A result indicating whether teardown succeeded.</returns>
-    Task<IGenericResult<bool>> Remove(IsolatedCopy copy, CancellationToken cancellationToken = default);
+    Task<Result<bool>> Remove(IsolatedCopy copy, CancellationToken cancellationToken = default);
 }

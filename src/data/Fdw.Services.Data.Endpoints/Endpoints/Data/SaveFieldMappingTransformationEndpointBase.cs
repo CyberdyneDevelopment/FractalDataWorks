@@ -56,67 +56,71 @@ public abstract class SaveFieldMappingTransformationEndpointBase : CrudCreateEnd
     protected override string GetResourceName(SaveFieldMappingTransformationRequest request) => request.TransformationName;
 
     /// <inheritdoc/>
-    protected override async Task<IGenericResult<bool>> CheckExists(SaveFieldMappingTransformationRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExists(SaveFieldMappingTransformationRequest request, CancellationToken ct)
     {
         var transformation = await _transformations.Get(request.TransformationName, ct).ConfigureAwait(false);
-        if (transformation.IsFailure)
-            return transformation.ToNewResult<bool>();
-        if (transformation.Value is null)
-            return GenericResult<bool>.Success(false);
+        if (!transformation.HasSucceeded(out var transformationValue))
+            return transformation.PassUp<bool>();
+        if (transformationValue is null)
+            return Result<bool>.Succeeded(false);
 
         var gateway = _configurationGateways.Get(_transformations.DataStoreName);
-        if (gateway.IsFailure)
-            return gateway.ToNewResult<bool>();
+        if (!gateway.HasSucceeded(out var gatewayValue))
+            return gateway.PassUp<bool>();
 
         var attached = await FieldMappingTransformations
-            .ForFieldMapping(gateway.Value!, _transformations.DataStoreName, request.FieldMappingId, ct)
+            .ForFieldMapping(gatewayValue!, _transformations.DataStoreName, request.FieldMappingId, ct)
             .ConfigureAwait(false);
-        if (attached.IsFailure)
-            return attached.ToNewResult<bool>();
+        if (!attached.HasSucceeded(out var attachedValue))
+            return attached.PassUp<bool>();
 
-        return GenericResult<bool>.Success(attached.Value!.Any(a => a.TransformationId == transformation.Value.Id));
+        return Result<bool>.Succeeded(attachedValue!.Any(a => a.TransformationId == transformationValue.Id));
     }
 
     /// <inheritdoc/>
-    protected override async Task<IGenericResult> ValidateCreate(SaveFieldMappingTransformationRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result> ValidateCreate(SaveFieldMappingTransformationRequest request, CancellationToken ct)
     {
         var transformation = await _transformations.Get(request.TransformationName, ct).ConfigureAwait(false);
-        if (transformation.IsFailure)
-            return transformation;
+        if (!transformation.HasSucceeded(out var transformationValue))
+            return transformation.PassUp();
 
-        if (transformation.Value is null)
-            return GenericResult.Failure(FieldMappingTransformationEndpointLog.TransformationNotFound(Logger, request.TransformationName));
+        if (transformationValue is null)
+            return Failure.From(FieldMappingTransformationEndpointLog<CrudCreateEndpointBase<SaveFieldMappingTransformationRequest, FieldMappingTransformationPayload>>.TransformationNotFound(Logger, request.TransformationName));
 
         // Only a transformation of one column attaches to a field mapping; the set kinds run in pipeline stages.
-        return transformation.Value is IFieldTransformationConfiguration
-            ? GenericResult.Success()
-            : GenericResult.Failure(FieldMappingTransformationEndpointLog.TransformationNotFieldLevel(
-                Logger, request.TransformationName, transformation.Value.Implementation));
+        return transformationValue is IFieldTransformationConfiguration
+            ? Result.Succeeded()
+            : Failure.From(FieldMappingTransformationEndpointLog<CrudCreateEndpointBase<SaveFieldMappingTransformationRequest, FieldMappingTransformationPayload>>.TransformationNotFieldLevel(
+                Logger, request.TransformationName, transformationValue.Implementation));
     }
 
     /// <inheritdoc/>
-    protected override async Task<IGenericResult<FieldMappingTransformationPayload>> Create(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<FieldMappingTransformationPayload>> Create(
         SaveFieldMappingTransformationRequest request, CancellationToken ct)
     {
-        FieldMappingTransformationEndpointLog.SavingTransform(Logger, request.TransformationName);
+        FieldMappingTransformationEndpointLog<CrudCreateEndpointBase<SaveFieldMappingTransformationRequest, FieldMappingTransformationPayload>>.SavingTransform(Logger, request.TransformationName);
 
         var transformation = await _transformations.Get(request.TransformationName, ct).ConfigureAwait(false);
-        if (transformation.IsFailure)
-            return transformation.ToNewResult<FieldMappingTransformationPayload>();
-        if (transformation.Value is null)
-            return GenericResult<FieldMappingTransformationPayload>.Failure(
-                FieldMappingTransformationEndpointLog.TransformationNotFound(Logger, request.TransformationName));
-        if (transformation.Value is not IFieldTransformationConfiguration field)
-            return GenericResult<FieldMappingTransformationPayload>.Failure(
-                FieldMappingTransformationEndpointLog.TransformationNotFieldLevel(
-                    Logger, request.TransformationName, transformation.Value.Implementation));
+        if (!transformation.HasSucceeded(out var transformationValue))
+            return transformation.PassUp<FieldMappingTransformationPayload>();
+        if (transformationValue is null)
+            return Failure.From(FieldMappingTransformationEndpointLog<CrudCreateEndpointBase<SaveFieldMappingTransformationRequest, FieldMappingTransformationPayload>>.TransformationNotFound(Logger, request.TransformationName));
+        if (transformationValue is not IFieldTransformationConfiguration field)
+            return Failure.From(FieldMappingTransformationEndpointLog<CrudCreateEndpointBase<SaveFieldMappingTransformationRequest, FieldMappingTransformationPayload>>.TransformationNotFieldLevel(
+                    Logger, request.TransformationName, transformationValue.Implementation));
 
         var gateway = _configurationGateways.Get(_transformations.DataStoreName);
-        if (gateway.IsFailure)
-            return gateway.ToNewResult<FieldMappingTransformationPayload>();
+        if (!gateway.HasSucceeded(out var gatewayValue))
+            return gateway.PassUp<FieldMappingTransformationPayload>();
 
         var saved = await FieldMappingTransformations
-            .Save(gateway.Value!, _transformations.DataStoreName, new FieldMappingTransformationConfiguration
+            .Save(gatewayValue!, _transformations.DataStoreName, new FieldMappingTransformationConfiguration
             {
                 Id = Guid.CreateVersion7(),
                 DataSetFieldMappingId = request.FieldMappingId,
@@ -124,14 +128,14 @@ public abstract class SaveFieldMappingTransformationEndpointBase : CrudCreateEnd
                 Ordinal = request.Ordinal
             }, ct)
             .ConfigureAwait(false);
-        if (saved.IsFailure)
+        if (!saved.IsSuccess)
         {
-            FieldMappingTransformationEndpointLog.SaveTransformFailed(Logger, request.TransformationName);
-            return saved.ToNewResult<FieldMappingTransformationPayload>();
+            FieldMappingTransformationEndpointLog<CrudCreateEndpointBase<SaveFieldMappingTransformationRequest, FieldMappingTransformationPayload>>.SaveTransformFailed(Logger, request.TransformationName);
+            return saved.PassUp<FieldMappingTransformationPayload>();
         }
 
-        FieldMappingTransformationEndpointLog.SavedTransform(Logger, request.TransformationName);
-        return GenericResult<FieldMappingTransformationPayload>.Success(new FieldMappingTransformationPayload
+        FieldMappingTransformationEndpointLog<CrudCreateEndpointBase<SaveFieldMappingTransformationRequest, FieldMappingTransformationPayload>>.SavedTransform(Logger, request.TransformationName);
+        return Result<FieldMappingTransformationPayload>.Succeeded(new FieldMappingTransformationPayload
         {
             FieldMappingId = request.FieldMappingId,
             TransformationName = field.Name,

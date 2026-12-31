@@ -41,46 +41,50 @@ internal static class CucumberMessagesReader
     private const string XunitSkipMarker = "$XunitDynamicSkip$";
 
     /// <summary>Reads a result file.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="content">The file's text.</param>
     /// <param name="format">The format's words, for the log.</param>
     /// <param name="logger">The logger for the reader's messages.</param>
     /// <returns>What the file says, or a failure that says why it was refused.</returns>
-    public static IGenericResult<RunReading> Read(string content, string format, ILogger logger)
+    [ReturnsResultCodes(20010, 91010)]
+    [ReturnsResultCodeRange(20002, 20008)]
+    public static Result<RunReading> Read<TOwner>(string content, string format, ILogger<TOwner> logger)
     {
         var parsed = Parse(content, logger);
-        if (parsed.IsFailure)
+        if (!parsed.HasSucceeded(out var parsedValue))
         {
-            return parsed.ToNewResult<RunReading>();
+            return parsed.PassUp<RunReading>();
         }
 
-        var file = parsed.Value!;
+        var file = parsedValue!;
         var writer = Writer(file, logger);
-        if (writer.IsFailure)
+        if (!writer.HasSucceeded(out var writerValue))
         {
-            return writer.ToNewResult<RunReading>();
+            return writer.PassUp<RunReading>();
         }
 
         var scenarios = Scenarios(file, logger);
-        if (scenarios.IsFailure)
+        if (!scenarios.HasSucceeded(out var scenariosValue))
         {
-            return scenarios.ToNewResult<RunReading>();
+            return scenarios.PassUp<RunReading>();
         }
 
         var hooks = FailedRunHooks(file, logger);
-        if (hooks.IsFailure)
+        if (!hooks.HasSucceeded(out var hooksValue))
         {
-            return hooks.ToNewResult<RunReading>();
+            return hooks.PassUp<RunReading>();
         }
 
-        TestResultsLog.FileRead(logger, file.Lines, format, writer.Value!.Implementation, writer.Value!.Protocol, scenarios.Value!.Count);
-        return GenericResult<RunReading>.Success(new RunReading
+        TestResultsLog<TOwner>.FileRead(logger, file.Lines, format, writerValue!.Implementation, writerValue!.Protocol, scenariosValue!.Count);
+        return Result<RunReading>.Succeeded(new RunReading
         {
-            Implementation = writer.Value!.Implementation, ProtocolVersion = writer.Value!.Protocol, Scenarios = scenarios.Value!, FailedRunHooks = hooks.Value!,
+            Implementation = writerValue!.Implementation, ProtocolVersion = writerValue!.Protocol, Scenarios = scenariosValue!, FailedRunHooks = hooksValue!,
         });
     }
 
     // Every line read and indexed; a line that is not a JSON object refuses the file.
-    private static IGenericResult<CucumberFile> Parse(string content, ILogger logger)
+    [ReturnsResultCodes(20002)]
+    private static Result<CucumberFile> Parse<TOwner>(string content, ILogger<TOwner> logger)
     {
         var file = new CucumberFile();
         var line = 0;
@@ -100,19 +104,19 @@ internal static class CucumberMessagesReader
             }
             catch (JsonException ex)
             {
-                return GenericResult<CucumberFile>.Failure(TestResultsLog.LineNotJson(logger, line, ex.Message));
+                return Failure.From(TestResultsLog<TOwner>.LineNotJson(logger, line, ex.Message));
             }
 
             if (envelope.ValueKind != JsonValueKind.Object)
             {
-                return GenericResult<CucumberFile>.Failure(TestResultsLog.LineNotJson(logger, line, $"it is a {envelope.ValueKind}, not an object"));
+                return Failure.From(TestResultsLog<TOwner>.LineNotJson(logger, line, $"it is a {envelope.ValueKind}, not an object"));
             }
 
             Take(file, envelope);
             file.Lines++;
         }
 
-        return GenericResult<CucumberFile>.Success(file);
+        return Result<CucumberFile>.Succeeded(file);
     }
 
     // Each message of an envelope filed by its kind. A kind the join does not read (source, stepDefinition, testStepStarted...) is passed over.
@@ -130,29 +134,33 @@ internal static class CucumberMessagesReader
 
     // Who wrote the file, once it is known to be whole: every feature file parsed, the run finished, and a meta stating the formatter and the
     // protocol version.
-    private static IGenericResult<RunWriter> Writer(CucumberFile file, ILogger logger)
+    [ReturnsResultCodes(20006)]
+    [ReturnsResultCodeRange(20003, 20004)]
+    private static Result<RunWriter> Writer<TOwner>(CucumberFile file, ILogger<TOwner> logger)
     {
         if (file.ParseErrors.Count > 0)
         {
-            return GenericResult<RunWriter>.Failure(TestResultsLog.FeatureNotParsed(logger, file.ParseErrors[0].Uri, file.ParseErrors[0].Error));
+            return Failure.From(TestResultsLog<TOwner>.FeatureNotParsed(logger, file.ParseErrors[0].Uri, file.ParseErrors[0].Error));
         }
 
         if (!file.RunFinished)
         {
-            return GenericResult<RunWriter>.Failure(TestResultsLog.RunNotFinished(logger));
+            return Failure.From(TestResultsLog<TOwner>.RunNotFinished(logger));
         }
 
         if (file.Meta is not { } meta || JsonText.Of(meta, "protocolVersion") is not { } protocol
             || !JsonText.Child(meta, "implementation", out var implementation) || JsonText.Of(implementation, "name") is not { } formatter)
         {
-            return GenericResult<RunWriter>.Failure(TestResultsLog.MetaMissing(logger));
+            return Failure.From(TestResultsLog<TOwner>.MetaMissing(logger));
         }
 
-        return GenericResult<RunWriter>.Success(new RunWriter(JsonText.Of(implementation, "version") is { } version ? $"{formatter} {version}" : formatter, protocol));
+        return Result<RunWriter>.Succeeded(new RunWriter(JsonText.Of(implementation, "version") is { } version ? $"{formatter} {version}" : formatter, protocol));
     }
 
     // Every scenario of the file, each at its own place in its feature file.
-    private static IGenericResult<IReadOnlyList<ScenarioReading>> Scenarios(CucumberFile file, ILogger logger)
+    [ReturnsResultCodes(20005, 20010, 91010)]
+    [ReturnsResultCodeRange(20007, 20008)]
+    private static Result<IReadOnlyList<ScenarioReading>> Scenarios<TOwner>(CucumberFile file, ILogger<TOwner> logger)
     {
         var places = new Dictionary<string, DocumentPlaces>(StringComparer.Ordinal);
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -160,50 +168,52 @@ internal static class CucumberMessagesReader
         foreach (var pickle in file.Pickles)
         {
             var read = Scenario(file, pickle, places, logger);
-            if (read.IsFailure)
+            if (!read.HasSucceeded(out var readValue))
             {
-                return read.ToNewResult<IReadOnlyList<ScenarioReading>>();
+                return read.PassUp<IReadOnlyList<ScenarioReading>>();
             }
 
-            if (!seen.Add($"{read.Value!.FeatureUri}\n{ScenarioPlaces.Words(read.Value!)}"))
+            if (!seen.Add($"{readValue!.FeatureUri}\n{ScenarioPlaces.Words(readValue!)}"))
             {
-                return GenericResult<IReadOnlyList<ScenarioReading>>.Failure(TestResultsLog.ScenarioPlaceRepeated(logger, read.Value!.FeatureUri, ScenarioPlaces.Words(read.Value!)));
+                return Failure.From(TestResultsLog<TOwner>.ScenarioPlaceRepeated(logger, readValue!.FeatureUri, ScenarioPlaces.Words(readValue!)));
             }
 
-            scenarios.Add(read.Value!);
+            scenarios.Add(readValue!);
         }
 
-        return GenericResult<IReadOnlyList<ScenarioReading>>.Success(scenarios);
+        return Result<IReadOnlyList<ScenarioReading>>.Succeeded(scenarios);
     }
 
     // One scenario: its place in its feature file, its tags, and what its last attempt came to.
-    private static IGenericResult<ScenarioReading> Scenario(CucumberFile file, JsonElement pickle, Dictionary<string, DocumentPlaces> places, ILogger logger)
+    [ReturnsResultCodes(20010, 91010)]
+    [ReturnsResultCodeRange(20007, 20008)]
+    private static Result<ScenarioReading> Scenario<TOwner>(CucumberFile file, JsonElement pickle, Dictionary<string, DocumentPlaces> places, ILogger<TOwner> logger)
     {
         var placed = Place(file, pickle, places, logger);
-        if (placed.IsFailure)
+        if (!placed.HasSucceeded(out var placedValue))
         {
-            return placed.ToNewResult<ScenarioReading>();
+            return placed.PassUp<ScenarioReading>();
         }
 
         var name = JsonText.Of(pickle, "name") ?? string.Empty;
         List<JsonElement> steps = pickle.TryGetProperty("steps", out var declared) && declared.ValueKind == JsonValueKind.Array ? [.. declared.EnumerateArray()] : [];
-        var tested = Tested(file, placed.Value!, name, steps, logger);
-        if (tested.IsFailure)
+        var tested = Tested(file, placedValue!, name, steps, logger);
+        if (!tested.HasSucceeded(out var testedValue))
         {
-            return tested.ToNewResult<ScenarioReading>();
+            return tested.PassUp<ScenarioReading>();
         }
 
-        return GenericResult<ScenarioReading>.Success(new ScenarioReading
+        return Result<ScenarioReading>.Succeeded(new ScenarioReading
         {
-            FeatureUri = placed.Value!.Uri,
-            Scenario = placed.Value!.Written,
-            ExamplesOrdinal = placed.Value!.Examples,
-            RowOrdinal = placed.Value!.Row,
+            FeatureUri = placedValue!.Uri,
+            Scenario = placedValue!.Written,
+            ExamplesOrdinal = placedValue!.Examples,
+            RowOrdinal = placedValue!.Row,
             Name = name,
             Tags = Tags(pickle),
-            Outcome = tested.Value!.Outcome,
-            DecidingStep = tested.Value!.Step,
-            Message = tested.Value!.Message,
+            Outcome = testedValue!.Outcome,
+            DecidingStep = testedValue!.Step,
+            Message = testedValue!.Message,
             StepsWritten = steps.Count,
         });
     }
@@ -216,17 +226,18 @@ internal static class CucumberMessagesReader
 
     // Where a pickle's scenario stands: its feature file, its name as the file writes it, and for an Outline row its Examples table and row,
     // found by walking its node ids into that file's document.
-    private static IGenericResult<Placed> Place(CucumberFile file, JsonElement pickle, Dictionary<string, DocumentPlaces> places, ILogger logger)
+    [ReturnsResultCodes(20008)]
+    private static Result<Placed> Place<TOwner>(CucumberFile file, JsonElement pickle, Dictionary<string, DocumentPlaces> places, ILogger<TOwner> logger)
     {
         var id = JsonText.Of(pickle, "id") ?? string.Empty;
         if (JsonText.Of(pickle, "uri") is not { } uri)
         {
-            return GenericResult<Placed>.Failure(TestResultsLog.NotDeclared(logger, "a feature file for the scenario", id));
+            return Failure.From(TestResultsLog<TOwner>.NotDeclared(logger, "a feature file for the scenario", id));
         }
 
         if (!file.Documents.TryGetValue(uri, out var document))
         {
-            return GenericResult<Placed>.Failure(TestResultsLog.NotDeclared(logger, "the feature file", uri));
+            return Failure.From(TestResultsLog<TOwner>.NotDeclared(logger, "the feature file", uri));
         }
 
         if (!places.TryGetValue(uri, out var place))
@@ -238,46 +249,48 @@ internal static class CucumberMessagesReader
         var nodes = JsonText.All(pickle, "astNodeIds");
         if (nodes.Count == 0 || !place.Scenarios.TryGetValue(nodes[0], out var written))
         {
-            return GenericResult<Placed>.Failure(TestResultsLog.NotDeclared(logger, $"in {uri} the scenario", nodes.Count == 0 ? id : nodes[0]));
+            return Failure.From(TestResultsLog<TOwner>.NotDeclared(logger, $"in {uri} the scenario", nodes.Count == 0 ? id : nodes[0]));
         }
 
         if (nodes.Count == 1)
         {
-            return GenericResult<Placed>.Success(new Placed(id, uri, written, null, null));
+            return Result<Placed>.Succeeded(new Placed(id, uri, written, null, null));
         }
 
         return place.Rows.TryGetValue(nodes[1], out var row)
-            ? GenericResult<Placed>.Success(new Placed(id, uri, written, row.Examples, row.Row))
-            : GenericResult<Placed>.Failure(TestResultsLog.NotDeclared(logger, $"in {uri} the Examples row", nodes[1]));
+            ? Result<Placed>.Succeeded(new Placed(id, uri, written, row.Examples, row.Row))
+            : Failure.From(TestResultsLog<TOwner>.NotDeclared(logger, $"in {uri} the Examples row", nodes[1]));
     }
 
     // What a scenario's last attempt came to, the step that decided it and that step's message.
-    private static IGenericResult<Came> Tested(CucumberFile file, Placed placed, string name, List<JsonElement> steps, ILogger logger)
+    [ReturnsResultCodes(20010, 91010)]
+    [ReturnsResultCodeRange(20007, 20008)]
+    private static Result<Came> Tested<TOwner>(CucumberFile file, Placed placed, string name, List<JsonElement> steps, ILogger<TOwner> logger)
     {
         if (!file.TestCases.TryGetValue(placed.Id, out var cases))
         {
-            return GenericResult<Came>.Success(new Came(NoEvidence, null, null));
+            return Result<Came>.Succeeded(new Came(NoEvidence, null, null));
         }
 
         if (cases.Count > 1)
         {
-            return GenericResult<Came>.Failure(TestResultsLog.TestCaseRepeated(logger, placed.Uri, name));
+            return Failure.From(TestResultsLog<TOwner>.TestCaseRepeated(logger, placed.Uri, name));
         }
 
         List<JsonElement> testSteps = cases[0].TryGetProperty("testSteps", out var declared) && declared.ValueKind == JsonValueKind.Array ? [.. declared.EnumerateArray()] : [];
         if (LastAttempt(file, cases[0]) is not { } attempt || testSteps.Count == 0)
         {
-            return GenericResult<Came>.Success(new Came(NoEvidence, null, null));
+            return Result<Came>.Succeeded(new Came(NoEvidence, null, null));
         }
 
         var outcomes = StepOutcomes(file, JsonText.Of(attempt, "id") ?? string.Empty, testSteps, logger);
-        if (outcomes.IsFailure)
+        if (!outcomes.HasSucceeded(out var outcomesValue))
         {
-            return outcomes.ToNewResult<Came>();
+            return outcomes.PassUp<Came>();
         }
 
         // None of the steps came back: one has no result, so the file says nothing of how the scenario went.
-        return outcomes.Value!.Count == 0 ? GenericResult<Came>.Success(new Came(NoEvidence, null, null)) : Decided(file, outcomes.Value!, steps, logger);
+        return outcomesValue!.Count == 0 ? Result<Came>.Succeeded(new Came(NoEvidence, null, null)) : Decided(file, outcomesValue!, steps, logger);
     }
 
     // The attempt that counts: the last that will not be retried, when it finished. None when it never started or never finished.
@@ -293,45 +306,47 @@ internal static class CucumberMessagesReader
     }
 
     // Each step of the attempt with the outcome its result came to, hooks included; none at all when a step has no result.
-    private static IGenericResult<List<StepCame>> StepOutcomes(CucumberFile file, string attemptId, List<JsonElement> testSteps, ILogger logger)
+    [ReturnsResultCodes(20007)]
+    private static Result<List<StepCame>> StepOutcomes<TOwner>(CucumberFile file, string attemptId, List<JsonElement> testSteps, ILogger<TOwner> logger)
     {
         var outcomes = new List<StepCame>();
         foreach (var step in testSteps)
         {
             if (!file.StepResults.TryGetValue((attemptId, JsonText.Of(step, "id") ?? string.Empty), out var result))
             {
-                return GenericResult<List<StepCame>>.Success([]);
+                return Result<List<StepCame>>.Succeeded([]);
             }
 
             var status = JsonText.Of(result, "status") ?? string.Empty;
             if (ScenarioOutcomes.All().FirstOrDefault(outcome => string.Equals(outcome.StepStatus, status, StringComparison.Ordinal)) is not { } came)
             {
-                return GenericResult<List<StepCame>>.Failure(TestResultsLog.StatusNotDeclared(logger, status));
+                return Failure.From(TestResultsLog<TOwner>.StatusNotDeclared(logger, status));
             }
 
             outcomes.Add(new StepCame(step, result, came));
         }
 
-        return GenericResult<List<StepCame>>.Success(outcomes);
+        return Result<List<StepCame>>.Succeeded(outcomes);
     }
 
     // Passed when every step passed; otherwise the outcome of the first step, by precedence, that did not, given with its message.
-    private static IGenericResult<Came> Decided(CucumberFile file, List<StepCame> outcomes, List<JsonElement> steps, ILogger logger)
+    [ReturnsResultCodes(20008, 91010)]
+    private static Result<Came> Decided<TOwner>(CucumberFile file, List<StepCame> outcomes, List<JsonElement> steps, ILogger<TOwner> logger)
     {
         if (outcomes.All(step => string.Equals(step.Outcome.Name, Passed.Name, StringComparison.Ordinal)))
         {
-            return GenericResult<Came>.Success(new Came(Passed, null, null));
+            return Result<Came>.Succeeded(new Came(Passed, null, null));
         }
 
         // A step that did not pass came to an outcome with a precedence: only passed has a step status and none.
         var worst = outcomes.Where(step => step.Outcome.Precedence is not null).MinBy(step => step.Outcome.Precedence)!;
         var label = StepLabel(file, worst.Step, steps, logger);
-        if (label.IsFailure)
+        if (!label.HasSucceeded(out var labelValue))
         {
-            return label.ToNewResult<Came>();
+            return label.PassUp<Came>();
         }
 
-        return GenericResult<Came>.Success(new Came(worst.Outcome, label.Value!, MessageOf(worst.Result)));
+        return Result<Came>.Succeeded(new Came(worst.Outcome, labelValue!, MessageOf(worst.Result)));
     }
 
     // Which attempt it is. Messages are written as proto3 JSON, which leaves a field holding its zero value out: an attempt with no number
@@ -344,7 +359,8 @@ internal static class CucumberMessagesReader
             && finished.TryGetProperty("willBeRetried", out var retried) && retried.ValueKind == JsonValueKind.True;
 
     // A step as a person reads it: a scenario step's text, or a hook labelled with its kind and its source.
-    private static IGenericResult<string> StepLabel(CucumberFile file, JsonElement testStep, List<JsonElement> steps, ILogger logger)
+    [ReturnsResultCodes(20008)]
+    private static Result<string> StepLabel<TOwner>(CucumberFile file, JsonElement testStep, List<JsonElement> steps, ILogger<TOwner> logger)
     {
         if (JsonText.Of(testStep, "pickleStepId") is not { } pickleStep)
         {
@@ -352,26 +368,27 @@ internal static class CucumberMessagesReader
         }
 
         return steps.FirstOrDefault(step => string.Equals(JsonText.Of(step, "id"), pickleStep, StringComparison.Ordinal)) is { ValueKind: JsonValueKind.Object } found
-            ? GenericResult<string>.Success(JsonText.Of(found, "text") ?? string.Empty)
-            : GenericResult<string>.Failure(TestResultsLog.NotDeclared(logger, "the scenario step", pickleStep));
+            ? Result<string>.Succeeded(JsonText.Of(found, "text") ?? string.Empty)
+            : Failure.From(TestResultsLog<TOwner>.NotDeclared(logger, "the scenario step", pickleStep));
     }
 
     // A hook labelled with its kind (BEFORE_TEST_CASE...) and its source, in the form its reference holds (HookSources). A hook the file does not
     // declare, or one whose reference holds none of the forms, refuses the file.
-    private static IGenericResult<string> HookLabel(CucumberFile file, string hookId, ILogger logger)
+    [ReturnsResultCodes(20008)]
+    private static Result<string> HookLabel<TOwner>(CucumberFile file, string hookId, ILogger<TOwner> logger)
     {
         if (!file.Hooks.TryGetValue(hookId, out var hook))
         {
-            return GenericResult<string>.Failure(TestResultsLog.NotDeclared(logger, "the hook", hookId));
+            return Failure.From(TestResultsLog<TOwner>.NotDeclared(logger, "the hook", hookId));
         }
 
         if (!JsonText.Child(hook, "sourceReference", out var reference)
             || HookSources.All().Select(form => form.Source(reference)).FirstOrDefault(source => source is not null) is not { } named)
         {
-            return GenericResult<string>.Failure(TestResultsLog.NotDeclared(logger, "a source for the hook", hookId));
+            return Failure.From(TestResultsLog<TOwner>.NotDeclared(logger, "a source for the hook", hookId));
         }
 
-        return GenericResult<string>.Success(JsonText.Of(hook, "type") is { } kind ? $"{kind} hook {named}" : $"hook {named}");
+        return Result<string>.Succeeded(JsonText.Of(hook, "type") is { } kind ? $"{kind} hook {named}" : $"hook {named}");
     }
 
     // A step result's message: the exception's message where the result carries an exception (protocol 22 and later), its message where it
@@ -388,7 +405,8 @@ internal static class CucumberMessagesReader
     }
 
     // The run-level hooks that failed, each given with its reason.
-    private static IGenericResult<IReadOnlyList<string>> FailedRunHooks(CucumberFile file, ILogger logger)
+    [ReturnsResultCodes(20008, 91010)]
+    private static Result<IReadOnlyList<string>> FailedRunHooks<TOwner>(CucumberFile file, ILogger<TOwner> logger)
     {
         var failed = new List<string>();
         foreach (var (started, result) in file.RunHookResults)
@@ -400,19 +418,19 @@ internal static class CucumberMessagesReader
 
             if (!file.RunHookStarts.TryGetValue(started, out var hookId))
             {
-                return GenericResult<IReadOnlyList<string>>.Failure(TestResultsLog.NotDeclared(logger, "the run hook start", started));
+                return Failure.From(TestResultsLog<TOwner>.NotDeclared(logger, "the run hook start", started));
             }
 
             var label = HookLabel(file, hookId, logger);
-            if (label.IsFailure)
+            if (!label.HasSucceeded(out var labelValue))
             {
-                return label.ToNewResult<IReadOnlyList<string>>();
+                return label.PassUp<IReadOnlyList<string>>();
             }
 
-            failed.Add(MessageOf(result) is { } message ? $"{label.Value}: {message}" : label.Value!);
+            failed.Add(MessageOf(result) is { } message ? $"{labelValue}: {message}" : labelValue!);
         }
 
-        return GenericResult<IReadOnlyList<string>>.Success(failed);
+        return Result<IReadOnlyList<string>>.Succeeded(failed);
     }
 
     // The outcome every step passing comes to, the one a scenario with no result comes to, and a failure, told by what each declares, never

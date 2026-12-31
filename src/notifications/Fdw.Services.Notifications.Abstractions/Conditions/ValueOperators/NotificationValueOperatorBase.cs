@@ -19,5 +19,7 @@ public abstract class NotificationValueOperatorBase : TypeOptionBase<Notificatio
     }
 
     /// <inheritdoc />
-    public abstract IGenericResult<bool> Compare(string ruleName, string actualValue, string comparisonValue, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result<bool> Compare(string ruleName, string actualValue, string comparisonValue, ILogger logger);
 }

@@ -25,5 +25,7 @@ public interface IDocumentRecordConnection : IGenericConnection
     /// <param name="command">The command; its <see cref="IDocumentRecordCommand.FirstProblem"/> has been asked and found nothing.</param>
     /// <param name="cancellationToken">Cancels the command.</param>
     /// <returns>The command's answer, or the reason it was refused.</returns>
-    Task<IGenericResult<T>> Execute<T>(IDocumentRecordCommand<T> command, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<T>> Execute<T>(IDocumentRecordCommand<T> command, CancellationToken cancellationToken = default);
 }

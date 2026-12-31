@@ -31,6 +31,7 @@ public sealed class DataStoreSliceBuildTests
             {
                 Id = Guid.NewGuid(),
                 Name = "dsperf",
+                PathValue = "dsperf",
                 Containers = [Container("A", AIdField, "B"), Container("B", BIdField, "A")],
             },
         ],
@@ -73,8 +74,8 @@ public sealed class DataStoreSliceBuildTests
             builder.DeclareSlice(slice);
 
         var built = await builder.Build(TestContext.Current.CancellationToken);
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
-        return built.Value!;
+        built.HasSucceeded(out var builtValue).ShouldBeTrue(built.CurrentMessage);
+        return builtValue!;
     }
 
     [Fact]
@@ -93,8 +94,8 @@ public sealed class DataStoreSliceBuildTests
     [Trait("Category", "DataIntegrity")]
     public async Task ANamedContainerHasTheKeysAndReferencedContainerTheWholeBuildGivesIt()
     {
-        var whole = (await Build(null)).Paths.Single().Container("A").Value!;
-        var slice = (await Build(["A"])).Paths.Single().Container("A").Value!;
+        var whole = (await Build(null)).Paths.Single().Container("A").ShouldHaveSucceeded()!;
+        var slice = (await Build(["A"])).Paths.Single().Container("A").ShouldHaveSucceeded()!;
 
         slice.Keys.Select(k => k.KeyName).ShouldBe(whole.Keys.Select(k => k.KeyName));
         var sliceForeign = slice.Keys.Single(k => k.ReferencedContainer is not null);
@@ -109,7 +110,7 @@ public sealed class DataStoreSliceBuildTests
     [Trait("Category", "DataIntegrity")]
     public async Task AContainerOnlyReferencedIsTheBareNodeSoACycleStillResolves()
     {
-        var slice = (await Build(["A"])).Paths.Single().Container("A").Value!;
+        var slice = (await Build(["A"])).Paths.Single().Container("A").ShouldHaveSucceeded()!;
 
         var referenced = slice.Keys.Single(k => k.ReferencedContainer is not null).ReferencedContainer!;
 
@@ -122,7 +123,7 @@ public sealed class DataStoreSliceBuildTests
     [Trait("Category", "DataIntegrity")]
     public async Task TheKeysPointingAtANamedContainerAreNotResolvedAndSaySo()
     {
-        var slice = (await Build(["A"])).Paths.Single().Container("A").Value!;
+        var slice = (await Build(["A"])).Paths.Single().Container("A").ShouldHaveSucceeded()!;
 
         slice.ReferencingKeys.IsSuccess.ShouldBeFalse();
     }
@@ -132,9 +133,9 @@ public sealed class DataStoreSliceBuildTests
     [Trait("Category", "DataIntegrity")]
     public async Task AWholeBuildStillResolvesTheKeysPointingAtAContainer()
     {
-        var whole = (await Build(null)).Paths.Single().Container("A").Value!;
+        var whole = (await Build(null)).Paths.Single().Container("A").ShouldHaveSucceeded()!;
 
         whole.ReferencingKeys.IsSuccess.ShouldBeTrue();
-        whole.ReferencingKeys.Value!.Select(b => b.Owner.Name).ShouldBe(["B"]);
+        whole.ReferencingKeys.ShouldHaveSucceeded()!.Select(b => b.Owner.Name).ShouldBe(["B"]);
     }
 }

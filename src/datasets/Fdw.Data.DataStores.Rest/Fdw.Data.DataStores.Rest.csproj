@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks>$(FdwTargetFrameworks)</TargetFrameworks>
     <RootNamespace>Fdw.Data.DataStores.Rest</RootNamespace>
     <AssemblyName>Fdw.Data.DataStores.Rest</AssemblyName>
     <ImplicitUsings>disable</ImplicitUsings>
@@ -26,11 +26,11 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\data\Fdw.Data.Importers.Abstractions\Fdw.Data.Importers.Abstractions.csproj" />
     <ProjectReference Include="..\..\schema\Fdw.Data.JsonSchema\Fdw.Data.JsonSchema.csproj" />
     <ProjectReference Include="..\..\connections\Fdw.Services.Connections\Fdw.Services.Connections.csproj" />
     <ProjectReference Include="..\..\foundation\services\Fdw.Services\Fdw.Services.csproj" />
     <ProjectReference Include="..\..\foundation\services\Fdw.Services.Abstractions\Fdw.Services.Abstractions.csproj" />
+    <ProjectReference Include="..\..\data\Fdw.Data.Importers.Abstractions\Fdw.Data.Importers.Abstractions.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -34,7 +34,7 @@ public sealed class NamespaceReconcileLedgerTests
     {
         var mock = new Mock<ITranslatorRegistry>();
         mock.Setup(r => r.GetTranslator(It.IsAny<System.Type>()))
-            .Returns(GenericResult<IRoslynCommandTranslator>.Success(translator));
+            .Returns(Result<IRoslynCommandTranslator>.Succeeded(translator));
         return mock;
     }
 
@@ -65,7 +65,7 @@ public sealed class NamespaceReconcileLedgerTests
         var result = await handler.Execute(
             new FindNamespaceMismatchesCommand(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         ledger.Entries.ShouldBeEmpty();
     }
 
@@ -85,7 +85,7 @@ public sealed class NamespaceReconcileLedgerTests
             new MoveTypeToProjectCommand { Namespace = "Fdw.Data.MsSql", DryRun = true },
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         ledger.Entries.ShouldBeEmpty();
     }
 
@@ -105,7 +105,7 @@ public sealed class NamespaceReconcileLedgerTests
             new MoveTypeToProjectCommand { Namespace = "Fdw.Data.MsSql", DryRun = false },
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         var entry = ledger.Entries.ShouldHaveSingleItem();
 
         entry.CommandName.ShouldBe("MoveTypeToProject");
@@ -139,7 +139,7 @@ public sealed class NamespaceReconcileLedgerTests
             },
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         var entry = ledger.Entries.ShouldHaveSingleItem();
 
         entry.CommandName.ShouldBe("MoveNamespace");
@@ -172,7 +172,7 @@ public sealed class NamespaceReconcileLedgerTests
             },
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         ledger.Entries.ShouldHaveSingleItem().Summary.ShouldContain("reason: slice-1-vocabulary (FDW-602)");
     }
 
@@ -192,7 +192,7 @@ public sealed class NamespaceReconcileLedgerTests
             new MoveTypeToProjectCommand { Namespace = "Fdw.Data.MsSql", DryRun = false },
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         ledger.Entries.ShouldHaveSingleItem().Summary.ShouldNotContain("reason:");
     }
 }

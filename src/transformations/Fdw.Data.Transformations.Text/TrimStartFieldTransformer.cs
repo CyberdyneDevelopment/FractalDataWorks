@@ -37,23 +37,24 @@ public sealed class TrimStartFieldTransformer : FieldTransformationBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<object?>> Transform(
+    [ReturnsResultCodes]
+    public override Task<Result<object?>> Transform(
         object? input,
         TransformationContext context,
         CancellationToken cancellationToken = default)
     {
         if (input is null)
         {
-            return Task.FromResult(GenericResult<object?>.Success(null));
+            return Task.FromResult(Result<object?>.NoValue());
         }
 
         var value = input.ToString() ?? string.Empty;
 
         if (context.Parameters.TryGetValue("chars", out var chars) && !string.IsNullOrEmpty(chars))
         {
-            return Task.FromResult(GenericResult<object?>.Success(value.TrimStart(chars.ToCharArray())));
+            return Task.FromResult(Result<object?>.Succeeded(value.TrimStart(chars.ToCharArray())));
         }
 
-        return Task.FromResult(GenericResult<object?>.Success(value.TrimStart()));
+        return Task.FromResult(Result<object?>.Succeeded(value.TrimStart()));
     }
 }

@@ -30,14 +30,14 @@ public abstract class ListAdministrativeChangesEndpointBase : Endpoint<ListAdmin
     /// </summary>
     /// <param name="logger">The logger of the concrete endpoint.</param>
     /// <param name="audit">Reads the recorded changes.</param>
-    protected ListAdministrativeChangesEndpointBase(ILogger logger, IAdministrativeAudit audit)
+    protected ListAdministrativeChangesEndpointBase(ILogger<ListAdministrativeChangesEndpointBase> logger, IAdministrativeAudit audit)
     {
         EndpointLogger = logger;
         _audit = audit;
     }
 
     /// <summary>Gets the logger of the concrete endpoint.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<ListAdministrativeChangesEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc />
     public override void Configure()
@@ -55,9 +55,9 @@ public abstract class ListAdministrativeChangesEndpointBase : Endpoint<ListAdmin
     public override async Task HandleAsync(ListAdministrativeChangesRequest req, CancellationToken ct)
     {
         var paging = await PaginationQuery.ResolvePage(HttpContext, EndpointLogger, req.Page, req.PageSize, ct).ConfigureAwait(false);
-        if (!paging.IsSuccess || paging.Value is not { } page)
+        if (!paging.HasSucceeded(out var pagingValue) || pagingValue is not { } page)
         {
-            await SendFailure(paging).ConfigureAwait(false);
+            await SendFailure(paging.PassUp(), ct).ConfigureAwait(false);
             return;
         }
 
@@ -65,9 +65,9 @@ public abstract class ListAdministrativeChangesEndpointBase : Endpoint<ListAdmin
         var read = await _audit.Read(
             new AdministrativeChangeFilter(req.Page, page.Take, req.ActorUserId, req.TenantId, req.OrganizationId, req.From, req.To),
             ct).ConfigureAwait(false);
-        if (!read.IsSuccess || read.Value is not { } changes)
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } changes)
         {
-            await SendFailure(read).ConfigureAwait(false);
+            await SendFailure(read.PassUp(), ct).ConfigureAwait(false);
             return;
         }
 
@@ -98,9 +98,9 @@ public abstract class ListAdministrativeChangesEndpointBase : Endpoint<ListAdmin
     {
     }
 
-    private async Task SendFailure(IGenericResult failed)
+    private async Task SendFailure(Result failed, CancellationToken cancellationToken)
     {
         var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(failed, HttpContext);
-        await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).ConfigureAwait(false);
+        await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 }

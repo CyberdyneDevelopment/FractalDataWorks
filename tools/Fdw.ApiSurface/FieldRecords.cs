@@ -14,7 +14,7 @@ internal static class FieldRecords
         FieldDefinition field = reader.GetFieldDefinition(handle);
         string? access = Access.OfField(field.Attributes);
         string name = reader.GetString(field.Name);
-        if (access is null || (string.Equals(access, "protected", StringComparison.Ordinal) && !owner.Inheritable) || name.StartsWith('<') || field.Attributes.HasFlag(FieldAttributes.RTSpecialName))
+        if (access is null || (string.Equals(access, "protected", StringComparison.Ordinal) && !owner.Inheritable) || name is ['<', ..] || field.Attributes.HasFlag(FieldAttributes.RTSpecialName))
         {
             return;
         }

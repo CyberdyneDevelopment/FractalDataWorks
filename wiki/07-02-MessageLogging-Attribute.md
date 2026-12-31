@@ -28,17 +28,17 @@ The `TypeCode` property controls the prefix in the generated message code. The s
 ```csharp
 // TypeCode stated once on the class:
 [MessageLoggingTypeCode("FDW")]
-public static partial class OperationLog
+public static partial class OperationLog<T>
 {
     [MessageLogging(EventId = 8001, Level = LogLevel.Error, Message = "Operation failed")]
-    public static partial IGenericMessage OperationFailed(ILogger logger);
+    public static partial IGenericMessage OperationFailed(ILogger<T> logger);
 }
 // Generated Code: "FDW-8001"
 
 // Custom TypeCode:
 [MessageLogging(EventId = 1001, Level = LogLevel.Error, Message = "API error",
     TypeCode = new[] { 'A', 'P', 'I' })]
-public static partial IGenericMessage ApiError(ILogger logger);
+public static partial IGenericMessage ApiError(ILogger<T> logger);
 // Generated Code: "API-1001"
 ```
 
@@ -54,7 +54,7 @@ From [`ConnectionProviderLogger.cs`](../src/connections/Fdw.Services.Connections
     Level = LogLevel.Debug,
     Message = "Looking up connection '{name}'")]
 public static partial IGenericMessage LookingUpConnection(
-    ILogger logger,
+    ILogger<T> logger,
     string name);
 ```
 
@@ -68,7 +68,7 @@ Example (pattern; full file lives in the separate `reference-api` repository):
     Level = LogLevel.Information,
     Message = "Starting {serviceName} version {version}")]
 public static partial IGenericMessage ServiceStarting(
-    ILogger logger,
+    ILogger<T> logger,
     string serviceName,
     string version);
 ```
@@ -83,7 +83,7 @@ Example (pattern; full file lives in the separate `reference-api` repository):
     Level = LogLevel.Error,
     Message = "Authentication failed for user '{username}'")]
 public static partial IGenericMessage AuthenticationFailed(
-    ILogger logger,
+    ILogger<T> logger,
     Exception ex,
     string username);
 ```
@@ -100,7 +100,7 @@ From [`ConnectionProviderLogger.cs`](../src/connections/Fdw.Services.Connections
     Level = LogLevel.Error,
     Message = "Connection '{name}' not found")]
 public static partial IGenericMessage ConnectionNotFound(
-    ILogger logger,
+    ILogger<T> logger,
     string name);
 ```
 

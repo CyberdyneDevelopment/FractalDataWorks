@@ -16,23 +16,38 @@ internal static class ServerSettingDescription
     /// says so; no text stands in. The language a description read needs is itself a server setting, so a server that states none fails this read, and the route
     /// that shows the setting answers it the same as the route that updates it: with the setting and the notice, not a failure.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="reader">Reads the description.</param>
     /// <param name="logger">Logs the cause of a read that fails.</param>
     /// <param name="detail">The setting shown; its description is set when the read succeeds.</param>
     /// <param name="settingName">The setting's name, for the log and the notice.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
-    /// <returns>The notice for a description that could not be read, or null when it was read.</returns>
-    public static async Task<string?> FillOrNotice(
-        IDescriptionReader reader, ILogger logger, ServerSettingDetailDto detail, string settingName, CancellationToken cancellationToken)
+    /// <returns>The notice for a description that could not be read, or no value when it was read; the cancel of a read that was cancelled.</returns>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<string?>> FillOrNotice<TOwner>(
+        IDescriptionReader reader, ILogger<TOwner> logger, ServerSettingDetailDto detail, string settingName, CancellationToken cancellationToken)
     {
         var filled = await reader.Fill<ServerSettingDetailDto>(
             ServerSettingDescriptionType.OptionName, DescriptionTextSubType.OptionName, [detail], item => item.Id, (item, text) => item.Description = text, cancellationToken)
             .ConfigureAwait(false);
-        if (!filled.IsFailure)
-            return null;
-
         // A cancelled request passes up as cancelled, not as a read that could not be done: nothing stands in for a cancellation (FDW-10803).
-        cancellationToken.ThrowIfCancellationRequested();
-        return ((IClientMessage)SettingsEndpointLog.DescriptionNotRead(logger, settingName, filled.FailureReason().Message)).ClientText;
+        if (filled.IsCancelled)
+            return filled.PassUp<string?>();
+
+        if (filled.IsFailure)
+        {
+            // The answer is decided: the setting is shown without its description, and the notice says so.
+            var notice = string.Empty;
+            filled.LogAndEnd(reason =>
+            {
+                var notRead = SettingsEndpointLog<TOwner>.DescriptionNotRead(logger, settingName, reason.Message);
+                notice = ((IClientMessage)notRead).ClientText;
+                return notRead;
+            });
+            return Result<string?>.Succeeded(notice);
+        }
+
+        return Result<string?>.NoValue();
     }
 }

@@ -115,4 +115,4 @@ Containers abstract physical storage location. A container maps to a schema+tabl
 - **Configuration** -- ManagedConfiguration uses data commands for config writes
 - **Schema** -- Schema discovery uses data commands to query database metadata
 - **Roslyn** -- Roslyn.Commands provides the translator for development commands against C# workspaces
-- **Core** -- `IGenericResult`, `IGenericCommand`, expressions
+- **Core** -- `Result`, `IGenericCommand`, expressions

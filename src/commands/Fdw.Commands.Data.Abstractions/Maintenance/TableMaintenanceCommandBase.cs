@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Fdw.Messages;
+using Fdw.Results;
 
 namespace Fdw.Commands.Data.Abstractions;
 
@@ -27,6 +28,9 @@ public abstract class TableMaintenanceCommandBase : MaintenanceCommandBase
     public IReadOnlyList<MaintainedObject> Tables { get; }
 
     /// <inheritdoc />
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
     public override IGenericMessage? FirstProblem()
     {
         // Why both are refused: a list that is empty by mistake must not become every table, and a list beside "all" says two things.

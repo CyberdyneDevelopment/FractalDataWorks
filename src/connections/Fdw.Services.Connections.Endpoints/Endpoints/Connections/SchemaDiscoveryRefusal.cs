@@ -16,9 +16,8 @@ internal static class SchemaDiscoveryRefusal
     /// <param name="offered">The names of the options the type offers.</param>
     /// <typeparam name="T">The result's value type.</typeparam>
     /// <returns>A <c>SchemaDiscoveryNotOffered</c> failure.</returns>
-    internal static IGenericResult<T> NotOffered<T>(
+    [ReturnsResultCodes(20001)]
+    internal static Result<T> NotOffered<T>(
         ILogger logger, string connectionName, string option, string connectionType, IEnumerable<string> offered)
-        => GenericResult<T>.Failure(
-            ConnectionsResultCodes.ByName("SchemaDiscoveryNotOffered"), logger,
-            ResultDetails.Create("name", connectionName, "option", option, "connectionType", connectionType).With("offered", string.Join(", ", offered)));
+        => Failure.From(ConnectionsResultCodes.ByName("SchemaDiscoveryNotOffered"), logger, ResultDetails.Create("name", connectionName, "option", option, "connectionType", connectionType).With("offered", string.Join(", ", offered)));
 }

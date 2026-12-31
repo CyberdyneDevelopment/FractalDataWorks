@@ -1,11 +1,11 @@
-using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Collections;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Hosts.Abstractions;
 using Fdw.Services.SecretManagers.Abstractions;
 using Fdw.Services.Settings;
-using Fdw.WebMcp.Abstractions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -28,16 +28,10 @@ namespace Fdw.WebMcp.Hosting;
 /// key itself -- is read from the host's WebMcp configuration row, never from code.
 /// </para>
 /// <para>
-/// ORDERING: Initialize resolves the declared tools against the route table, so it runs after the
-/// endpoints are mapped. A host defers it out of the PlatformServices collect and runs it last:
+/// Initialize maps the script and reads nothing. The settings are read, and the declared tools are resolved against
+/// the route table, when the host starts and before it listens (FDW-9110), so where Initialize runs among the host's
+/// other phases does not matter: every route mapped before the host starts is in the table.
 /// </para>
-/// <code>
-/// PlatformServices.WebMcp.Initialize(app, loggerFactory, defer: true);
-/// PlatformServices.Endpoints.Initialize(app, loggerFactory, defer: true);
-/// PlatformServices.Initialize(app, loggerFactory);
-/// PlatformServices.Endpoints.Initialize(app, loggerFactory);
-/// PlatformServices.WebMcp.Initialize(app, loggerFactory);
-/// </code>
 /// </remarks>
 [PlatformServiceProvider(ServiceCategory = "WebMcp")]
 public sealed class WebMcpHosting
@@ -49,28 +43,30 @@ public sealed class WebMcpHosting
     /// <remarks>A fixed value a deployment can change rather than one nothing can override.</remarks>
     public static string ConfigurationName { get; set; } = "WebMcp";
 
-    /// <summary>Phase 1a: nothing to configure; the settings are read at Initialize.</summary>
+    /// <summary>Phase 1a: nothing to configure; the settings are read when the host starts.</summary>
     /// <param name="builder">The host application builder.</param>
     /// <param name="loggerFactory">Optional logger factory for startup diagnostics.</param>
     /// <param name="force">Run regardless of the skip flag and whether the phase has already run.</param>
     /// <param name="defer">Claim the phase without running it: the collect skips it and the next explicit call runs it.</param>
     /// <returns>The builder, for chaining.</returns>
-    public static IGenericResult<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
-        => GenericResult<IHostApplicationBuilder>.Success(builder);
+    [ReturnsResultCodes]
+    public static Result<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
+        => Result<IHostApplicationBuilder>.Succeeded(builder);
 
-    /// <summary>Phase 1b: registers the tool registry, the script generator and the settings reader.</summary>
+    /// <summary>Phase 1b: registers the tool registry, the script generator, the settings reader and the start that reads the settings.</summary>
     /// <param name="builder">The host application builder.</param>
     /// <param name="loggerFactory">Optional logger factory for startup diagnostics.</param>
     /// <param name="force">Run regardless of the skip flag and whether the phase has already run.</param>
     /// <param name="defer">Claim the phase without running it: the collect skips it and the next explicit call runs it.</param>
     /// <returns>The builder, for chaining.</returns>
-    public static IGenericResult<IHostApplicationBuilder> Register(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
+    [ReturnsResultCodes]
+    public static Result<IHostApplicationBuilder> Register(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
     {
         // Why: defer is the host claiming this phase to run at a position it chooses.
         // Stateless, so there is no flag to set - returning is the whole of it.
         if (defer)
         {
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         }
 
         var registry = new WebMcpToolRegistry();
@@ -80,63 +76,60 @@ public sealed class WebMcpHosting
         // The reader looks up the secret manager its row names in the platform's scope, which is set on this accessor (FDW-9246).
         builder.Services.TryAddSingleton<IAuthenticationContextAccessor, AuthenticationContextAccessor>();
         builder.Services.TryAddSingleton<WebMcpHostSettingsReader>();
-        WebMcpLog.Registered(loggerFactory?.CreateLogger<WebMcpHosting>() ?? (ILogger)NullLogger.Instance);
-        return GenericResult<IHostApplicationBuilder>.Success(builder);
+        builder.Services.TryAddSingleton<WebMcpRouteTable>();
+        builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, WebMcpHostStart>());
+        WebMcpLog<WebMcpHosting>.Registered(loggerFactory?.CreateLogger<WebMcpHosting>() ?? NullLogger<WebMcpHosting>.Instance);
+        return Result<IHostApplicationBuilder>.Succeeded(builder);
     }
 
     /// <summary>
-    /// Phase 2: reads the settings, resolves the declared tools against the route table and maps the
-    /// script. Runs after the endpoints are mapped; see the remarks on this type.
+    /// Phase 2: checks that the host has what WebMCP is served from and maps the script. The settings are
+    /// read when the host starts; see the remarks on this type.
     /// </summary>
     /// <param name="host">The built host.</param>
     /// <param name="loggerFactory">Optional logger factory.</param>
     /// <param name="force">Run regardless of the skip flag and whether the phase has already run.</param>
     /// <param name="defer">Claim the phase without running it: the collect skips it and the next explicit call runs it.</param>
     /// <returns>The host, or a failure naming what stops WebMCP from being served.</returns>
-    public static IGenericResult<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
+    [ReturnsResultCodes(60002, 61018, 91010)]
+    public static Result<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
     {
         // Why: defer is the host claiming this phase to run at a position it chooses.
         // Stateless, so there is no flag to set - returning is the whole of it.
         if (defer)
         {
-            return GenericResult<IHost>.Success(host);
+            return Result<IHost>.Succeeded(host);
         }
 
-        ILogger logger = loggerFactory?.CreateLogger<WebMcpHosting>() ?? (ILogger)NullLogger.Instance;
+        ILogger<WebMcpHosting> logger = loggerFactory?.CreateLogger<WebMcpHosting>() ?? NullLogger<WebMcpHosting>.Instance;
         if (host is not IEndpointRouteBuilder endpoints)
         {
-            return GenericResult<IHost>.Failure(WebMcpLog.NoRouteTable(logger, host.GetType().Name));
+            return Failure.From(WebMcpLog<WebMcpHosting>.NoRouteTable(logger, host.GetType().Name));
         }
 
-        var settings = ReadSettings(host.Services, logger);
-        if (settings.IsFailure || settings.Value is not { } resolved)
+        var required = RequireServices(host.Services, logger);
+        if (!required.IsSuccess)
         {
-            return settings.ToNewResult<IHost>();
+            return required.PassUp<IHost>();
         }
 
-        var registry = host.Services.GetRequiredService<WebMcpToolRegistry>();
-        // Why the app's own data sources rather than a resolved EndpointDataSource: the composite is
-        // not reliably resolvable from the container, and the route table this reads has to be the
-        // one this application built -- a tool resolved against any other is a route that will not
-        // match.
-        registry.Resolve(
-            DeclaredWebMcpTools.Declarations,
-            endpoints.DataSources.SelectMany(static source => source.Endpoints).ToList(),
-            resolved.SchemaMaxDepth,
-            logger);
-
+        host.Services.GetRequiredService<WebMcpRouteTable>().Endpoints = endpoints;
         var generator = host.Services.GetRequiredService<WebMcpJsGenerator>();
-        endpoints.MapGet(ScriptPath, (HttpContext httpContext) => Script(httpContext, generator.Generate(resolved)))
+        var reader = host.Services.GetRequiredService<WebMcpHostSettingsReader>();
+        endpoints.MapGet(ScriptPath, (HttpContext httpContext, CancellationToken cancellationToken) => Script(httpContext, generator, reader, logger, cancellationToken))
             .ExcludeFromDescription();
 
-        WebMcpLog.ScriptMapped(logger, ScriptPath, registry.Tools.Count);
-        return GenericResult<IHost>.Success(host);
+        WebMcpLog<WebMcpHosting>.ScriptMapped(logger, ScriptPath);
+        return Result<IHost>.Succeeded(host);
     }
 
     /// <summary>The catalogue as one request gets it: in full, or 304 when the copy the caller holds is this one.</summary>
     /// <param name="httpContext">The request.</param>
-    /// <param name="script">The catalogue as the generator writes it now.</param>
-    /// <returns>The script, or 304 Not Modified.</returns>
+    /// <param name="generator">Writes the catalogue as it is now.</param>
+    /// <param name="reader">The host's WebMCP settings; the start has read them, so this asks no store.</param>
+    /// <param name="logger">The logger.</param>
+    /// <param name="cancellationToken">The request's token.</param>
+    /// <returns>The script, or 304 Not Modified; 500 when the settings cannot be read, which stops a host from starting.</returns>
     /// <remarks>
     /// Why no-cache with an ETag rather than a max-age: the catalogue is the endpoint registry's, so it changes with every
     /// deploy, and a cache that keeps it (a CDN in front of the host held one for hours) hides a deploy's tools from every
@@ -144,8 +137,17 @@ public sealed class WebMcpHosting
     /// script's own hash, so it changes exactly when the catalogue does. A CDN that compresses the script may weaken the tag
     /// (W/"..."), which still holds it.
     /// </remarks>
-    private static IResult Script(HttpContext httpContext, string script)
+    private static async Task<IResult> Script(HttpContext httpContext, WebMcpJsGenerator generator, WebMcpHostSettingsReader reader, ILogger<WebMcpHosting> logger, CancellationToken cancellationToken)
     {
+        var settings = await reader.Read(cancellationToken).ConfigureAwait(false);
+        if (!settings.HasSucceeded(out var settingsValue) || settingsValue is not { } resolved)
+        {
+            // A browser asks for a script, so it is told 500 and nothing of the host's settings.
+            settings.LogAndEnd(reason => WebMcpLog<WebMcpHosting>.ScriptNotServed(logger, ScriptPath, reason.Message));
+            return Microsoft.AspNetCore.Http.Results.StatusCode(StatusCodes.Status500InternalServerError);
+        }
+
+        var script = generator.Generate(resolved);
         var tag = string.Concat("\"", System.Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(script))), "\"");
         httpContext.Response.Headers.CacheControl = "no-cache";
         httpContext.Response.Headers.ETag = tag;
@@ -155,33 +157,32 @@ public sealed class WebMcpHosting
             : Microsoft.AspNetCore.Http.Results.Content(script, "application/javascript");
     }
 
-    /// <summary>The host's WebMCP settings, read through the reader this type registered.</summary>
+    /// <summary>Checks that the host registers the services its WebMCP settings are read from.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="services">The built host's services.</param>
-    /// <param name="logger">Receives a message when a service the read needs is missing.</param>
-    /// <returns>The settings, or a failure naming what is missing.</returns>
+    /// <param name="logger">Receives a message when a service is missing.</param>
+    /// <returns>Success, or a failure that gives the missing service.</returns>
     /// <remarks>
     /// Shared with the MCP bridge's registrant, which serves the same settings over a second transport.
     /// </remarks>
-    public static IGenericResult<WebMcpHostSettings> ReadSettings(System.IServiceProvider services, ILogger logger)
+    [ReturnsResultCodes(60002)]
+    public static Result RequireServices<TOwner>(System.IServiceProvider services, ILogger<TOwner> logger)
     {
         if (services.GetService<IWebMcpConfigurationProvider>() is null)
         {
-            return GenericResult<WebMcpHostSettings>.Failure(WebMcpLog.NotRegistered(logger, nameof(IWebMcpConfigurationProvider)));
+            return Failure.From(WebMcpLog<TOwner>.NotRegistered(logger, nameof(IWebMcpConfigurationProvider)));
         }
 
         if (services.GetService<ISecretManagerProvider>() is null)
         {
-            return GenericResult<WebMcpHostSettings>.Failure(WebMcpLog.NotRegistered(logger, nameof(ISecretManagerProvider)));
+            return Failure.From(WebMcpLog<TOwner>.NotRegistered(logger, nameof(ISecretManagerProvider)));
         }
 
         if (services.GetService<IEffectiveSettingsProvider>() is null)
         {
-            return GenericResult<WebMcpHostSettings>.Failure(WebMcpLog.NotRegistered(logger, nameof(IEffectiveSettingsProvider)));
+            return Failure.From(WebMcpLog<TOwner>.NotRegistered(logger, nameof(IEffectiveSettingsProvider)));
         }
 
-        // Why blocking: Initialize is synchronous and runs once, before the host takes a request.
-#pragma warning disable VSTHRD002
-        return services.GetRequiredService<WebMcpHostSettingsReader>().Read().GetAwaiter().GetResult();
-#pragma warning restore VSTHRD002
+        return Result.Succeeded();
     }
 }

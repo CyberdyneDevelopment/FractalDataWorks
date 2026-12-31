@@ -15,19 +15,19 @@ public sealed class PipelineLoadValidatorTests
     private const string Owner = "load step 'step'";
 
     // The checks a graph's destination component runs on its row (DestinationOptions), in the same order, for the kind the row states.
-    private static IGenericResult Check(PipelineLoadStepConfiguration step)
+    private static Result Check(PipelineLoadStepConfiguration step)
     {
         var kind = LoadStepKinds.ByName(step.Kind.ShouldNotBeNull());
-        var columns = PipelineLoadValidator.ValidateColumnLists(Owner, step, kind, kind.Name, NullLogger.Instance);
+        var columns = PipelineLoadValidator.ValidateColumnLists(Owner, step, kind, kind.Name, NullLogger<PipelineLoadValidatorTests>.Instance);
         if (columns.IsFailure)
             return columns;
-        var versioning = PipelineLoadValidator.ValidateVersioning(Owner, step, kind, kind.Name, NullLogger.Instance);
+        var versioning = PipelineLoadValidator.ValidateVersioning(Owner, step, kind, kind.Name, NullLogger<PipelineLoadValidatorTests>.Instance);
         if (versioning.IsFailure)
             return versioning;
-        var softDelete = PipelineLoadValidator.ValidateSoftDelete(Owner, step, kind, kind.Name, NullLogger.Instance);
+        var softDelete = PipelineLoadValidator.ValidateSoftDelete(Owner, step, kind, kind.Name, NullLogger<PipelineLoadValidatorTests>.Instance);
         return softDelete.IsFailure
             ? softDelete
-            : PipelineLoadValidator.ValidateValueSources(Owner, step, kind.UsesSourceDataSet, NullLogger.Instance);
+            : PipelineLoadValidator.ValidateValueSources(Owner, step, NullLogger<PipelineLoadValidatorTests>.Instance);
     }
 
     private static PipelineLoadColumnConfiguration Column(string role, string column, int ordinal = 0) =>
@@ -56,12 +56,35 @@ public sealed class PipelineLoadValidatorTests
     private static PipelineLoadValueSourceConfiguration Source(string kind, string column = "Target") =>
         new() { Name = column, ColumnName = column, SourceKind = kind };
 
-    private static void Fails(IGenericResult result, string reason)
+    private static void Fails(Result result, string reason)
     {
         result.IsFailure.ShouldBeTrue();
         result.CurrentMessage.ShouldNotBeNull();
         result.CurrentMessage.ShouldContain(reason);
     }
+
+    // FDW-7335: each soft-delete and stage refusal answers the code of its own reason, as its last message.
+    private static void FailsWith(Result result, string code)
+    {
+        result.IsFailure.ShouldBeTrue();
+        result.Messages[^1].Code.ShouldBe(code);
+    }
+
+    // An absent-from-source soft delete into a database: the load row of a graph destination that stages its keys (FDW-4956).
+    private static PipelineLoadStepConfiguration Staging()
+    {
+        var step = Step("Delete");
+        step.SoftDeleteMode = "AbsentFromSource";
+        step.DeletedFlagColumn = "IsDeleted";
+        step.DeletedFlagValue = true;
+        step.StageContainer = "OrdersStage";
+        step.StageKeyColumn = "StageKey";
+        step.SweepRejectedRowsRule = "Refuse";
+        return step;
+    }
+
+    private static Result Stage(PipelineLoadStepConfiguration step, bool stagesKeys) =>
+        PipelineLoadValidator.ValidateStage(Owner, step, stagesKeys, NullLogger<PipelineLoadValidatorTests>.Instance);
 
     // ---- a load row of each kind
 
@@ -223,7 +246,8 @@ public sealed class PipelineLoadValidatorTests
         var step = Step("Delete");
         step.DeletedFlagColumn = "IsDeleted";
         step.DeletedFlagValue = true;
-        Fails(Check(step), "names its mode");
+        FailsWith(Check(step), "PIPELINELOAD-20037");
+        Check(step).CurrentMessage.ShouldNotBeNull().ShouldContain(Owner);
     }
 
     [Fact]
@@ -241,7 +265,9 @@ public sealed class PipelineLoadValidatorTests
     {
         var step = Step("Delete");
         step.SoftDeleteMode = "AbsentFromSource";
-        Fails(Check(step), "names its flag column");
+        // FDW-6952's own message for the reason, passed up whole.
+        FailsWith(Check(step), "CMDDATA-22080");
+        Check(step).Messages.Count.ShouldBe(1);
     }
 
     [Fact]
@@ -250,7 +276,7 @@ public sealed class PipelineLoadValidatorTests
         var step = Step("Delete");
         step.SoftDeleteMode = "AbsentFromSource";
         step.DeletedFlagColumn = "IsDeleted";
-        Fails(Check(step), "states the value it sets its flag column to");
+        FailsWith(Check(step), "PIPELINELOAD-20038");
     }
 
     [Fact]
@@ -260,7 +286,8 @@ public sealed class PipelineLoadValidatorTests
         step.SoftDeleteMode = "MarkerMatches";
         step.DeletedFlagColumn = "IsDeleted";
         step.DeletedFlagValue = true;
-        Fails(Check(step), "needs a marker column and a marker value");
+        FailsWith(Check(step), "CMDDATA-22095");
+        Check(step).Messages.Count.ShouldBe(1);
     }
 
     [Fact]
@@ -272,7 +299,90 @@ public sealed class PipelineLoadValidatorTests
         step.DeletedFlagValue = true;
         step.SoftDeleteMarkerColumn = "Status";
         step.SoftDeleteMarkerValue = "Closed";
-        Fails(Check(step), "does not use a marker");
+        FailsWith(Check(step), "CMDDATA-22083");
+        Check(step).Messages.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public void AFilterMatchesSoftDeleteRefusesAMarker()
+    {
+        var step = Step("Delete");
+        step.SoftDeleteMode = "FilterMatches";
+        step.DeletedFlagColumn = "IsDeleted";
+        step.DeletedFlagValue = true;
+        step.SoftDeleteMarkerColumn = "Status";
+        step.SoftDeleteMarkerValue = "Closed";
+        FailsWith(Check(step), "CMDDATA-22083");
+    }
+
+    [Fact]
+    public void ALoadThatStatesAbsentFromStageIsRefused()
+    {
+        var step = Step("Delete");
+        step.SoftDeleteMode = "AbsentFromStage";
+        step.DeletedFlagColumn = "IsDeleted";
+        step.DeletedFlagValue = true;
+        FailsWith(Check(step), "PIPELINELOAD-20039");
+    }
+
+    // ---- the stage of a load that stages its keys (FDW-4956)
+
+    [Fact]
+    public void ALoadThatStagesItsKeysIsValidWithItsWholeStage() => Stage(Staging(), stagesKeys: true).IsSuccess.ShouldBeTrue();
+
+    [Fact]
+    public void ALoadThatStagesNothingIsValidWithNoStage()
+    {
+        var step = Staging();
+        step.StageContainer = null;
+        step.StageKeyColumn = null;
+        step.SweepRejectedRowsRule = null;
+        Stage(step, stagesKeys: false).IsSuccess.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(nameof(PipelineLoadStepConfiguration.StageContainer))]
+    [InlineData(nameof(PipelineLoadStepConfiguration.StageKeyColumn))]
+    [InlineData(nameof(PipelineLoadStepConfiguration.SweepRejectedRowsRule))]
+    public void ALoadThatStagesNothingRefusesEachStageOption(string stated)
+    {
+        var step = Staging();
+        step.StageContainer = string.Equals(stated, nameof(step.StageContainer), System.StringComparison.Ordinal) ? "OrdersStage" : null;
+        step.StageKeyColumn = string.Equals(stated, nameof(step.StageKeyColumn), System.StringComparison.Ordinal) ? "StageKey" : null;
+        step.SweepRejectedRowsRule = string.Equals(stated, nameof(step.SweepRejectedRowsRule), System.StringComparison.Ordinal) ? "Refuse" : null;
+        FailsWith(Stage(step, stagesKeys: false), "PIPELINELOAD-20040");
+    }
+
+    [Fact]
+    public void AStageNeedsItsContainer()
+    {
+        var step = Staging();
+        step.StageContainer = " ";
+        FailsWith(Stage(step, stagesKeys: true), "PIPELINELOAD-20041");
+    }
+
+    [Fact]
+    public void AStageNeedsItsStageKeyColumn()
+    {
+        var step = Staging();
+        step.StageKeyColumn = null;
+        FailsWith(Stage(step, stagesKeys: true), "PIPELINELOAD-20042");
+    }
+
+    [Fact]
+    public void AStageNeedsItsRejectedRowsRule()
+    {
+        var step = Staging();
+        step.SweepRejectedRowsRule = null;
+        FailsWith(Stage(step, stagesKeys: true), "PIPELINELOAD-20043");
+    }
+
+    [Fact]
+    public void AStageRejectedRowsRuleMustBeARule()
+    {
+        var step = Staging();
+        step.SweepRejectedRowsRule = "Ignore";
+        FailsWith(Stage(step, stagesKeys: true), "PIPELINELOAD-20034");
     }
 
     [Fact]
@@ -337,28 +447,12 @@ public sealed class PipelineLoadValidatorTests
         Fails(Check(step), "a sequence database");
     }
 
-    [Theory]
-    [InlineData("Insert")]
-    [InlineData("Upsert")]
-    public void AColumnValueSourceIsRefusedWhereTheStepTakesRows(string kind)
-    {
-        var step = Step(kind);
-        var source = Source("Column");
-        source.SourceField = "Name";
-        step.ValueSources = [source];
-        Fails(Check(step), "takes a source data set");
-    }
-
     [Fact]
-    public void ASourceFieldOnAConstantIsRefused()
+    public void AColumnValueSourceIsRefusedAsAKindThatIsNotOffered()
     {
         var step = Step("Insert");
-        var source = Source("Constant");
-        source.ConstantValue = "1";
-        source.ConstantDataType = "Int32";
-        source.SourceField = "Name";
-        step.ValueSources = [source];
-        Fails(Check(step), "a source field");
+        step.ValueSources = [Source("Column")];
+        Fails(Check(step), "Column");
     }
 
     [Fact]

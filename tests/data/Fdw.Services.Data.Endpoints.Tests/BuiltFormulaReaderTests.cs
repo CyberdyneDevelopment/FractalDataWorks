@@ -31,8 +31,8 @@ public sealed class BuiltFormulaReaderTests
             ],
         };
 
-        var tree = BuiltFormulaMapper.ToNode("total", stated, 32, NullLogger.Instance);
-        var read = BuiltFormulaReader.ToPayload(tree.Value!);
+        var tree = BuiltFormulaMapper.ToNode("total", stated, 32, NullLogger<TransformationKindContext>.Instance);
+        var read = BuiltFormulaReader.ToPayload(tree.ShouldHaveSucceeded()!);
 
         read.Op.ShouldBe("Round");
         read.Places.ShouldBe(2);

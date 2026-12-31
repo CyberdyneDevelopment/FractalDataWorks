@@ -146,8 +146,8 @@ internal sealed class UserAudienceScenario
         username.ShouldBe(Username);
         var endpoint = new ListedUsers(Users(), SignIns());
         var row = await endpoint.Row(DomainRow(), cancellationToken);
-        row.IsSuccess.ShouldBeTrue(row.CurrentMessage);
-        ListedRow = row.Value;
+        row.HasSucceeded(out var rowValue).ShouldBeTrue(row.CurrentMessage);
+        ListedRow = rowValue;
     }
 
     private UserDomainConfiguration DomainRow() => new() { Id = UserId, Name = Username };
@@ -162,7 +162,7 @@ internal sealed class UserAudienceScenario
     {
         var signIns = new Mock<ISignInLog>();
         signIns.Setup(s => s.LastSignIns(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, DateTimeOffset>>.Success(new Dictionary<Guid, DateTimeOffset>()));
+            .ReturnsAsync(Result<IReadOnlyDictionary<Guid, DateTimeOffset>>.Succeeded(new Dictionary<Guid, DateTimeOffset>()));
         return signIns.Object;
     }
 
@@ -227,41 +227,36 @@ internal sealed class UserAudienceScenario
         {
             UserReads++;
             return string.Equals(name, Username, StringComparison.Ordinal)
-                ? GenericResult<IUserImplementationConfiguration>.Success(
-                    new UserImplementationConfiguration { Id = UserId, Username = Username, TenantId = Home, AudienceTenantId = Stored })
-                : GenericResult<IUserImplementationConfiguration>.Success(default!);
+                ? Result<IUserImplementationConfiguration>.Succeeded(new UserImplementationConfiguration { Id = UserId, Username = Username, TenantId = Home, AudienceTenantId = Stored })
+                : Result<IUserImplementationConfiguration>.NoValue();
         });
-        users.Setup(u => u.Change(UserId, It.IsAny<Func<IUserImplementationConfiguration, IGenericResult>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid _, Func<IUserImplementationConfiguration, IGenericResult> change, CancellationToken _) =>
+        users.Setup(u => u.Change(UserId, It.IsAny<Func<IUserImplementationConfiguration, Result>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid _, Func<IUserImplementationConfiguration, Result> change, CancellationToken _) =>
             {
                 var user = new UserImplementationConfiguration { Id = UserId, Username = Username, TenantId = Home, AudienceTenantId = Stored };
                 var changed = change(user);
                 if (changed.IsFailure)
-                    return changed.ToNewResult<IUserImplementationConfiguration>();
+                    return changed.PassUp<IUserImplementationConfiguration>();
 
                 if (UsersUnwritable)
-                    return GenericResult<IUserImplementationConfiguration>.Failure(new GenericMessage("the users store did not take the change"));
+                    return Failure.From(new GenericMessage("the users store did not take the change"));
 
                 Stored = user.AudienceTenantId;
                 StoredAt = DateTimeOffset.UtcNow;
                 Stores++;
-                return GenericResult<IUserImplementationConfiguration>.Success(user);
+                return Result<IUserImplementationConfiguration>.Succeeded(user);
             });
         users.Setup(u => u.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<ConfigurationPage<UserDomainConfiguration>>.Success(
-                new ConfigurationPage<UserDomainConfiguration>(0, 1, false, _ => DomainRows())));
+            .ReturnsAsync(() => Result<ConfigurationPage<UserDomainConfiguration>>.Succeeded(new ConfigurationPage<UserDomainConfiguration>(0, 1, false, _ => DomainRows())));
         users.Setup(u => u.Get(UserId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IUserImplementationConfiguration>.Success(
-                new UserImplementationConfiguration { Id = UserId, Username = Username, TenantId = Home, AudienceTenantId = OlderCopyCached ? null : Stored }));
+            .ReturnsAsync(() => Result<IUserImplementationConfiguration>.Succeeded(new UserImplementationConfiguration { Id = UserId, Username = Username, TenantId = Home, AudienceTenantId = OlderCopyCached ? null : Stored }));
         users.Setup(u => u.GetUncached(UserId, It.IsAny<CancellationToken>())).ReturnsAsync(() =>
         {
             AccountReads++;
             if (AccountForbidden)
-                return GenericResult<IUserImplementationConfiguration>.Failure(UserEndpointLog.UserAudienceForbidden(NullLogger.Instance, Username));
+                return Failure.From(UserEndpointLog<UserAudienceScenario>.UserAudienceForbidden(NullLogger<UserAudienceScenario>.Instance, Username));
 
-            return GenericResult<IUserImplementationConfiguration>.Success(RemovedBeforeAccountRead
-                ? default!
-                : new UserImplementationConfiguration { Id = UserId, Username = Username, TenantId = Home, AudienceTenantId = Stored });
+            return (RemovedBeforeAccountRead ? Result<IUserImplementationConfiguration>.NoValue() : Result<IUserImplementationConfiguration>.Succeeded(new UserImplementationConfiguration { Id = UserId, Username = Username, TenantId = Home, AudienceTenantId = Stored }));
         });
         return users.Object;
     }
@@ -273,8 +268,8 @@ internal sealed class UserAudienceScenario
         {
             TenantReads++;
             return _tenants.ContainsValue(id)
-                ? GenericResult<ITenant>.Success(Mock.Of<ITenant>(t => t.Id == id))
-                : GenericResult<ITenant>.Success(default!);
+                ? Result<ITenant>.Succeeded(Mock.Of<ITenant>(t => t.Id == id))
+                : Result<ITenant>.NoValue();
         });
         return tenants.Object;
     }
@@ -298,20 +293,20 @@ internal sealed class UserAudienceScenario
                 .ReturnsAsync((AdministrativeChangeEntry entry, CancellationToken _) =>
                 {
                     if (Unrecordable)
-                        return GenericResult.Failure(new GenericMessage(MessageSeverity.Error, "the audit did not take the record", "OPERATIONS-72700"));
+                        return Failure.From(new GenericMessage(MessageSeverity.Error, "the audit did not take the record", "OPERATIONS-72700"));
 
                     Recorded.Add(entry);
-                    return GenericResult.Success();
+                    return Result.Succeeded();
                 });
             var revocations = new Mock<ITokenRevocationStore>();
             revocations.Setup(r => r.RevokeAll(It.IsAny<Guid>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((Guid userId, DateTimeOffset cutOff, CancellationToken _) =>
                 {
                     if (SignInsUnendable)
-                        return GenericResult.Failure(new GenericMessage(MessageSeverity.Error, "the revocation store did not take the cut-off", "TOKENMANAGER-91207"));
+                        return Failure.From(new GenericMessage(MessageSeverity.Error, "the revocation store did not take the cut-off", "TOKENMANAGER-71009"));
 
                     Ended.Add((userId, cutOff));
-                    return GenericResult.Success();
+                    return Result.Succeeded();
                 });
             context.AddTestServices(services =>
             {
@@ -323,13 +318,13 @@ internal sealed class UserAudienceScenario
         };
 
     private sealed class SetAudience(IUserConfigurationProvider users, ITenantProvider tenants)
-        : SetUserAudienceEndpointBase(users, tenants, NullLogger.Instance);
+        : SetUserAudienceEndpointBase(users, tenants, NullLogger<SetUserAudienceEndpointBase>.Instance);
 
     private sealed class ClearAudience(IUserConfigurationProvider users)
-        : ClearUserAudienceEndpointBase(users, NullLogger.Instance);
+        : ClearUserAudienceEndpointBase(users, NullLogger<ClearUserAudienceEndpointBase>.Instance);
 
     private sealed class ReadUser(IUserConfigurationProvider users, ISignInLog signIns)
-        : GetUserEndpointBase(NullLogger.Instance, users, signIns)
+        : GetUserEndpointBase(NullLogger<GetUserEndpointBase>.Instance, users, signIns)
     {
         protected override void ConfigureEndpoint()
         {
@@ -340,9 +335,9 @@ internal sealed class UserAudienceScenario
     }
 
     private sealed class ListedUsers(IUserConfigurationProvider users, ISignInLog signIns)
-        : ListUsersEndpointBase(NullLogger.Instance, users, signIns)
+        : ListUsersEndpointBase(NullLogger<ListUsersEndpointBase>.Instance, users, signIns)
     {
-        public Task<IGenericResult<UserResponse>> Row(UserDomainConfiguration user, CancellationToken cancellationToken)
+        public Task<Result<UserResponse>> Row(UserDomainConfiguration user, CancellationToken cancellationToken)
             => ToSummary(user, cancellationToken);
 
         protected override UserResponse MapToResponse(UserDomainConfiguration user)

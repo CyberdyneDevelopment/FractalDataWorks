@@ -61,7 +61,9 @@ public abstract class QueryEndpointBase<TQuery, TResult> : GenericEndpointBase<T
     /// <param name="query">The validated query with normalized pagination.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A paginated response containing the query results.</returns>
-    protected abstract Task<IGenericResult<PagedResponse<TResult>>> ExecuteQuery(TQuery query, CancellationToken ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<PagedResponse<TResult>>> ExecuteQuery(TQuery query, CancellationToken ct);
 
     /// <summary>
     /// Gets the default page size when not specified in the request.

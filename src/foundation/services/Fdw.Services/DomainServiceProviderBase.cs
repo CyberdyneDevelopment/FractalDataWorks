@@ -64,20 +64,22 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
     // ── Registration ────────────────────────────────────────────────────────
 
     /// <inheritdoc />
-    public IGenericResult Register(
+    [ReturnsResultCodes]
+    public Result Register(
         string implementation,
         Func<IImplementationServiceProvider<TService, TConfiguration>> implementationProviderFactory)
     {
         _implementations[implementation] = implementationProviderFactory;
-        ServiceLogger.ProviderFactoryRegistered(_logger, implementation);
-        return GenericResult.Success();
+        ServiceLogger<DomainServiceProviderBase<TService, TConfiguration, TFactory, TConfigurationProvider>>.ProviderFactoryRegistered(_logger, implementation);
+        return Result.Succeeded();
     }
     /// <inheritdoc />
-    public IGenericResult Register(IDomainConfigurationProvider<TConfiguration> domainConfigurationProvider)
+    [ReturnsResultCodes]
+    public Result Register(IDomainConfigurationProvider<TConfiguration> domainConfigurationProvider)
     {
         _domainConfigurationProvider = domainConfigurationProvider;
-        ServiceLogger.DomainConfigurationProviderRegistered(_logger);
-        return GenericResult.Success();
+        ServiceLogger<DomainServiceProviderBase<TService, TConfiguration, TFactory, TConfigurationProvider>>.DomainConfigurationProviderRegistered(_logger);
+        return Result.Succeeded();
     }
 
 
@@ -102,11 +104,15 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
     protected virtual ISlotValues? SlotValues => null;
 
     /// <inheritdoc />
-    public virtual Task<IGenericResult<TService>> Get(string name, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<TService>> Get(string name, CancellationToken cancellationToken = default)
         => Resolve(name, Admit, cancellationToken);
 
     /// <inheritdoc />
-    public virtual Task<IGenericResult<TService>> Get(Guid id, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<TService>> Get(Guid id, CancellationToken cancellationToken = default)
         => Resolve(id, Admit, cancellationToken);
 
     /// <summary>Gets a member by name, admitted by <paramref name="admit"/> in place of <see cref="Admit"/>.</summary>
@@ -114,8 +120,10 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
     /// <param name="admit">Admits or refuses the member before it is built.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The member built, or the refusal.</returns>
-    protected Task<IGenericResult<TService>> Resolve(
-        string name, Func<TConfiguration, CancellationToken, Task<IGenericResult>> admit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected Task<Result<TService>> Resolve(
+        string name, Func<TConfiguration, CancellationToken, Task<Result>> admit, CancellationToken cancellationToken = default)
         => Build(
             name,
             ct => ReadOptions.FillsMembers
@@ -129,8 +137,10 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
     /// <param name="admit">Admits or refuses the member before it is built.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The member built, or the refusal.</returns>
-    protected Task<IGenericResult<TService>> Resolve(
-        Guid id, Func<TConfiguration, CancellationToken, Task<IGenericResult>> admit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected Task<Result<TService>> Resolve(
+        Guid id, Func<TConfiguration, CancellationToken, Task<Result>> admit, CancellationToken cancellationToken = default)
         => Build(
             id.ToString(),
             ct => ReadOptions.FillsMembers
@@ -141,17 +151,19 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
 
     // One read. The configuration comes back carrying the domain it belongs to, so the factory is
     // chosen from the thing already in hand rather than by reading the domain row a second time.
-    private async Task<IGenericResult<TService>> Build(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<TService>> Build(
         string identifier,
-        Func<CancellationToken, Task<IGenericResult<TConfiguration>>> get,
-        Func<TConfiguration, CancellationToken, Task<IGenericResult>> admit,
+        Func<CancellationToken, Task<Result<TConfiguration>>> get,
+        Func<TConfiguration, CancellationToken, Task<Result>> admit,
         CancellationToken cancellationToken)
     {
-        ServiceLogger.GettingServiceByName(_logger, identifier);
+        ServiceLogger<DomainServiceProviderBase<TService, TConfiguration, TFactory, TConfigurationProvider>>.GettingServiceByName(_logger, identifier);
 
         if (_domainConfigurationProvider is null)
         {
-            return GenericResult<TService>.Failure(
+            return Failure.From(
                 ServicesResultCodes.ByName("NoDomainConfigurationProvider"),
                 _logger,
                 ResultDetails.Create("Identifier", identifier));
@@ -160,22 +172,25 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
         var configuration = await get(cancellationToken).ConfigureAwait(false);
 
         // A read that failed says why (an ambiguous name, an unreachable store, a refused read), and
-        // that reason is the answer. Only a read that succeeded and found nothing is a not-found.
-        if (!configuration.IsSuccess)
-        {
-            ServiceLogger.ConfigurationReadFailed(_logger, identifier);
-            return configuration.ToNewResult<TService>();
-        }
+        // that reason is the answer. Only a read that succeeded and found nothing (a None) is a not-found.
+        if (configuration.IsCancelled)
+            return configuration.PassUp<TService>();
 
-        if (configuration.Value is null)
+        if (!configuration.HasSucceeded(out var configurationValue) || configurationValue is null)
         {
-            return GenericResult<TService>.Failure(
+            if (!configuration.IsNone)
+            {
+                ServiceLogger<DomainServiceProviderBase<TService, TConfiguration, TFactory, TConfigurationProvider>>.ConfigurationReadFailed(_logger, identifier);
+                return configuration.PassUp<TService>();
+            }
+
+            return Failure.From(
                 ServicesResultCodes.ByName("ConfigurationNotFound"),
                 _logger,
                 ResultDetails.Create("Identifier", identifier));
         }
 
-        return await Create(configuration.Value, identifier, admit, cancellationToken).ConfigureAwait(false);
+        return await Create(configurationValue, identifier, admit, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -192,41 +207,47 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
     /// This base admits every member. A domain overrides it where a member can be refused by a fact about the member
     /// rather than by its implementation: the connection domain refuses a disabled connection here.
     /// </remarks>
-    protected virtual Task<IGenericResult> Admit(TConfiguration configuration, CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult.Success());
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected virtual Task<Result> Admit(TConfiguration configuration, CancellationToken cancellationToken = default)
+        => Task.FromResult<Result>(Result.Succeeded());
 
     // The member is admitted or the caller gets the refusal; then it is built.
-    private async Task<IGenericResult<TService>> Create(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<TService>> Create(
         TConfiguration configuration,
         string identifier,
-        Func<TConfiguration, CancellationToken, Task<IGenericResult>> admit,
+        Func<TConfiguration, CancellationToken, Task<Result>> admit,
         CancellationToken cancellationToken)
     {
         var admitted = await admit(configuration, cancellationToken).ConfigureAwait(false);
         return admitted.IsSuccess
             ? await Construct(configuration, identifier, cancellationToken).ConfigureAwait(false)
-            : admitted.ToNewResult<TService>();
+            : admitted.PassUp<TService>();
     }
 
     // The configuration is already in hand — whether it was just read or handed in by a caller — so
     // this picks the factory the row names and builds. No second read.
-    private async Task<IGenericResult<TService>> Construct(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<TService>> Construct(
         TConfiguration configuration,
         string identifier,
         CancellationToken cancellationToken)
     {
         if (!_implementations.TryGetValue(configuration.Implementation, out var implementationProviderFactory))
         {
-            ServiceLogger.FactoryLookupMiss(
+            ServiceLogger<DomainServiceProviderBase<TService, TConfiguration, TFactory, TConfigurationProvider>>.FactoryLookupMiss(
                 _logger, GetType().Name, configuration.Implementation, identifier,
                 _implementations.Count == 0 ? "<empty>" : string.Join(", ", _implementations.Keys));
-            return GenericResult<TService>.Failure(
+            return Failure.From(
                 ServicesResultCodes.ByName("NoFactoryRegistered"),
                 _logger,
                 ResultDetails.Create("Implementation", configuration.Implementation, "Identifier", identifier));
         }
 
-        ServiceLogger.FactoryLookupSucceeded(_logger, configuration.Implementation);
+        ServiceLogger<DomainServiceProviderBase<TService, TConfiguration, TFactory, TConfigurationProvider>>.FactoryLookupSucceeded(_logger, configuration.Implementation);
 
         // Invoked here, not stored: the implementation provider is resolved fresh on every call, so
         // whatever lifetime it is actually registered with — Scoped, Transient, Singleton — is honoured
@@ -235,37 +256,45 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
 
         // The configuration the implementation is handed: the one read, or a copy with the slot placeholders of its declared fields filled (FDW-8433).
         var prepared = SlotPlaceholderFilling.FillOnACopy(configuration, SlotValues, identifier, GetType().Name, _logger);
-        if (prepared.IsFailure || prepared.Value is not { } usable)
-            return prepared.ToNewResult<TService>();
+        if (!prepared.HasSucceeded(out var usable) || usable is null)
+            return prepared.PassUp<TService>();
 
         // The implementation the row names resolves whatever it needs and builds. This provider does
         // not know what that is, and must not: knowing would mean knowing the implementation.
         var created = await implementationProvider
             .Create(usable, cancellationToken).ConfigureAwait(false);
 
-        // An implementation provider that answers with nothing at all has not built anything, and
-        // handing that back would surface as a null reference in the caller instead of a failure.
-        return created ?? GenericResult<TService>.Failure(
-            ServicesResultCodes.ByName("InvalidFactoryType"),
-            _logger,
-            ResultDetails.Create("Implementation", configuration.Implementation,
-                                 "Identifier", identifier,
-                                 "Provider", implementationProvider.GetType().Name));
+        // An implementation provider that answers with nothing (a None) has not built anything, and
+        // handing that back would surface as a missing service in the caller instead of a failure.
+        return created.IsNone
+            ? Failure.From(
+                ServicesResultCodes.ByName("InvalidFactoryType"),
+                _logger,
+                ResultDetails.Create("Implementation", configuration.Implementation,
+                                     "Identifier", identifier,
+                                     "Provider", implementationProvider.GetType().Name))
+            : created;
     }
 
     // ── Typed views ─────────────────────────────────────────────────────────
 
-    async Task<IGenericResult<T>> IDomainServiceProvider.Get<T>(string name, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    async Task<Result<T>> IDomainServiceProvider.Get<T>(string name, CancellationToken cancellationToken)
         => Cast<T>(await Get(name, cancellationToken).ConfigureAwait(false), _logger);
 
-    async Task<IGenericResult<T>> IDomainServiceProvider.Get<T>(Guid id, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    async Task<Result<T>> IDomainServiceProvider.Get<T>(Guid id, CancellationToken cancellationToken)
         => Cast<T>(await Get(id, cancellationToken).ConfigureAwait(false), _logger);
 
-    async Task<IGenericResult<IReadOnlyList<T>>> IDomainServiceProvider.Get<T>(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    async Task<Result<IReadOnlyList<T>>> IDomainServiceProvider.Get<T>(CancellationToken cancellationToken)
     {
         var result = await Get(cancellationToken).ConfigureAwait(false);
-        if (!result.IsSuccess || result.Value is null) return result.ToNewResult<IReadOnlyList<T>>();
-        return GenericResult<IReadOnlyList<T>>.Success(result.Value.OfType<T>().ToList());
+        if (!result.HasSucceeded(out var values) || values is null) return result.PassUp<IReadOnlyList<T>>();
+        return Result<IReadOnlyList<T>>.Succeeded(values.OfType<T>().ToList());
     }
 
     /// <summary>Narrows a resolved service to a more specific type.</summary>
@@ -273,21 +302,23 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
     /// <param name="result">The resolved service.</param>
     /// <param name="logger">The logger a failed narrowing writes its line to.</param>
     /// <returns>The narrowed service, or the original failure.</returns>
-    protected static IGenericResult<T> Cast<T>(IGenericResult<TService> result, ILogger logger)
+    [ReturnsResultCodes(90002, 91010)]
+    [ReturnsCodesOfArgument(nameof(result))]
+    protected static Result<T> Cast<T>(Result<TService> result, ILogger logger)
         where T : IGenericService
     {
-        if (result.IsSuccess)
+        if (result.HasSucceeded(out var value))
         {
-            return result.Value is T typed
-                ? GenericResult<T>.Success(typed)
-                : GenericResult<T>.Failure(
+            return value is T typed
+                ? Result<T>.Succeeded(typed)
+                : Failure.From(
                     ServicesResultCodes.ByName("ServiceCastFailed"),
                     logger,
                     ResultDetails.Create("ExpectedType", typeof(T).Name,
-                                         "ActualType", result.Value?.GetType().Name ?? LogPlaceholders.Null));
+                                         "ActualType", value?.GetType().Name ?? LogPlaceholders.Null));
         }
 
-        return result.ToNewResult<T>();
+        return result.PassUp<T>();
     }
 
     /// <inheritdoc />
@@ -295,23 +326,28 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
     /// Every member the domain configuration provider holds is built through the same path as a
     /// single <c>Get</c>. The list is all or nothing: a member that fails to build fails the list with
     /// its own failure, because a list that silently leaves members out answers "not stored" for
-    /// members that are.
+    /// members that are. A member that is refused for a fact about itself is left out, and the success carries a
+    /// <see cref="LeftOutListMemberMessage"/> for it.
     /// </remarks>
-    public virtual Task<IGenericResult<IReadOnlyList<TService>>> Get(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<IReadOnlyList<TService>>> Get(CancellationToken cancellationToken = default)
         => ResolveAll(Admit, cancellationToken);
 
     /// <summary>Gets every member <paramref name="admit"/> admits; it is asked in place of <see cref="Admit"/>.</summary>
     /// <param name="admit">Admits a member or leaves it out.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The members built.</returns>
-    protected async Task<IGenericResult<IReadOnlyList<TService>>> ResolveAll(
-        Func<TConfiguration, CancellationToken, Task<IGenericResult>> admit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected async Task<Result<IReadOnlyList<TService>>> ResolveAll(
+        Func<TConfiguration, CancellationToken, Task<Result>> admit, CancellationToken cancellationToken = default)
     {
-        ServiceLogger.GettingAllServices(_logger, GetType().Name);
+        ServiceLogger<DomainServiceProviderBase<TService, TConfiguration, TFactory, TConfigurationProvider>>.GettingAllServices(_logger, GetType().Name);
 
         if (_domainConfigurationProvider is null)
         {
-            return GenericResult<IReadOnlyList<TService>>.Failure(
+            return Failure.From(
                 ServicesResultCodes.ByName("NoDomainConfigurationProvider"),
                 _logger,
                 ResultDetails.Create("Identifier", "(all)"));
@@ -320,37 +356,50 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
         var configurations = await (ReadOptions.FillsMembers
             ? _domainConfigurationProvider.Get(cancellationToken)
             : _domainConfigurationProvider.Get(ConfigurationLevels.WholeAggregate, ReadOptions, cancellationToken)).ConfigureAwait(false);
-        if (!configurations.IsSuccess || configurations.Value is null)
-            return configurations.ToNewResult<IReadOnlyList<TService>>();
+        if (!configurations.HasSucceeded(out var configurationValues) || configurationValues is null)
+            return configurations.PassUp<IReadOnlyList<TService>>();
 
-        var services = new List<TService>(configurations.Value.Count);
-        foreach (var configuration in configurations.Value)
+        var services = new List<TService>(configurationValues.Count);
+        var leftOut = new List<LeftOutListMemberMessage>();
+        foreach (var configuration in configurationValues)
         {
             // A member refused for a fact about itself (a disabled connection) is not a failure of the list: it is
-            // left out, and the log says so. A member that is admitted and then fails to build still fails the list.
+            // left out, and the list carries it with its refusal (FDW-10707). A member that is admitted and then fails to build still fails the list.
             var admitted = await admit(configuration, cancellationToken).ConfigureAwait(false);
+            if (admitted.IsCancelled)
+                return admitted.PassUp<IReadOnlyList<TService>>();
+
             if (!admitted.IsSuccess)
             {
-                ServiceLogger.DomainMemberNotAdmitted(_logger, GetType().Name, configuration.Name, admitted.FailureReason().Message);
+                ServiceLogger<DomainServiceProviderBase<TService, TConfiguration, TFactory, TConfigurationProvider>>.DomainMemberNotAdmitted(_logger, GetType().Name, configuration.Name, admitted.FailureReason().Message);
+                leftOut.Add(LeftOutListMemberMessage.Of(configuration.Name, configuration.Implementation, admitted));
                 continue;
             }
 
             var created = await Construct(configuration, configuration.Name, cancellationToken).ConfigureAwait(false);
-            if (!created.IsSuccess || created.Value is null)
+            if (created.IsCancelled)
+                return created.PassUp<IReadOnlyList<TService>>();
+            if (created.IsFailure)
             {
-                ServiceLogger.DomainMemberBuildFailed(_logger, GetType().Name, configuration.Name);
-                return created.ToNewResult<IReadOnlyList<TService>>();
+                ServiceLogger<DomainServiceProviderBase<TService, TConfiguration, TFactory, TConfigurationProvider>>.DomainMemberBuildFailed(_logger, GetType().Name, configuration.Name);
+                return created.PassUp<IReadOnlyList<TService>>();
             }
 
-            services.Add(created.Value);
+            // A member that builds to nothing is a failed build, never a list of no services (FDW-8934).
+            if (!created.HasSucceeded(out var service) || service is null)
+                return Failure.From(ServiceLogger<DomainServiceProviderBase<TService, TConfiguration, TFactory, TConfigurationProvider>>.DomainMemberBuildFailed(_logger, GetType().Name, configuration.Name));
+
+            services.Add(service);
         }
 
-        ServiceLogger.AllServicesBuilt(_logger, GetType().Name, services.Count);
-        return GenericResult<IReadOnlyList<TService>>.Success(services);
+        ServiceLogger<DomainServiceProviderBase<TService, TConfiguration, TFactory, TConfigurationProvider>>.AllServicesBuilt(_logger, GetType().Name, services.Count);
+        return Result<IReadOnlyList<TService>>.Succeeded(services, [.. leftOut]);
     }
 
     /// <inheritdoc />
-    public virtual Task<IGenericResult<TService>> Get(IGenericConfiguration configuration, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<TService>> Get(IGenericConfiguration configuration, CancellationToken cancellationToken = default)
         => Resolve(configuration, Admit, cancellationToken);
 
     /// <summary>Builds a member from the configuration handed in, admitted by <paramref name="admit"/> in place of <see cref="Admit"/>.</summary>
@@ -358,12 +407,14 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
     /// <param name="admit">Admits or refuses the member before it is built.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The member built, or the refusal.</returns>
-    protected Task<IGenericResult<TService>> Resolve(
-        IGenericConfiguration configuration, Func<TConfiguration, CancellationToken, Task<IGenericResult>> admit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected Task<Result<TService>> Resolve(
+        IGenericConfiguration configuration, Func<TConfiguration, CancellationToken, Task<Result>> admit, CancellationToken cancellationToken = default)
     {
         if (configuration is not TConfiguration typed)
         {
-            return Task.FromResult(GenericResult<TService>.Failure(
+            return Task.FromResult<Result<TService>>(Failure.From(
                 ServicesResultCodes.ByName("InvalidConfigurationType"),
                 _logger,
                 ResultDetails.Create("ExpectedType", typeof(TConfiguration).Name,
@@ -374,7 +425,7 @@ public abstract class DomainServiceProviderBase<TService, TConfiguration, TFacto
         // what it builds by the same name. A configuration without one cannot be resolved.
         if (string.IsNullOrWhiteSpace(typed.Name))
         {
-            return Task.FromResult(GenericResult<TService>.Failure(
+            return Task.FromResult<Result<TService>>(Failure.From(
                 ServicesResultCodes.ByName("ConfigurationNotFound"),
                 _logger,
                 ResultDetails.Create("Identifier", "(unnamed)",

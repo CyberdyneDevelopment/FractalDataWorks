@@ -52,8 +52,8 @@ public sealed class ConfigurationSetReadTests
 
         var result = await store.Domain.Get(Levels, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Count.ShouldBe(3);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Count.ShouldBe(3);
         store.Gateway.Reads("TestRoot").ShouldBe(1);
         store.Gateway.Reads("TestOp").ShouldBe(1);
         store.Gateway.Reads("TestMap").ShouldBe(1);
@@ -76,8 +76,8 @@ public sealed class ConfigurationSetReadTests
 
         var result = await store.Domain.Get("root1", Levels, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var root = result.Value.ShouldBeOfType<TestRootConfiguration>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var root = resultValue.ShouldBeOfType<TestRootConfiguration>();
         root.Operations.Count.ShouldBe(operations);
         root.Operations.ShouldAllBe(op => op.Mappings.Count == 2);
         store.Gateway.Reads("TestRoot").ShouldBe(1);
@@ -98,14 +98,51 @@ public sealed class ConfigurationSetReadTests
 
         var result = await store.Domain.Get("root1", Levels, narrowing, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var root = result.Value.ShouldBeOfType<TestRootConfiguration>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var root = resultValue.ShouldBeOfType<TestRootConfiguration>();
         root.Operations.Select(op => op.Name).OrderBy(name => name, StringComparer.Ordinal).ShouldBe(["op1a", "op1c"]);
         root.Operations.SelectMany(op => op.Mappings).Select(map => map.Name).OrderBy(name => name, StringComparer.Ordinal).ShouldBe(["m1a", "m1c"]);
         store.Gateway.Reads("TestRoot").ShouldBe(1);
         store.Gateway.Reads("TestOp").ShouldBe(1);
         store.Gateway.Reads("TestMap").ShouldBe(1);
     }
+
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    [InlineData(99, "of the added row")]
+    [InlineData(5, "of the first row")]
+    public async Task AMemberWithTwoCurrentRowsIsRefusedAloneAndListedFromItsNewestRow(int addedRow, string expected)
+    {
+        var store = new SetStore().WithRoots(2);
+        var logger = new Mock<ILogger<ImplementationProviderBase<TestRootConfiguration, ITestRootImplementationConfiguration>>>();
+        logger.Setup(l => l.IsEnabled(LogLevel.Error)).Returns(true);
+        store.Domain.Register("Default", new TestRootImplementationProvider(new Gateways(store.Gateway, 1000), logger.Object));
+        store.Gateway.Add("TestRoot", Row(addedRow, "TestRootDomainRowId", 1, "added"));
+        store.Gateway.Add("TestOp", Row(21, "TestRootRowId", 11, "of the first row"), Row(22, "TestRootRowId", addedRow, "of the added row"));
+
+        var single = await store.Domain.Get(store.DomainIds[0], Levels, TestContext.Current.CancellationToken);
+        var named = await store.Domain.Get("root1", Levels, TestContext.Current.CancellationToken);
+        var other = await store.Domain.Get(store.DomainIds[1], Levels, TestContext.Current.CancellationToken);
+        var listed = await store.Domain.Get(Levels, TestContext.Current.CancellationToken);
+
+        single.IsFailure.ShouldBeTrue();
+        single.Messages.OfType<IClientMessage>().ShouldBeEmpty("the answer names nothing of the store");
+        named.IsFailure.ShouldBeTrue();
+        other.IsSuccess.ShouldBeTrue(other.CurrentMessage);
+        var members = listed.ShouldHaveSucceeded();
+        members.Count.ShouldBe(2);
+        members.OfType<TestRootConfiguration>().SelectMany(root => root.Operations).ShouldHaveSingleItem().Name.ShouldBe(expected);
+        logger.Verify(
+            l => l.Log(
+                LogLevel.Error, It.Is<EventId>(e => e.Id == 91067), It.Is<It.IsAnyType>((state, _) => NamesTheRows(state.ToString()!, store.DomainIds[0], addedRow)),
+                It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Exactly(3));
+    }
+
+    private static bool NamesTheRows(string line, Guid member, int added)
+        => line.Contains("TestRoot", StringComparison.Ordinal) && line.Contains(member.ToString(), StringComparison.Ordinal)
+            && line.Contains($"rows {Math.Min(added, 11)}, {Math.Max(added, 11)}.", StringComparison.Ordinal);
 
     [Fact]
     [Trait("Priority", "P1")]
@@ -118,8 +155,8 @@ public sealed class ConfigurationSetReadTests
 
         var result = await store.Domain.Get("root1", Levels, narrowing, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldBeOfType<TestRootConfiguration>().Operations.Count.ShouldBe(2);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldBeOfType<TestRootConfiguration>().Operations.Count.ShouldBe(2);
     }
 
     [Fact]
@@ -135,10 +172,10 @@ public sealed class ConfigurationSetReadTests
         var listed = await store.Domain.Get(Levels, TestContext.Current.CancellationToken);
         var single = await store.Domain.Get(store.DomainIds[0], Levels, TestContext.Current.CancellationToken);
 
-        listed.IsSuccess.ShouldBeTrue(listed.CurrentMessage);
-        single.IsSuccess.ShouldBeTrue(single.CurrentMessage);
-        var fromList = listed.Value!.Cast<TestRootConfiguration>().Single(root => root.Id == store.DomainIds[0]);
-        var alone = single.Value.ShouldBeOfType<TestRootConfiguration>();
+        listed.HasSucceeded(out var listedValue).ShouldBeTrue(listed.CurrentMessage);
+        single.HasSucceeded(out var singleValue).ShouldBeTrue(single.CurrentMessage);
+        var fromList = listedValue!.Cast<TestRootConfiguration>().Single(root => root.Id == store.DomainIds[0]);
+        var alone = singleValue.ShouldBeOfType<TestRootConfiguration>();
         alone.Name.ShouldBe(fromList.Name);
         alone.Operations.Select(op => op.Name).ShouldBe(fromList.Operations.Select(op => op.Name));
         alone.Operations.SelectMany(op => op.Mappings).Select(map => map.Name).ShouldBe(fromList.Operations.SelectMany(op => op.Mappings).Select(map => map.Name));
@@ -155,8 +192,8 @@ public sealed class ConfigurationSetReadTests
 
         var result = await store.Domain.Get(Levels, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var roots = result.Value!.Cast<TestRootConfiguration>().ToDictionary(root => root.Name);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var roots = resultValue!.Cast<TestRootConfiguration>().ToDictionary(root => root.Name);
         roots["root1"].Operations.Select(op => op.Name).ShouldBe(["op1a", "op1b"]);
         roots["root2"].Operations.Select(op => op.Name).ShouldBe(["op2"]);
         roots["root3"].Operations.ShouldBeEmpty();
@@ -174,8 +211,8 @@ public sealed class ConfigurationSetReadTests
 
         var result = await store.Domain.Get(Levels, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Select(root => root.Id).OrderBy(id => id).ShouldBe(store.DomainIds.OrderBy(id => id));
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Select(root => root.Id).OrderBy(id => id).ShouldBe(store.DomainIds.OrderBy(id => id));
     }
 
     [Fact]
@@ -190,9 +227,9 @@ public sealed class ConfigurationSetReadTests
 
         var result = await store.Domain.Get(Levels, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Count.ShouldBe(count);
-        result.Value.Cast<TestRootConfiguration>().ShouldAllBe(root => root.Operations.Count == 1);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Count.ShouldBe(count);
+        resultValue.Cast<TestRootConfiguration>().ShouldAllBe(root => root.Operations.Count == 1);
         store.Gateway.Reads("TestRoot").ShouldBe(2);
         store.Gateway.Reads("TestOp").ShouldBe(2);
     }
@@ -207,8 +244,8 @@ public sealed class ConfigurationSetReadTests
 
         var result = await store.Domain.Get(ConfigurationLevels.RecordOnly, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Cast<TestRootConfiguration>().ShouldAllBe(root => root.Operations.Count == 0);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Cast<TestRootConfiguration>().ShouldAllBe(root => root.Operations.Count == 0);
         store.Gateway.Reads("TestOp").ShouldBe(0);
         store.Gateway.Reads("TestMap").ShouldBe(0);
     }
@@ -224,7 +261,9 @@ public sealed class ConfigurationSetReadTests
 
         var result = await store.Domain.Get(Levels, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        // The stored rows contradict each other and the caller's request was right: an Internal failure, not a Validation one (FDW-10131).
+        result.IsFailure.ShouldBeTrue();
+        result.FailureResultCode().ShouldBe(91721);
     }
 
     [Fact]
@@ -237,8 +276,8 @@ public sealed class ConfigurationSetReadTests
 
         var result = await store.Domain.Get(Levels, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Select(root => root.Name).ShouldBe(["root1"]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Select(root => root.Name).ShouldBe(["root1"]);
     }
 
     private static Dictionary<string, object?> Row(int rowId, string ownerColumn, int ownerRowId, string name)
@@ -269,16 +308,16 @@ public sealed class ConfigurationSetReadTests
 
         var page = await store.Filling!.Get(0, 10, Levels, TestContext.Current.CancellationToken);
         var members = new List<ITestRootImplementationConfiguration>();
-        await foreach (var member in page.Value!.Items) members.Add(member);
+        await foreach (var member in page.ShouldHaveSucceeded()!.Items) members.Add(member);
         var single = await store.Filling.Get("root1", Levels, TestContext.Current.CancellationToken);
 
         page.IsSuccess.ShouldBeTrue(page.CurrentMessage);
-        single.IsSuccess.ShouldBeTrue(single.CurrentMessage);
+        single.HasSucceeded(out var singleValue).ShouldBeTrue(single.CurrentMessage);
         members.Count.ShouldBe(3);
         store.Filling.Filled.Count.ShouldBe(2);
         store.Filling.Filled[0].ShouldBe(store.DomainIds);
         store.Filling.Filled[1].ShouldBe([store.DomainIds[0]]);
-        single.Value!.Id.ShouldBe(store.DomainIds[0]);
+        singleValue!.Id.ShouldBe(store.DomainIds[0]);
     }
 
     [Fact]
@@ -291,16 +330,16 @@ public sealed class ConfigurationSetReadTests
 
         var lean = await store.Filling!.Get(0, 10, Levels, ConfigurationReadOptions.WithoutFilledMembers, TestContext.Current.CancellationToken);
         var leanMembers = new List<ITestRootImplementationConfiguration>();
-        await foreach (var member in lean.Value!.Items.WithCancellation(TestContext.Current.CancellationToken)) leanMembers.Add(member);
+        await foreach (var member in lean.ShouldHaveSucceeded()!.Items.WithCancellation(TestContext.Current.CancellationToken)) leanMembers.Add(member);
         var filledBefore = store.Filling.Filled.Count;
 
         var whole = await store.Filling.Get(0, 10, Levels, ConfigurationReadOptions.Whole, TestContext.Current.CancellationToken);
         var wholeMembers = new List<ITestRootImplementationConfiguration>();
-        await foreach (var member in whole.Value!.Items.WithCancellation(TestContext.Current.CancellationToken)) wholeMembers.Add(member);
+        await foreach (var member in whole.ShouldHaveSucceeded()!.Items.WithCancellation(TestContext.Current.CancellationToken)) wholeMembers.Add(member);
 
         lean.IsSuccess.ShouldBeTrue(lean.CurrentMessage);
         leanMembers.Select(member => member.Id).ShouldBe(store.DomainIds);
-        lean.Value.Outcome.IsSuccess.ShouldBeTrue();
+        lean.ShouldHaveSucceeded()!.Outcome.IsSuccess.ShouldBeTrue();
         filledBefore.ShouldBe(0);
         wholeMembers.Count.ShouldBe(3);
         store.Filling.Filled.ShouldHaveSingleItem().ShouldBe(store.DomainIds);
@@ -336,8 +375,8 @@ public sealed class ConfigurationSetReadTests
 
         var read = await store.ChildFilling.Get<TestOpConfiguration>("root1", ConfigurationLevels.RecordOnly, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value!.Select(op => op.Name).ShouldBe(["op1a", "op1b"]);
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue!.Select(op => op.Name).ShouldBe(["op1a", "op1b"]);
         var filled = store.ChildFilling.Filled.ShouldHaveSingleItem();
         filled.MemberId.ShouldBe(store.DomainIds[0]);
         filled.Children.ShouldBe(["op1a", "op1b"]);
@@ -357,8 +396,8 @@ public sealed class ConfigurationSetReadTests
 
         refused.IsFailure.ShouldBeTrue();
         refused.CurrentMessage.ShouldNotBeNull().ShouldContain("child fill refused");
-        none.IsSuccess.ShouldBeTrue(none.CurrentMessage);
-        none.Value.ShouldNotBeNull().ShouldBeEmpty();
+        none.HasSucceeded(out var noneValue).ShouldBeTrue(none.CurrentMessage);
+        noneValue.ShouldNotBeNull().ShouldBeEmpty();
         empty.ChildFilling.Filled.ShouldBeEmpty();
     }
 
@@ -378,8 +417,7 @@ public sealed class ConfigurationSetReadTests
         foreach (var id in store.DomainIds)
         {
             var read = await implementation.Get(id, TestContext.Current.CancellationToken);
-            read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-            read.Value.ShouldNotBeNull();
+            read.ShouldHaveSucceeded().ShouldNotBeNull();
         }
 
         logger.Verify(
@@ -401,8 +439,7 @@ public sealed class ConfigurationSetReadTests
 
         var result = await store.Domain.Get(Levels, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Count.ShouldBe(3);
+        result.ShouldHaveSucceeded().ShouldNotBeNull().Count.ShouldBe(3);
         logger.Verify(
             l => l.Log(
                 LogLevel.Trace, It.Is<EventId>(e => e.Id == 11015), It.IsAny<It.IsAnyType>(), It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
@@ -425,7 +462,7 @@ public sealed class ConfigurationSetReadTests
         var read = await store.Filling!.GetPlatformOwned("root1", TestContext.Current.CancellationToken);
 
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldNotBeNull();
+        read.ShouldHaveSucceeded().ShouldNotBeNull();
         store.Filling.Filled.ShouldBeEmpty();
     }
 
@@ -492,9 +529,9 @@ public sealed class ConfigurationSetReadTests
 
         public int KeyChunkSize { get; }
 
-        public IGenericResult<IConfigurationGateway> Get(string connectionName) => GenericResult<IConfigurationGateway>.Success(_gateway);
+        public Result<IConfigurationGateway> Get(string connectionName) => Result<IConfigurationGateway>.Succeeded(_gateway);
 
-        public IGenericResult Register(IConfigurationGateway gateway) => GenericResult.Success();
+        public Result Register(IConfigurationGateway gateway) => Result.Succeeded();
     }
 
     /// <summary>
@@ -544,23 +581,23 @@ public sealed class ConfigurationSetReadTests
         {
         }
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+        public Task<Result<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
         {
             if (typeof(T) == typeof(IEnumerable<DomainConfiguration>))
-                return Task.FromResult(GenericResult<T>.Success((T)(object)(IgnoreFilters ? _domainRecords.ToList() : SelectedDomainRecords(command))));
+                return Task.FromResult(Result<T>.Succeeded((T)(object)(IgnoreFilters ? _domainRecords.ToList() : SelectedDomainRecords(command))));
 
             if (typeof(T) == typeof(IEnumerable<Dictionary<string, object?>>))
             {
                 _reads[target.Container] = _reads.GetValueOrDefault(target.Container) + 1;
                 var held = _rows.GetValueOrDefault(target.Container) ?? [];
                 var selected = IgnoreFilters ? held : held.Where(row => Selected(command, row)).ToList();
-                return Task.FromResult(GenericResult<T>.Success((T)(object)selected.Select(row => new Dictionary<string, object?>(row, StringComparer.Ordinal)).ToList()));
+                return Task.FromResult(Result<T>.Succeeded((T)(object)selected.Select(row => new Dictionary<string, object?>(row, StringComparer.Ordinal)).ToList()));
             }
 
             if (typeof(T).IsGenericType && typeof(T).GetGenericTypeDefinition() == typeof(IEnumerable<>))
-                return Task.FromResult(GenericResult<T>.Success((T)(object)Array.CreateInstance(typeof(T).GetGenericArguments()[0], 0)));
+                return Task.FromResult(Result<T>.Succeeded((T)(object)Array.CreateInstance(typeof(T).GetGenericArguments()[0], 0)));
 
-            return Task.FromResult(GenericResult<T>.Success(default!));
+            return Task.FromResult(Result<T>.NoValue());
         }
 
         // A domain record is selected when it meets every Name and Id condition the command carries, as a store compares them: a read by name or by id answers that member and
@@ -611,18 +648,18 @@ public sealed class ConfigurationSetReadTests
             }
         }
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, CancellationToken cancellationToken = default)
+        public Task<Result<T>> Execute<T>(IDataCommand command, CancellationToken cancellationToken = default)
             => Execute<T>(command, default(DataStoreTarget)!, cancellationToken);
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default)
+        public Task<Result<T>> Execute<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default)
             => Execute<T>(command, target, cancellationToken);
 
-        public Task<IGenericResult> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
-            => Task.FromResult<IGenericResult>(GenericResult.Success());
+        public Task<Result> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result>(Result.Succeeded());
 
         // A child read (FDW-6777): the rows of the read container that hang, down the ownership chain, from the row its owner condition names
         // ("<container>.<column> = value", the domain row by its Id), each mapped to the row type as a store maps it. The set read never takes this path.
-        public Task<IGenericResult<IEnumerable<object>>> Execute(IDataCommand command, DataStoreTarget target, Type rowType, CancellationToken cancellationToken = default)
+        public Task<Result<IEnumerable<object>>> Execute(IDataCommand command, DataStoreTarget target, Type rowType, CancellationToken cancellationToken = default)
         {
             _reads[target.Container] = _reads.GetValueOrDefault(target.Container) + 1;
             var owner = command is IQueryCommand { Filter.Root: { } root }
@@ -630,12 +667,12 @@ public sealed class ConfigurationSetReadTests
                                                        && !c.PropertyName.EndsWith(".IsCurrent", StringComparison.Ordinal) && !c.PropertyName.EndsWith(".IsDeleted", StringComparison.Ordinal))
                 : null;
             if (owner is null)
-                return Task.FromResult(GenericResult<IEnumerable<object>>.Failure(new GenericMessage("A child read names its owner with one condition on <container>.<column>")));
+                return Task.FromResult<Result<IEnumerable<object>>>(Failure.From(new GenericMessage("A child read names its owner with one condition on <container>.<column>")));
 
             var dot = owner.PropertyName.IndexOf('.', StringComparison.Ordinal);
             var level = Array.IndexOf(Chain, owner.PropertyName[..dot]);
             if (level < 0)
-                return Task.FromResult(GenericResult<IEnumerable<object>>.Failure(new GenericMessage($"{owner.PropertyName} is not a container of the fixture's tree")));
+                return Task.FromResult<Result<IEnumerable<object>>>(Failure.From(new GenericMessage($"{owner.PropertyName} is not a container of the fixture's tree")));
 
             var column = owner.PropertyName[(dot + 1)..];
             var rowIds = (_rows.GetValueOrDefault(Chain[level]) ?? [])
@@ -656,32 +693,32 @@ public sealed class ConfigurationSetReadTests
             foreach (var row in rows)
             {
                 var item = mapper.MapFromDictionary(new Dictionary<string, object?>(row, StringComparer.Ordinal), NullLogger.Instance);
-                if (item.IsFailure || item.Value is not { } value)
-                    return Task.FromResult(GenericResult<IEnumerable<object>>.Failure(new GenericMessage($"The fixture could not map a {target.Container} row to {rowType.Name}")));
+                if (!item.HasSucceeded(out var itemValue) || itemValue is not { } value)
+                    return Task.FromResult<Result<IEnumerable<object>>>(Failure.From(new GenericMessage($"The fixture could not map a {target.Container} row to {rowType.Name}")));
                 mapped.Add(value);
             }
 
-            return Task.FromResult(GenericResult<IEnumerable<object>>.Success(mapped));
+            return Task.FromResult(Result<IEnumerable<object>>.Succeeded(mapped));
         }
 
         // The ownership chain of Tree(), from the domain row down: each container's Foreign key to the one above it is "<the one above>RowId".
         private static readonly string[] Chain = ["TestRootDomain", "TestRoot", "TestOp", "TestMap"];
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult<T>.Failure(new GenericMessage("DataSet routing not supported in CountingGateway")));
+        public Task<Result<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<T>>(Failure.From(new GenericMessage("DataSet routing not supported in CountingGateway")));
 
-        public Task<IGenericResult<Fdw.Data.RowSources.Abstractions.IRecordSource<Fdw.Data.RowSources.Abstractions.DataRecord>>> OpenRecordSource(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+        public Task<Result<Fdw.Data.RowSources.Abstractions.IRecordSource<Fdw.Data.RowSources.Abstractions.DataRecord>>> OpenRecordSource(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
             => throw new NotImplementedException();
 
 
-        public Task<IGenericResult<Fdw.Data.RowSources.Abstractions.IRecordSource<Fdw.Data.RowSources.Abstractions.DataRecord>>> OpenRecordSource(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
+        public Task<Result<Fdw.Data.RowSources.Abstractions.IRecordSource<Fdw.Data.RowSources.Abstractions.DataRecord>>> OpenRecordSource(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
             => throw new NotImplementedException();
 
-        public Task<IGenericResult<IDataGatewayTransaction>> BeginTransaction(string connectionName, CancellationToken cancellationToken = default)
+        public Task<Result<IDataGatewayTransaction>> BeginTransaction(string connectionName, CancellationToken cancellationToken = default)
             => throw new NotImplementedException();
 
-        public Task<IGenericResult<T>> Execute<T>(IVectorizedDataCommand<T> command, DataStoreTarget target, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult<T>.Failure(new GenericMessage("Vectorized commands not supported in CountingGateway")));
+        public Task<Result<T>> Execute<T>(IVectorizedDataCommand<T> command, DataStoreTarget target, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<T>>(Failure.From(new GenericMessage("Vectorized commands not supported in CountingGateway")));
 
         string IPlatformService.Id => "CountingGateway";
 
@@ -689,10 +726,10 @@ public sealed class ConfigurationSetReadTests
 
         bool IPlatformService.IsAvailable => true;
 
-        Task<IGenericResult<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
+        Task<Result<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
             => throw new NotSupportedException("This fixture routes by target, never by a bare command.");
 
-        Task<IGenericResult> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
+        Task<Result> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
             => throw new NotSupportedException("This fixture routes by target, never by a bare command.");
 
         // The ownership tree: a domain row owns its implementation row, which owns operations, which own mappings. Each owner is referenced by the owned
@@ -705,8 +742,8 @@ public sealed class ConfigurationSetReadTests
             path.Setup(p => p.Containers).Returns(containers);
             path.Setup(p => p.Container(It.IsAny<string>())).Returns((string name) =>
                 containers.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.Ordinal)) is { } found
-                    ? GenericResult<IDataContainer>.Success(found)
-                    : GenericResult<IDataContainer>.Failure(new GenericMessage($"No container '{name}'")));
+                    ? Result<IDataContainer>.Succeeded(found)
+                    : Failure.From(new GenericMessage($"No container '{name}'")));
 
             IDataContainer Container(string name, params (string Column, IDataContainer Owned)[] owns)
             {
@@ -715,7 +752,7 @@ public sealed class ConfigurationSetReadTests
                 container.Setup(c => c.Parent).Returns(path.Object);
                 container.Setup(c => c.Keys).Returns([Key("Physical", "RowId"), Key("Logical", "Id")]);
                 IReadOnlyList<ReferencingKeyBinding> referencing = [.. owns.Select(o => new ReferencingKeyBinding(Key("Foreign", o.Column, Referenced()), o.Owned))];
-                container.Setup(c => c.ReferencingKeys).Returns(GenericResult<IReadOnlyList<ReferencingKeyBinding>>.Success(referencing));
+                container.Setup(c => c.ReferencingKeys).Returns(Result<IReadOnlyList<ReferencingKeyBinding>>.Succeeded(referencing));
                 containers.Add(container.Object);
                 return container.Object;
             }
@@ -728,7 +765,7 @@ public sealed class ConfigurationSetReadTests
             var store = new Mock<IDataStore>();
             store.Setup(s => s.Name).Returns("PlatformConfiguration");
             store.Setup(s => s.Paths).Returns([path.Object]);
-            store.Setup(s => s.Path(It.IsAny<string>())).Returns(GenericResult<IDataNodePath>.Success(path.Object));
+            store.Setup(s => s.Path(It.IsAny<string>())).Returns(Result<IDataNodePath>.Succeeded(path.Object));
             return store.Object;
         }
 

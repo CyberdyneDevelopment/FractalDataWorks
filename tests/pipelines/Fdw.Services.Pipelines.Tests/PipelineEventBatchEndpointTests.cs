@@ -24,7 +24,7 @@ public sealed class PipelineEventBatchEndpointTests
     private static readonly Guid Org = new("bbbbbbbb-0000-0000-0000-000000000001");
 
     private sealed class Door(IPipelineStatusBroadcaster broadcaster)
-        : PipelineEventBatchEndpointBase(broadcaster, NullLogger.Instance)
+        : PipelineEventBatchEndpointBase(broadcaster, NullLogger<PipelineEventBatchEndpointBase>.Instance)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }

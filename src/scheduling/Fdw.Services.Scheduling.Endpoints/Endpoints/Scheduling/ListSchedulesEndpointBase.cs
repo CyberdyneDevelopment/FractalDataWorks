@@ -52,7 +52,9 @@ public abstract class ListSchedulesEndpointBase : CrudListEndpointBase<ListSched
         "reaches, in the one query that reads the schedules; ?match= says how the text is compared; ?id= keeps those ids. The list shows no description.";
 
     /// <summary>Loads all schedule configurations and maps them to summary DTOs.</summary>
-    protected override async Task<IGenericResult<List<ScheduleSummaryDto>>> LoadItems(ListSchedulesRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<List<ScheduleSummaryDto>>> LoadItems(ListSchedulesRequest request, CancellationToken ct)
     {
         // Every schedule the search selects, read as deep as the summary needs (ScheduleDtoMapper.ReadLevels): a row shows its run parameters and run
         // roles, which are child collections, and a collection below the depth read comes back empty, not absent (FDW-1168). The search is in the one
@@ -60,36 +62,36 @@ public abstract class ListSchedulesEndpointBase : CrudListEndpointBase<ListSched
         // query cannot filter on, so this list is filtered and paged here rather than by the provider (FDW-951).
         var allResult = await _provider.ReadEvery(
             Search.Ids, Search.Search, ScheduleDtoMapper.ReadLevels, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
-        if (!allResult.IsSuccess || allResult.Value is null)
+        if (!allResult.HasSucceeded(out var all) || all is null)
         {
-            return allResult.ToNewResult<List<ScheduleSummaryDto>>();
+            return allResult.PassUp<List<ScheduleSummaryDto>>();
         }
 
         var selection = await TagSelection.Read(TaggedWith, _tags, "Schedule", Logger, ct).ConfigureAwait(false);
-        if (selection.IsFailure || selection.Value is null)
+        if (!selection.HasSucceeded(out var selectionValue) || selectionValue is null)
         {
-            return selection.ToNewResult<List<ScheduleSummaryDto>>();
+            return selection.PassUp<List<ScheduleSummaryDto>>();
         }
 
         // ?tag= keeps the schedules that carry every tag named (FDW-3816).
-        var tagged = selection.Value;
-        var allSchedules = allResult.Value
+        var tagged = selectionValue;
+        var allSchedules = all
             .Where(config => !string.IsNullOrWhiteSpace(config.Name) && tagged.Keeps(config.Id))
             .ToList();
 
         var filtered = ApplyFilters(allSchedules, request);
         var sorted = ApplySort(filtered, request);
-        if (sorted.IsFailure || sorted.Value is null)
+        if (!sorted.HasSucceeded(out var sortedValue) || sortedValue is null)
         {
-            return sorted.ToNewResult<List<ScheduleSummaryDto>>();
+            return sorted.PassUp<List<ScheduleSummaryDto>>();
         }
 
-        var items = sorted.Value
+        var items = sortedValue
             .Select(MapToSummary)
             .ToList();
 
         // The schedules the read answered without travel on, and the list answer states them (FDW-8360).
-        return GenericResult<List<ScheduleSummaryDto>>.Success(items, allResult.Messages);
+        return Result<List<ScheduleSummaryDto>>.Succeeded(items, [.. allResult.Messages]);
     }
 
     /// <inheritdoc />
@@ -98,7 +100,9 @@ public abstract class ListSchedulesEndpointBase : CrudListEndpointBase<ListSched
     /// declares, so they are the ones a caller reading the contract sends. They were bound and logged
     /// but never applied, so every call returned every schedule.
     /// </remarks>
-    protected override Task<IGenericResult<PaginatedListRequest>> ResolvePaging(ListSchedulesRequest request, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<PaginatedListRequest>> ResolvePaging(ListSchedulesRequest request, CancellationToken cancellationToken = default)
         => PaginationQuery.ResolvePage(HttpContext, Logger, request.Page, request.PageSize, cancellationToken);
 
     /// <summary>Applies filters from the request to the schedule list.</summary>
@@ -125,20 +129,22 @@ public abstract class ListSchedulesEndpointBase : CrudListEndpointBase<ListSched
     }
 
     /// <summary>Applies sorting from the request to the schedule list.</summary>
-    protected virtual IGenericResult<IEnumerable<IScheduleImplementationConfiguration>> ApplySort(IReadOnlyList<IScheduleImplementationConfiguration> schedules, ListSchedulesRequest request)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected virtual Result<IEnumerable<IScheduleImplementationConfiguration>> ApplySort(IReadOnlyList<IScheduleImplementationConfiguration> schedules, ListSchedulesRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.SortBy))
         {
-            return GenericResult<IEnumerable<IScheduleImplementationConfiguration>>.Success(schedules.OrderBy(s => s.Name, StringComparer.Ordinal));
+            return Result<IEnumerable<IScheduleImplementationConfiguration>>.Succeeded(schedules.OrderBy(s => s.Name, StringComparer.Ordinal));
         }
 
         var field = ScheduleSortFields.ByKey(request.SortBy.ToLowerInvariant());
         if (ReferenceEquals(field, ScheduleSortFields.NotFound))
         {
-            return GenericResult<IEnumerable<IScheduleImplementationConfiguration>>.Failure(ScheduleEndpointLog.UnknownSortField(Logger, request.SortBy));
+            return Failure.From(ScheduleEndpointLog<CrudListEndpointBase<ListSchedulesRequest, ScheduleSummaryDto>>.UnknownSortField(Logger, request.SortBy));
         }
 
-        return GenericResult<IEnumerable<IScheduleImplementationConfiguration>>.Success(field.Order(schedules, request.SortDescending));
+        return Result<IEnumerable<IScheduleImplementationConfiguration>>.Succeeded(field.Order(schedules, request.SortDescending));
     }
 
     /// <summary>Maps a single schedule configuration to a summary DTO.</summary>

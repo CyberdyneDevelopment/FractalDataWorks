@@ -14,12 +14,12 @@ namespace Fdw.Services.Etl.Flow;
 /// </summary>
 public sealed class FlowAskTestStep : IFlowDecision
 {
-    private readonly ILogger _logger;
+    private readonly ILogger<Graphs.Building.FlowBuildContext> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="FlowAskTestStep"/> class.</summary>
     /// <param name="name">The component's name.</param>
     /// <param name="logger">The logger.</param>
-    public FlowAskTestStep(string name, ILogger logger)
+    public FlowAskTestStep(string name, ILogger<Graphs.Building.FlowBuildContext> logger)
     {
         Name = name;
         _logger = logger;
@@ -32,11 +32,12 @@ public sealed class FlowAskTestStep : IFlowDecision
     public IReadOnlyList<string> Outputs { get; } = [AskComponentType.Go, AskComponentType.Asked];
 
     /// <inheritdoc />
-    public Task<IGenericResult> Run(FlowStepContext context, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes]
+    public Task<Result> Run(FlowStepContext context, CancellationToken cancellationToken = default)
     {
         FlowFired.Set(context.Variables, Name, AskComponentType.Go, false);
         FlowFired.Set(context.Variables, Name, AskComponentType.Asked, false);
-        _ = AnswerRequestLog.AskSkippedInATest(_logger, Name);
-        return Task.FromResult(GenericResult.Success());
+        _ = AnswerRequestLog<Graphs.Building.FlowBuildContext>.AskSkippedInATest(_logger, Name);
+        return Task.FromResult(Result.Succeeded());
     }
 }

@@ -338,10 +338,11 @@ public sealed class GraphPushdownPlannerTests
     {
         var gateway = new Mock<IDataGateway>(MockBehavior.Strict);
 
-        var plan = await GraphPushdownPlanner.Plan(
-            Joined("Inner", "Orders", "Customers", ["CustomerId"], ["Id"]), gateway.Object, null, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var planned = await GraphPushdownPlanner.Plan(
+            Joined("Inner", "Orders", "Customers", ["CustomerId"], ["Id"]), gateway.Object, null, NullLogger<GraphPushdownPlannerTests>.Instance, TestContext.Current.CancellationToken);
 
-        plan.ShouldBeSameAs(GraphPushdownPlan.None);
+        planned.HasSucceeded(out var plannedValue).ShouldBeTrue();
+        plannedValue.ShouldBeSameAs(GraphPushdownPlan.None);
     }
 
     [Fact]
@@ -354,6 +355,24 @@ public sealed class GraphPushdownPlannerTests
         var plan = await Plan(Joined("Inner", "Orders", "Customers", ["CustomerId"], ["Id"]));
 
         plan.InMemory.ShouldHaveSingleItem().Reason.ShouldContain("no such container");
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Etl")]
+    public async Task ADescriptionThatWasCancelledPassesTheCancelUpAndMakesNoPlan()
+    {
+        var gateway = Gateway();
+        gateway.As<IPushdownPlanningGateway>()
+            .Setup(g => g.Describe(It.Is<DataStoreTarget>(target => string.Equals(target.Container, "Customers", StringComparison.Ordinal)), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult<PushdownContainer>());
+
+        var planned = await GraphPushdownPlanner.Plan(
+            Joined("Inner", "Orders", "Customers", ["CustomerId"], ["Id"]), gateway.Object, new GraphEnd("join", "output"), NullLogger<GraphPushdownPlannerTests>.Instance, TestContext.Current.CancellationToken);
+
+        planned.IsSuccess.ShouldBeFalse();
+        planned.IsFailure.ShouldBeFalse();
+        planned.ResultCode().ShouldBe(CancelledResult.ResultCode);
     }
 
     private static PushdownContainer Container(Guid store, string[] key, params (string Name, Type Type)[] fields) =>
@@ -386,8 +405,12 @@ public sealed class GraphPushdownPlannerTests
 
     private Task<GraphPushdownPlan> Plan(GraphPipelineConfiguration graph) => Plan(graph, new GraphEnd("join", "output"));
 
-    private Task<GraphPushdownPlan> Plan(GraphPipelineConfiguration graph, GraphEnd end) =>
-        GraphPushdownPlanner.Plan(graph, Gateway().Object, end, NullLogger.Instance, TestContext.Current.CancellationToken);
+    private async Task<GraphPushdownPlan> Plan(GraphPipelineConfiguration graph, GraphEnd end)
+    {
+        var planned = await GraphPushdownPlanner.Plan(graph, Gateway().Object, end, NullLogger<GraphPushdownPlannerTests>.Instance, TestContext.Current.CancellationToken);
+        planned.HasSucceeded(out var plannedValue).ShouldBeTrue();
+        return plannedValue.ShouldNotBeNull();
+    }
 
     // A gateway that describes the containers this test states and nothing else; a container it does not hold is its own refusal.
     private Mock<IDataGateway> Gateway()
@@ -396,8 +419,8 @@ public sealed class GraphPushdownPlannerTests
         gateway.As<IPushdownPlanningGateway>()
             .Setup(g => g.Describe(It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DataStoreTarget target, CancellationToken _) => _containers.TryGetValue(target.Container, out var container)
-                ? GenericResult<PushdownContainer>.Success(container)
-                : GenericResult<PushdownContainer>.Failure(new GenericMessage($"no such container '{target.Container}'")));
+                ? Result<PushdownContainer>.Succeeded(container)
+                : Failure.From(new GenericMessage($"no such container '{target.Container}'")));
         return gateway;
     }
 }

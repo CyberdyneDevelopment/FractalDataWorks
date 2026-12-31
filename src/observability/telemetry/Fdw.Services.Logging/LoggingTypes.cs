@@ -66,15 +66,15 @@ public partial class LoggingTypes : ServiceTypeCollectionBase<
                 sp => (LoggingConfigurationProvider)sp.GetRequiredService<ILoggingConfigurationProvider>());
 
             var registered = collectOptions(builder, loggerFactory);
-            if (registered.IsFailure)
+            if (!registered.HasSucceeded(out _))
                 return registered;
 
             var declaredOptions = Options;
             var optionNames = string.Join(", ", declaredOptions.Select(option => option.Name));
 
-            ServiceTypeLog.DomainOptionsCollected(log, nameof(LoggingTypes), declaredOptions.Length, optionNames);
+            ServiceTypeLog<LoggingTypes>.DomainOptionsCollected(log, nameof(LoggingTypes), declaredOptions.Length, optionNames);
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
     }
 }

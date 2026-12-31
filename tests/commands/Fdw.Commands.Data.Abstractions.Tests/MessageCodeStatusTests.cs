@@ -17,17 +17,17 @@ public sealed class MessageCodeStatusTests
     private static int StatusOf(IGenericMessage message)
     {
         var code = message.Code.ShouldNotBeNull();
-        return ResultCategories.ById(int.Parse(code[(code.LastIndexOf('-') + 1)..], NumberStyles.None, CultureInfo.InvariantCulture) / 10000).HttpStatus;
+        return ResultCategories.ById(int.Parse(code[(code.AsSpan().LastIndexOf('-') + 1)..], NumberStyles.None, CultureInfo.InvariantCulture) / 10000).HttpStatus;
     }
 
     [Fact]
     [Trait("Priority", "P1")]
     public void ADeleteThatStatesNoRowsAnswersBadRequest()
-        => StatusOf(DeleteScopeLog.Refused(NullLogger.Instance, "Orders", "no filter")).ShouldBe(400);
+        => StatusOf(DeleteScopeLog<MessageCodeStatusTests>.Refused(NullLogger<MessageCodeStatusTests>.Instance, "Orders", "no filter")).ShouldBe(400);
 
     // FDW-8698: an update that could set a field its read withheld to its default is the caller's mistake, refused 400 like a delete with no rows.
     [Fact]
     [Trait("Priority", "P1")]
     public void AnUpdateThatCouldBlankAWithheldFieldAnswersBadRequest()
-        => StatusOf(UpdateScopeLog.Refused(NullLogger.Instance, "ExecutionItem", "it states no fields")).ShouldBe(400);
+        => StatusOf(UpdateScopeLog<MessageCodeStatusTests>.Refused(NullLogger<MessageCodeStatusTests>.Instance, "ExecutionItem", "it states no fields")).ShouldBe(400);
 }

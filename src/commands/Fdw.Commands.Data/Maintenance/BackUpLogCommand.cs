@@ -1,6 +1,7 @@
 using Fdw.Collections.Attributes;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Messages;
+using Fdw.Results;
 
 namespace Fdw.Commands.Data;
 
@@ -21,6 +22,9 @@ public sealed class BackUpLogCommand : MaintenanceCommandBase
     public string Destination { get; }
 
     /// <inheritdoc />
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
     public override IGenericMessage? FirstProblem() =>
         string.IsNullOrWhiteSpace(Destination) ? Problem("it has no destination") : base.FirstProblem();
 }

@@ -82,7 +82,7 @@ public sealed class SessionAuthenticationType : AuthenticationServiceTypeBase
             builder.Services.TryAddScoped<IAccessTokenProvider, ForwardedCallerTokenProvider>();
             // What the provider asks before it forwards a minted token (FDW-8503); the same registration AuthenticationStepTypes states.
             builder.Services.TryAddScoped<IAccessRecheck, AccessRecheck>();
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
         // Initialize, because the domain provider dispatches by the name registered here: without it a
@@ -91,10 +91,10 @@ public sealed class SessionAuthenticationType : AuthenticationServiceTypeBase
         {
             var attached = host.Services.GetRequiredService<IAuthenticationServiceConfigurationProvider>()
                 .Register(Name, host.Services.GetRequiredService<ISessionAuthenticationConfigurationProvider>());
-            if (attached.IsFailure)
-                return attached.ToNewResult<IHost>();
+            if (!attached.IsSuccess)
+                return attached.PassUp<IHost>();
 
-            return GenericResult<IHost>.Success(host);
+            return Result<IHost>.Succeeded(host);
         });
     }
 
@@ -104,32 +104,36 @@ public sealed class SessionAuthenticationType : AuthenticationServiceTypeBase
     public static string SchemeNameFor(string serviceName) => SchemePrefix + serviceName;
 
     /// <summary>Reads a Session service's SameSite mode, exactly as the row states it.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="configuration">The Session service's implementation row.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The mode, or a failure when the row names anything but Strict, Lax or None.</returns>
-    public static IGenericResult<SameSiteMode> SameSiteOf(ISessionAuthenticationConfiguration configuration, ILogger logger)
+    [ReturnsResultCodes(61503)]
+    public static Result<SameSiteMode> SameSiteOf<TOwner>(ISessionAuthenticationConfiguration configuration, ILogger<TOwner> logger)
     {
         return configuration.SameSite switch
         {
-            "Strict" => GenericResult<SameSiteMode>.Success(SameSiteMode.Strict),
-            "Lax" => GenericResult<SameSiteMode>.Success(SameSiteMode.Lax),
-            "None" => GenericResult<SameSiteMode>.Success(SameSiteMode.None),
-            _ => GenericResult<SameSiteMode>.Failure(SessionLog.SessionServiceInvalid(
+            "Strict" => Result<SameSiteMode>.Succeeded(SameSiteMode.Strict),
+            "Lax" => Result<SameSiteMode>.Succeeded(SameSiteMode.Lax),
+            "None" => Result<SameSiteMode>.Succeeded(SameSiteMode.None),
+            _ => Failure.From(SessionLog<TOwner>.SessionServiceInvalid(
                 logger, configuration.Name, $"SameSite '{configuration.SameSite}' is not Strict, Lax or None")),
         };
     }
 
     /// <summary>Resolves the CSRF protection a Session service names.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="configuration">The Session service's implementation row.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The protection, or a failure when the row names one that is not registered.</returns>
-    public static IGenericResult<ISessionCsrfProtection> CsrfProtectionOf(ISessionAuthenticationConfiguration configuration, ILogger logger)
+    [ReturnsResultCodes(61503)]
+    public static Result<ISessionCsrfProtection> CsrfProtectionOf<TOwner>(ISessionAuthenticationConfiguration configuration, ILogger<TOwner> logger)
     {
         var protection = SessionCsrfProtectionTypes.ByName(configuration.CsrfProtection);
         return protection == SessionCsrfProtectionTypes.NotFound
-            ? GenericResult<ISessionCsrfProtection>.Failure(SessionLog.SessionServiceInvalid(
+            ? Failure.From(SessionLog<TOwner>.SessionServiceInvalid(
                 logger, configuration.Name, $"CsrfProtection '{configuration.CsrfProtection}' is not a registered protection (OriginCheck, SynchronizerToken)"))
-            : GenericResult<ISessionCsrfProtection>.Success(protection);
+            : Result<ISessionCsrfProtection>.Succeeded(protection);
     }
 
     /// <inheritdoc />
@@ -159,7 +163,10 @@ public sealed class SessionAuthenticationType : AuthenticationServiceTypeBase
     public override bool SupportsTokenCaching => false;
 
     /// <inheritdoc />
-    public override IGenericResult<AuthenticationSchemeBinding> TakeScheme(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<AuthenticationSchemeBinding> TakeScheme(
         IAuthenticationServiceImplementationConfiguration configuration,
         IAuthenticationSchemeProvider schemes,
         IServiceProvider services,
@@ -169,35 +176,33 @@ public sealed class SessionAuthenticationType : AuthenticationServiceTypeBase
             ?? NullLogger<SessionAuthenticationType>.Instance;
 
         if (configuration.Name is not { Length: > 0 } serviceName)
-            return GenericResult<AuthenticationSchemeBinding>.Failure(
-                AuthenticationValidationLog.EntryMissingName(log, "(unnamed)"));
+            return Failure.From(AuthenticationValidationLog<SessionAuthenticationType>.EntryMissingName(log, "(unnamed)"));
 
         if (configuration is not ISessionAuthenticationConfiguration session)
-            return GenericResult<AuthenticationSchemeBinding>.Failure(SessionLog.SessionServiceInvalid(
+            return Failure.From(SessionLog<SessionAuthenticationType>.SessionServiceInvalid(
                 log, serviceName, $"its row is a {configuration.GetType().Name}, not a Session implementation"));
 
         // Everything a request will need is checked now, so a misconfigured service stops the host at
         // startup instead of refusing its first signed-in user.
         if (string.IsNullOrWhiteSpace(session.CookieName))
-            return GenericResult<AuthenticationSchemeBinding>.Failure(SessionLog.SessionServiceInvalid(
+            return Failure.From(SessionLog<SessionAuthenticationType>.SessionServiceInvalid(
                 log, serviceName, "it names no CookieName"));
 
         var sameSite = SameSiteOf(session, log);
-        if (sameSite.IsFailure)
-            return sameSite.ToNewResult<AuthenticationSchemeBinding>();
+        if (!sameSite.HasSucceeded(out _))
+            return sameSite.PassUp<AuthenticationSchemeBinding>();
 
         var protection = CsrfProtectionOf(session, log);
-        if (protection.IsFailure)
-            return protection.ToNewResult<AuthenticationSchemeBinding>();
+        if (!protection.HasSucceeded(out var protectionValue))
+            return protection.PassUp<AuthenticationSchemeBinding>();
 
-        var protectionValid = protection.Value!.ValidateConfiguration(session, log);
-        if (protectionValid.IsFailure)
-            return protectionValid.ToNewResult<AuthenticationSchemeBinding>();
+        var protectionValid = protectionValue!.ValidateConfiguration(session, log);
+        if (!protectionValid.IsSuccess)
+            return protectionValid.PassUp<AuthenticationSchemeBinding>();
 
         schemes.AddScheme(new AuthenticationScheme(
             SchemeNameFor(serviceName), displayName: null, handlerType: typeof(SessionAuthenticationHandler)));
 
-        return GenericResult<AuthenticationSchemeBinding>.Success(
-            new AuthenticationSchemeBinding(serviceName, SessionIssuer, SchemeNameFor(serviceName), session.CookieName));
+        return Result<AuthenticationSchemeBinding>.Succeeded(new AuthenticationSchemeBinding(serviceName, SessionIssuer, SchemeNameFor(serviceName), session.CookieName));
     }
 }

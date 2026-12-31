@@ -4,6 +4,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
+using Fdw.Data.Abstractions;
+using Fdw.Results;
 using Fdw.Services.Etl.Flow;
 
 namespace Fdw.Services.Etl.Graphs.Planning;
@@ -25,27 +27,36 @@ public sealed class LookupPushdownPart : PushdownPartBase
     }
 
     /// <inheritdoc />
-    public override async Task<PushdownAttempt> Resolve(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<PushdownAttempt>> Resolve(
         PushdownScope scope, PipelineComponentConfiguration component, bool top, CancellationToken cancellationToken = default)
     {
         var plain = PushdownChecks.Plain(scope, component);
         if (plain.Length > 0 || component.BatchSize is not { } batchSize)
-            return PushdownAttempt.Stays(plain.Length > 0 ? plain : "it does not state its batch size");
+            return Result<PushdownAttempt>.Succeeded(PushdownAttempt.Stays(plain.Length > 0 ? plain : "it does not state its batch size"));
 
         if (!top)
-            return PushdownAttempt.Stays("its rows with no reference row leave by their own way, so it is pushed only where its rows leave the query");
+            return Result<PushdownAttempt>.Succeeded(PushdownAttempt.Stays("its rows with no reference row leave by their own way, so it is pushed only where its rows leave the query"));
 
         if (PushdownJoinTypes.Keeping(true, false) is not { } type)
-            return PushdownAttempt.Stays("no join type a statement performs keeps every main row and drops the reference rows nothing matched");
+            return Result<PushdownAttempt>.Succeeded(PushdownAttempt.Stays("no join type a statement performs keeps every main row and drops the reference rows nothing matched"));
 
+        // Why a side that is not pushed is handed back as it came: it is the answer (why the lookup runs in memory), or a cancel, which passes up whole.
         var main = await PushdownInputs.Side(scope, component, FlowLookup.InputName, true, cancellationToken).ConfigureAwait(false);
-        if (main.Side is not { } mainSide)
+        if (!(main.HasSucceeded(out var mainRead) && mainRead is { Side: { } mainSide }))
             return main;
 
         var reference = await PushdownInputs.Side(scope, component, FlowLookup.ReferenceName, false, cancellationToken).ConfigureAwait(false);
-        if (reference.Side is not { } referenceSide)
+        if (!(reference.HasSucceeded(out var referenceRead) && referenceRead is { Side: { } referenceSide }))
             return reference;
 
+        return Result<PushdownAttempt>.Succeeded(Looked(component, mainSide, referenceSide, type, batchSize));
+    }
+
+    // The lookup joined in the store once both its inputs are pushed, or why it runs in memory.
+    private static PushdownAttempt Looked(PipelineComponentConfiguration component, PushdownSide mainSide, PushdownSide referenceSide, IJoinType type, int batchSize)
+    {
         var keys = Columns(component, "keys");
         var (pairs, leftContainer, reason) = PushdownJoins.Keys(mainSide, referenceSide, keys, Columns(component, "referenceKeys"));
         var refusal = reason.Length > 0 ? reason : PushdownJoins.OneQuery(mainSide, referenceSide);

@@ -27,17 +27,16 @@ public class CalculationCatalogProviderTests
     {
         var entityServiceMock = new Mock<ICalculationEntityService>();
         entityServiceMock.Setup(s => s.ListCalculations(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<ICalculationEntity>>.Success(
-            [
+            .ReturnsAsync(Result<IReadOnlyList<ICalculationEntity>>.Succeeded([
                 new TestCalculationEntity { Name = "ConfiguredOne", CalculationSource = "Configuration" }
             ]));
         var sut = new CalculationCatalogProvider(entityServiceMock.Object, NullLoggerFactory.Instance);
 
         var result = await sut.Get(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.ShouldContain(i => i.Name == "Sum" && i.CalculationSource == "Default");
-        result.Value!.ShouldContain(i => i.Name == "ConfiguredOne" && i.CalculationSource == "Configuration");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.ShouldContain(i => i.Name == "Sum" && i.CalculationSource == "Default");
+        resultValue!.ShouldContain(i => i.Name == "ConfiguredOne" && i.CalculationSource == "Configuration");
     }
 
     [Fact]
@@ -45,12 +44,12 @@ public class CalculationCatalogProviderTests
     {
         var entityServiceMock = new Mock<ICalculationEntityService>();
         entityServiceMock.Setup(s => s.ListCalculations(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<ICalculationEntity>>.Failure(new GenericMessage("boom")));
+            .ReturnsAsync(Failure.From(new GenericMessage("boom")));
         var sut = new CalculationCatalogProvider(entityServiceMock.Object, NullLoggerFactory.Instance);
 
         var result = await sut.Get(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -60,9 +59,9 @@ public class CalculationCatalogProviderTests
 
         var result = await sut.Get("Default", "Sum", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Name.ShouldBe("Sum");
-        result.Value!.CalculationSource.ShouldBe("Default");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Name.ShouldBe("Sum");
+        resultValue!.CalculationSource.ShouldBe("Default");
     }
 
     [Fact]
@@ -72,7 +71,7 @@ public class CalculationCatalogProviderTests
 
         var result = await sut.Get("Bogus", "Sum", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -81,14 +80,13 @@ public class CalculationCatalogProviderTests
         var id = Guid.NewGuid();
         var entityServiceMock = new Mock<ICalculationEntityService>();
         entityServiceMock.Setup(s => s.GetCalculationById(id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICalculationEntity>.Success(
-                new TestCalculationEntity { Id = id, Name = "ConfiguredOne", CalculationSource = "Configuration" }));
+            .ReturnsAsync(Result<ICalculationEntity>.Succeeded(new TestCalculationEntity { Id = id, Name = "ConfiguredOne", CalculationSource = "Configuration" }));
         var sut = new CalculationCatalogProvider(entityServiceMock.Object, NullLoggerFactory.Instance);
 
         var result = await sut.Get(id, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CalculationEntityId.ShouldBe(id);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CalculationEntityId.ShouldBe(id);
     }
 
     [Fact]
@@ -96,11 +94,26 @@ public class CalculationCatalogProviderTests
     {
         var entityServiceMock = new Mock<ICalculationEntityService>();
         entityServiceMock.Setup(s => s.GetCalculationById(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICalculationEntity>.Failure(new GenericMessage("not found")));
+            .ReturnsAsync(Failure.From(new GenericMessage("not found")));
         var sut = new CalculationCatalogProvider(entityServiceMock.Object, NullLoggerFactory.Instance);
 
         var result = await sut.Get(Guid.NewGuid(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task GetByIdPassesACancelledSourceUpAsCancelledAndAsksNoOtherSource()
+    {
+        // FDW-6830: a source that does not hold the id is skipped; a cancel is not that, and passes up whole.
+        var entityServiceMock = new Mock<ICalculationEntityService>();
+        entityServiceMock.Setup(s => s.GetCalculationById(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult<ICalculationEntity>());
+        var sut = new CalculationCatalogProvider(entityServiceMock.Object, NullLoggerFactory.Instance);
+
+        var result = await sut.Get(Guid.NewGuid(), TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeFalse();
+        result.ResultCode().ShouldBe(CancelledResult.ResultCode);
     }
 }

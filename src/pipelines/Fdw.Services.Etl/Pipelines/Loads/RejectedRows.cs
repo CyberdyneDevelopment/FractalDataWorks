@@ -23,7 +23,8 @@ public static class RejectedRows
     /// <param name="rejections">The records the components rejected, in the order they were rejected.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>One row per rejected record, the records themselves unchanged; or a failure naming the first record that already has a reserved field.</returns>
-    public static IGenericResult<IReadOnlyList<IDictionary<string, object?>>> Of(
+    [ReturnsResultCodes(21002)]
+    public static Result<IReadOnlyList<IDictionary<string, object?>>> Of(
         string pipelineName,
         IEnumerable<RejectedRecord> rejections,
         ILogger logger)
@@ -34,16 +35,13 @@ public static class RejectedRows
             var carried = RejectedRecordColumns.All.FirstOrDefault(column => LoadRows.TryFind(rejected.Record, column, out _));
             if (carried is not null)
             {
-                return GenericResult<IReadOnlyList<IDictionary<string, object?>>>.Failure(
-                    EtlResultCodes.ByName("RejectedRecordReservedColumn"),
-                    logger,
-                    ResultDetails.Create("ComponentName", rejected.Component, "PipelineName", pipelineName, "FieldName", carried));
+                return Failure.From(EtlResultCodes.ByName("RejectedRecordReservedColumn"), logger, ResultDetails.Create("ComponentName", rejected.Component, "PipelineName", pipelineName, "FieldName", carried));
             }
 
             rows.Add(Row(rejected));
         }
 
-        return GenericResult<IReadOnlyList<IDictionary<string, object?>>>.Success(rows);
+        return Result<IReadOnlyList<IDictionary<string, object?>>>.Succeeded(rows);
     }
 
     private static Dictionary<string, object?> Row(RejectedRecord rejected) =>

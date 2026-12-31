@@ -10,19 +10,21 @@ namespace Fdw.Analyzers;
 
 /// <summary>
 /// FDW083 (FDW-8839): a failure made from a result code writes no log line unless the overload takes a logger.
-/// <c>GenericResult.Failure(code, logger, details)</c> and <c>Chain(code, inner, logger, details)</c> log; the overloads without a
-/// logger do not, and a failure that was never logged is a failure nobody can find in the log.
+/// <c>Failure.From(code, logger, details)</c> and <c>Chain(code, logger, details)</c> log; the overloads without a
+/// logger do not, and a failure that was never logged is a failure nobody can find in the log. On 2.0 the same holds for the result
+/// unions: <c>Failure.From(code, logger, details)</c> and <c>inner.Chain(code, logger, details)</c> log, and the overloads without a
+/// logger do not (FDW-8934).
 /// </summary>
 /// <remarks>
 /// <para>
-/// Why a check of the call and not a sweep of sites: FDW002, FDW003, FDW004, FDW013 and FDW015 look at plain-string failures, direct
+/// Why a check of the call and not a sweep of sites: FDW003, FDW004, FDW013 and FDW015 look at direct
 /// logger calls, hand-made messages and unhandled paths; none of them looks at whether a code-based failure is logged, so 183 sites
 /// made one with no logger and no analyzer said so.
 /// </para>
 /// <para>
-/// What is judged: a call, resolved by the semantic model, of <c>Failure</c> or <c>Chain</c> on <c>GenericResult</c> or
-/// <c>GenericResult&lt;T&gt;</c> (<c>Fdw.Results</c>) whose first parameter is an <c>IResultCode</c> and which has no logger
-/// parameter. A failure made from a MessageLogging message (<c>Failure(SomeLog.X(logger, ...))</c>) is not a code-based failure and is
+/// What is judged: a call, resolved by the semantic model, of <c>Failure.From</c>, or of the instance <c>Chain</c> of <c>Result</c>, <c>Result&lt;T&gt;</c>,
+/// <c>Failure</c> or <c>Unsuccessful</c> (all in <c>Fdw.Results</c>), whose first parameter is an <c>IResultCode</c> and which has no logger parameter. A failure made from a
+/// MessageLogging message (<c>Failure.From(SomeLog.X(logger, ...))</c>) is not a code-based failure and is
 /// not looked at.
 /// </para>
 /// <para>
@@ -92,33 +94,49 @@ public sealed class CodeFailureWithoutLoggerAnalyzer : DiagnosticAnalyzer
             return;
 
         var chains = string.Equals(method.Name, "Chain", System.StringComparison.Ordinal);
-        if (IsLoggedByTheMember(invocation, chains, context))
+        if (IsLoggedByTheMember(invocation, chains ? InnerOf(invocation) : null, context))
             return;
 
         context.ReportDiagnostic(Diagnostic.Create(
             Rule,
             invocation.GetLocation(),
             method.Name,
-            chains ? "Chain(code, inner, logger, details)" : "Failure(code, logger, details)"));
+            chains ? "Chain(code, logger, details)" : "Failure.From(code, logger, details)"));
     }
 
-    // Failure or Chain of GenericResult / GenericResult<T> whose first parameter is the result code and which takes no logger.
+    // Failure.From, or the Chain of a result, whose first parameter is the result code and which takes no logger.
     private static bool IsCodeBasedWithoutLogger(IMethodSymbol method) =>
-        method.ContainingType is { Name: "GenericResult" } type
-        && string.Equals(type.ContainingNamespace?.ToDisplayString(), "Fdw.Results", System.StringComparison.Ordinal)
-        && (string.Equals(method.Name, "Failure", System.StringComparison.Ordinal) || string.Equals(method.Name, "Chain", System.StringComparison.Ordinal))
+        (IsUnionFailure(method) || IsUnionChain(method))
         && method.Parameters.Length > 0
         && string.Equals(method.Parameters[0].Type.Name, "IResultCode", System.StringComparison.Ordinal)
         && !method.Parameters.Any(parameter => string.Equals(parameter.Type.Name, "ILogger", System.StringComparison.Ordinal));
 
+    private static bool IsUnionFailure(IMethodSymbol method) =>
+        method.ContainingType is { Name: "Failure" } type
+        && InResults(type)
+        && string.Equals(method.Name, "From", System.StringComparison.Ordinal);
+
+    // The instance Chain of a result that may hold a failure: Result, Result<T>, Failure and Unsuccessful. A Cancelled's Chain is a cancel's.
+    private static bool IsUnionChain(IMethodSymbol method) =>
+        !method.IsStatic
+        && method.ContainingType is { Name: "Result" or "Failure" or "Unsuccessful" } type
+        && InResults(type)
+        && string.Equals(method.Name, "Chain", System.StringComparison.Ordinal);
+
+    private static bool InResults(INamedTypeSymbol type) =>
+        string.Equals(type.ContainingNamespace?.ToDisplayString(), "Fdw.Results", System.StringComparison.Ordinal);
+
+    // The result a Chain puts its code in front of: its receiver.
+    private static ExpressionSyntax? InnerOf(InvocationExpressionSyntax chain) => (chain.Expression as MemberAccessExpressionSyntax)?.Expression;
+
     // The member passes the failure's message to a MessageLogging method: a call of a [MessageLogging] method with an argument that
     // names the variable the failure is assigned to or, for a Chain, the inner result.
-    private static bool IsLoggedByTheMember(InvocationExpressionSyntax failure, bool chains, SyntaxNodeAnalysisContext context)
+    private static bool IsLoggedByTheMember(InvocationExpressionSyntax failure, ExpressionSyntax? inner, SyntaxNodeAnalysisContext context)
     {
-        if (chains && failure.ArgumentList.Arguments.Count > 1 && IsAMessageFailure(failure.ArgumentList.Arguments[1].Expression, context))
+        if (inner is not null && IsAMessageFailure(inner, context))
             return true;
 
-        var names = NamesOfTheFailure(failure, chains);
+        var names = NamesOfTheFailure(failure, inner);
         if (names.Count == 0)
             return false;
 
@@ -134,19 +152,17 @@ public sealed class CodeFailureWithoutLoggerAnalyzer : DiagnosticAnalyzer
                 argument.Expression.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Any(name => names.Contains(name.Identifier.Text))));
     }
 
-    // A Chain whose inner result is made in place from a message (GenericResult.Failure(message)) puts a code on a failure whose line was written
+    // A Chain whose inner result is made in place from a message (Failure.From(message)) puts a code on a failure whose line was written
     // when the message was made: a message is made by a MessageLogging method, which writes it once, and a failure made from one is not looked
     // at (FDW-9187). The Chain adds the code and no second line, the shape of CredentialRefusals (one line per refused sign-in).
     private static bool IsAMessageFailure(ExpressionSyntax inner, SyntaxNodeAnalysisContext context) =>
         inner is InvocationExpressionSyntax call
         && context.SemanticModel.GetSymbolInfo(call, context.CancellationToken).Symbol is IMethodSymbol method
-        && method.ContainingType is { Name: "GenericResult" } type
-        && string.Equals(type.ContainingNamespace?.ToDisplayString(), "Fdw.Results", System.StringComparison.Ordinal)
-        && string.Equals(method.Name, "Failure", System.StringComparison.Ordinal)
+        && IsUnionFailure(method)
         && method.Parameters.Length > 0
         && method.Parameters[0].Type.ToDisplayString().Contains("IGenericMessage");
 
-    private static HashSet<string> NamesOfTheFailure(InvocationExpressionSyntax failure, bool chains)
+    private static HashSet<string> NamesOfTheFailure(InvocationExpressionSyntax failure, ExpressionSyntax? inner)
     {
         var names = new HashSet<string>(System.StringComparer.Ordinal);
 
@@ -155,9 +171,9 @@ public sealed class CodeFailureWithoutLoggerAnalyzer : DiagnosticAnalyzer
         else if (failure.Parent is AssignmentExpressionSyntax { Left: IdentifierNameSyntax assigned })
             names.Add(assigned.Identifier.Text);
 
-        if (chains && failure.ArgumentList.Arguments.Count > 1)
+        if (inner is not null)
         {
-            foreach (var name in failure.ArgumentList.Arguments[1].Expression.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
+            foreach (var name in inner.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
                 names.Add(name.Identifier.Text);
         }
 

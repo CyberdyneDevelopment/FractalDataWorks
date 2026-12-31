@@ -1,3 +1,4 @@
+using Fdw.MessageLogging;
 using Microsoft.Extensions.Logging;
 
 namespace Fdw.Operations.Evaluations.ScheduleFails;
@@ -13,5 +14,5 @@ public sealed class ServerScheduleFailsEvaluatorFactory : EvaluatorFactoryBase<F
     }
 
     /// <inheritdoc/>
-    protected override FailedFiresEvaluator<ServerScheduleFailsEvaluationConfiguration> Build(ServerScheduleFailsEvaluationConfiguration configuration) => new(configuration, Logger);
+    protected override FailedFiresEvaluator<ServerScheduleFailsEvaluationConfiguration> Build(ServerScheduleFailsEvaluationConfiguration configuration) => new(configuration, Logger.ForOwner<FailedFiresEvaluator<ServerScheduleFailsEvaluationConfiguration>>());
 }

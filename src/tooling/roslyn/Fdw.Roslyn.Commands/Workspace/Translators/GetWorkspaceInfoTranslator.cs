@@ -32,12 +32,13 @@ public sealed class GetWorkspaceInfoTranslator
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<QueryResult<WorkspaceInfoData>>> Translate(
+    [ReturnsResultCodes]
+    public override Task<Result<QueryResult<WorkspaceInfoData>>> Translate(
         GetWorkspaceInfoCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        GetWorkspaceInfoTranslatorLog.Getting(Logger);
+        GetWorkspaceInfoTranslatorLog<RoslynCommandTranslatorBase>.Getting(Logger);
 
         var projectCount = solution.Projects.Count();
         var documentCount = solution.Projects.Sum(p => p.Documents.Count());
@@ -61,9 +62,9 @@ public sealed class GetWorkspaceInfoTranslator
             $"Workspace contains {projectCount} projects and {documentCount} documents",
             data);
 
-        GetWorkspaceInfoTranslatorLog.Retrieved(Logger, projectCount, documentCount);
+        GetWorkspaceInfoTranslatorLog<RoslynCommandTranslatorBase>.Retrieved(Logger, projectCount, documentCount);
 
-        return Task.FromResult<IGenericResult<QueryResult<WorkspaceInfoData>>>(
-            GenericResult<QueryResult<WorkspaceInfoData>>.Success(result));
+        return Task.FromResult<Result<QueryResult<WorkspaceInfoData>>>(
+            Result<QueryResult<WorkspaceInfoData>>.Succeeded(result));
     }
 }

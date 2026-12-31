@@ -40,7 +40,8 @@ public abstract partial class SqlStatementHandlers : TypeCollectionBase<SqlState
     /// <param name="database">The current database.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The refusal.</returns>
-    public static IGenericResult<SqlStatementOutcome> Refuse(TSqlStatement statement, string database, ILogger logger)
+    [ReturnsResultCodes(20001)]
+    public static Result<SqlStatementOutcome> Refuse(TSqlStatement statement, string database, ILogger logger)
     {
         SqlServerMessage message = IsWrite(statement)
             ? SqlServerErrors.ReadOnly(database, statement.StartLine)

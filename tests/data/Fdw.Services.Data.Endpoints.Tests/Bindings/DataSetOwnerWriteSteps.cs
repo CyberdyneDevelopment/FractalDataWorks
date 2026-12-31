@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,6 +11,7 @@ using Fdw.Services.Workspaces;
 using Fdw.Services.Data.Clients.Models;
 using Fdw.Services.Data.DataOwners;
 using Fdw.Services.Data.Logging;
+using Fdw.Services.Multitenancy.Abstractions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -29,16 +31,16 @@ public sealed class DataSetOwnerWriteSteps
     private bool _refuses;
     private DataSetOwner? _storedBefore;
     private IDataSetImplementationConfiguration? _existing;
-    private IGenericResult<DataSetOwner>? _created;
-    private IGenericResult? _updated;
+    private Result<DataSetOwner>? _created;
+    private Result? _updated;
 
     private DefaultHttpContext Http()
     {
         _checks
             .Setup(c => c.Check(It.IsAny<string>(), It.IsAny<DataSetOwner>(), It.IsAny<DataSetOwner?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _refuses
-                ? GenericResult.Failure(DataOptionRulesLog.OwnerNotFound(NullLogger.Instance, "Workspace", _stated.ToString("D")))
-                : GenericResult.Success());
+                ? Failure.From(DataOptionRulesLog<DataSetOwnerWriteSteps>.OwnerNotFound(NullLogger<DataSetOwnerWriteSteps>.Instance, "Workspace", _stated.ToString("D")))
+                : Result.Succeeded());
         return new DefaultHttpContext
         {
             RequestServices = new ServiceCollection().AddSingleton(_checks.Object).AddSingleton(Rights()).BuildServiceProvider(),
@@ -50,13 +52,21 @@ public sealed class DataSetOwnerWriteSteps
     {
         var workspaces = new Mock<IWorkspaceConfigurationProvider>(MockBehavior.Strict);
         workspaces.Setup(w => w.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(new WorkspaceConfiguration { Id = Guid.NewGuid(), Name = "Scouting" }));
+            .ReturnsAsync(Result<IWorkspaceImplementationConfiguration>.Succeeded(new WorkspaceConfiguration { Id = Guid.NewGuid(), Name = "Scouting" }));
         var access = new Mock<IWorkspaceAccessPolicy>(MockBehavior.Strict);
         access.Setup(a => a.MayAttachDataSet(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
+        var context = new Mock<IAuthenticationContext>(MockBehavior.Strict);
+        context.SetupGet(c => c.ActiveTenantId).Returns(Guid.NewGuid());
+        var authentication = new Mock<IAuthenticationContextAccessor>(MockBehavior.Strict);
+        authentication.SetupGet(a => a.Current).Returns(context.Object);
+        var holders = new Mock<IWorkspaceResourceOwners>(MockBehavior.Strict);
+        holders.Setup(h => h.Owners("DataSet", It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<IReadOnlyList<WorkspaceResourceOwner>>.Succeeded([]));
         return new DataSetOwnerService(
             NullLogger<DataSetOwnerService>.Instance, workspaces.Object, access.Object, Mock.Of<IUserNames>(MockBehavior.Strict),
-            Mock.Of<IAuthenticationContextAccessor>(MockBehavior.Strict));
+            authentication.Object, Mock.Of<IOrganizationConfigurationProvider>(MockBehavior.Strict),
+            holders.Object);
     }
 
     [Given("a caller")]
@@ -104,8 +114,8 @@ public sealed class DataSetOwnerWriteSteps
     [Then("the data set is owned by the caller as a User")]
     public void OwnedByTheCaller()
     {
-        _created!.IsSuccess.ShouldBeTrue();
-        _created.Value.ShouldBe(DataSetOwner.OfUser(_caller));
+        _created.ShouldNotBeNull().HasSucceeded(out var created).ShouldBeTrue();
+        created.ShouldBe(DataSetOwner.OfUser(_caller));
     }
 
     [Then("^the data set is owned by that (User|Workspace|Organization)$")]
@@ -113,20 +123,20 @@ public sealed class DataSetOwnerWriteSteps
     {
         if (_created is not null)
         {
-            _created.IsSuccess.ShouldBeTrue();
-            _created.Value!.Kind.ShouldBe(kind);
-            _created.Value.Id.ShouldBe(_stated);
+            _created.ShouldNotBeNull().HasSucceeded(out var created).ShouldBeTrue();
+            created!.Kind.ShouldBe(kind);
+            created.Id.ShouldBe(_stated);
             return;
         }
 
-        _updated!.IsSuccess.ShouldBeTrue(_updated.CurrentMessage);
+        _updated.ShouldNotBeNull().IsSuccess.ShouldBeTrue(_updated?.CurrentMessage);
         _existing!.OwnerOrNone()!.Kind.ShouldBe(kind);
     }
 
     [Then("^the user owner is (stated|none)$")]
     public void TheUserOwner(string which)
     {
-        var userOwner = _created is { } created ? created.Value!.Kind == "User" ? created.Value.Id : (Guid?)null : _existing!.OwnerUserId;
+        var userOwner = _created is { } created ? created.ShouldHaveSucceeded() is { Kind: "User" } owner ? owner.Id : (Guid?)null : _existing!.OwnerUserId;
         if (which == "stated") userOwner.ShouldNotBeNull();
         else userOwner.ShouldBeNull();
     }
@@ -134,22 +144,22 @@ public sealed class DataSetOwnerWriteSteps
     [Then("the create is refused with the check's own code")]
     public void TheCreateIsRefused()
     {
-        _created!.IsFailure.ShouldBeTrue();
-        _created.Messages.ShouldContain(message => message.Code == "DATA-31688");
+        _created.ShouldNotBeNull().IsFailure.ShouldBeTrue();
+        _created.ShouldNotBeNull().Messages.ShouldContain(message => message.Code == "DATA-31688");
     }
 
     [Then("the update is refused with the check's own code")]
     public void TheUpdateIsRefused()
     {
-        _updated!.IsFailure.ShouldBeTrue();
-        _updated.Messages.ShouldContain(message => message.Code == "DATA-31688");
+        _updated.ShouldNotBeNull().IsFailure.ShouldBeTrue();
+        _updated.ShouldNotBeNull().Messages.ShouldContain(message => message.Code == "DATA-31688");
     }
 
     [Then("the update is refused with OwnerNotAccepted")]
     public void TheUpdateIsNotAccepted()
     {
-        _updated!.IsFailure.ShouldBeTrue();
-        _updated.Messages.ShouldNotBeEmpty();
+        _updated.ShouldNotBeNull().IsFailure.ShouldBeTrue();
+        _updated.ShouldNotBeNull().Messages.ShouldNotBeEmpty();
     }
 
     [Then("^the data set is still owned by that (User|Workspace)$")]

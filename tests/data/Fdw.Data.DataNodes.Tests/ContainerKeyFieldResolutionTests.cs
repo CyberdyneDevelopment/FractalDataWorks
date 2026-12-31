@@ -33,6 +33,7 @@ public sealed class ContainerKeyFieldResolutionTests
                 {
                     Id = Guid.NewGuid(),
                     Name = "dbo",
+                    PathValue = "dbo",
                     Containers =
                     [
                         new DataContainerConfiguration
@@ -58,8 +59,8 @@ public sealed class ContainerKeyFieldResolutionTests
         var builder = new GenericDataStoreBuilder(FormatTypes.NotFound);
         builder.Configure(store).IsSuccess.ShouldBeTrue();
         var built = await builder.Build(TestContext.Current.CancellationToken);
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
-        return built.Value!.Paths.Single().Containers.Single();
+        built.HasSucceeded(out var builtValue).ShouldBeTrue(built.CurrentMessage);
+        return builtValue!.Paths.Single().Containers.Single();
     }
 
     [Fact]

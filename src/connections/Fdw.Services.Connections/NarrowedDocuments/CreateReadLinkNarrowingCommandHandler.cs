@@ -18,6 +18,7 @@ public sealed class CreateReadLinkNarrowingCommandHandler : NarrowingCommandHand
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<IDocumentCommand> Rewrite(CreateReadLinkCommand command, DocumentScope folder) =>
+    [ReturnsResultCodes(20450, 91010)]
+    protected override Result<IDocumentCommand> Rewrite(CreateReadLinkCommand command, DocumentScope folder) =>
         NarrowedPaths.Below(folder, command.Path, path => new CreateReadLinkCommand(path, command.Lifetime));
 }

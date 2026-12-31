@@ -1,11 +1,12 @@
 import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
 
 import changeset
-from fdwprojects import snapshot
+from fdwprojects import GLOBAL_FILES, snapshot
 
 
 def proj(refs=(), analyzer_refs=(), props="", embeds=()):
@@ -142,6 +143,24 @@ class ChangeSetTests(unittest.TestCase):
         result = self.plan({"public/Directory.Packages.props": "<Project><ItemGroup /></Project>\n"})
         self.assertEqual(len(result["build_set"]), 6)
         self.assertTrue(all("repo-wide" in r for rs in result["reasons"].values() for r in rs))
+
+    def test_a_change_of_the_target_frameworks_adds_everything(self):
+        # FDW-5473: the frameworks every package is built for are stated in their own file (FDW-5472), so dropping one changes every package.
+        both = "<Project><PropertyGroup><FdwTargetFrameworks>net10.0;net11.0</FdwTargetFrameworks></PropertyGroup></Project>\n"
+        base = self.repo.commit({"public/Fdw.TargetFrameworks.props": both})
+        head = self.repo.commit({"public/Fdw.TargetFrameworks.props": both.replace("net10.0;", "")})
+        result = changeset.plan(snapshot(self.repo.root, head), snapshot(self.repo.root, base).manifest())
+        self.assertEqual(len(result["build_set"]), 6)
+        self.assertEqual({r for rs in result["reasons"].values() for r in rs}, {"repo-wide build file changed: Fdw.TargetFrameworks.props"})
+
+    def test_every_props_file_the_real_build_props_imports_from_its_own_folder_is_repo_wide(self):
+        # A setting moved out of Directory.Build.props into a file beside it still builds every package. An import from inside a project is
+        # that project's own data, which its folder's tree covers. Two folders up is public/, or the root of the mirror.
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        with open(os.path.join(root, "Directory.Build.props"), encoding="utf-8-sig") as f:
+            imported = re.findall(r'<Import\s+Project="\$\(MSBuildThisFileDirectory\)([^"/\\]+)"', f.read())
+        self.assertIn("Fdw.TargetFrameworks.props", imported)
+        self.assertEqual([name for name in imported if name not in GLOBAL_FILES], [])
 
     def test_a_base_version_bump_alone_changes_nothing(self):
         bumped = BUILD_PROPS.replace("1.4.4", "1.4.5")

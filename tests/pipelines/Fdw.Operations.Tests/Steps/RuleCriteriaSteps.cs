@@ -19,7 +19,7 @@ internal sealed class RuleCriteriaSteps
 {
     private readonly CapturingLogger _logger = new();
     private EvaluationRuleConfiguration? _rule;
-    private IGenericResult<IFilterNode>? _read;
+    private Result<IFilterNode>? _read;
 
     private static EvaluationFilterConditionConfiguration Condition(string field, string op, string? value, string dataType, int ordinal = 1) =>
         new() { Id = Guid.NewGuid(), Ordinal = ordinal, FieldName = field, Operator = op, Value = value, DataType = dataType };
@@ -80,9 +80,9 @@ internal sealed class RuleCriteriaSteps
 
     private IFilterNode Criteria()
     {
-        var read = Assert.IsAssignableFrom<IGenericResult<IFilterNode>>(_read);
+        var read = Assert.IsAssignableFrom<Result<IFilterNode>>(_read);
         Assert.True(read.IsSuccess, read.CurrentMessage);
-        return Assert.IsAssignableFrom<IFilterNode>(read.Value);
+        return Assert.IsAssignableFrom<IFilterNode>(read.ShouldHaveSucceeded());
     }
 
     private FilterGroup Root() => Assert.IsType<FilterGroup>(Criteria());
@@ -119,10 +119,10 @@ internal sealed class RuleCriteriaSteps
         InMemoryQuery.Matches(
             new Dictionary<string, object?>(StringComparer.Ordinal) { ["consecutiveFailures"] = (long)failures, ["rejected"] = (long)rejected, ["runTime"] = TimeSpan.FromMinutes(minutes) },
             Criteria(),
-            NullLogger.Instance).Value;
+            NullLogger.Instance).ShouldHaveSucceeded();
 
     [Then("the criteria are refused")]
-    public void TheCriteriaAreRefused() => Assert.True(Assert.IsAssignableFrom<IGenericResult<IFilterNode>>(_read).IsFailure);
+    public void TheCriteriaAreRefused() => Assert.True(Assert.IsAssignableFrom<Result<IFilterNode>>(_read).IsFailure);
 
     [Then("the criteria are refused, saying {string}")]
     public void TheCriteriaAreRefusedSaying(string words)

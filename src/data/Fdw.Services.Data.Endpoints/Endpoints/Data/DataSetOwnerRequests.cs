@@ -29,16 +29,18 @@ internal static class DataSetOwnerRequests
     /// <param name="http">The request, whose services hold the check.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The owner to write: the stated one when it passes, the caller when none is stated; otherwise why the stated one is refused.</returns>
-    internal static async Task<IGenericResult<DataSetOwner>> OfCreate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<DataSetOwner>> OfCreate(
         DataSetOwnerPayload? stated, string dataSetName, Guid callerUserId, HttpContext http, CancellationToken cancellationToken)
     {
         if (stated is null)
-            return GenericResult<DataSetOwner>.Success(DataSetOwner.OfUser(callerUserId));
+            return Result<DataSetOwner>.Succeeded(DataSetOwner.OfUser(callerUserId));
 
         var owner = new DataSetOwner(stated.Kind, stated.Id);
         var checks = http.RequestServices.GetRequiredService<IDataSetOwnerChecks>();
         var judged = await checks.Check(dataSetName, owner, null, cancellationToken).ConfigureAwait(false);
-        return judged.IsFailure ? judged.ToNewResult<DataSetOwner>() : GenericResult<DataSetOwner>.Success(owner);
+        return judged.IsSuccess ? Result<DataSetOwner>.Succeeded(owner) : judged.PassUp<DataSetOwner>();
     }
 
     /// <summary>Judges the owner an update states and, when it passes, writes it onto the data set the update is merging into.</summary>
@@ -48,15 +50,17 @@ internal static class DataSetOwnerRequests
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success when the owner is kept or changed; otherwise why the stated one is refused.</returns>
-    internal static async Task<IGenericResult> ApplyToUpdate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result> ApplyToUpdate(
         DataSetOwnerPayload? stated, IDataSetImplementationConfiguration stored, HttpContext http, ILogger logger, CancellationToken cancellationToken)
     {
         if (stated is null)
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         if (stored is not IOwnedDataSetConfiguration owned)
         {
-            return GenericResult.Failure(
+            return Failure.From(
                 DataSetsResultCodes.ByName("OwnerNotAccepted"), logger,
                 ResultDetails.Create("name", stored.Name, "implementation", stored.Implementation));
         }
@@ -64,16 +68,16 @@ internal static class DataSetOwnerRequests
         var owner = new DataSetOwner(stated.Kind, stated.Id);
         var checks = http.RequestServices.GetRequiredService<IDataSetOwnerChecks>();
         var judged = await checks.Check(stored.Name, owner, stored.OwnerOrNone(), cancellationToken).ConfigureAwait(false);
-        if (judged.IsFailure)
+        if (!judged.IsSuccess)
             return judged;
 
         // Only an update knows the data set's Id, which the right to attach it to a workspace is asked for (FDW-11065).
         var attach = await http.RequestServices.GetRequiredService<DataSetOwnerService>()
-            .CheckAttach(stored.Id, owner, stored.OwnerOrNone(), cancellationToken).ConfigureAwait(false);
-        if (attach.IsFailure)
+            .CheckAttach(stored.Id, stored.Name, owner, stored.OwnerOrNone(), cancellationToken).ConfigureAwait(false);
+        if (!attach.IsSuccess)
             return attach;
 
         DataSetOwners.Set(owned, owner);
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

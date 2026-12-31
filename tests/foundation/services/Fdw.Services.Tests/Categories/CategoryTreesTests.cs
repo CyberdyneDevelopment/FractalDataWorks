@@ -25,8 +25,7 @@ public sealed class CategoryTreesTests
         var provider = new Mock<ICategoryConfigurationProvider>();
         provider
             .Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<ConfigurationPage<CategoryDomainConfiguration>>.Success(
-                new ConfigurationPage<CategoryDomainConfiguration>(0, rows.Length + 1, false, _ => Stream(rows))));
+            .ReturnsAsync(() => Result<ConfigurationPage<CategoryDomainConfiguration>>.Succeeded(new ConfigurationPage<CategoryDomainConfiguration>(0, rows.Length + 1, false, _ => Stream(rows))));
         return provider.Object;
     }
 
@@ -62,13 +61,13 @@ public sealed class CategoryTreesTests
 
         var tree = await CategoryTrees.Load(
             Holding(Row(financeA, "finance", "Finance", tenantA), Row(financeB, "finance", "Money", tenantB)),
-            NullLogger.Instance,
+            NullLogger<CategoryTreesTests>.Instance,
             TestContext.Current.CancellationToken);
 
-        tree.IsSuccess.ShouldBeTrue(tree.CurrentMessage);
-        tree.Value!.Find(financeA).ShouldNotBeNull().Node.TenantId.ShouldBe(tenantA);
-        tree.Value.Find(financeB).ShouldNotBeNull().Node.TenantId.ShouldBe(tenantB);
-        tree.Value.IsAmbiguous("finance").ShouldBeTrue();
+        tree.HasSucceeded(out var treeValue).ShouldBeTrue(tree.CurrentMessage);
+        treeValue!.Find(financeA).ShouldNotBeNull().Node.TenantId.ShouldBe(tenantA);
+        treeValue.Find(financeB).ShouldNotBeNull().Node.TenantId.ShouldBe(tenantB);
+        treeValue.IsAmbiguous("finance").ShouldBeTrue();
     }
 
     [Fact]
@@ -80,7 +79,7 @@ public sealed class CategoryTreesTests
 
         var tree = await CategoryTrees.Load(
             Holding(Row(Guid.CreateVersion7(), "finance", "Finance", tenant), Row(Guid.CreateVersion7(), "finance", "Money", tenant)),
-            NullLogger.Instance,
+            NullLogger<CategoryTreesTests>.Instance,
             TestContext.Current.CancellationToken);
 
         tree.IsFailure.ShouldBeTrue();

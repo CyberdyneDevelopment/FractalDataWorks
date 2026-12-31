@@ -12,10 +12,16 @@ namespace Fdw.Services.Authentication.Abstractions.Steps;
 /// <see cref="IOidcAuthorityConfiguration.RedirectUri"/> as it stands, because for a request-host row it is only the
 /// path.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(60000, 69999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IOidcRedirectAddressResolver
 {
     /// <summary>Gives the absolute callback address for the sign-in request in hand.</summary>
     /// <param name="configuration">The authority, as its row was read and checked.</param>
     /// <returns>The callback address, or the refusal naming why there is none (each reason its own message).</returns>
-    IGenericResult<Uri> Resolve(IOidcAuthorityConfiguration configuration);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 109999)]
+    Result<Uri> Resolve(IOidcAuthorityConfiguration configuration);
 }

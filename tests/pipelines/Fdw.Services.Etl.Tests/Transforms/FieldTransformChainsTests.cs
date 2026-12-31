@@ -38,8 +38,8 @@ public sealed class FieldTransformChainsTests
             .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid id, CancellationToken _) =>
                 known.FirstOrDefault(item => item.Id == id) is { } found
-                    ? GenericResult<ITransformationImplementationConfiguration>.Success(found)
-                    : GenericResult<ITransformationImplementationConfiguration>.Success(null!));
+                    ? Result<ITransformationImplementationConfiguration>.Succeeded(found)
+                    : Result<ITransformationImplementationConfiguration>.NoValue());
         return provider;
     }
 
@@ -83,11 +83,11 @@ public sealed class FieldTransformChainsTests
     public async Task StagesThatStateNoChainResolveToNothingWithoutAProvider()
     {
         // Act
-        var result = await FieldTransformChains.Resolve([Stage()], null, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await FieldTransformChains.Resolve([Stage()], null, NullLogger<FieldTransformChainsTests>.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.ShouldBeEmpty();
     }
 
     [Fact]
@@ -96,7 +96,7 @@ public sealed class FieldTransformChainsTests
     public async Task AChainWithoutAProviderFailsTheRun()
     {
         // Act
-        var result = await FieldTransformChains.Resolve([Stage((TrimId, 1))], null, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await FieldTransformChains.Resolve([Stage((TrimId, 1))], null, NullLogger<FieldTransformChainsTests>.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -111,7 +111,7 @@ public sealed class FieldTransformChainsTests
         var provider = Provider(Field(UpperId, "Upper", "ToUpper"));
 
         // Act
-        var result = await FieldTransformChains.Resolve([Stage((TrimId, 1))], provider.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await FieldTransformChains.Resolve([Stage((TrimId, 1))], provider.Object, NullLogger<FieldTransformChainsTests>.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -130,7 +130,7 @@ public sealed class FieldTransformChainsTests
         var provider = Provider(wholeInput.Object);
 
         // Act
-        var result = await FieldTransformChains.Resolve([Stage((TrimId, 1))], provider.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await FieldTransformChains.Resolve([Stage((TrimId, 1))], provider.Object, NullLogger<FieldTransformChainsTests>.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -145,7 +145,7 @@ public sealed class FieldTransformChainsTests
         var provider = Provider(Field(TrimId, "Odd", "NoSuchOperation"));
 
         // Act
-        var result = await FieldTransformChains.Resolve([Stage((TrimId, 1))], provider.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await FieldTransformChains.Resolve([Stage((TrimId, 1))], provider.Object, NullLogger<FieldTransformChainsTests>.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -161,11 +161,11 @@ public sealed class FieldTransformChainsTests
         var stage = Stage((UpperId, 2), (TrimId, 1));
 
         // Act
-        var result = await FieldTransformChains.Resolve([stage], provider.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await FieldTransformChains.Resolve([stage], provider.Object, NullLogger<FieldTransformChainsTests>.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var chain = result.Value![stage.Fields[0].Id];
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var chain = resultValue![stage.Fields[0].Id];
         chain.Select(step => (step.TransformType, step.Ordinal)).ShouldBe(new[] { ("Trim", 1), ("ToUpper", 2) });
         chain[1].Parameters["Culture"].ShouldBe("en-US");
     }

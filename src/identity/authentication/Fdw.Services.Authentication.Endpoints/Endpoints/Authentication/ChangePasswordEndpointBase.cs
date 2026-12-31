@@ -14,13 +14,13 @@ namespace Fdw.Services.Authentication.Endpoints;
 /// </summary>
 public abstract class ChangePasswordEndpointBase : Endpoint<ChangePasswordRequest>
 {
-    private readonly ILogger _logger;
+    private readonly ILogger<ChangePasswordEndpointBase> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ChangePasswordEndpointBase"/> class.
     /// </summary>
     /// <param name="logger">The logger.</param>
-    protected ChangePasswordEndpointBase(ILogger logger)
+    protected ChangePasswordEndpointBase(ILogger<ChangePasswordEndpointBase> logger)
     {
         _logger = logger;
     }
@@ -55,25 +55,31 @@ public abstract class ChangePasswordEndpointBase : Endpoint<ChangePasswordReques
         var username = User.Identity?.Name;
         if (string.IsNullOrEmpty(username))
         {
-            AuthenticationEndpointLog.UserIdentityNotFound(_logger);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthenticationEndpointLog.ChangePasswordNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
+            AuthenticationEndpointLog<ChangePasswordEndpointBase>.UserIdentityNotFound(_logger);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthenticationEndpointLog<ChangePasswordEndpointBase>.ChangePasswordNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        AuthenticationEndpointLog.PasswordChangeRequested(_logger, username);
+        AuthenticationEndpointLog<ChangePasswordEndpointBase>.PasswordChangeRequested(_logger, username);
 
         try
         {
             var result = await PerformChangePassword(username, req.CurrentPassword, req.NewPassword, ct).ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            if (result.IsCancelled)
             {
-                AuthenticationEndpointLog.PasswordChangeFailed(_logger, username);
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthenticationEndpointLog.ChangePasswordPasswordChangeFailedVerifyYour(_logger)), HttpContext)).ConfigureAwait(false);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            AuthenticationEndpointLog.PasswordChanged(_logger, username);
+            if (!result.IsSuccess)
+            {
+                AuthenticationEndpointLog<ChangePasswordEndpointBase>.PasswordChangeFailed(_logger, username);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(Refused(result), HttpContext)).ConfigureAwait(false);
+                return;
+            }
+
+            AuthenticationEndpointLog<ChangePasswordEndpointBase>.PasswordChanged(_logger, username);
             await Send.NoContentAsync(ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -82,8 +88,8 @@ public abstract class ChangePasswordEndpointBase : Endpoint<ChangePasswordReques
         }
         catch (Exception ex)
         {
-            AuthenticationEndpointLog.AuthenticationException(_logger, ex, "change-password");
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthenticationEndpointLog.ChangePasswordFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            AuthenticationEndpointLog<ChangePasswordEndpointBase>.AuthenticationException(_logger, ex, "change-password");
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthenticationEndpointLog<ChangePasswordEndpointBase>.ChangePasswordFaulted(_logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 
@@ -96,6 +102,16 @@ public abstract class ChangePasswordEndpointBase : Endpoint<ChangePasswordReques
     /// <param name="newPassword">The new password to set.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result indicating success or failure.</returns>
-    protected abstract Task<IGenericResult> PerformChangePassword(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result> PerformChangePassword(
         string username, string currentPassword, string newPassword, CancellationToken ct);
+
+    // A wrong current password answers 400: a 401 would tell the client that the person's own sign-in is no longer valid.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result Refused(Result result)
+        => ReferenceEquals(FailureCategory.Of(result), ResultCategories.Auth)
+            ? Failure.Combine([Failure.From(AuthenticationEndpointLog<ChangePasswordEndpointBase>.ChangePasswordPasswordChangeFailedVerifyYour(_logger)), result])
+            : result;
 }

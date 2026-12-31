@@ -18,7 +18,7 @@ public abstract class CheckDataOptionPathEndpointBase : DataOptionRuleServiceEnd
 {
     /// <summary>Initializes a new instance of the <see cref="CheckDataOptionPathEndpointBase"/> class.</summary>
     /// <param name="logger">The logger of the concrete endpoint.</param>
-    protected CheckDataOptionPathEndpointBase(ILogger? logger)
+    protected CheckDataOptionPathEndpointBase(ILogger<CheckDataOptionPathEndpointBase>? logger)
         : base(logger)
     {
     }
@@ -27,7 +27,9 @@ public abstract class CheckDataOptionPathEndpointBase : DataOptionRuleServiceEnd
     protected override string RouteName => "CheckDataOptionPath";
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<DataOptionPathCheckPayload>> Run(CheckDataOptionPathRequest request, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<DataOptionPathCheckPayload>> Run(CheckDataOptionPathRequest request, CancellationToken cancellationToken)
         => Task.FromResult(Check(request));
 
     /// <inheritdoc />
@@ -43,20 +45,22 @@ public abstract class CheckDataOptionPathEndpointBase : DataOptionRuleServiceEnd
         ConfigureEndpoint();
     }
 
-    private IGenericResult<DataOptionPathCheckPayload> Check(CheckDataOptionPathRequest request)
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<DataOptionPathCheckPayload> Check(CheckDataOptionPathRequest request)
     {
         if (request.Path is not { } body)
-            return GenericResult<DataOptionPathCheckPayload>.Failure(DataOptionRulesEndpointLog.RuleBodyMissing(EndpointLogger, RouteName, "path"));
+            return Failure.From(DataOptionRulesEndpointLog<DataOptionRuleContractEndpointBase<CheckDataOptionPathRequest, DataOptionPathCheckPayload>>.RuleBodyMissing(EndpointLogger, RouteName, "path"));
 
         if (body.Path is not { Count: > 0 } path)
-            return GenericResult<DataOptionPathCheckPayload>.Failure(DataOptionRulesEndpointLog.RuleFieldMissing(EndpointLogger, RouteName, "path"));
+            return Failure.From(DataOptionRulesEndpointLog<DataOptionRuleContractEndpointBase<CheckDataOptionPathRequest, DataOptionPathCheckPayload>>.RuleFieldMissing(EndpointLogger, RouteName, "path"));
 
         if (string.IsNullOrWhiteSpace(body.Method))
-            return GenericResult<DataOptionPathCheckPayload>.Failure(DataOptionRulesEndpointLog.RuleFieldMissing(EndpointLogger, RouteName, "method"));
+            return Failure.From(DataOptionRulesEndpointLog<DataOptionRuleContractEndpointBase<CheckDataOptionPathRequest, DataOptionPathCheckPayload>>.RuleFieldMissing(EndpointLogger, RouteName, "method"));
 
         var resolved = DataOptionPathCheck.Resolve(EndpointLogger, path, body.Method);
-        return resolved.IsSuccess && resolved.Value is { } kind
-            ? GenericResult<DataOptionPathCheckPayload>.Success(new DataOptionPathCheckPayload
+        return resolved.HasSucceeded(out var resolvedValue) && resolvedValue is { } kind
+            ? Result<DataOptionPathCheckPayload>.Succeeded(new DataOptionPathCheckPayload
             {
                 Path = [.. path],
                 Method = body.Method,
@@ -64,6 +68,6 @@ public abstract class CheckDataOptionPathEndpointBase : DataOptionRuleServiceEnd
                 MinValues = kind.MinValues,
                 MaxValues = kind.MaxValues,
             })
-            : resolved.ToNewResult<DataOptionPathCheckPayload>();
+            : resolved.PassUp<DataOptionPathCheckPayload>();
     }
 }

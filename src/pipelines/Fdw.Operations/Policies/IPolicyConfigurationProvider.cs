@@ -17,5 +17,7 @@ public interface IPolicyConfigurationProvider
     /// <param name="id">The policy's durable Id.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The tenant; a failure when the policy or its tenant cannot be read.</returns>
-    Task<IGenericResult<Guid>> TenantOf(Guid id, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<Guid>> TenantOf(Guid id, CancellationToken cancellationToken = default);
 }

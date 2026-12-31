@@ -47,7 +47,7 @@ internal sealed class ExecutionMonitorEvaluationSteps
     private DateTimeOffset? _due;
     private Guid? _overran;
     private Measurement? _measured;
-    private IGenericResult? _refused;
+    private Result? _refused;
     private ExecutionMonitorSettings? _registered;
 
     /// <summary>Initializes a new instance of the <see cref="ExecutionMonitorEvaluationSteps"/> class.</summary>
@@ -55,17 +55,17 @@ internal sealed class ExecutionMonitorEvaluationSteps
     {
         _services.Setup(services => services.GetService(typeof(IEvaluationConfigurationProvider))).Returns(() => _evaluations.Object);
         _evaluations.Setup(provider => provider.Get(_windowId, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IEvaluationImplementationConfiguration>.Success(_window!));
+            .ReturnsAsync(() => _window is null ? Result<IEvaluationImplementationConfiguration>.NoValue() : Result<IEvaluationImplementationConfiguration>.Succeeded(_window));
         _executions.Setup(tracker => tracker.Running(It.IsAny<IExecutionItemType>(), _subjectId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IReadOnlyList<IExecutionItem>>.Success([.. _running]));
+            .ReturnsAsync(() => Result<IReadOnlyList<IExecutionItem>>.Succeeded([.. _running]));
         _executions.Setup(tracker => tracker.Last(It.IsAny<IExecutionItemType>(), _subjectId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<ExecutionItemFound>.Success(new ExecutionItemFound([.. _running.Concat(_ended).OrderByDescending(item => item.CreatedAt).Take(1)])));
+            .ReturnsAsync(() => Result<ExecutionItemFound>.Succeeded(new ExecutionItemFound([.. _running.Concat(_ended).OrderByDescending(item => item.CreatedAt).Take(1)])));
         _executions.Setup(tracker => tracker.NewestEnded(It.IsAny<IExecutionItemType>(), _subjectId, It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IExecutionItemType _, Guid _, int count, CancellationToken _) =>
-                GenericResult<IReadOnlyList<IExecutionItem>>.Success([.. _ended.OrderByDescending(item => item.CompletedAt).Take(count)]));
+                Result<IReadOnlyList<IExecutionItem>>.Succeeded([.. _ended.OrderByDescending(item => item.CompletedAt).Take(count)]));
         _executions.Setup(tracker => tracker.EndedBetween(It.IsAny<IExecutionItemType>(), _subjectId, It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IExecutionItemType _, Guid? _, DateTimeOffset from, DateTimeOffset to, CancellationToken _) =>
-                GenericResult<IReadOnlyList<IExecutionItem>>.Success([.. _ended.Where(item => item.CompletedAt >= from && item.CompletedAt <= to)]));
+                Result<IReadOnlyList<IExecutionItem>>.Succeeded([.. _ended.Where(item => item.CompletedAt >= from && item.CompletedAt <= to)]));
     }
 
     private static IEvaluationType Type
@@ -160,7 +160,7 @@ internal sealed class ExecutionMonitorEvaluationSteps
         using var document = JsonDocument.Parse(_json);
         var read = Type.ReadConfiguration(Evaluation, document.RootElement, NullLogger.Instance);
         Assert.True(read.IsSuccess, read.CurrentMessage);
-        var configuration = Assert.IsType<ExecutionMonitorEvaluationConfiguration>(read.Value);
+        var configuration = Assert.IsType<ExecutionMonitorEvaluationConfiguration>(read.ShouldHaveSucceeded());
         configuration.Name = Evaluation;
         configuration.Id = Guid.Parse("0193e5a0-0000-7000-8000-000000009503");
         return configuration;
@@ -179,9 +179,9 @@ internal sealed class ExecutionMonitorEvaluationSteps
         Assert.True(check.IsSuccess, check.CurrentMessage);
         var built = new ExecutionMonitorEvaluatorFactory(_executions.Object, _evaluations.Object, NullLogger<ExecutionMonitorEvaluatorFactory>.Instance).Create(configuration);
         Assert.True(built.IsSuccess, built.CurrentMessage);
-        var measured = await Assert.IsType<ExecutionMonitorEvaluator>(built.Value).Measure(subject, TestContext.Current.CancellationToken);
+        var measured = await Assert.IsType<ExecutionMonitorEvaluator>(built.ShouldHaveSucceeded()).Measure(subject, TestContext.Current.CancellationToken);
         Assert.True(measured.IsSuccess, measured.CurrentMessage);
-        _measured = Assert.IsType<Measurement>(measured.Value);
+        _measured = Assert.IsType<Measurement>(measured.ShouldHaveSucceeded());
     }
 
     [When("the ExecutionMonitor configuration is read and checked")]
@@ -189,9 +189,9 @@ internal sealed class ExecutionMonitorEvaluationSteps
     {
         using var document = JsonDocument.Parse(_json);
         var read = Type.ReadConfiguration(Evaluation, document.RootElement, NullLogger.Instance);
-        if (read.IsFailure || read.Value is not { } configuration)
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } configuration)
         {
-            _refused = read;
+            _refused = read.WithoutValue();
             return;
         }
 
@@ -300,7 +300,7 @@ internal sealed class ExecutionMonitorEvaluationSteps
     [Then("the ExecutionMonitor configuration is refused with {string}")]
     public void ItIsRefusedWith(string code)
     {
-        var refused = Assert.IsAssignableFrom<IGenericResult>(_refused);
+        var refused = Assert.IsAssignableFrom<Result>(_refused);
         Assert.True(refused.IsFailure, $"the ExecutionMonitor configuration {_json} was not refused");
         Assert.Equal(code, Assert.IsAssignableFrom<Fdw.Results.Abstractions.IResultCode>(refused.Code).Name);
     }

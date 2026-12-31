@@ -32,19 +32,20 @@ public sealed class GetBaselineTranslator
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<QueryResult<BaselineData>>> Translate(
+    [ReturnsResultCodes]
+    public override Task<Result<QueryResult<BaselineData>>> Translate(
         GetBaselineCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        GetBaselineTranslatorLog.Getting(Logger);
+        GetBaselineTranslatorLog<RoslynCommandTranslatorBase>.Getting(Logger);
 
         // Baseline is provided by handler via command property
         var baseline = command.BaselineSolution;
 
         if (baseline is null)
         {
-            GetBaselineTranslatorLog.NoBaseline(Logger);
+            GetBaselineTranslatorLog<RoslynCommandTranslatorBase>.NoBaseline(Logger);
 
             var data = new BaselineData
             {
@@ -57,8 +58,8 @@ public sealed class GetBaselineTranslator
                 "No baseline has been set",
                 data);
 
-            return Task.FromResult<IGenericResult<QueryResult<BaselineData>>>(
-                GenericResult<QueryResult<BaselineData>>.Success(result));
+            return Task.FromResult<Result<QueryResult<BaselineData>>>(
+                Result<QueryResult<BaselineData>>.Succeeded(result));
         }
 
         var projectCount = baseline.Projects.Count();
@@ -75,9 +76,9 @@ public sealed class GetBaselineTranslator
             $"Baseline has {projectCount} projects and {documentCount} documents",
             baselineData);
 
-        GetBaselineTranslatorLog.Retrieved(Logger, projectCount, documentCount);
+        GetBaselineTranslatorLog<RoslynCommandTranslatorBase>.Retrieved(Logger, projectCount, documentCount);
 
-        return Task.FromResult<IGenericResult<QueryResult<BaselineData>>>(
-            GenericResult<QueryResult<BaselineData>>.Success(queryResult));
+        return Task.FromResult<Result<QueryResult<BaselineData>>>(
+            Result<QueryResult<BaselineData>>.Succeeded(queryResult));
     }
 }

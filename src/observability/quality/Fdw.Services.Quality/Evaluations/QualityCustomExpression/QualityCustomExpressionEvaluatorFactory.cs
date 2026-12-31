@@ -1,6 +1,8 @@
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Services.Quality.Logging;
 using Microsoft.Extensions.Logging;
+using Fdw.Results;
 
 namespace Fdw.Services.Quality.Evaluations.QualityCustomExpression;
 
@@ -15,9 +17,10 @@ public sealed class QualityCustomExpressionEvaluatorFactory : QualityEvaluatorFa
     }
 
     /// <inheritdoc/>
+    [ReturnsResultCodes(22010)]
     protected override IGenericMessage? Refusal(QualityCustomExpressionEvaluationConfiguration configuration) =>
-        string.IsNullOrWhiteSpace(configuration.Expression) ? QualityEvaluationLog.ExpressionNotStated(Logger, configuration.Name) : null;
+        string.IsNullOrWhiteSpace(configuration.Expression) ? QualityEvaluationLog<Operations.Evaluations.EvaluatorFactoryBase<QualityCustomExpressionEvaluator, QualityCustomExpressionEvaluationConfiguration>>.ExpressionNotStated(Logger, configuration.Name) : null;
 
     /// <inheritdoc/>
-    protected override QualityCustomExpressionEvaluator Build(QualityCustomExpressionEvaluationConfiguration configuration) => new(configuration, Logger);
+    protected override QualityCustomExpressionEvaluator Build(QualityCustomExpressionEvaluationConfiguration configuration) => new(configuration, Logger.ForOwner<QualityCustomExpressionEvaluator>());
 }

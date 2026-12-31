@@ -51,13 +51,13 @@ internal sealed class ExecutionItemMemoryStore
         gateway
             .Setup(g => g.Execute<IEnumerable<ExecutionItem>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => (ReadFailure ?? SwitchedOff) is { } failure
-                ? GenericResult<IEnumerable<ExecutionItem>>.Failure(failure)
-                : GenericResult<IEnumerable<ExecutionItem>>.Success(ItemsMatching(command)));
+                ? Failure.From(failure)
+                : Result<IEnumerable<ExecutionItem>>.Succeeded(ItemsMatching(command)));
         gateway
             .Setup(g => g.Execute<IEnumerable<ExecutionEvent>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => (ReadFailure ?? SwitchedOff) is { } failure
-                ? GenericResult<IEnumerable<ExecutionEvent>>.Failure(failure)
-                : GenericResult<IEnumerable<ExecutionEvent>>.Success([.. Events.OrderByDescending(e => e.SequenceNumber)]));
+                ? Failure.From(failure)
+                : Result<IEnumerable<ExecutionEvent>>.Succeeded([.. Events.OrderByDescending(e => e.SequenceNumber)]));
         gateway
             .Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Returns((IDataCommand command, DataStoreTarget _, CancellationToken _) => BareWrite(command));
@@ -138,18 +138,18 @@ internal sealed class ExecutionItemMemoryStore
         await paused.Release.ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult<int>> BareWrite(IDataCommand command)
+    private async Task<Result<int>> BareWrite(IDataCommand command)
     {
         await Paused().ConfigureAwait(false);
-        return SwitchedOff is { } off ? GenericResult<int>.Failure(off) : Write(command);
+        return SwitchedOff is { } off ? Failure.From(off) : Write(command);
     }
 
-    private async Task<IGenericResult<IDataGatewayTransaction>> Begin()
+    private async Task<Result<IDataGatewayTransaction>> Begin()
     {
         await Paused().ConfigureAwait(false);
         return SwitchedOff is { } off
-            ? GenericResult<IDataGatewayTransaction>.Failure(off)
-            : GenericResult<IDataGatewayTransaction>.Success(Unit());
+            ? Failure.From(off)
+            : Result<IDataGatewayTransaction>.Succeeded(Unit());
     }
 
     private IDataGatewayTransaction Unit()
@@ -158,12 +158,12 @@ internal sealed class ExecutionItemMemoryStore
         unit
             .Setup(u => u.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => Write(command));
-        unit.Setup(u => u.Commit(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        unit.Setup(u => u.Commit(It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         unit.Setup(u => u.DisposeAsync()).Returns(ValueTask.CompletedTask);
         return unit.Object;
     }
 
-    private IGenericResult<int> Write(IDataCommand command)
+    private Result<int> Write(IDataCommand command)
     {
         switch (command)
         {
@@ -181,7 +181,7 @@ internal sealed class ExecutionItemMemoryStore
                 break;
         }
 
-        return GenericResult<int>.Success(1);
+        return Result<int>.Succeeded(1);
     }
 
     private List<ExecutionItem> ItemsMatching(IDataCommand command)

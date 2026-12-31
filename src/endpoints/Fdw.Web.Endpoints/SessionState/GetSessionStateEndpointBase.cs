@@ -47,24 +47,30 @@ public abstract class GetSessionStateEndpointBase : Endpoint<SessionStateKeyRequ
     {
         if (CallerClaims.UserId(User) is not { } userId)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SessionStateEndpointLog.GetSessionStateNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SessionStateEndpointLog<GetSessionStateEndpointBase>.GetSessionStateNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        SessionStateEndpointLog.GettingState(_logger, userId, req.Key);
+        SessionStateEndpointLog<GetSessionStateEndpointBase>.GettingState(_logger, userId, req.Key);
 
         var result = await _sessionState.GetState<JsonElement>(userId, req.Key, ct).ConfigureAwait(false);
 
-        if (!result.IsSuccess || result.Value.ValueKind == JsonValueKind.Undefined)
+        if (result.IsFailure || result.IsCancelled)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SessionStateEndpointLog.GetSessionStateNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        if (!result.HasSucceeded(out var resultValue) || resultValue.ValueKind == JsonValueKind.Undefined)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SessionStateEndpointLog<GetSessionStateEndpointBase>.GetSessionStateNotFound(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         await Send.OkAsync(new SessionStateEntryResponse
         {
             Key = req.Key,
-            Value = result.Value
+            Value = resultValue
         }, ct).ConfigureAwait(false);
     }
 }

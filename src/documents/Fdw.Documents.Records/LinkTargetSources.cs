@@ -20,7 +20,8 @@ public static class LinkTargetSources
     /// <param name="connectionKinds">The kinds the organization's DocumentRecord connection answers; empty when only the sources are checked, as at registration.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>Success, or the refusal for the first kind with two answerers, naming the kind and its sources.</returns>
-    public static IGenericResult Check(IEnumerable<ILinkTargetSource> sources, IReadOnlyList<string> connectionKinds, ILogger logger)
+    [ReturnsResultCodes(40454)]
+    public static Result Check(IEnumerable<ILinkTargetSource> sources, IReadOnlyList<string> connectionKinds, ILogger logger)
     {
         var claims = sources
             .SelectMany(source => source.Kinds.Select(kind => (Kind: kind, Source: source.GetType().Name)))
@@ -30,11 +31,11 @@ public static class LinkTargetSources
 
         if (claims is null)
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         var named = string.Join(", ", claims.Select(claim => claim.Source));
-        return GenericResult.Failure(
+        return Failure.From(
             DocumentRecordResultCodes.ByName("DocumentLinkTargetKindClaimedTwice"),
             logger,
             ResultDetails.Create("TargetKind", claims.Key, "Sources", named));

@@ -71,19 +71,19 @@ public sealed class RunStreamTests
             parameters["ContinuesRun"] = restarts;
 
         item.SetupGet(i => i.Parameters).Returns(parameters);
-        _tracker.Setup(t => t.GetItem(id, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IExecutionItem>.Success(item.Object));
+        _tracker.Setup(t => t.GetItem(id, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IExecutionItem>.Succeeded(item.Object));
     }
 
     private void SettingIs(string name, int value)
     {
         _settings.Setup(s => s.Read<int>(name, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(value)));
+            .ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(value)));
     }
 
     private void SettingMissing(string name)
     {
         _settings.Setup(s => s.Read<int>(name, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Nothing));
+            .ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Nothing));
     }
 
     private RunStream Sut(RunTenantReach? reach = null)
@@ -93,7 +93,7 @@ public sealed class RunStreamTests
             .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken __) =>
             {
                 Store(command);
-                return _sweepFails && command is DeleteCommand ? GenericResult<int>.Failure(new GenericMessage("the sweep failed")) : GenericResult<int>.Success(1);
+                return _sweepFails && command is DeleteCommand ? Failure.From(new GenericMessage("the sweep failed")) : Result<int>.Succeeded(1);
             });
         // An insert that names a column to return answers it for each row, as the store does.
         gateway.Setup(g => g.Execute<IReadOnlyList<IReadOnlyDictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
@@ -101,12 +101,12 @@ public sealed class RunStreamTests
             {
                 command.ShouldBeAssignableTo<IReturningCommand>().ShouldNotBeNull().ReturnColumns.ShouldBe(["RowId"]);
                 Store(command);
-                return GenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Success(
+                return Result<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Succeeded(
                     [new Dictionary<string, object?>(StringComparer.Ordinal) { ["RowId"] = _stored[^1].RowId }]);
             });
         gateway.Setup(g => g.Execute<IEnumerable<EtlPipelineRunStreamRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback<IDataCommand, DataStoreTarget, CancellationToken>((command, _, __) => _reads.Add(command))
-            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken __) => GenericResult<IEnumerable<EtlPipelineRunStreamRecord>>.Success(
+            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken __) => Result<IEnumerable<EtlPipelineRunStreamRecord>>.Succeeded(
                 _stored.OrderBy(row => row.RowId).Where(row => row.RowId > _after && !(LeavesOutPrivate(command) && _alone.Contains(row.RowId))).Take(_take).ToList()));
         var gateways = new Mock<IDataGatewayProvider>();
         gateways.Setup(p => p.ByName(It.IsAny<string>())).Returns(gateway.Object);
@@ -168,7 +168,7 @@ public sealed class RunStreamTests
 
         var own = Sut(RunReach.Person(Tenant));
         (await own.Write(Run(First, Person), RunStreamKinds.Text, "answer", "Hello", TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
-        (await own.ReadAfter(Tenant, Person, First, 0, null, TestContext.Current.CancellationToken)).Value.ShouldNotBeNull().ShouldHaveSingleItem().Text.ShouldBe("Hello");
+        (await own.ReadAfter(Tenant, Person, First, 0, null, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldHaveSingleItem().Text.ShouldBe("Hello");
     }
 
     [Fact]
@@ -233,11 +233,11 @@ public sealed class RunStreamTests
         return pushed;
     }
 
-    private Mock<IRunAudience> Audience(Func<IGenericResult<IReadOnlyCollection<Guid>>> followers)
+    private Mock<IRunAudience> Audience(Func<Result<IReadOnlyCollection<Guid>>> followers)
     {
         var audience = new Mock<IRunAudience>();
         audience.Setup(a => a.Followers(Tenant, First, It.IsAny<CancellationToken>())).ReturnsAsync(followers);
-        audience.Setup(a => a.MayFollow(Follower, Tenant, First, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<bool>.Success(true));
+        audience.Setup(a => a.MayFollow(Follower, Tenant, First, It.IsAny<CancellationToken>())).ReturnsAsync(Result<bool>.Succeeded(true));
         _audiences.Add(audience.Object);
         return audience;
     }
@@ -249,7 +249,7 @@ public sealed class RunStreamTests
     {
         var pushed = Pushed();
         IReadOnlyCollection<Guid> following = [Follower, Person];
-        Audience(() => GenericResult<IReadOnlyCollection<Guid>>.Success(following));
+        Audience(() => Result<IReadOnlyCollection<Guid>>.Succeeded(following));
 
         await Sut().Write(Run(First, Person), RunStreamKinds.Text, null, "one", TestContext.Current.CancellationToken);
         following = [];
@@ -266,7 +266,7 @@ public sealed class RunStreamTests
     public async Task AnAudienceThatCannotBeReadLetsNobodyButThePersonFollow()
     {
         var pushed = Pushed();
-        Audience(() => GenericResult<IReadOnlyCollection<Guid>>.Failure(new GenericMessage("the members could not be read")));
+        Audience(() => Failure.From(new GenericMessage("the members could not be read")));
 
         (await Sut().Write(Run(First, Person), RunStreamKinds.Text, null, "one", TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
 
@@ -279,7 +279,7 @@ public sealed class RunStreamTests
     public async Task APieceForThePersonAloneReachesNobodyElseLiveOrOnALaterRead()
     {
         var pushed = Pushed();
-        var audience = Audience(() => GenericResult<IReadOnlyCollection<Guid>>.Success([Follower]));
+        var audience = Audience(() => Result<IReadOnlyCollection<Guid>>.Succeeded([Follower]));
         var sut = Sut();
         await sut.Write(Run(First, Person), RunStreamKinds.Text, null, "for all", TestContext.Current.CancellationToken);
         await sut.WriteForPersonAlone(Run(First, Person), RunStreamKinds.Text, null, "private", TestContext.Current.CancellationToken);
@@ -289,9 +289,9 @@ public sealed class RunStreamTests
         var followers = await sut.ReadAfter(Tenant, Follower, First, 0, null, TestContext.Current.CancellationToken);
 
         pushed.Select(piece => piece.Followers.Count).ShouldBe([1, 0, 1]);
-        own.Value.ShouldNotBeNull().Select(piece => piece.Text).ShouldBe(["for all", "private", "for all again"]);
-        followers.Value.ShouldNotBeNull().Select(piece => piece.Text).ShouldBe(["for all", "for all again"]);
-        followers.Value!.Select(piece => piece.Sequence).ShouldBe([1, 3]);
+        own.ShouldHaveSucceeded().Select(piece => piece.Text).ShouldBe(["for all", "private", "for all again"]);
+        followers.ShouldHaveSucceeded().Select(piece => piece.Text).ShouldBe(["for all", "for all again"]);
+        followers.ShouldHaveSucceeded().Select(piece => piece.Sequence).ShouldBe([1, 3]);
         audience.Verify(a => a.Followers(Tenant, First, It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
@@ -300,7 +300,7 @@ public sealed class RunStreamTests
     [Trait("Category", "DataIntegrity")]
     public async Task APageOfPrivatePiecesDoesNotEndTheStreamForSomebodyElse()
     {
-        Audience(() => GenericResult<IReadOnlyCollection<Guid>>.Success([]));
+        Audience(() => Result<IReadOnlyCollection<Guid>>.Succeeded([]));
         var sut = Sut();
         foreach (var text in new[] { "private 1", "private 2" })
             await sut.WriteForPersonAlone(Run(First, Person), RunStreamKinds.Text, null, text, TestContext.Current.CancellationToken);
@@ -309,7 +309,7 @@ public sealed class RunStreamTests
         _take = 2;
         var read = await sut.ReadAfter(Tenant, Follower, First, 0, null, TestContext.Current.CancellationToken);
 
-        read.Value.ShouldNotBeNull().ShouldHaveSingleItem().Text.ShouldBe("for all");
+        read.ShouldHaveSucceeded().ShouldHaveSingleItem().Text.ShouldBe("for all");
     }
 
     [Fact]
@@ -340,7 +340,7 @@ public sealed class RunStreamTests
             (await Scope().Write(Run(First, Person), RunStreamKinds.Text, null, $"{piece}", TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
         var read = await Scope().ReadAfter(Tenant, Person, First, 0, 100, TestContext.Current.CancellationToken);
 
-        read.Value.ShouldNotBeNull().Select(piece => piece.Text).ShouldBe(Enumerable.Range(0, 20).Select(piece => $"{piece}"));
+        read.ShouldHaveSucceeded().Select(piece => piece.Text).ShouldBe(Enumerable.Range(0, 20).Select(piece => $"{piece}"));
     }
 
     [Fact]
@@ -433,12 +433,12 @@ public sealed class RunStreamTests
         _after = 0;
         _take = 2;
         var firstPage = await sut.ReadAfter(Tenant, Person, First, 0, null, TestContext.Current.CancellationToken);
-        _after = firstPage.Value!.Last().Sequence;
+        _after = firstPage.ShouldHaveSucceeded()!.Last().Sequence;
         _take = 2;
-        var secondPage = await sut.ReadAfter(Tenant, Person, First, firstPage.Value!.Last().Sequence, null, TestContext.Current.CancellationToken);
+        var secondPage = await sut.ReadAfter(Tenant, Person, First, firstPage.ShouldHaveSucceeded()!.Last().Sequence, null, TestContext.Current.CancellationToken);
 
-        firstPage.Value!.Select(piece => piece.Text).ShouldBe(["a", "b"]);
-        secondPage.Value!.Select(piece => piece.Text).ShouldBe(["c"], "nothing repeated, nothing lost");
+        firstPage.ShouldHaveSucceeded()!.Select(piece => piece.Text).ShouldBe(["a", "b"]);
+        secondPage.ShouldHaveSucceeded()!.Select(piece => piece.Text).ShouldBe(["c"], "nothing repeated, nothing lost");
     }
 
     [Fact]
@@ -461,10 +461,10 @@ public sealed class RunStreamTests
     public async Task APersonTheHostsAudienceNamesMayFollowAndAnAudienceThatCannotAnswerIsNotAYes()
     {
         var audience = new Mock<IRunAudience>();
-        audience.Setup(a => a.MayFollow(Other, Tenant, First, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<bool>.Success(true));
+        audience.Setup(a => a.MayFollow(Other, Tenant, First, It.IsAny<CancellationToken>())).ReturnsAsync(Result<bool>.Succeeded(true));
         var broken = new Mock<IRunAudience>();
         broken.Setup(a => a.MayFollow(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<bool>.Failure(new GenericMessage("the audience store is down")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the audience store is down")));
         _audiences.Add(broken.Object);
         var withoutOne = Sut();
         await withoutOne.Write(Run(First, Person), RunStreamKinds.Text, null, "shared", TestContext.Current.CancellationToken);
@@ -474,8 +474,8 @@ public sealed class RunStreamTests
         _audiences.Add(audience.Object);
         var read = await Sut().ReadAfter(Tenant, Other, First, 0, null, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldHaveSingleItem().Text.ShouldBe("shared");
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue.ShouldHaveSingleItem().Text.ShouldBe("shared");
     }
 
     [Fact]
@@ -513,8 +513,8 @@ public sealed class RunStreamTests
 
             var read = await sut.ReadAfter(Tenant, Person, id, 0, null, TestContext.Current.CancellationToken);
 
-            read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-            read.Value!.Select(piece => piece.Text).ShouldBe(["a", "b"]);
+            read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+            readValue!.Select(piece => piece.Text).ShouldBe(["a", "b"]);
             ClaimRootAsked(_reads.ShouldHaveSingleItem()).ShouldBe(First, $"asked by {id}");
         }
     }
@@ -526,8 +526,8 @@ public sealed class RunStreamTests
     {
         var read = await Sut().ReadAfter(Tenant, Person, First, 0, null, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldNotBeNull().ShouldBeEmpty();
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue.ShouldNotBeNull().ShouldBeEmpty();
     }
 
     [Fact]
@@ -537,7 +537,7 @@ public sealed class RunStreamTests
     {
         var unknown = Guid.NewGuid();
         _tracker.Setup(t => t.GetItem(unknown, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IExecutionItem>.Failure(OperationsLog.ExecutionItemNotFound(NullLogger.Instance, unknown)));
+            .ReturnsAsync(Failure.From(OperationsLog<RunStreamTests>.ExecutionItemNotFound(NullLogger<RunStreamTests>.Instance, unknown)));
 
         var read = await Sut().ReadAfter(Tenant, Person, unknown, 0, null, TestContext.Current.CancellationToken);
 
@@ -568,7 +568,7 @@ public sealed class RunStreamTests
     {
         var run = Guid.NewGuid();
         _tracker.Setup(t => t.GetItem(run, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IExecutionItem>.Failure(RunStreamLog.NotRead(NullLogger.Instance, run, "the database is away")));
+            .ReturnsAsync(Failure.From(RunStreamLog<RunStreamTests>.NotRead(NullLogger<RunStreamTests>.Instance, run, "the database is away")));
 
         var read = await Sut().ReadAfter(Tenant, Person, run, 0, null, TestContext.Current.CancellationToken);
 

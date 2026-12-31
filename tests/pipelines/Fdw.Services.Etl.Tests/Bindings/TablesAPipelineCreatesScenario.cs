@@ -47,12 +47,12 @@ internal sealed class TablesAPipelineCreatesScenario
         var writes = new Mock<IDataStoreRunWrites>();
         writes.Setup(w => w.Admit(
                 It.IsAny<IAuthenticationContext>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<DataStoreRunTarget>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         return writes;
     }
 
     /// <summary>Gets whether every read the start made of a container ran outside a running pipeline's held tables.</summary>
     public List<bool> ReadsOutsideARun { get; } = [];
 
-    public IGenericResult? Answer { get; set; }
+    public Result? Answer { get; set; }
 }

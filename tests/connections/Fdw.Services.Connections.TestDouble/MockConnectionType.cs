@@ -52,31 +52,29 @@ public sealed class MockConnectionType
     /// <inheritdoc/>
     /// <remarks>A test double reaches nothing, so it builds no provider.</remarks>
 
-    protected override Fdw.Results.IGenericResult<Fdw.Services.Abstractions.IImplementationServiceProvider<Fdw.Services.Connections.Abstractions.IGenericConnection, Fdw.Services.Connections.Abstractions.IConnectionImplementationConfiguration>> BuildImplementationProvider(
+    protected override Fdw.Results.Result<Fdw.Services.Abstractions.IImplementationServiceProvider<Fdw.Services.Connections.Abstractions.IGenericConnection, Fdw.Services.Connections.Abstractions.IConnectionImplementationConfiguration>> BuildImplementationProvider(
         IMockConnectionFactory factory, Fdw.Services.SecretManagers.Abstractions.ISecretManagerProvider secretManagers, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory)
-        => Fdw.Results.GenericResult<Fdw.Services.Abstractions.IImplementationServiceProvider<Fdw.Services.Connections.Abstractions.IGenericConnection, Fdw.Services.Connections.Abstractions.IConnectionImplementationConfiguration>>.Failure(
-            Fdw.Services.Connections.Results.ConnectionsResultCodes.ByName("ImplementationProviderNotOffered"),
-            Fdw.Results.ResultDetails.Create("connectionType", Name));
+        => Failure.From(Fdw.Services.Connections.Results.ConnectionsResultCodes.ByName("ImplementationProviderNotOffered"), Fdw.Results.ResultDetails.Create("connectionType", Name));
 
     /// <inheritdoc/>
     /// <remarks>A test double reaches nothing, so it presents no identity at all.</remarks>
-    protected override IGenericResult<bool> DecideHostIdentity(MockConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
-        => GenericResult<bool>.Success(false);
+    protected override Result<bool> DecideHostIdentity(MockConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
+        => Result<bool>.Succeeded(false);
 
     /// <inheritdoc/>
     /// <remarks>This kind calls no address that the platform administrator's list of allowed addresses governs: it opens what its configuration states (a server, a file, a path), not an http or https address.</remarks>
-    protected override IGenericResult<System.Collections.Generic.IReadOnlyList<System.Uri>> DecideAddressesCalled(MockConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
-        => GenericResult<System.Collections.Generic.IReadOnlyList<System.Uri>>.Success([]);
+    protected override Result<System.Collections.Generic.IReadOnlyList<System.Uri>> DecideAddressesCalled(MockConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
+        => Result<System.Collections.Generic.IReadOnlyList<System.Uri>>.Succeeded([]);
 
-    protected override Fdw.Results.IGenericResult<Fdw.Services.Connections.Abstractions.Authentication.ConnectionCredentialSlots> DescribeCredentials(MockConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
-        => Fdw.Results.GenericResult<Fdw.Services.Connections.Abstractions.Authentication.ConnectionCredentialSlots>.Success(Fdw.Services.Connections.Abstractions.Authentication.ConnectionCredentialSlots.None);
+    protected override Fdw.Results.Result<Fdw.Services.Connections.Abstractions.Authentication.ConnectionCredentialSlots> DescribeCredentials(MockConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
+        => Result<Abstractions.Authentication.ConnectionCredentialSlots>.Succeeded(Fdw.Services.Connections.Abstractions.Authentication.ConnectionCredentialSlots.None);
 
-    protected override Fdw.Results.IGenericResult<bool> DecideReadsStoredSecret(MockConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
-        => Fdw.Results.GenericResult<bool>.Success(false);
+    protected override Fdw.Results.Result<bool> DecideReadsStoredSecret(MockConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
+        => Result<bool>.Succeeded(false);
 
-    protected override Fdw.Results.IGenericResult BindCredentialReferences(
+    protected override Fdw.Results.Result BindCredentialReferences(
         MockConnectionConfiguration configuration,
         string secretManagerName,
         System.Collections.Generic.IReadOnlyDictionary<string, string> secretKeyByField, Microsoft.Extensions.Logging.ILogger logger)
-        => Fdw.Results.GenericResult.Success();
+        => Result.Succeeded();
 }

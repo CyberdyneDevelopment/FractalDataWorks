@@ -9,6 +9,8 @@ namespace Fdw.Services.Notifications.Abstractions;
 /// Interface for the notification dispatcher.
 /// Routes notification requests to the appropriate channel-specific services.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface INotificationDispatcher
 {
     /// <summary>
@@ -17,7 +19,7 @@ public interface INotificationDispatcher
     /// <param name="request">The notification request.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The result of the send operation.</returns>
-    Task<IGenericResult<INotificationResult>> Send(
+    Task<Result<INotificationResult>> Send(
         INotificationRequest request,
         CancellationToken cancellationToken = default);
 
@@ -27,7 +29,7 @@ public interface INotificationDispatcher
     /// <param name="requests">The notification requests.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The results of the send operations.</returns>
-    Task<IGenericResult<IEnumerable<INotificationResult>>> SendBatch(
+    Task<Result<IEnumerable<INotificationResult>>> SendBatch(
         IEnumerable<INotificationRequest> requests,
         CancellationToken cancellationToken = default);
 

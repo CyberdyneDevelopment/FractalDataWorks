@@ -11,6 +11,13 @@ namespace Fdw.Results;
 public static class ExceptionResultExtensions
 {
     /// <summary>
+    /// The result code of every message <see cref="FlattenException"/> makes: 90000, the result-code catalog's Unexpected, which is
+    /// what an exception is (FDW-5474, FDW-5557). Its Code stays the exception's type name, which readers of the Code text and of
+    /// the log know it by.
+    /// </summary>
+    public const int FlattenedResultCode = 90000;
+
+    /// <summary>
     /// Creates messages from the full exception chain, flattening AggregateExceptions.
     /// </summary>
     /// <param name="ex">The exception to flatten into messages.</param>
@@ -27,7 +34,8 @@ public static class ExceptionResultExtensions
                     MessageSeverity.Error,
                     inner.Message,
                     inner.GetType().Name,
-                    inner.Source ?? LogPlaceholders.NoSource));
+                    inner.Source ?? LogPlaceholders.NoSource,
+                    FlattenedResultCode));
             }
         }
         else
@@ -39,7 +47,8 @@ public static class ExceptionResultExtensions
                     MessageSeverity.Error,
                     current.Message,
                     current.GetType().Name,
-                    current.Source ?? LogPlaceholders.NoSource));
+                    current.Source ?? LogPlaceholders.NoSource,
+                    FlattenedResultCode));
                 current = current.InnerException;
             }
         }

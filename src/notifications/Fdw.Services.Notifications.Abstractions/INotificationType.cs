@@ -29,6 +29,9 @@ public interface INotificationType<TService, TConfiguration, TFactory>
 /// Non-generic interface for notification service types.
 /// Provides a common base for all notification types regardless of generic parameters.
 /// </summary>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(60000, 69999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface INotificationType : IServiceType
 {
     /// <summary>
@@ -70,5 +73,5 @@ public interface INotificationType : IServiceType
     /// The notification endpoints ask the platform administrator's list of allowed addresses about each one before they save a channel, and the
     /// client or connection the channel makes asks again where it connects. Each type states its answer; there is none it inherits by saying nothing.
     /// </remarks>
-    IGenericResult<IReadOnlyList<Uri>> AddressesCalled(INotificationImplementationConfiguration configuration, ILogger logger);
+    Result<IReadOnlyList<Uri>> AddressesCalled(INotificationImplementationConfiguration configuration, ILogger logger);
 }

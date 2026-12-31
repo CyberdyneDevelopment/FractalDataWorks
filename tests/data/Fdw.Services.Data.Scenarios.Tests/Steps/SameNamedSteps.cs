@@ -106,8 +106,8 @@ internal sealed class SameNamedSteps
     {
         var name = $"ScenarioSame{Guid.NewGuid():N}"[..28];
         object body = joins is null
-            ? new { name, version = "1.0", fields, sources, sourceCombination = combination }
-            : new { name, version = "1.0", fields, sources, sourceCombination = combination, joins };
+            ? new { name, version = "1.0", fields, keyFields = ConvertedRowsBodies.Keys(fields), sources, sourceCombination = combination }
+            : new { name, version = "1.0", fields, keyFields = ConvertedRowsBodies.Keys(fields), sources, sourceCombination = combination, joins };
         var answer = await DataSetKindCalls.Create(_state, body, CancellationToken.None).ConfigureAwait(false);
         answer.Status.ShouldBe(201, answer.Body);
         _kinds.Name = name;

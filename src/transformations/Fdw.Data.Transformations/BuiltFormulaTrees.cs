@@ -26,7 +26,8 @@ internal static class BuiltFormulaTrees
     /// <param name="maxDepth">The depth limit that bounds how far a stored tree is followed.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The tree, or the coded refusal.</returns>
-    internal static IGenericResult<CalculationNode> Read(string owner, string label, IReadOnlyList<IBuiltFormulaNodeRow> rows, int maxDepth, ILogger logger)
+    [ReturnsResultCodes(22020)]
+    internal static Result<CalculationNode> Read(string owner, string label, IReadOnlyList<IBuiltFormulaNodeRow> rows, int maxDepth, ILogger logger)
     {
         var refusal = FindShapeProblem(rows);
         if (refusal is not null)
@@ -41,7 +42,7 @@ internal static class BuiltFormulaTrees
             rows.Where(row => row.ParentNodeNumber is not null).ToLookup(row => row.ParentNodeNumber!.Value),
             logger);
         var tree = Build(rows.Single(row => row.ParentNodeNumber is null), reading, 1);
-        if (tree.IsSuccess && reading.PiecesUsed != rows.Count)
+        if (tree.HasSucceeded(out _) && reading.PiecesUsed != rows.Count)
         {
             return Refuse(owner, label, string.Create(CultureInfo.InvariantCulture, $"{rows.Count - reading.PiecesUsed} of its pieces are not reachable from the root"), logger);
         }
@@ -100,7 +101,8 @@ internal static class BuiltFormulaTrees
         return roots == 1 ? null : string.Create(CultureInfo.InvariantCulture, $"it has {roots} root pieces, expected one");
     }
 
-    private static IGenericResult<CalculationNode> Build(IBuiltFormulaNodeRow row, BuiltTransformationTreeReading reading, int depth)
+    [ReturnsResultCodes(22020)]
+    private static Result<CalculationNode> Build(IBuiltFormulaNodeRow row, BuiltTransformationTreeReading reading, int depth)
     {
         if (depth > reading.MaxDepth)
         {
@@ -112,21 +114,19 @@ internal static class BuiltFormulaTrees
         foreach (var child in reading.ChildrenOf(row.NodeNumber))
         {
             var operand = Build(child, reading, depth + 1);
-            if (operand.IsFailure)
+            if (!operand.HasSucceeded(out var operandValue))
             {
                 return operand;
             }
 
-            operands.Add(operand.Value!);
+            operands.Add(operandValue!);
         }
 
-        return GenericResult<CalculationNode>.Success(
-            new CalculationNode(row.Operator, row.NodeName, row.NumberValue, row.FlagValue, row.Places, row.Mode, operands));
+        return Result<CalculationNode>.Succeeded(new CalculationNode(row.Operator, row.NodeName, row.NumberValue, row.FlagValue, row.Places, row.Mode, operands));
     }
 
-    private static IGenericResult<CalculationNode> Refuse(string owner, string label, string reason, ILogger logger) =>
-        GenericResult<CalculationNode>.Failure(
-            CalculationTreeResultCodes.ByName("StoredFormulaInvalid"),
-            logger,
-            ResultDetails.Create("node", owner + "/" + label, "reason", reason));
+    [ReturnsResultCodes(22020)]
+    private static Result<CalculationNode> Refuse(string owner, string label, string reason, ILogger logger) =>
+        Failure.From(CalculationTreeResultCodes.ByName("StoredFormulaInvalid"),
+            logger, ResultDetails.Create("node", owner + "/" + label, "reason", reason));
 }

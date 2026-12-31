@@ -23,7 +23,7 @@ namespace Fdw.Services.Authentication.Tests.Flow;
 [Trait("Category", "Security")]
 public sealed class AuthorityAssertingStepAdmissionTests
 {
-    private sealed class FederatedStep(Func<IGenericResult<IReadOnlyList<string>>> authority) : IAuthorityAssertingAuthenticationStep
+    private sealed class FederatedStep(Func<Result<IReadOnlyList<string>>> authority) : IAuthorityAssertingAuthenticationStep
     {
         public string Name => "Federated";
 
@@ -33,13 +33,13 @@ public sealed class AuthorityAssertingStepAdmissionTests
 
         public IReadOnlyList<string> AuthenticationMethods => [];
 
-        public Task<IGenericResult<IReadOnlyList<string>>> ProvableMethods(CancellationToken cancellationToken = default) => Task.FromResult(authority());
+        public Task<Result<IReadOnlyList<string>>> ProvableMethods(CancellationToken cancellationToken = default) => Task.FromResult(authority());
 
-        public Task<IGenericResult<StepOutcome>> Execute(AuthenticationContext context, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default) =>
+        public Task<Result<StepOutcome>> Execute(AuthenticationContext context, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
     }
 
-    private static IGenericResult<IReadOnlyList<string>> Permits(params string[] methods) => GenericResult<IReadOnlyList<string>>.Success(methods);
+    private static Result<IReadOnlyList<string>> Permits(params string[] methods) => Result<IReadOnlyList<string>>.Succeeded(methods);
 
     private sealed class Proving(params string[] methods) : IAuthenticationStep
     {
@@ -51,7 +51,7 @@ public sealed class AuthorityAssertingStepAdmissionTests
 
         public IReadOnlyList<string> AuthenticationMethods => methods;
 
-        public Task<IGenericResult<StepOutcome>> Execute(AuthenticationContext context, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default) =>
+        public Task<Result<StepOutcome>> Execute(AuthenticationContext context, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
     }
 
@@ -78,7 +78,7 @@ public sealed class AuthorityAssertingStepAdmissionTests
     {
         var result = await Admission(new FederatedStep(() => Permits("pwd", "mfa"))).MayUse(Guid.NewGuid(), "mfa", TestContext.Current.CancellationToken);
 
-        result.Value.ShouldBeTrue();
+        result.ShouldHaveSucceeded().ShouldBeTrue();
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public sealed class AuthorityAssertingStepAdmissionTests
     {
         var result = await Admission(new FederatedStep(() => Permits("pwd"))).MayUse(Guid.NewGuid(), "mfa", TestContext.Current.CancellationToken);
 
-        result.Value.ShouldBeFalse();
+        result.ShouldHaveSucceeded().ShouldBeFalse();
     }
 
     [Fact]
@@ -94,14 +94,14 @@ public sealed class AuthorityAssertingStepAdmissionTests
     {
         var result = await Admission(new FederatedStep(() => Permits())).MayUse(Guid.NewGuid(), "pwd", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeFalse();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeFalse();
     }
 
     [Fact]
     public async Task AnAuthorityThatCannotBeReadRefusesWithItsOwnReason()
     {
-        var unreadable = new FederatedStep(() => GenericResult<IReadOnlyList<string>>.Failure(new GenericMessage("The foreign authority 'corp' could not be read.")));
+        var unreadable = new FederatedStep(() => Failure.From(new GenericMessage("The foreign authority 'corp' could not be read.")));
 
         var result = await Admission(unreadable).MayUse(Guid.NewGuid(), "pwd", TestContext.Current.CancellationToken);
 
@@ -110,14 +110,28 @@ public sealed class AuthorityAssertingStepAdmissionTests
     }
 
     [Fact]
+    [Trait("Priority", "P0")]
+    public async Task EveryAuthorityThatCannotBeReadIsInTheRefusal()
+    {
+        var corp = new FederatedStep(() => Failure.From(new GenericMessage("The foreign authority 'corp' could not be read.")));
+        var partner = new FederatedStep(() => Failure.From(new GenericMessage("The foreign authority 'partner' could not be read.")));
+
+        var result = await Admission(corp, alongside: partner).MayUse(Guid.NewGuid(), "pwd", TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages.ShouldContain(message => message.Message.Contains("'corp'", StringComparison.Ordinal));
+        result.Messages.ShouldContain(message => message.Message.Contains("'partner'", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task AnUnreadableAuthorityDoesNotRefuseAMethodAnotherStepOfTheFlowProves()
     {
-        var unreadable = new FederatedStep(() => GenericResult<IReadOnlyList<string>>.Failure(new GenericMessage("The foreign authority 'corp' could not be read.")));
+        var unreadable = new FederatedStep(() => Failure.From(new GenericMessage("The foreign authority 'corp' could not be read.")));
 
         var result = await Admission(unreadable, alongside: new Proving("pwd")).MayUse(Guid.NewGuid(), "pwd", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeTrue();
     }
 
     private static SignInMethodAdmission AdmissionNaming(string authority)
@@ -142,7 +156,7 @@ public sealed class AuthorityAssertingStepAdmissionTests
         var result = await AdmissionNaming("partner").MayUse(Guid.NewGuid(), "otp", TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeTrue();
+        result.ShouldHaveSucceeded().ShouldBeTrue();
     }
 
     [Fact]
@@ -151,7 +165,7 @@ public sealed class AuthorityAssertingStepAdmissionTests
         var result = await AdmissionNaming("partner").MayUse(Guid.NewGuid(), "mfa", TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeFalse();
+        result.ShouldHaveSucceeded().ShouldBeFalse();
     }
 
     [Fact]
@@ -160,7 +174,7 @@ public sealed class AuthorityAssertingStepAdmissionTests
         var result = await AdmissionNaming("corp").MayUse(Guid.NewGuid(), "mfa", TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeTrue();
+        result.ShouldHaveSucceeded().ShouldBeTrue();
     }
 
     [Fact]
@@ -169,8 +183,8 @@ public sealed class AuthorityAssertingStepAdmissionTests
         var permitted = new List<string> { "mfa" };
         var admission = Admission(new FederatedStep(() => Permits([.. permitted])));
 
-        (await admission.MayUse(Guid.NewGuid(), "mfa", TestContext.Current.CancellationToken)).Value.ShouldBeTrue();
+        (await admission.MayUse(Guid.NewGuid(), "mfa", TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBeTrue();
         permitted.Clear();
-        (await admission.MayUse(Guid.NewGuid(), "mfa", TestContext.Current.CancellationToken)).Value.ShouldBeFalse();
+        (await admission.MayUse(Guid.NewGuid(), "mfa", TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBeFalse();
     }
 }

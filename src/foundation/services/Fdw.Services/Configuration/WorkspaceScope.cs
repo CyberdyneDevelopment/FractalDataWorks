@@ -29,11 +29,13 @@ public sealed class WorkspaceScope : ConfigurationScopeBase
     }
 
     /// <inheritdoc />
-    public override async Task<IGenericResult<IFilterNode>> Members<TImplementationConfiguration>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<IFilterNode>> Members<TImplementationConfiguration>(
         IDomainConfigurationProvider<TImplementationConfiguration> domain, CancellationToken cancellationToken = default)
         => domain is IPlacedConfigurationProvider<TImplementationConfiguration> placing
             ? await placing.Placement.InWorkspace(placing.LinkedAs(), _workspace, cancellationToken).ConfigureAwait(false)
-            : GenericResult<IFilterNode>.Failure(ConfigurationScopeLog.DomainNotScoped(_logger, typeof(TImplementationConfiguration).Name, Name));
+            : Failure.From(ConfigurationScopeLog<WorkspaceScope>.DomainNotScoped(_logger, typeof(TImplementationConfiguration).Name, Name));
 
     /// <inheritdoc />
     /// <remarks>A member that states a workspace as its owner is put there by its provider, and the unit refuses it when that is another workspace.</remarks>

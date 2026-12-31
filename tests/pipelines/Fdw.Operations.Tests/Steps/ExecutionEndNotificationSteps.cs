@@ -19,7 +19,7 @@ using Fdw.Services.Notifications.Abstractions;
 using Fdw.Services.Notifications.Configuration;
 using Fdw.ServiceTypes;
 using Fdw.Tests.Shared;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using Moq;
 using Reqnroll;
 using Xunit;
@@ -46,9 +46,10 @@ internal sealed class ExecutionEndNotificationSteps
     private readonly Mock<INotificationServiceProvider> _channels = new();
     private readonly Mock<INotificationRuleConfigurationProvider> _rules = new();
     private readonly Mock<INotificationService> _channel = new();
+    private readonly List<LogLevel> _levels = [];
     private ExecutionItem? _item;
     private bool _wired = true;
-    private IGenericResult? _answer;
+    private Result? _answer;
 
     [Given("the running workflow")]
     public void TheRunningWorkflow() => Holds(null);
@@ -146,7 +147,7 @@ internal sealed class ExecutionEndNotificationSteps
         Channel(service);
         _channel
             .Setup(s => s.Send(It.IsAny<INotificationRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<INotificationResult>.Success(new Mock<INotificationResult>().Object));
+            .ReturnsAsync(Result<INotificationResult>.Succeeded(new Mock<INotificationResult>().Object));
     }
 
     [Given("the channel {string} fails to send: {string}")]
@@ -155,7 +156,21 @@ internal sealed class ExecutionEndNotificationSteps
         Channel(service);
         _channel
             .Setup(s => s.Send(It.IsAny<INotificationRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<INotificationResult>.Failure(new GenericMessage(reason)));
+            .ReturnsAsync(Failure.From(new GenericMessage(reason)));
+    }
+
+    [Given("the channel {string} needs a recipient")]
+    public void TheChannelNeedsARecipient(string service)
+    {
+        Channel(service);
+        _channel.Setup(s => s.Channel).Returns(NotificationChannels.ByName("Email"));
+    }
+
+    [Given("the channel {string} sends only payloads")]
+    public void TheChannelSendsOnlyPayloads(string service)
+    {
+        _channel.As<IPayloadOnlyNotificationService>();
+        Channel(service);
     }
 
     [Given("no notification services are wired")]
@@ -168,7 +183,7 @@ internal sealed class ExecutionEndNotificationSteps
     public Task TheSystemCompletesAsFailed() => Complete(success: false);
 
     [Then("the workflow's completion succeeds")]
-    public void TheCompletionSucceeds() => Assert.True(_answer!.IsSuccess, _answer.CurrentMessage);
+    public void TheCompletionSucceeds() => Assert.True(Assert.IsAssignableFrom<Result>(_answer).IsSuccess, Assert.IsAssignableFrom<Result>(_answer).CurrentMessage);
 
     [Then("the channel {string} was asked for once")]
     public void TheChannelWasAskedForOnce(string service) => _channels.Verify(p => p.GetInTenant(service, It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -187,6 +202,9 @@ internal sealed class ExecutionEndNotificationSteps
     [Then("no notification was sent")]
     public void NoNotificationWasSent() => _channel.Verify(s => s.Send(It.IsAny<INotificationRequest>(), It.IsAny<CancellationToken>()), Times.Never);
 
+    [Then("nothing above Information was logged")]
+    public void NothingAboveInformationWasLogged() => Assert.DoesNotContain(_levels, level => level > LogLevel.Information);
+
     [Then("the notification rules were never read")]
     public void TheRulesWereNeverRead()
         => _rules.Verify(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -199,7 +217,7 @@ internal sealed class ExecutionEndNotificationSteps
     }
 
     private void Channel(string service)
-        => _channels.Setup(p => p.GetInTenant(service, It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IPlatformNotification>.Success(_channel.Object));
+        => _channels.Setup(p => p.GetInTenant(service, It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<IPlatformNotification>.Succeeded(_channel.Object));
 
     private static NotificationRuleImplementationConfiguration CatchAll(string name, string service, string severity) => new()
     {
@@ -211,11 +229,11 @@ internal sealed class ExecutionEndNotificationSteps
     {
         rule.Id = Guid.NewGuid();
         _stored.Add((tenant, rule));
-        _rules.Setup(p => p.TenantOf(rule.Id, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(tenant));
+        _rules.Setup(p => p.TenantOf(rule.Id, It.IsAny<CancellationToken>())).ReturnsAsync(Result<Guid>.Succeeded(tenant));
         _rules
             .Setup(p => p.Get(It.IsAny<DomainQuery>(), ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DomainQuery query, int _, ConfigurationReadOptions _, CancellationToken _) =>
-                GenericResult<ConfigurationPage<INotificationRuleImplementationConfiguration>>.Success(new ConfigurationPage<INotificationRuleImplementationConfiguration>(
+                Result<ConfigurationPage<INotificationRuleImplementationConfiguration>>.Succeeded(new ConfigurationPage<INotificationRuleImplementationConfiguration>(
                     query.Skip, query.Take, false, _ => _stored.Where(stored => Selects(query, stored.Tenant)).Select(stored => stored.Rule).ToAsyncEnumerable())));
     }
 
@@ -252,20 +270,20 @@ internal sealed class ExecutionEndNotificationSteps
         _items.Add(_item);
         _gateway
             .Setup(g => g.Execute<IEnumerable<ExecutionItem>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => GenericResult<IEnumerable<ExecutionItem>>.Success(Read(command)));
+            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => Result<IEnumerable<ExecutionItem>>.Succeeded(Read(command)));
         _gateway
             .Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<int>.Success(1));
+            .ReturnsAsync(Result<int>.Succeeded(1));
         _gateway.WritesThroughUnits();
         _gateway
             .Setup(g => g.Execute<IEnumerable<ExecutionEvent>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<ExecutionEvent>>.Success([]));
+            .ReturnsAsync(Result<IEnumerable<ExecutionEvent>>.Succeeded([]));
     }
 
     private async Task Complete(bool success)
     {
         var tracker = new ExecutionTrackingService(
-            new GatewayProvider(_gateway.Object), NullLoggerFactory.Instance, SystemContext(), new ExecutionReachStore().Scopes(SystemContext()), "OpsDb", 3,
+            new GatewayProvider(_gateway.Object), new LevelsKept(_levels), SystemContext(), new ExecutionReachStore().Scopes(SystemContext()), "OpsDb", 3,
             _wired ? _channels.Object : null, _wired ? _rules.Object : null);
         _answer = await tracker.Complete(_item!.Id, success, cancellationToken: TestContext.Current.CancellationToken);
     }
@@ -273,5 +291,25 @@ internal sealed class ExecutionEndNotificationSteps
     private sealed class GatewayProvider(IDataGateway gateway) : IDataGatewayProvider
     {
         public IDataGateway ByName(string name) => gateway;
+    }
+
+    private sealed class LevelsKept(List<LogLevel> levels) : ILoggerFactory, ILogger
+    {
+        public ILogger CreateLogger(string categoryName) => this;
+
+        public void AddProvider(ILoggerProvider provider)
+        {
+        }
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) => levels.Add(logLevel);
+
+        public void Dispose()
+        {
+        }
     }
 }

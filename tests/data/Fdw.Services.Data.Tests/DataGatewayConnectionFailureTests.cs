@@ -21,7 +21,7 @@ public sealed class DataGatewayConnectionFailureTests
     [Trait("Category", "Data")]
     public void AConnectionTheProviderRefusedIsClassifiedByTheRefusalAndPrintsTheGatewaysSentence()
     {
-        var failed = ConnectionFailures.Caused<int>(GenericResult.Failure(Refusal()), Wrapper());
+        var failed = ConnectionFailures.Caused<int>(Failure.From(Refusal()), Wrapper());
 
         failed.IsFailure.ShouldBeTrue();
         failed.FirstFailureMessage().ShouldNotBeNull().Message.Code.ShouldBe("CONN-120000");
@@ -34,7 +34,7 @@ public sealed class DataGatewayConnectionFailureTests
     [Trait("Category", "Data")]
     public void AProviderFailureWithNoCodedMessageLeavesTheGatewaysOwnCodedEventFirstCoded()
     {
-        var failed = ConnectionFailures.Caused<int>(GenericResult.Failure(new GenericMessage("the provider said no")), Wrapper());
+        var failed = ConnectionFailures.Caused<int>(Failure.From(new GenericMessage("the provider said no")), Wrapper());
 
         failed.FirstFailureMessage().ShouldNotBeNull().Message.Code.ShouldBe("DATA-31010");
     }

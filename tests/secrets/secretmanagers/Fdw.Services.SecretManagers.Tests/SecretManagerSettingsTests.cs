@@ -29,10 +29,10 @@ public sealed class SecretManagerSettingsTests
     [Trait("Priority", "P0")]
     public void ASecretManagerIsReadFromTheSettingsSent()
     {
-        var read = SecretManagerSettings.Read(Type, Json("""{"Prefix":"app-"}"""), null, NullLogger.Instance);
+        var read = SecretManagerSettings.Read(Type, Json("""{"Prefix":"app-"}"""), null, NullLogger<SecretManagerSettingsTests>.Instance);
 
-        read.IsSuccess.ShouldBeTrue();
-        read.Value.ShouldBeOfType<SyntheticSecretManagerConfiguration>().Prefix.ShouldBe("app-");
+        read.HasSucceeded(out var readValue).ShouldBeTrue();
+        readValue.ShouldBeOfType<SyntheticSecretManagerConfiguration>().Prefix.ShouldBe("app-");
     }
 
     [Fact]
@@ -42,10 +42,10 @@ public sealed class SecretManagerSettingsTests
         var id = Guid.NewGuid();
         var stored = new SyntheticSecretManagerConfiguration { Id = id, Name = "vault", Domain = "SecretManager", Implementation = Type, Prefix = "old-" };
 
-        var read = SecretManagerSettings.Read(Type, Json("""{"prefix":"new-"}"""), stored, NullLogger.Instance);
+        var read = SecretManagerSettings.Read(Type, Json("""{"prefix":"new-"}"""), stored, NullLogger<SecretManagerSettingsTests>.Instance);
 
-        read.IsSuccess.ShouldBeTrue();
-        var changed = read.Value.ShouldBeOfType<SyntheticSecretManagerConfiguration>();
+        read.HasSucceeded(out var readValue).ShouldBeTrue();
+        var changed = readValue.ShouldBeOfType<SyntheticSecretManagerConfiguration>();
         changed.Prefix.ShouldBe("new-");
         changed.Id.ShouldBe(id);
         changed.Name.ShouldBe("vault");
@@ -57,16 +57,16 @@ public sealed class SecretManagerSettingsTests
     {
         var stored = new SyntheticSecretManagerConfiguration { Name = "vault", Prefix = "keep-" };
 
-        var read = SecretManagerSettings.Read(Type, Json("{}"), stored, NullLogger.Instance);
+        var read = SecretManagerSettings.Read(Type, Json("{}"), stored, NullLogger<SecretManagerSettingsTests>.Instance);
 
-        read.Value.ShouldBeOfType<SyntheticSecretManagerConfiguration>().Prefix.ShouldBe("keep-");
+        read.ShouldHaveSucceeded().ShouldBeOfType<SyntheticSecretManagerConfiguration>().Prefix.ShouldBe("keep-");
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     public void ASettingTheTypeDoesNotTakeIsRefusedByNameWithThoseItTakes()
     {
-        var read = SecretManagerSettings.Read(Type, Json("""{"Prefx":"typo"}"""), null, NullLogger.Instance);
+        var read = SecretManagerSettings.Read(Type, Json("""{"Prefx":"typo"}"""), null, NullLogger<SecretManagerSettingsTests>.Instance);
 
         read.IsFailure.ShouldBeTrue();
         var reason = read.Messages.Single().Message;
@@ -78,7 +78,7 @@ public sealed class SecretManagerSettingsTests
     [Trait("Priority", "P0")]
     public void AnUnknownTypeIsRefusedByItsNameAndTheKnownTypesNotByAClassName()
     {
-        var read = SecretManagerSettings.Read("Nope", Json("{}"), null, NullLogger.Instance);
+        var read = SecretManagerSettings.Read("Nope", Json("{}"), null, NullLogger<SecretManagerSettingsTests>.Instance);
 
         read.IsFailure.ShouldBeTrue();
         var reason = read.Messages.Single().Message;
@@ -94,7 +94,7 @@ public sealed class SecretManagerSettingsTests
     [Trait("Priority", "P1")]
     public void SettingsThatAreNotAJsonObjectAreRefusedWithTheReason(string? sent)
     {
-        var read = SecretManagerSettings.Read(Type, sent is null ? null : Json(sent), null, NullLogger.Instance);
+        var read = SecretManagerSettings.Read(Type, sent is null ? null : Json(sent), null, NullLogger<SecretManagerSettingsTests>.Instance);
 
         read.IsFailure.ShouldBeTrue();
         read.Messages.Single().Message.ShouldContain("JSON object");
@@ -118,7 +118,7 @@ public sealed class SecretManagerSettingsTests
     [Trait("Priority", "P0")]
     public void ANullForASettingThatAlwaysHasAValueIsRefusedNamingIt()
     {
-        var read = SecretManagerSettings.Read(Type, Json("{\"Prefix\":null}"), Stored(), NullLogger.Instance);
+        var read = SecretManagerSettings.Read(Type, Json("{\"Prefix\":null}"), Stored(), NullLogger<SecretManagerSettingsTests>.Instance);
 
         read.IsFailure.ShouldBeTrue();
         var reason = read.Messages.Single().Message;
@@ -130,10 +130,10 @@ public sealed class SecretManagerSettingsTests
     [Trait("Priority", "P0")]
     public void ANullForASettingThatCanBeEmptyClearsIt()
     {
-        var read = SecretManagerSettings.Read(Type, Json("{\"ClientSecret\":null}"), Stored(), NullLogger.Instance);
+        var read = SecretManagerSettings.Read(Type, Json("{\"ClientSecret\":null}"), Stored(), NullLogger<SecretManagerSettingsTests>.Instance);
 
-        read.IsSuccess.ShouldBeTrue();
-        read.Value.ShouldBeOfType<SyntheticSecretManagerConfiguration>().ClientSecret.ShouldBeNull();
+        read.HasSucceeded(out var readValue).ShouldBeTrue();
+        readValue.ShouldBeOfType<SyntheticSecretManagerConfiguration>().ClientSecret.ShouldBeNull();
     }
 
     [Fact]
@@ -158,7 +158,7 @@ public sealed class SecretManagerSettingsTests
 
         foreach (var setting in described.Settings)
         {
-            var read = SecretManagerSettings.Read(Type, Json($$"""{"{{setting.Name}}":null}"""), null, NullLogger.Instance);
+            var read = SecretManagerSettings.Read(Type, Json($$"""{"{{setting.Name}}":null}"""), null, NullLogger<SecretManagerSettingsTests>.Instance);
 
             read.Messages.Any(message => message.Message.Contains("is not one a", StringComparison.Ordinal)).ShouldBeFalse(setting.Name);
         }
@@ -173,12 +173,12 @@ public sealed class SecretManagerSettingsTests
     [Trait("Priority", "P0")]
     public void ASecretIsReadBackAsTheMaskAndNeverItsValue()
     {
-        var shown = SecretManagerSettings.Shown(SecretManagerTypes.ByName(Type), Stored(), NullLogger.Instance);
+        var shown = SecretManagerSettings.Shown(SecretManagerTypes.ByName(Type), Stored(), NullLogger<SecretManagerSettingsTests>.Instance);
 
-        shown.IsSuccess.ShouldBeTrue();
-        shown.Value!["ClientSecret"]!.GetValue<string>().ShouldBe(ConnectionSecretMask.Value);
-        shown.Value["Prefix"]!.GetValue<string>().ShouldBe("p-");
-        shown.Value.ToJsonString().ShouldNotContain("s3cr3t");
+        shown.HasSucceeded(out var shownValue).ShouldBeTrue();
+        shownValue!["ClientSecret"]!.GetValue<string>().ShouldBe(ConnectionSecretMask.Value);
+        shownValue["Prefix"]!.GetValue<string>().ShouldBe("p-");
+        shownValue.ToJsonString().ShouldNotContain("s3cr3t");
     }
 
     [Fact]
@@ -188,12 +188,12 @@ public sealed class SecretManagerSettingsTests
         var stored = Stored();
         stored.ClientSecret = null;
 
-        var shown = SecretManagerSettings.Shown(SecretManagerTypes.ByName(Type), stored, NullLogger.Instance);
+        var shown = SecretManagerSettings.Shown(SecretManagerTypes.ByName(Type), stored, NullLogger<SecretManagerSettingsTests>.Instance);
 
-        shown.Value!.ContainsKey("ClientSecret").ShouldBeTrue();
-        shown.Value["ClientSecret"].ShouldBeNull();
-        shown.Value.ContainsKey("Name").ShouldBeFalse();
-        shown.Value.ContainsKey("Implementation").ShouldBeFalse();
+        shown.ShouldHaveSucceeded()!.ContainsKey("ClientSecret").ShouldBeTrue();
+        shown.ShouldHaveSucceeded()["ClientSecret"].ShouldBeNull();
+        shown.ShouldHaveSucceeded().ContainsKey("Name").ShouldBeFalse();
+        shown.ShouldHaveSucceeded().ContainsKey("Implementation").ShouldBeFalse();
     }
 
     [Fact]
@@ -201,10 +201,10 @@ public sealed class SecretManagerSettingsTests
     public void AnUpdateThatSendsTheMaskKeepsTheStoredSecret()
     {
         var read = SecretManagerSettings.Read(
-            Type, Json("{\"ClientSecret\":\"" + ConnectionSecretMask.Value + "\",\"Prefix\":\"new-\"}"), Stored(), NullLogger.Instance);
+            Type, Json("{\"ClientSecret\":\"" + ConnectionSecretMask.Value + "\",\"Prefix\":\"new-\"}"), Stored(), NullLogger<SecretManagerSettingsTests>.Instance);
 
-        read.IsSuccess.ShouldBeTrue();
-        var changed = read.Value.ShouldBeOfType<SyntheticSecretManagerConfiguration>();
+        read.HasSucceeded(out var readValue).ShouldBeTrue();
+        var changed = readValue.ShouldBeOfType<SyntheticSecretManagerConfiguration>();
         changed.ClientSecret.ShouldBe("s3cr3t");
         changed.Prefix.ShouldBe("new-");
     }
@@ -213,9 +213,9 @@ public sealed class SecretManagerSettingsTests
     [Trait("Priority", "P0")]
     public void AnUpdateThatSendsANewSecretReplacesIt()
     {
-        var read = SecretManagerSettings.Read(Type, Json("{\"ClientSecret\":\"fresh\"}"), Stored(), NullLogger.Instance);
+        var read = SecretManagerSettings.Read(Type, Json("{\"ClientSecret\":\"fresh\"}"), Stored(), NullLogger<SecretManagerSettingsTests>.Instance);
 
-        read.Value.ShouldBeOfType<SyntheticSecretManagerConfiguration>().ClientSecret.ShouldBe("fresh");
+        read.ShouldHaveSucceeded().ShouldBeOfType<SyntheticSecretManagerConfiguration>().ClientSecret.ShouldBe("fresh");
     }
 
     [Fact]

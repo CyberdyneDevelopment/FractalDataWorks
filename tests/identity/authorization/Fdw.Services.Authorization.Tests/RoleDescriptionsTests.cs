@@ -48,12 +48,12 @@ public sealed class RoleDescriptionsTests
                         if (texts.TryGetValue(idOf(thing), out var text)) fill(thing, text);
                     }
                 })
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
     private void TheReaderFails<T>()
         => _reader
             .Setup(r => r.Fill("Role", "Text", It.IsAny<IReadOnlyList<T>>(), It.IsAny<Func<T, Guid>>(), It.IsAny<Action<T, string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -82,7 +82,7 @@ public sealed class RoleDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("Role", "Text", First, "first", text, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var written = await Provider().Written(new RoleImplementationConfiguration { Id = First, Name = "first", Description = text }, null!, TestContext.Current.CancellationToken);
 
@@ -96,7 +96,7 @@ public sealed class RoleDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("Role", "Text", First, "first", "Text", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         var written = await Provider().Written(new RoleImplementationConfiguration { Id = First, Name = "first", Description = "Text" }, null!, TestContext.Current.CancellationToken);
 
@@ -142,11 +142,11 @@ public sealed class RoleDescriptionsTests
         await cancelled.CancelAsync();
         _reader
             .Setup(r => r.Fill("Role", "Text", It.IsAny<IReadOnlyList<IRoleImplementationConfiguration>>(), It.IsAny<Func<IRoleImplementationConfiguration, Guid>>(), It.IsAny<Action<IRoleImplementationConfiguration, string>>(), cancelled.Token))
-            .ReturnsAsync(GenericResult.Success());
-        _writer.Setup(w => w.Describe("Role", "Text", First, "first", "Text", It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(GenericResult.Success());
-        _writer.Setup(w => w.DeleteAbout("Role", First, It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(GenericResult.Success());
-        _userRoles.Setup(u => u.RemoveAssignmentsOf(First, It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(GenericResult<int>.Success(0));
-        _rolePermissions.Setup(p => p.RemoveGrantsOf(First, It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(GenericResult<int>.Success(0));
+            .ReturnsAsync(Result.Succeeded());
+        _writer.Setup(w => w.Describe("Role", "Text", First, "first", "Text", It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(Result.Succeeded());
+        _writer.Setup(w => w.DeleteAbout("Role", First, It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(Result.Succeeded());
+        _userRoles.Setup(u => u.RemoveAssignmentsOf(First, It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(Result<int>.Succeeded(0));
+        _rolePermissions.Setup(p => p.RemoveGrantsOf(First, It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(Result<int>.Succeeded(0));
 
         await Provider().Read([new RoleImplementationConfiguration { Id = First, Name = "first" }], null, cancelled.Token);
         await Provider().Written(new RoleImplementationConfiguration { Id = First, Name = "first", Description = "Text" }, null!, cancelled.Token);
@@ -160,9 +160,9 @@ public sealed class RoleDescriptionsTests
     [Trait("Priority", "P0")]
     public async Task DeletingRoleRemovesItsDescriptionsInEveryLanguage()
     {
-        _writer.Setup(w => w.DeleteAbout("Role", First, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-        _userRoles.Setup(u => u.RemoveAssignmentsOf(First, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<int>.Success(0));
-        _rolePermissions.Setup(p => p.RemoveGrantsOf(First, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<int>.Success(0));
+        _writer.Setup(w => w.DeleteAbout("Role", First, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
+        _userRoles.Setup(u => u.RemoveAssignmentsOf(First, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<int>.Succeeded(0));
+        _rolePermissions.Setup(p => p.RemoveGrantsOf(First, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<int>.Succeeded(0));
 
         (await Provider().RemoveReferences(First, null!, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
 

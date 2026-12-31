@@ -23,15 +23,15 @@ public sealed class NeededSourceFlowComponentBuilder : FlowComponentBuilderBase
     public override IReadOnlyList<Type> Needs => [typeof(LookupContribution)];
 
     /// <inheritdoc />
-    public override IGenericResult<IFlowComponent> Create(PipelineComponentConfiguration component, FlowBuildContext context)
+    public override Result<IFlowComponent> Create(PipelineComponentConfiguration component, FlowBuildContext context)
     {
         var lookup = context.Contribution<LookupContribution>(component);
-        if (lookup.IsFailure || lookup.Value is null)
+        if (!lookup.HasSucceeded(out var contribution) || contribution is null)
         {
-            return lookup.ToNewResult<IFlowComponent>();
+            return lookup.PassUp<IFlowComponent>();
         }
 
-        lookup.Value.Used = true;
+        contribution.Used = true;
         return new DataSetSourceFlowComponentBuilder().Create(component, context);
     }
 }

@@ -17,7 +17,8 @@ public sealed class DoWhileFlowStepBuilder : FlowStepBuilderBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context)
+    [ReturnsResultCodes(20911, 20954, 21800, 91010, 21000)]
+    public override Result<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context)
     {
         if (component.MaxIterations is not { } maximum)
         {
@@ -28,8 +29,8 @@ public sealed class DoWhileFlowStepBuilder : FlowStepBuilderBase
         if (DecisionTests.TestOutputOf(component) is { } testOutput)
         {
             return FlowFired.Parse(testOutput) is { } signal
-                ? GenericResult<IFlowStep>.Success(new FlowDoWhile(component.Name, variables => GenericResult<bool>.Success(FlowFired.Has(variables, signal)), true, maximum, body, context.Logger))
-                : GenericResult<IFlowStep>.Failure(GraphLog.StepInvalid(context.Logger, component.Name, component.ComponentType, $"the test '{testOutput}' is not a decision output inside the loop"));
+                ? Result<IFlowStep>.Succeeded(new FlowDoWhile(component.Name, variables => Result<bool>.Succeeded(FlowFired.Has(variables, signal)), true, maximum, body, context.Logger))
+                : Failure.From(GraphLog<FlowBuildContext>.StepInvalid(context.Logger, component.Name, component.ComponentType, $"the test '{testOutput}' is not a decision output inside the loop"));
         }
 
         if (component.ConditionExpression is not { } expression)
@@ -38,11 +39,11 @@ public sealed class DoWhileFlowStepBuilder : FlowStepBuilderBase
         }
 
         var condition = FlowCondition.FromExpression(expression, context.Logger);
-        if (condition.IsFailure || condition.Value is null)
+        if (!condition.HasSucceeded(out var conditionValue) || conditionValue is null)
         {
-            return condition.ToNewResult<IFlowStep>();
+            return condition.PassUp<IFlowStep>();
         }
 
-        return GenericResult<IFlowStep>.Success(new FlowDoWhile(component.Name, condition.Value, maximum, body, context.Logger));
+        return Result<IFlowStep>.Succeeded(new FlowDoWhile(component.Name, conditionValue, maximum, body, context.Logger));
     }
 }

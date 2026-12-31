@@ -67,7 +67,7 @@ public sealed class HclLclEvaluator : EvaluatorBase<IEvaluationSubject, HclLclEv
     /// <param name="samples">The samples it reads and keeps.</param>
     /// <param name="settings">The HCL-LCL settings the host states.</param>
     /// <param name="logger">The logger.</param>
-    public HclLclEvaluator(HclLclEvaluationConfiguration configuration, IControlLimitSource source, IEvaluationSamples samples, HclLclSettings settings, ILogger logger)
+    public HclLclEvaluator(HclLclEvaluationConfiguration configuration, IControlLimitSource source, IEvaluationSamples samples, HclLclSettings settings, ILogger<HclLclEvaluator> logger)
         : base(configuration, logger)
     {
         _source = source;
@@ -76,57 +76,63 @@ public sealed class HclLclEvaluator : EvaluatorBase<IEvaluationSubject, HclLclEv
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<Measurement>> Measure(IEvaluationSubject subject, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<Measurement>> Measure(IEvaluationSubject subject, CancellationToken cancellationToken = default)
     {
         var fact = Configuration.MeasuredFact;
         if (HclLclChecks.NumberFact(subject.SubjectType, fact)?.Kind.Number(subject.Facts.GetValueOrDefault(fact)) is not { } value)
         {
-            return GenericResult<Measurement>.Success(Measurement.NotJudgedFor(
+            return Result<Measurement>.Succeeded(Measurement.NotJudgedFor(
                 NotJudgedReasons.ByName("FactNotMeasured"), $"{subject.Kind.Name} {subject.SubjectId} reports no value of {fact}"));
         }
 
         var series = new EvaluationSampleSeries(subject.TenantId, Configuration.Id, subject.Kind.Name, subject.SubjectId, fact);
         var history = await History(series, cancellationToken).ConfigureAwait(false);
-        if (history.IsFailure || history.Value is not { } samples)
+        if (!history.HasSucceeded(out var historyValue) || historyValue is not { } samples)
         {
-            return history.ToNewResult<Measurement>();
+            return history.PassUp<Measurement>();
         }
 
         var kept = await Keep(new EvaluationSample(series, value, subject.At, subject.RunId), cancellationToken).ConfigureAwait(false);
-        if (kept.IsFailure)
+        if (!kept.IsSuccess)
         {
-            return kept.ToNewResult<Measurement>();
+            return kept.PassUp<Measurement>();
         }
 
         var needed = _source.SamplesNeeded(Configuration);
         if (samples.Count < needed)
         {
-            EvaluationLog.SamplesTooFew(Logger, Configuration.Name, subject.Kind.Name, subject.SubjectId, fact, samples.Count, needed);
-            return GenericResult<Measurement>.Success(Measurement.NotJudgedFor(
+            EvaluationLog<EvaluatorBase<IEvaluationSubject, HclLclEvaluationConfiguration>>.SamplesTooFew(Logger, Configuration.Name, subject.Kind.Name, subject.SubjectId, fact, samples.Count, needed);
+            return Result<Measurement>.Succeeded(Measurement.NotJudgedFor(
                 NotJudgedReasons.ByName("SamplesTooFew"), $"{samples.Count} samples of {fact} are kept on {subject.Kind.Name} {subject.SubjectId}; {needed} are needed"));
         }
 
-        return GenericResult<Measurement>.Success(Measured(subject, value, _source.Limits(Configuration, samples), samples.Count));
+        return Result<Measurement>.Succeeded(Measured(subject, value, _source.Limits(Configuration, samples), samples.Count));
     }
 
     // The samples the source reads, before the new one is kept; none for a source that reads none.
-    private Task<IGenericResult<IReadOnlyList<double>>> History(EvaluationSampleSeries series, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result<IReadOnlyList<double>>> History(EvaluationSampleSeries series, CancellationToken cancellationToken)
         => _source.ReadsSamples
             ? _samples.Newest(series, _source.SamplesRead(Configuration), cancellationToken)
-            : Task.FromResult<IGenericResult<IReadOnlyList<double>>>(GenericResult<IReadOnlyList<double>>.Success([]));
+            : Task.FromResult<Result<IReadOnlyList<double>>>(Result<IReadOnlyList<double>>.Succeeded([]));
 
     // Keeps the new sample, then removes the ones past the number the host keeps.
-    private async Task<IGenericResult> Keep(EvaluationSample sample, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Keep(EvaluationSample sample, CancellationToken cancellationToken)
     {
         var kept = await _samples.Keep(sample, cancellationToken).ConfigureAwait(false);
-        return kept.IsFailure ? kept : await _samples.Trim(sample.Series, _settings.SamplesKeptPerSubject, cancellationToken).ConfigureAwait(false);
+        return !kept.IsSuccess ? kept : await _samples.Trim(sample.Series, _settings.SamplesKeptPerSubject, cancellationToken).ConfigureAwait(false);
     }
 
     private Measurement Measured(IEvaluationSubject subject, double value, ControlLimits limits, int samples)
     {
         var above = limits.High is { } high && value > high;
         var below = limits.Low is { } low && value < low;
-        EvaluationLog.HclLclMeasured(Logger, Configuration.Name, subject.SubjectId, value, limits.Low, limits.High, samples, above || below);
+        EvaluationLog<EvaluatorBase<IEvaluationSubject, HclLclEvaluationConfiguration>>.HclLclMeasured(Logger, Configuration.Name, subject.SubjectId, value, limits.Low, limits.High, samples, above || below);
         return Measurement.Of(new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             [Value] = value,

@@ -38,15 +38,15 @@ public abstract class ListOrganizationConnectionsEndpointBase : Endpoint<Organiz
     public override async Task HandleAsync(OrganizationConnectionsRequest req, CancellationToken ct)
     {
         var listed = await _assignments.List(req.OrganizationId, ct).ConfigureAwait(false);
-        if (listed.IsFailure || listed.Value is null)
+        if (!listed.HasSucceeded(out var listedValue) || listedValue is null)
         {
-            await Send.ResultAsync(ConnectionStoreProblem.Of(listed, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ConnectionStoreProblem.Of(listed.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         await Send.OkAsync(new OrganizationConnectionsResponse
         {
-            Connections = [.. listed.Value.Select(assignment => new OrganizationConnectionResponse
+            Connections = [.. listedValue.Select(assignment => new OrganizationConnectionResponse
             {
                 OrganizationId = assignment.OrganizationId, Purpose = assignment.Purpose, GrantId = assignment.GrantId, ConnectionName = assignment.ConnectionName,
                 FolderPath = assignment.FolderPath, BaseFolder = assignment.BaseFolder,

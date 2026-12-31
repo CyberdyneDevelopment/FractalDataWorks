@@ -29,28 +29,36 @@ public sealed class DefaultOrgAccessProvider : IOrgAccessProvider
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>> Get(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<TenantOrgAccessConfiguration>>> Get(
         Guid userId,
         Guid tenantId,
         Guid orgId,
         CancellationToken cancellationToken = default)
     {
-        AuthorizationLog.OrgAccessQueryStarted(_logger, userId, orgId);
+        AuthorizationLog<DefaultOrgAccessProvider>.OrgAccessQueryStarted(_logger, userId, orgId);
 
         var result = await _provider.Get(userId, tenantId, orgId, cancellationToken).ConfigureAwait(false);
 
-        if (!result.IsSuccess)
+        // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+        if (result.IsCancelled)
+            return result.PassUp<IReadOnlyList<TenantOrgAccessConfiguration>>();
+
+        if (!result.HasSucceeded(out var resultValue))
         {
-            return GenericResult.Caused(result, AuthorizationLog.OrgAccessQueryFailed(_logger, userId, orgId))
-                .ToNewResult<IReadOnlyList<TenantOrgAccessConfiguration>>();
+            return result.Caused(AuthorizationLog<DefaultOrgAccessProvider>.OrgAccessQueryFailed(_logger, userId, orgId)).WithoutValue()
+                .PassUp<IReadOnlyList<TenantOrgAccessConfiguration>>();
         }
 
-        AuthorizationLog.OrgAccessGrantsLoaded(_logger, result.Value!.Count, userId, orgId);
+        AuthorizationLog<DefaultOrgAccessProvider>.OrgAccessGrantsLoaded(_logger, resultValue!.Count, userId, orgId);
         return result;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>> Get(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<TenantOrgAccessConfiguration>>> Get(
         Guid userId,
         CancellationToken cancellationToken = default)
         => await _provider.Get(userId, cancellationToken).ConfigureAwait(false);

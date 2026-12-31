@@ -34,10 +34,10 @@ public sealed class DevSessionManagerTests
 
         var result = await manager.Open(RequestFor(repository, "FDW-1", "feature/one"), Token);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Key.ShouldBe("FDW-1");
-        result.Value!.State.Name.ShouldBe("Open");
-        result.Value!.ParentSessionId.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Key.ShouldBe("FDW-1");
+        resultValue!.State.Name.ShouldBe("Open");
+        resultValue!.ParentSessionId.ShouldBeNull();
         repository.Git("rev-parse", "--verify", "feature/one").ShouldNotBeNullOrWhiteSpace();
     }
 
@@ -50,7 +50,7 @@ public sealed class DevSessionManagerTests
         var opened = await manager.Open(RequestFor(repository, "FDW-2", "feature/two"), Token);
 
         bus.Published.Count.ShouldBe(1);
-        bus.Published[0].Topic.ShouldBe(DevSessionTopics.For(opened.Value!.Id, DevSessionTopics.Opened));
+        bus.Published[0].Topic.ShouldBe(DevSessionTopics.For(opened.ShouldHaveSucceeded()!.Id, DevSessionTopics.Opened));
         bus.Published[0].PayloadType.ShouldBe(nameof(SessionLedgerEntry));
     }
 
@@ -63,8 +63,8 @@ public sealed class DevSessionManagerTests
 
         var second = await manager.Open(RequestFor(repository, "FDW-3", "feature/three-again"), Token);
 
-        second.IsSuccess.ShouldBeTrue(second.CurrentMessage);
-        second.Value!.Id.ShouldBe(first.Value!.Id);
+        second.HasSucceeded(out var secondValue).ShouldBeTrue(second.CurrentMessage);
+        secondValue!.Id.ShouldBe(first.ShouldHaveSucceeded()!.Id);
         manager.List().Count.ShouldBe(1);
         repository.Git("branch", "--list", "feature/three-again").ShouldBeEmpty();
     }
@@ -105,10 +105,10 @@ public sealed class DevSessionManagerTests
         var (manager, _) = CreateManager();
         var parent = await manager.Open(RequestFor(repository, "FDW-6", "feature/parent"), Token);
 
-        var child = await manager.OpenNested(parent.Value!.Id, RequestFor(repository, "FDW-6-side", "feature/child"), Token);
+        var child = await manager.OpenNested(parent.ShouldHaveSucceeded()!.Id, RequestFor(repository, "FDW-6-side", "feature/child"), Token);
 
-        child.IsSuccess.ShouldBeTrue(child.CurrentMessage);
-        child.Value!.ParentSessionId.ShouldBe(parent.Value!.Id);
+        child.HasSucceeded(out var childValue).ShouldBeTrue(child.CurrentMessage);
+        childValue!.ParentSessionId.ShouldBe(parent.ShouldHaveSucceeded()!.Id);
         manager.List().Count.ShouldBe(2);
     }
 
@@ -131,8 +131,8 @@ public sealed class DevSessionManagerTests
         var (manager, _) = CreateManager();
         var opened = await manager.Open(RequestFor(repository, "FDW-8", "feature/eight"), Token);
 
-        manager.Get(opened.Value!.Id).IsSuccess.ShouldBeTrue();
-        manager.Get("FDW-8").Value!.Id.ShouldBe(opened.Value!.Id);
+        manager.Get(opened.ShouldHaveSucceeded()!.Id).IsSuccess.ShouldBeTrue();
+        manager.Get("FDW-8").ShouldHaveSucceeded()!.Id.ShouldBe(opened.ShouldHaveSucceeded()!.Id);
     }
 
     [Fact]
@@ -151,17 +151,17 @@ public sealed class DevSessionManagerTests
         var (manager, bus) = CreateManager();
         var opened = await manager.Open(RequestFor(repository, "FDW-9", "feature/nine"), Token);
 
-        var slept = await manager.Sleep(opened.Value!.Id, Token);
-        slept.Value!.State.Name.ShouldBe("Sleeping");
-        slept.Value!.State.IsReclaimable.ShouldBeTrue();
+        var slept = await manager.Sleep(opened.ShouldHaveSucceeded()!.Id, Token);
+        slept.ShouldHaveSucceeded()!.State.Name.ShouldBe("Sleeping");
+        slept.ShouldHaveSucceeded()!.State.IsReclaimable.ShouldBeTrue();
 
-        var woke = await manager.Wake(opened.Value!.Id, Token);
-        woke.Value!.State.Name.ShouldBe("Open");
+        var woke = await manager.Wake(opened.ShouldHaveSucceeded()!.Id, Token);
+        woke.ShouldHaveSucceeded()!.State.Name.ShouldBe("Open");
 
         bus.Published.Select(e => e.Topic).ShouldContain(
-            DevSessionTopics.For(opened.Value!.Id, DevSessionTopics.Slept));
+            DevSessionTopics.For(opened.ShouldHaveSucceeded()!.Id, DevSessionTopics.Slept));
         bus.Published.Select(e => e.Topic).ShouldContain(
-            DevSessionTopics.For(opened.Value!.Id, DevSessionTopics.Woke));
+            DevSessionTopics.For(opened.ShouldHaveSucceeded()!.Id, DevSessionTopics.Woke));
     }
 
     [Fact]
@@ -171,7 +171,7 @@ public sealed class DevSessionManagerTests
         var (manager, _) = CreateManager();
         var opened = await manager.Open(RequestFor(repository, "FDW-10", "feature/ten"), Token);
 
-        var result = await manager.Wake(opened.Value!.Id, Token);
+        var result = await manager.Wake(opened.ShouldHaveSucceeded()!.Id, Token);
 
         result.IsFailure.ShouldBeTrue();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("woken");
@@ -184,10 +184,10 @@ public sealed class DevSessionManagerTests
         var (manager, _) = CreateManager();
         var opened = await manager.Open(RequestFor(repository, "FDW-11", "feature/eleven"), Token);
 
-        var closed = await manager.Close(opened.Value!.Id, Token);
+        var closed = await manager.Close(opened.ShouldHaveSucceeded()!.Id, Token);
 
-        closed.Value!.State.Name.ShouldBe("Done");
-        closed.Value!.State.IsTerminal.ShouldBeTrue();
+        closed.ShouldHaveSucceeded()!.State.Name.ShouldBe("Done");
+        closed.ShouldHaveSucceeded()!.State.IsTerminal.ShouldBeTrue();
     }
 
     [Fact]
@@ -196,9 +196,9 @@ public sealed class DevSessionManagerTests
         using var repository = TemporaryRepository.CreateWithInitialCommit();
         var (manager, _) = CreateManager();
         var opened = await manager.Open(RequestFor(repository, "FDW-12", "feature/twelve"), Token);
-        await manager.Close(opened.Value!.Id, Token);
+        await manager.Close(opened.ShouldHaveSucceeded()!.Id, Token);
 
-        var result = await manager.Sleep(opened.Value!.Id, Token);
+        var result = await manager.Sleep(opened.ShouldHaveSucceeded()!.Id, Token);
 
         result.IsFailure.ShouldBeTrue();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("terminal");
@@ -210,12 +210,12 @@ public sealed class DevSessionManagerTests
         using var repository = TemporaryRepository.CreateWithInitialCommit();
         var (manager, _) = CreateManager();
         var first = await manager.Open(RequestFor(repository, "FDW-13", "feature/thirteen"), Token);
-        await manager.Close(first.Value!.Id, Token);
+        await manager.Close(first.ShouldHaveSucceeded()!.Id, Token);
 
         var second = await manager.Open(RequestFor(repository, "FDW-13", "feature/thirteen-again"), Token);
 
-        second.IsSuccess.ShouldBeTrue(second.CurrentMessage);
-        second.Value!.Id.ShouldNotBe(first.Value!.Id);
+        second.HasSucceeded(out var secondValue).ShouldBeTrue(second.CurrentMessage);
+        secondValue!.Id.ShouldNotBe(first.ShouldHaveSucceeded()!.Id);
     }
 
     [Fact]
@@ -229,8 +229,8 @@ public sealed class DevSessionManagerTests
             RequestFor(repository, "FDW-14", "feature/fourteen", worktreePath),
             Token);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Copy.WorktreePath.ShouldBe(worktreePath);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Copy.WorktreePath.ShouldBe(worktreePath);
         Directory.Exists(worktreePath).ShouldBeTrue();
     }
 }

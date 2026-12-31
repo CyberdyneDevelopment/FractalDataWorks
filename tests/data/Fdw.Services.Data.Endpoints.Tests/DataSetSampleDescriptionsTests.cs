@@ -39,10 +39,10 @@ public sealed class DataSetSampleDescriptionsTests
         var gateway = new Mock<IDataGateway>();
         gateway
             .Setup(g => g.Execute<IEnumerable<DataSetSampleConfiguration>>(It.IsAny<IDataCommand>(), It.Is<DataStoreTarget>(t => t.Container == "DataSetSample"), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<DataSetSampleConfiguration>>.Success(samples));
+            .ReturnsAsync(Result<IEnumerable<DataSetSampleConfiguration>>.Succeeded(samples));
         gateway
             .Setup(g => g.Execute<IEnumerable<DataSetSampleRowConfiguration>>(It.IsAny<IDataCommand>(), It.Is<DataStoreTarget>(t => t.Container == "DataSetSampleRow"), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<DataSetSampleRowConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IEnumerable<DataSetSampleRowConfiguration>>.Succeeded([]));
         return gateway;
     }
 
@@ -58,8 +58,8 @@ public sealed class DataSetSampleDescriptionsTests
         var listed = await DataSetSampleReader.ListForDataSet(
             gateway.Object, Store, Path, DataSetId, new Dictionary<Guid, string>(), texts, TestContext.Current.CancellationToken);
 
-        listed.IsSuccess.ShouldBeTrue(listed.CurrentMessage);
-        var samples = listed.Value.ShouldNotBeNull();
+        listed.HasSucceeded(out var listedValue).ShouldBeTrue(listed.CurrentMessage);
+        var samples = listedValue.ShouldNotBeNull();
         samples.Single(s => s.Name == "happy-path").Description.ShouldBe("The rows people mean");
         samples.Single(s => s.Name == "edges").Description.ShouldBeNull();
     }
@@ -70,9 +70,9 @@ public sealed class DataSetSampleDescriptionsTests
         var gateway = Gateway();
         gateway
             .Setup(g => g.Execute<ConfigurationWriteResult>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], new Dictionary<string, object?>())));
+            .ReturnsAsync(Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult([], new Dictionary<string, object?>())));
         var writer = new Mock<IDescriptionWriter>(MockBehavior.Strict);
-        writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<string>.Failure(new GenericMessage("language not stated")));
+        writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(Failure.From(new GenericMessage("language not stated")));
         var provider = new DataSetConfigurationProvider(
             NullLogger<DataSetConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>().Object, Store, Path, "DataSet", new UnavailablePlacement(),
             writer.Object, new Mock<IDescriptionReader>(MockBehavior.Strict).Object,
@@ -82,7 +82,7 @@ public sealed class DataSetSampleDescriptionsTests
         var request = new DataSetSampleRequest { Name = "Orders", SampleName = "happy-path", Description = "The rows people mean" };
 
         var written = await DataSetSampleWriter.Upsert(
-            gateway.Object, Store, Path, provider, DataSetId, new Dictionary<string, Guid>(), request, NullLogger.Instance, TestContext.Current.CancellationToken);
+            gateway.Object, Store, Path, provider, DataSetId, new Dictionary<string, Guid>(), request, NullLogger<UpsertDataSetSampleEndpointBase>.Instance, TestContext.Current.CancellationToken);
 
         written.IsFailure.ShouldBeTrue();
         written.CurrentMessage.ShouldNotBeNull().ShouldContain("language not stated");

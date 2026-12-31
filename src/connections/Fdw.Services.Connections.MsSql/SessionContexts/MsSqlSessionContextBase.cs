@@ -176,11 +176,13 @@ public abstract class MsSqlSessionContextBase : TypeOptionBase<ISessionContext>,
     /// Success once the keys are set; otherwise a failure, and the connection must not be used. Nothing is
     /// thrown for a database error: the failure carries <see cref="ContextFailureMessages"/>.
     /// </returns>
-    public async Task<IGenericResult> Apply(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Apply(
         SqlConnection connection,
         SessionContextPlan plan,
         int timeoutSeconds,
-        ILogger logger,
+        ILogger<MsSqlSessionContextBase> logger,
         CancellationToken cancellationToken = default)
     {
         var statement = Statement(plan, parameterPrefix: string.Empty);
@@ -192,11 +194,11 @@ public abstract class MsSqlSessionContextBase : TypeOptionBase<ISessionContext>,
             timeoutSeconds,
             logger,
             cancellationToken).ConfigureAwait(false);
-        if (set.IsFailure)
+        if (!set.IsSuccess)
             return set;
 
         LogApplied(plan, connection, logger);
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>
@@ -209,9 +211,9 @@ public abstract class MsSqlSessionContextBase : TypeOptionBase<ISessionContext>,
     /// <param name="commandText">The SQL that was running when it was raised.</param>
     /// <returns>The messages for the failure; the one naming the context is first.</returns>
     public static IReadOnlyList<IGenericMessage> ContextFailureMessages(
-        ILogger logger, SqlException exception, string commandText)
+        ILogger<MsSqlSessionContextBase> logger, SqlException exception, string commandText)
     {
-        var messages = new List<IGenericMessage> { MsSqlConnectionLogger.TenantContextSetFailed(logger, exception.Message) };
+        var messages = new List<IGenericMessage> { MsSqlConnectionLogger<MsSqlSessionContextBase>.TenantContextSetFailed(logger, exception.Message) };
         messages.AddRange(SqlErrorHandlers.FailureMessages(logger, exception, commandText));
         return messages;
     }
@@ -269,18 +271,20 @@ public abstract class MsSqlSessionContextBase : TypeOptionBase<ISessionContext>,
     /// <param name="timeoutSeconds">The longest the batch may run, in whole seconds of at least one (FDW-4904).</param>
     /// <param name="logger">The logger of the connection performing the open.</param>
     /// <param name="cancellationToken">Cancellation token for the operation.</param>
-    protected static async Task<IGenericResult> Execute(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected static async Task<Result> Execute(
         SqlConnection connection,
         string sql,
         IReadOnlyList<SqlParameter> parameters,
         int timeoutSeconds,
-        ILogger logger,
+        ILogger<MsSqlSessionContextBase> logger,
         CancellationToken cancellationToken = default)
     {
         // Its own short bound and not the connection's command timeout (FDW-4904): an ETL connection may state an hour, and a session context
         // batch that cannot land must not hold the connection that long. Zero would mean "no timeout", so it is refused, naming it.
         if (timeoutSeconds < 1)
-            return GenericResult.Failure(MsSqlConnectionLogger.SessionContextTimeoutNotPositive(logger, timeoutSeconds));
+            return Failure.From(MsSqlConnectionLogger<MsSqlSessionContextBase>.SessionContextTimeoutNotPositive(logger, timeoutSeconds));
 
         try
         {
@@ -295,11 +299,11 @@ public abstract class MsSqlSessionContextBase : TypeOptionBase<ISessionContext>,
                 await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
             }
 
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
         catch (SqlException ex)
         {
-            return GenericResult.Failure(ContextFailureMessages(logger, ex, sql));
+            return SqlErrorHandlers.Failed(ex, ContextFailureMessages(logger, ex, sql));
         }
     }
 }

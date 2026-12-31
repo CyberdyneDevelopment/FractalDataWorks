@@ -149,13 +149,13 @@ public sealed class RealMsSqlHalfDoneRuleTests(ScopedDomainsFixture fixture) : I
             return run;
         }
 
-        public Task<IGenericResult<HalfDoneRunRow?>> Read(Guid tenantId, Guid executionId, CancellationToken cancellationToken = default)
-            => Task.FromResult<IGenericResult<HalfDoneRunRow?>>(GenericResult<HalfDoneRunRow?>.Success(_open[executionId]));
+        public Task<Result<HalfDoneRunRow?>> Read(Guid tenantId, Guid executionId, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<HalfDoneRunRow?>>(Result<HalfDoneRunRow?>.Succeeded(_open[executionId]));
 
-        public Task<IGenericResult> Close(Guid tenantId, Guid executionId, string reason, CancellationToken cancellationToken = default)
+        public Task<Result> Close(Guid tenantId, Guid executionId, string reason, CancellationToken cancellationToken = default)
         {
             Closed.Add(executionId, reason);
-            return Task.FromResult<IGenericResult>(GenericResult.Success());
+            return Task.FromResult<Result>(Result.Succeeded());
         }
     }
 }

@@ -26,8 +26,8 @@ public class CalculationTreeJsonTests
         var json = CalculationTreeJson.Write(tree);
         var read = CalculationTreeJson.Read(json, NullLogger.Instance);
 
-        read.IsSuccess.ShouldBeTrue();
-        CalculationTreeJson.Write(read.Value!).ShouldBe(json);
+        read.HasSucceeded(out var readValue).ShouldBeTrue();
+        CalculationTreeJson.Write(readValue!).ShouldBe(json);
     }
 
     [Fact]
@@ -54,22 +54,22 @@ public class CalculationTreeJsonTests
     {
         var read = CalculationTreeJson.Read(CalculationTreeJson.Write(Constant(0.1234567890123456789m)), NullLogger.Instance);
 
-        read.Value!.Value!.Value.ShouldBe(0.1234567890123456789m);
+        read.ShouldHaveSucceeded().Value!.Value.ShouldBe(0.1234567890123456789m);
     }
 
     [Fact]
     public void TheDocumentedExampleReadsAndCompilesToTheGuardedDivision()
     {
         var read = CalculationTreeJson.Read(Example, NullLogger.Instance);
-        read.IsSuccess.ShouldBeTrue();
+        read.HasSucceeded(out var readValue).ShouldBeTrue();
 
-        var compiled = new CalculationCompiler().Compile(read.Value!, Limits);
-        compiled.IsSuccess.ShouldBeTrue();
+        var compiled = new CalculationCompiler().Compile(readValue!, Limits);
+        compiled.HasSucceeded(out var compiledValue).ShouldBeTrue();
         var results = new decimal[1];
 
-        compiled.Value!.Evaluate(Record(("q", 4m), ("x", 1m), ("y", 1m), ("w", 2m)), results).IsSuccess.ShouldBeTrue();
+        compiledValue!.Evaluate(Record(("q", 4m), ("x", 1m), ("y", 1m), ("w", 2m)), results).IsSuccess.ShouldBeTrue();
         results[0].ShouldBe(1m);
-        compiled.Value!.Evaluate(Record(("q", 0m), ("x", 1m), ("y", 1m), ("w", 2m)), results).IsSuccess.ShouldBeTrue();
+        compiledValue!.Evaluate(Record(("q", 0m), ("x", 1m), ("y", 1m), ("w", 2m)), results).IsSuccess.ShouldBeTrue();
         results[0].ShouldBe(0m);
     }
 

@@ -25,7 +25,7 @@ public sealed class ConfiguredDataStoreProviderCommandReadTests
     private void Answers(string name, Guid connectionId)
         => _configurations
             .Setup(p => p.Get(name, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(
                 new DataStoreImplementationConfiguration { Id = Guid.NewGuid(), Name = name, ConnectionId = connectionId }));
 
     [Fact]
@@ -59,8 +59,8 @@ public sealed class ConfiguredDataStoreProviderCommandReadTests
         Answers("Rig", second);
         var after = await sut.GetReference("Rig", TestContext.Current.CancellationToken);
 
-        before.Value!.ConnectionId.ShouldBe(first);
-        after.Value!.ConnectionId.ShouldBe(second);
+        before.ShouldHaveSucceeded().ConnectionId.ShouldBe(first);
+        after.ShouldHaveSucceeded().ConnectionId.ShouldBe(second);
     }
 
     [Fact]
@@ -76,7 +76,7 @@ public sealed class ConfiguredDataStoreProviderCommandReadTests
         // The second caller cannot see the store: the read, made as that caller, finds none.
         _configurations
             .Setup(p => p.Get("Rig", ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(default!));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.NoValue());
         var second = await sut.GetReference("Rig", TestContext.Current.CancellationToken);
 
         second.IsSuccess.ShouldBeFalse();
@@ -90,13 +90,13 @@ public sealed class ConfiguredDataStoreProviderCommandReadTests
         var id = Guid.NewGuid();
         _configurations
             .Setup(p => p.Get(id, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(
                 new DataStoreImplementationConfiguration { Id = id, Name = "Rig" }));
 
         var name = await ConfiguredDataStoreProvider.NameOf(
-            _configurations.Object, id, new Mock<ILogger>().Object, TestContext.Current.CancellationToken);
+            _configurations.Object, id, new Mock<ILogger<ConfiguredDataStoreProvider>>().Object, TestContext.Current.CancellationToken);
 
-        name.Value.ShouldBe("Rig");
+        name.ShouldHaveSucceeded().ShouldBe("Rig");
         _configurations.Verify(
             p => p.Get(id, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()),
             Times.Once);

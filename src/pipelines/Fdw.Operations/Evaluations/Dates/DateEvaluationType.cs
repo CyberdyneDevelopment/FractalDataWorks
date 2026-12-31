@@ -37,21 +37,22 @@ public sealed class DateEvaluationType : EvaluationTypeOptionBase<IEvaluationSub
 
     /// <inheritdoc/>
     /// <remarks>The zone must be one the server knows (<c>TimeZoneUnknown</c>, OPS-20025) and the granularity an option (<c>EvaluationConfigurationInvalid</c>).</remarks>
-    public override Task<IGenericResult> Check(IEvaluationConfiguration configuration, IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(20020, 20025, 90002, 91010)]
+    public override Task<Result> Check(IEvaluationConfiguration configuration, IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default)
     {
         if (configuration is not DateEvaluationConfiguration date)
         {
             return Task.FromResult(Refused(configuration.Name, nameof(DateEvaluationConfiguration), "is not a Date evaluation's configuration", logger));
         }
 
-        IGenericResult zone = DateEvaluationChecks.Zone(date.Name, date.TimeZone, logger);
-        if (zone.IsFailure)
+        var zone = DateEvaluationChecks.Zone(date.Name, date.TimeZone, logger);
+        if (!zone.HasSucceeded(out _))
         {
-            return Task.FromResult(zone);
+            return Task.FromResult(zone.PassUp());
         }
 
         return Task.FromResult(DateGranularities.All().Any(granularity => string.Equals(granularity.Name, date.Granularity, StringComparison.Ordinal))
-            ? GenericResult.Success()
+            ? Result.Succeeded()
             : Refused(date.Name, nameof(DateEvaluationConfiguration.Granularity), $"is '{date.Granularity}', which is not one of {string.Join(", ", DateGranularities.All().Select(granularity => granularity.Name))}", logger));
     }
 }

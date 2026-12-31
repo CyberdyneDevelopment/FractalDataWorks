@@ -112,21 +112,21 @@ public sealed class AggregateWriteCascadeTests
         path.Setup(p => p.Name).Returns("pipe");
         path.Setup(p => p.Containers).Returns(new List<IDataContainer> { root, domain });
         path.Setup(p => p.Container(It.Is<string>(n => string.Equals(n, "TestRoot", StringComparison.Ordinal))))
-            .Returns(GenericResult<IDataContainer>.Success(root));
+            .Returns(Result<IDataContainer>.Succeeded(root));
         path.Setup(p => p.Container(It.Is<string>(n => string.Equals(n, "TestRootDomain", StringComparison.Ordinal))))
-            .Returns(GenericResult<IDataContainer>.Success(domain));
+            .Returns(Result<IDataContainer>.Succeeded(domain));
         path.Setup(p => p.Container(It.Is<string>(n =>
                 !string.Equals(n, "TestRoot", StringComparison.Ordinal) &&
                 !string.Equals(n, "TestRootDomain", StringComparison.Ordinal))))
-            .Returns(GenericResult<IDataContainer>.Failure(new GenericMessage("container not found")));
+            .Returns(Failure.From(new GenericMessage("container not found")));
 
         var store = new Mock<IDataStore>();
         store.Setup(s => s.Name).Returns("PlatformConfiguration");
         store.Setup(s => s.Paths).Returns(new List<IDataNodePath> { path.Object });
         store.Setup(s => s.Path(It.Is<string>(n => string.Equals(n, "pipe", StringComparison.Ordinal))))
-            .Returns(GenericResult<IDataNodePath>.Success(path.Object));
+            .Returns(Result<IDataNodePath>.Succeeded(path.Object));
         store.Setup(s => s.Path(It.Is<string>(n => !string.Equals(n, "pipe", StringComparison.Ordinal))))
-            .Returns(GenericResult<IDataNodePath>.Failure(new GenericMessage("path not found")));
+            .Returns(Failure.From(new GenericMessage("path not found")));
 
         return new List<IDataStore> { store.Object };
     }
@@ -195,13 +195,13 @@ public sealed class AggregateWriteCascadeTests
         /// <inheritdoc/>
         public Guid? ActiveTenant => null;
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, CancellationToken cancellationToken = default)
+        public Task<Result<T>> Execute<T>(IDataCommand command, CancellationToken cancellationToken = default)
             => Execute<T>(command, default(DataStoreTarget)!, cancellationToken);
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default)
+        public Task<Result<T>> Execute<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default)
             => Execute<T>(command, target, cancellationToken);
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+        public Task<Result<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
         {
             // A read asks for IEnumerable<TConfig> — answer from the configured row. This is a QUERY,
             // never recorded as a write.
@@ -209,10 +209,10 @@ public sealed class AggregateWriteCascadeTests
             {
                 var elementType = typeof(T).GetGenericArguments()[0];
                 if (elementType == typeof(TestRootConfiguration))
-                    return Task.FromResult(GenericResult<T>.Success((T)(object)(RootRow is null
+                    return Task.FromResult(Result<T>.Succeeded((T)(object)(RootRow is null
                         ? new List<TestRootConfiguration>()
                         : new List<TestRootConfiguration> { RootRow })));
-                return Task.FromResult(GenericResult<T>.Success((T)(object)Array.CreateInstance(elementType, 0)));
+                return Task.FromResult(Result<T>.Succeeded((T)(object)Array.CreateInstance(elementType, 0)));
             }
 
             // Anything else is a row SAVE or a row RETIRE — record it in call order.
@@ -227,52 +227,49 @@ public sealed class AggregateWriteCascadeTests
         // A write answers with the key values of the row it wrote, as the database's OUTPUT does.
         private int _rowId;
 
-        private Task<IGenericResult<T>> Wrote<T>(object? data)
+        private Task<Result<T>> Wrote<T>(object? data)
         {
             if (typeof(T) != typeof(ConfigurationWriteResult))
-                return Task.FromResult(GenericResult<T>.Success(default!));
+                return Task.FromResult(Result<T>.NoValue());
             var written = new Dictionary<string, object?>(StringComparer.Ordinal)
             {
                 ["RowId"] = ++_rowId,
                 ["Id"] = (data as IGenericConfiguration)?.Id,
             };
-            return Task.FromResult(GenericResult<T>.Success((T)(object)new ConfigurationWriteResult([], written)));
+            return Task.FromResult(Result<T>.Succeeded((T)(object)new ConfigurationWriteResult([], written)));
         }
 
-        private static Task<IGenericResult<T>> Retired<T>()
-            => Task.FromResult(GenericResult<T>.Success(typeof(T) == typeof(ConfigurationWriteResult)
-                ? (T)(object)new ConfigurationWriteResult([], null)
-                : default!));
+        private static Task<Result<T>> Retired<T>()
+            => Task.FromResult((typeof(T) == typeof(ConfigurationWriteResult) ? Result<T>.Succeeded((T)(object)new ConfigurationWriteResult([], null)) : Result<T>.NoValue()));
 
-        public Task<IGenericResult> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+        public Task<Result> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
         {
             // Every CHILD save/delete routes through the non-generic Execute — record it in the SAME
             // list as the row's own writes so cross-level ordering is observable from one sequence.
             AllCommands.Add((command, target));
             if (command is IConfigurationSaveCommand save && save.InputData is not null)
                 SavedConfigs.Add(save.InputData);
-            return Task.FromResult<IGenericResult>(GenericResult.Success());
+            return Task.FromResult<Result>(Result.Succeeded());
         }
 
-        public Task<IGenericResult<IEnumerable<object>>> Execute(IDataCommand command, DataStoreTarget target, Type rowType, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult<IEnumerable<object>>.Success(
-                ChildRows.TryGetValue(rowType, out var rows) ? rows : Array.Empty<object>()));
+        public Task<Result<IEnumerable<object>>> Execute(IDataCommand command, DataStoreTarget target, Type rowType, CancellationToken cancellationToken = default)
+            => Task.FromResult(Result<IEnumerable<object>>.Succeeded(ChildRows.TryGetValue(rowType, out var rows) ? rows : Array.Empty<object>()));
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult<T>.Failure(new GenericMessage("DataSet routing not supported in RecordingGateway test double")));
+        public Task<Result<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<T>>(Failure.From(new GenericMessage("DataSet routing not supported in RecordingGateway test double")));
 
-        public Task<IGenericResult<Fdw.Data.RowSources.Abstractions.IRecordSource<Fdw.Data.RowSources.Abstractions.DataRecord>>> OpenRecordSource(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+        public Task<Result<Fdw.Data.RowSources.Abstractions.IRecordSource<Fdw.Data.RowSources.Abstractions.DataRecord>>> OpenRecordSource(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
             => throw new NotImplementedException();
 
 
-        public Task<IGenericResult<Fdw.Data.RowSources.Abstractions.IRecordSource<Fdw.Data.RowSources.Abstractions.DataRecord>>> OpenRecordSource(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
+        public Task<Result<Fdw.Data.RowSources.Abstractions.IRecordSource<Fdw.Data.RowSources.Abstractions.DataRecord>>> OpenRecordSource(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
             => throw new NotImplementedException();
 
-        public Task<IGenericResult<IDataGatewayTransaction>> BeginTransaction(string connectionName, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult<IDataGatewayTransaction>.Success(Transaction));
+        public Task<Result<IDataGatewayTransaction>> BeginTransaction(string connectionName, CancellationToken cancellationToken = default)
+            => Task.FromResult(Result<IDataGatewayTransaction>.Succeeded(Transaction));
 
-        public Task<IGenericResult<T>> Execute<T>(IVectorizedDataCommand<T> command, DataStoreTarget target, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult<T>.Failure(new GenericMessage("Vectorized commands not supported in RecordingGateway test double")));
+        public Task<Result<T>> Execute<T>(IVectorizedDataCommand<T> command, DataStoreTarget target, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<T>>(Failure.From(new GenericMessage("Vectorized commands not supported in RecordingGateway test double")));
 
         // Held so a test can assert whether the unit was committed or abandoned.
         public RecordingTransaction Transaction => _transaction ??= new RecordingTransaction(this);
@@ -287,10 +284,10 @@ public sealed class AggregateWriteCascadeTests
 
         bool IPlatformService.IsAvailable => true;
 
-        Task<IGenericResult<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
+        Task<Result<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
             => throw new NotSupportedException("This fixture routes by target, never by a bare command.");
 
-        Task<IGenericResult> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
+        Task<Result> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
             => throw new NotSupportedException("This fixture routes by target, never by a bare command.");
     }
 
@@ -305,10 +302,10 @@ public sealed class AggregateWriteCascadeTests
 
         public int KeyChunkSize => 1000;
 
-        public IGenericResult<IConfigurationGateway> Get(string connectionName)
-            => GenericResult<IConfigurationGateway>.Success(_gateway);
+        public Result<IConfigurationGateway> Get(string connectionName)
+            => Result<IConfigurationGateway>.Succeeded(_gateway);
 
-        public IGenericResult Register(IConfigurationGateway gateway) => GenericResult.Success();
+        public Result Register(IConfigurationGateway gateway) => Result.Succeeded();
     }
 
 }

@@ -33,7 +33,7 @@ public sealed class NotificationServiceProvider
         INotificationConfigurationProvider>,
       INotificationServiceProvider
 {
-    private readonly ILogger _logger;
+    private readonly ILogger<NotificationServiceProvider> _logger;
 
     /// <summary>Gets how this provider reads the configuration it builds a service from.</summary>
     /// <remarks>A notification service is built from the configuration (its channel, its settings) and shows no description, and nothing saves the configuration back (FDW-7351).</remarks>
@@ -50,17 +50,19 @@ public sealed class NotificationServiceProvider
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IPlatformNotification>> GetInTenant(string name, Guid tenantId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IPlatformNotification>> GetInTenant(string name, Guid tenantId, CancellationToken cancellationToken = default)
     {
         if (DomainConfigurationProvider is not INotificationConfigurationProvider channels)
         {
-            return GenericResult<IPlatformNotification>.Failure(
+            return Failure.From(
                 ServicesResultCodes.ByName("NoDomainConfigurationProvider"), _logger, ResultDetails.Create("Identifier", name));
         }
 
         var configuration = await channels.GetInTenant(name, tenantId, cancellationToken).ConfigureAwait(false);
-        return configuration.IsSuccess && configuration.Value is { } found
+        return configuration.HasSucceeded(out var found) && found is not null
             ? await Get(found, cancellationToken).ConfigureAwait(false)
-            : configuration.ToNewResult<IPlatformNotification>();
+            : configuration.PassUp<IPlatformNotification>();
     }
 }

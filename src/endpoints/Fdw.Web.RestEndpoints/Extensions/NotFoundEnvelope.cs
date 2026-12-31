@@ -29,6 +29,6 @@ public static class NotFoundEnvelope
         {
             errorCode = "NotFound",
             messages = new[] { $"{resource} '{identifier}' was not found." }
-        }, statusCode: StatusCodes.Status404NotFound));
+        }, statusCode: StatusCodes.Status404NotFound)).WaitAsync(ct);
     }
 }

@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Abstractions;
 using Fdw.Collections.Attributes;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions;
@@ -38,32 +38,31 @@ public sealed class DivideOperation : CalculationOperationBase
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<object>> Calculate(
+    [ReturnsResultCodeRange(91006, 91007)]
+    public override Task<Result<object>> Calculate(
         IReadOnlyDictionary<string, object?> parameters,
         CancellationToken cancellationToken = default)
     {
-        CalculationOperationLog.OperationExecutionStarted(_logger, Name, Category);
+        CalculationOperationLog<DivideOperation>.OperationExecutionStarted(_logger, Name, Category);
 
         try
         {
-            var left = Convert.ToDecimal(parameters["Left"], CultureInfo.InvariantCulture);
-            var right = Convert.ToDecimal(parameters["Right"], CultureInfo.InvariantCulture);
+            var left = DecimalValues.From(parameters["Left"]);
+            var right = DecimalValues.From(parameters["Right"]);
 
             if (right == 0m)
             {
-                return Task.FromResult(GenericResult<object>.Failure(
-                    CalculationOperationLog.DivisionByZero(_logger, Name, "Left / Right")));
+                return Task.FromResult<Result<object>>(Failure.From(CalculationOperationLog<DivideOperation>.DivisionByZero(_logger, Name, "Left / Right")));
             }
 
             var result = left / right;
 
-            CalculationOperationLog.OperationExecutionSucceeded(_logger, Name);
-            return Task.FromResult(GenericResult<object>.Success(result));
+            CalculationOperationLog<DivideOperation>.OperationExecutionSucceeded(_logger, Name);
+            return Task.FromResult(Result<object>.Succeeded(result));
         }
         catch (Exception ex)
         {
-            return Task.FromResult(GenericResult<object>.Failure(
-                CalculationOperationLog.OperationExecutionFailed(_logger, ex, Name)));
+            return Task.FromResult<Result<object>>(Failure.From(CalculationOperationLog<DivideOperation>.OperationExecutionFailed(_logger, ex, Name)));
         }
     }
 }

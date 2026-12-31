@@ -35,7 +35,9 @@ public abstract class ListDataSetTypesEndpointBase : CrudListEndpointBase<DataSe
         "Returns a list of all available DataSet types registered via source-generated TypeCollections.";
 
     /// <summary>Loads all registered DataSet types as summary DTOs.</summary>
-    protected override Task<IGenericResult<List<DataSetTypeSummaryPayload>>> LoadItems(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<List<DataSetTypeSummaryPayload>>> LoadItems(CancellationToken ct)
     {
         var items = DataSetTypes.All()
             .Select(t => new DataSetTypeSummaryPayload
@@ -49,6 +51,6 @@ public abstract class ListDataSetTypesEndpointBase : CrudListEndpointBase<DataSe
             })
             .ToList();
 
-        return Task.FromResult(GenericResult<List<DataSetTypeSummaryPayload>>.Success(items));
+        return Task.FromResult(Result<List<DataSetTypeSummaryPayload>>.Succeeded(items));
     }
 }

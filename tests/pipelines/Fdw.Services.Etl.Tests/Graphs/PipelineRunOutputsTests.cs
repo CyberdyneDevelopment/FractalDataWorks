@@ -34,7 +34,7 @@ public sealed class PipelineRunOutputsTests
         var gateway = new Mock<IDataGateway>();
         gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback((IDataCommand command, DataStoreTarget _, CancellationToken _) => rows.AddRange(((InsertCommand<EtlPipelineRunOutputRecord>)command).Data))
-            .ReturnsAsync(GenericResult<int>.Success(1));
+            .ReturnsAsync(Result<int>.Succeeded(1));
         var gateways = new Mock<IDataGatewayProvider>();
         gateways.Setup(g => g.ByName(DataGatewayNames.HostServices)).Returns(gateway.Object);
         var runs = new Mock<IHostPipelineRuns>();

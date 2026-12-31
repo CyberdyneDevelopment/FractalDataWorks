@@ -28,27 +28,25 @@ public sealed class FormatDocumentTranslator : RoslynCommandTranslatorBase<Forma
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<MutationResult>> Translate(
+    [ReturnsResultCodes(31001, 91009)]
+    public override async Task<Result<MutationResult>> Translate(
         FormatDocumentCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        FormatDocumentTranslatorLog.Formatting(Logger, command.FilePath);
+        FormatDocumentTranslatorLog<RoslynCommandTranslatorBase>.Formatting(Logger, command.FilePath);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
-                Logger,
-                ResultDetails.Create().With("FilePath", command.FilePath));
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger, ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var originalText = await document.GetTextAsync(cancellationToken).ConfigureAwait(false);
@@ -69,10 +67,9 @@ public sealed class FormatDocumentTranslator : RoslynCommandTranslatorBase<Forma
             });
         }
 
-        FormatDocumentTranslatorLog.Formatted(Logger, command.FilePath, changes.Count);
+        FormatDocumentTranslatorLog<RoslynCommandTranslatorBase>.Formatted(Logger, command.FilePath, changes.Count);
 
-        return GenericResult<MutationResult>.Success(
-            new MutationResult(
+        return Result<MutationResult>.Succeeded(new MutationResult(
                 $"Formatted document with {changes.Count} changes",
                 newSolution,
                 fileChanges));

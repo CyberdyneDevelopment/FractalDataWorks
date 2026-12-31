@@ -57,21 +57,23 @@ public sealed class ScopeQuery
     public bool Applies => OrganizationId is not null || App is not null || Workspace is not null;
 
     /// <summary>Reads what a request asks for.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="context">The current request.</param>
     /// <param name="logger">The calling endpoint's logger.</param>
     /// <returns>The scope; a failure when <c>organizationId</c> is not a GUID.</returns>
-    public static IGenericResult<ScopeQuery> Parse(HttpContext context, ILogger logger)
+    [ReturnsResultCodes(21003)]
+    public static Result<ScopeQuery> Parse<TOwner>(HttpContext context, ILogger<TOwner> logger)
     {
         var app = Stated(context, AppQueryName);
         var workspace = Stated(context, WorkspaceQueryName);
 
         var organization = context.Request.Query[OrganizationQueryName].ToString().Trim();
         if (organization.Length == 0)
-            return GenericResult<ScopeQuery>.Success(new ScopeQuery(null, app, workspace));
+            return Result<ScopeQuery>.Succeeded(new ScopeQuery(null, app, workspace));
 
         return Guid.TryParse(organization, out var organizationId)
-            ? GenericResult<ScopeQuery>.Success(new ScopeQuery(organizationId, app, workspace))
-            : GenericResult<ScopeQuery>.Failure(EndpointLogger.PaginationValueInvalid(logger, OrganizationQueryName, organization, "a GUID"));
+            ? Result<ScopeQuery>.Succeeded(new ScopeQuery(organizationId, app, workspace))
+            : Failure.From(EndpointLogger<TOwner>.PaginationValueInvalid(logger, OrganizationQueryName, organization, "a GUID"));
     }
 
     /// <summary>Adds the organization, the app and the workspace to what a list's query already asks, for members linked to apps and to workspaces as one kind.</summary>
@@ -80,7 +82,9 @@ public sealed class ScopeQuery
     /// <param name="services">The request's services, which hold the host's app links and workspace links.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The filter that asks for all of it, or nothing; or the refusal of the app or the workspace.</returns>
-    public Task<IGenericResult<IFilterExpression?>> Narrow(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IFilterExpression?>> Narrow(
         IFilterExpression? asked, string kind, IServiceProvider services, CancellationToken cancellationToken = default)
         => Narrow(asked, kind, [kind], services, cancellationToken);
 
@@ -94,26 +98,28 @@ public sealed class ScopeQuery
     /// The filter that asks for all of it, or nothing when neither the query nor the request asks for anything; a failure when there is no such app, the workspace is not
     /// there or the caller may not view it, or the host has no apps or no workspaces. A request that asks for an app or a workspace is never answered with the whole list.
     /// </returns>
-    public async Task<IGenericResult<IFilterExpression?>> Narrow(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IFilterExpression?>> Narrow(
         IFilterExpression? asked, string kind, IReadOnlyList<string> workspaceKinds, IServiceProvider services, CancellationToken cancellationToken = default)
     {
         var narrowed = OrganizationId is { } organizationId ? asked.Within(MemberScope.OfOrganization(organizationId)) : asked;
         if (App is { } app)
         {
             var inApp = await ConfigurationAppLinksSource.From(services).InApp(kind, app, cancellationToken).ConfigureAwait(false);
-            if (inApp.IsFailure)
-                return inApp.ToNewResult<IFilterExpression?>();
+            if (!inApp.HasSucceeded(out var appMembers))
+                return inApp.PassUp<IFilterExpression?>();
 
-            narrowed = narrowed.Within(inApp.Value!);
+            narrowed = narrowed.Within(appMembers!);
         }
 
         if (Workspace is not { } workspace)
-            return GenericResult<IFilterExpression?>.Success(narrowed);
+            return narrowed is null ? Result<IFilterExpression?>.NoValue() : Result<IFilterExpression?>.Succeeded(narrowed);
 
         var inWorkspace = await ConfigurationPlacementSource.From(services).InWorkspace(workspaceKinds, workspace, cancellationToken).ConfigureAwait(false);
-        return inWorkspace.IsFailure
-            ? inWorkspace.ToNewResult<IFilterExpression?>()
-            : GenericResult<IFilterExpression?>.Success(narrowed.Within(inWorkspace.Value!));
+        return !inWorkspace.HasSucceeded(out var workspaceMembers)
+            ? inWorkspace.PassUp<IFilterExpression?>()
+            : Result<IFilterExpression?>.Succeeded(narrowed.Within(workspaceMembers!));
     }
 
     // A blank value asks for nothing.

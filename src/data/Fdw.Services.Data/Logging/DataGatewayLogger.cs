@@ -6,10 +6,10 @@ namespace Fdw.Services.Data.Logging;
 
 /// <summary>
 /// Static logger class for DataGateway operations using MessageLogging infrastructure.
-/// EventId range: 1-2, 1002-1036, 5200-5215
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("DATA")]
-public static partial class DataGatewayLogger
+public static partial class DataGatewayLogger<T>
 {
     /// <summary>
     /// The reason given when the data set provider answers success with no data set (FDW-3170). Row-level security hides a row from a caller
@@ -29,7 +29,7 @@ public static partial class DataGatewayLogger
         EventId = 11031,
         Level = LogLevel.Debug,
         Message = "Routing data command {commandType} to connection {connectionName}")]
-    public static partial IGenericMessage RoutingCommand(ILogger logger, string commandType, string connectionName);
+    public static partial IGenericMessage RoutingCommand(ILogger<T> logger, string commandType, string connectionName);
 
     /// <summary>
     /// Logs when retrieving a data connection fails with the underlying reason.
@@ -42,7 +42,7 @@ public static partial class DataGatewayLogger
         EventId = 71006,
         Level = LogLevel.Error,
         Message = "Failed to get data connection '{connectionName}': {reason}")]
-    public static partial IGenericMessage ConnectionRetrievalFailed(ILogger logger, string connectionName, string reason);
+    public static partial IGenericMessage ConnectionRetrievalFailed(ILogger<T> logger, string connectionName, string reason);
 
     /// <summary>
     /// Logs when starting to execute a container command.
@@ -52,7 +52,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Debug,
         Message = "Executing {commandType} on container '{containerName}' via connection '{connectionName}'")]
     public static partial IGenericMessage ExecutingContainerCommand(
-        ILogger logger,
+        ILogger<T> logger,
         string commandType,
         string containerName,
         string connectionName);
@@ -65,7 +65,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Debug,
         Message = "Container command completed on '{containerName}' in {durationMs}ms")]
     public static partial IGenericMessage ContainerCommandCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         string containerName,
         double durationMs);
 
@@ -77,7 +77,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Error,
         Message = "Container command failed on '{containerName}': {reason}")]
     public static partial IGenericMessage ContainerCommandFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string containerName,
         string reason);
 
@@ -89,71 +89,71 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Error,
         Message = "Cannot build container from source '{sourceName}': no SQL table or path configured")]
     public static partial IGenericMessage SourceContainerBuildFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string sourceName);
 
     /// <summary>
     /// Logs when routing command to a dataset instead of a container.
     /// </summary>
-    [LoggerMessage(
-        EventId = 1010,
+    [MessageLogging(
+        EventId = 11330,
         Level = LogLevel.Information,
-        Message = "Routing command to dataset '{DataSetName}'")]
-    public static partial void RoutingToDataSet(ILogger logger, string dataSetName);
+        Message = "Routing command to dataset '{dataSetName}'")]
+    public static partial IGenericMessage RoutingToDataSet(ILogger<T> logger, string dataSetName);
 
     /// <summary>
     /// Logs when executing a simple (single-source) dataset.
     /// </summary>
-    [LoggerMessage(
-        EventId = 1011,
+    [MessageLogging(
+        EventId = 11331,
         Level = LogLevel.Information,
-        Message = "Executing simple dataset '{DataSetName}'")]
-    public static partial void ExecutingSimpleDataSet(ILogger logger, string dataSetName);
+        Message = "Executing simple dataset '{dataSetName}'")]
+    public static partial IGenericMessage ExecutingSimpleDataSet(ILogger<T> logger, string dataSetName);
 
     /// <summary>
     /// Logs when executing a multi-source dataset (same connection, union across sources).
     /// </summary>
-    [LoggerMessage(
-        EventId = 1012,
+    [MessageLogging(
+        EventId = 11332,
         Level = LogLevel.Information,
-        Message = "Executing multi-source dataset '{DataSetName}' with {SourceCount} sources")]
-    public static partial void ExecutingMultiSourceDataSet(ILogger logger, string dataSetName, int sourceCount);
+        Message = "Executing multi-source dataset '{dataSetName}' with {sourceCount} sources")]
+    public static partial IGenericMessage ExecutingMultiSourceDataSet(ILogger<T> logger, string dataSetName, int sourceCount);
 
     /// <summary>
     /// Logs when executing a distributed dataset (multiple connections).
     /// </summary>
-    [LoggerMessage(
-        EventId = 1013,
+    [MessageLogging(
+        EventId = 11333,
         Level = LogLevel.Information,
-        Message = "Executing distributed dataset '{DataSetName}' across {SourceCount} sources and {ConnectionCount} connections")]
-    public static partial void ExecutingDistributedDataSet(ILogger logger, string dataSetName, int sourceCount, int connectionCount);
+        Message = "Executing distributed dataset '{dataSetName}' across {sourceCount} sources and {connectionCount} connections")]
+    public static partial IGenericMessage ExecutingDistributedDataSet(ILogger<T> logger, string dataSetName, int sourceCount, int connectionCount);
 
     /// <summary>
     /// Logs completion of simple dataset execution.
     /// </summary>
-    [LoggerMessage(
-        EventId = 1014,
+    [MessageLogging(
+        EventId = 11334,
         Level = LogLevel.Information,
-        Message = "Simple dataset '{DataSetName}' executed in {ExecutionTimeMs}ms")]
-    public static partial void SimpleDataSetExecuted(ILogger logger, string dataSetName, double executionTimeMs);
+        Message = "Simple dataset '{dataSetName}' executed in {executionTimeMs}ms")]
+    public static partial IGenericMessage SimpleDataSetExecuted(ILogger<T> logger, string dataSetName, double executionTimeMs);
 
     /// <summary>
     /// Logs when a multi-source dataset falls back to distributed execution.
     /// </summary>
-    [LoggerMessage(
-        EventId = 1015,
+    [MessageLogging(
+        EventId = 11335,
         Level = LogLevel.Warning,
-        Message = "Multi-source dataset '{DataSetName}' on connection '{ConnectionName}' falling back to distributed execution (native JOIN not implemented)")]
-    public static partial void MultiSourceDataSetFallingBackToDistributed(ILogger logger, string dataSetName, string connectionName);
+        Message = "Multi-source dataset '{dataSetName}' on connection '{connectionName}' falling back to distributed execution (native JOIN not implemented)")]
+    public static partial IGenericMessage MultiSourceDataSetFallingBackToDistributed(ILogger<T> logger, string dataSetName, string connectionName);
 
     /// <summary>
     /// Logs when executing a compound (single-store pushed-down JOIN) dataset.
     /// </summary>
-    [LoggerMessage(
-        EventId = 1016,
+    [MessageLogging(
+        EventId = 11336,
         Level = LogLevel.Information,
-        Message = "Executing compound dataset '{DataSetName}' with {SourceCount} sources (pushed-down join)")]
-    public static partial void ExecutingCompoundDataSet(ILogger logger, string dataSetName, int sourceCount);
+        Message = "Executing compound dataset '{dataSetName}' with {sourceCount} sources (pushed-down join)")]
+    public static partial IGenericMessage ExecutingCompoundDataSet(ILogger<T> logger, string dataSetName, int sourceCount);
 
     /// <summary>
     /// Logs when a requested container was not found in configuration.
@@ -165,7 +165,7 @@ public static partial class DataGatewayLogger
         EventId = 31005,
         Level = LogLevel.Error,
         Message = "Container '{containerName}' not found in configuration")]
-    public static partial IGenericMessage ContainerNotFound(ILogger logger, string containerName);
+    public static partial IGenericMessage ContainerNotFound(ILogger<T> logger, string containerName);
 
     /// <summary>
     /// Logs when container resolution cannot run because no IDataStoreProvider was wired at
@@ -177,7 +177,7 @@ public static partial class DataGatewayLogger
         EventId = 61052,
         Level = LogLevel.Error,
         Message = "Container resolution cannot run: no IDataStoreProvider is available on this DataGatewayService instance")]
-    public static partial IGenericMessage DataStoreProviderUnavailable(ILogger logger);
+    public static partial IGenericMessage DataStoreProviderUnavailable(ILogger<T> logger);
 
     /// <summary>
     /// Logs when applying calculated fields to dataset results.
@@ -187,7 +187,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Debug,
         Message = "Applying {calculatedFieldCount} calculated fields to dataset {dataSetName}")]
     public static partial IGenericMessage ApplyingCalculatedFields(
-        ILogger logger,
+        ILogger<T> logger,
         int calculatedFieldCount,
         string dataSetName);
 
@@ -199,7 +199,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Debug,
         Message = "Applied calculated fields to {rowCount} rows in {elapsedMs}ms")]
     public static partial IGenericMessage CalculatedFieldsApplied(
-        ILogger logger,
+        ILogger<T> logger,
         int rowCount,
         double elapsedMs);
 
@@ -208,11 +208,11 @@ public static partial class DataGatewayLogger
     /// </summary>
     [MessageLogging(
         EventId = 91003,
-        Level = LogLevel.Warning,
+        Level = LogLevel.Error,
         Message = "Failed to calculate field {fieldName} in dataset {dataSetName}: {errorMessage}",
         TypeCode = new[] { 'D', 'A', 'T', 'A', 'G', 'A', 'T', 'E', 'W', 'A', 'Y' })]
     public static partial IGenericMessage CalculatedFieldFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string fieldName,
         string dataSetName,
         string errorMessage);
@@ -225,7 +225,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Error,
         Message = "Cannot convert calculated results to type {typeName}. For DataSets with calculated fields, query as IEnumerable<Dictionary<string, object?>> or IEnumerable<object>")]
     public static partial IGenericMessage CalculatedResultConversionFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string typeName);
 
     // Dataset error logging (1024-1035)
@@ -238,7 +238,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Error,
         Message = "Dataset '{dataSetName}' not found: {reason}")]
     public static partial IGenericMessage DataSetNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName,
         string reason);
 
@@ -250,7 +250,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Error,
         Message = "Dataset '{dataSetName}' validation failed: {reason}")]
     public static partial IGenericMessage DataSetValidationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName,
         string reason);
 
@@ -262,7 +262,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Error,
         Message = "Failed to resolve sources for dataset '{dataSetName}': {reason}")]
     public static partial IGenericMessage SourceResolutionFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName,
         string reason);
 
@@ -274,7 +274,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Error,
         Message = "Dataset '{dataSetName}' has no sources configured")]
     public static partial IGenericMessage DataSetNoSources(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName);
 
     /// <summary>
@@ -285,7 +285,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Error,
         Message = "Filter translation failed for source '{sourceName}': {reason}")]
     public static partial IGenericMessage FilterTranslationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string sourceName,
         string reason);
 
@@ -297,7 +297,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Error,
         Message = "Filter decomposition failed for dataset '{dataSetName}': {reason}")]
     public static partial IGenericMessage FilterDecompositionFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName,
         string reason);
 
@@ -309,7 +309,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Error,
         Message = "Source query failures in dataset '{dataSetName}': {errors}")]
     public static partial IGenericMessage SourceQueryFailures(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName,
         string errors);
 
@@ -324,7 +324,7 @@ public static partial class DataGatewayLogger
         Message = "Compound union data set '{dataSetName}' is refused: its source '{sourceName}' carries a transformation chain, which a union read in one statement cannot run on that source's rows alone",
         ClientMessage = "Data set '{dataSetName}' stacks its sources in one query, and its source '{sourceName}' carries a transformation chain, which that query cannot run on that source's rows alone")]
     public static partial IGenericMessage CompoundUnionChainNotRun(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName,
         string sourceName);
 
@@ -335,7 +335,7 @@ public static partial class DataGatewayLogger
         Message = "Data set '{dataSetName}' states federation option '{option}', which strategy '{strategy}' does not have; its options are {options}",
         ClientMessage = "Data set '{dataSetName}' states federation option '{option}', which strategy '{strategy}' does not have; its options are {options}")]
     public static partial IGenericMessage FederationOptionUnknown(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName,
         string option,
         string strategy,
@@ -348,7 +348,7 @@ public static partial class DataGatewayLogger
         Message = "Data set '{dataSetName}' states '{value}' for federation option '{option}', which is not {expected}",
         ClientMessage = "Data set '{dataSetName}' states '{value}' for federation option '{option}', which is not {expected}")]
     public static partial IGenericMessage FederationOptionInvalid(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName,
         string option,
         string value,
@@ -361,7 +361,7 @@ public static partial class DataGatewayLogger
         Message = "Configuration key '{key}' states '{value}', which is not {expected}; the data services are not registered",
         ClientMessage = "Configuration key '{key}' states '{value}', which is not {expected}")]
     public static partial IGenericMessage FederationSettingInvalid(
-        ILogger logger,
+        ILogger<T> logger,
         string key,
         string value,
         string expected);
@@ -376,7 +376,7 @@ public static partial class DataGatewayLogger
         Message = "A read of Compound data set '{dataSetName}' names field '{fieldName}', which none of its sources holds",
         ClientMessage = "Field '{fieldName}' is not a field of data set '{dataSetName}'")]
     public static partial IGenericMessage CompoundFieldNotOwned(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName,
         string fieldName);
 
@@ -390,7 +390,7 @@ public static partial class DataGatewayLogger
         Message = "A read of Federated data set '{dataSetName}' filters on field '{fieldName}', which none of its fields or source mappings carries",
         ClientMessage = "Field '{fieldName}' is not a field of data set '{dataSetName}'")]
     public static partial IGenericMessage FederatedFieldNotCarried(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName,
         string fieldName);
 
@@ -404,7 +404,7 @@ public static partial class DataGatewayLogger
         Message = "A page of Compound data set '{dataSetName}' is refused: key field '{fieldName}' comes from a source an outer join may leave without a row",
         ClientMessage = "Data set '{dataSetName}' cannot be read a page at a time: its key field '{fieldName}' comes from a source an outer join may leave empty, so it can be null; key it on fields every joined row has")]
     public static partial IGenericMessage CompoundKeyOnOptionalSide(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName,
         string fieldName);
 
@@ -418,7 +418,7 @@ public static partial class DataGatewayLogger
         Message = "A {commandType} through data set '{dataSetName}' is refused: the data set has its own filters, and a {commandType} cannot be narrowed to them",
         ClientMessage = "Data set '{dataSetName}' has its own filters, so a {commandType} through it is refused: it cannot be limited to the rows the data set holds; write row by row or through its source")]
     public static partial IGenericMessage FilteredDataSetWriteNotScopable(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName,
         string commandType);
 
@@ -429,7 +429,7 @@ public static partial class DataGatewayLogger
         Message = "An insert through data set '{dataSetName}' is refused: row {rowIndex} is outside the data set's own filters",
         ClientMessage = "Row {rowIndex} is outside data set '{dataSetName}': it does not satisfy the data set's own filters, so it is not inserted through it")]
     public static partial IGenericMessage FilteredDataSetInsertRowOutsideFilter(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName,
         int rowIndex);
 
@@ -440,7 +440,7 @@ public static partial class DataGatewayLogger
         Message = "An insert through data set '{dataSetName}' is refused: row {rowIndex} cannot be read to check it against the data set's own filters: {reason}",
         ClientMessage = "Row {rowIndex} could not be checked against the own filters of data set '{dataSetName}': {reason}")]
     public static partial IGenericMessage FilteredDataSetInsertRowUnreadable(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName,
         int rowIndex,
         string reason);
@@ -453,7 +453,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Error,
         Message = "Join in dataset '{dataSetName}' references unknown source '{sourceName}'")]
     public static partial IGenericMessage JoinSourceNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName,
         string sourceName);
 
@@ -465,7 +465,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Error,
         Message = "Join in dataset '{dataSetName}' names the field '{fieldName}' on source '{sourceName}', which the source does not have; map it in the source's field mappings or join on a field it has")]
     public static partial IGenericMessage JoinFieldNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName,
         string sourceName,
         string fieldName);
@@ -478,7 +478,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Error,
         Message = "Federated dataset '{dataSetName}' execution failed")]
     public static partial IGenericMessage FederatedExecutionException(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         string dataSetName);
 
@@ -490,7 +490,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Error,
         Message = "Source '{sourceName}' in dataset '{dataSetName}' has no container configured")]
     public static partial IGenericMessage SourceNoContainer(
-        ILogger logger,
+        ILogger<T> logger,
         string sourceName,
         string dataSetName);
 
@@ -502,7 +502,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Information,
         Message = "Federated dataset '{dataSetName}' completed: {recordCount} records in {totalMs}ms (query: {queryMs}ms, join: {joinMs}ms)")]
     public static partial IGenericMessage FederatedExecutionCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName,
         int recordCount,
         double totalMs,
@@ -518,7 +518,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Trace,
         Message = "Data set '{dataSetName}' reads under strategy '{strategy}': in parallel {readsInParallel}, at most {maxParallelReads} at once, in Priority order {ordersSources}")]
     public static partial IGenericMessage FederationOptionsResolved(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName,
         string strategy,
         bool readsInParallel,
@@ -533,7 +533,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Debug,
         Message = "Data set '{dataSetName}' stacked {rowCount} rows from its {sourceCount} sources as a union")]
     public static partial IGenericMessage UnionRowsStacked(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName,
         int sourceCount,
         int rowCount);
@@ -546,7 +546,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Warning,
         Message = "No DataStoreType found for '{storeTypeName}'. Container cannot be built.")]
     public static partial IGenericMessage NoDataStoreTypeFound(
-        ILogger logger,
+        ILogger<T> logger,
         string storeTypeName);
 
     /// <summary>
@@ -557,7 +557,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Error,
         Message = "DataStore '{dataStoreName}' has no Implementation configured. Cannot determine store type for container building.")]
     public static partial IGenericMessage DataStoreMissingImplementation(
-        ILogger logger,
+        ILogger<T> logger,
         string dataStoreName);
 
     /// <summary>
@@ -568,7 +568,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Error,
         Message = "DataStore '{dataStoreName}' not found in configuration. Cannot build container from source.")]
     public static partial IGenericMessage DataStoreNotFoundForSource(
-        ILogger logger,
+        ILogger<T> logger,
         string dataStoreName);
 
     /// <summary>
@@ -577,9 +577,10 @@ public static partial class DataGatewayLogger
     [MessageLogging(
         EventId = 101000,
         Level = LogLevel.Warning,
-        Message = "Access denied to container '{containerName}' — requires permission '{requiredPermission}'")]
+        Message = "Access denied to container '{containerName}' — requires permission '{requiredPermission}'",
+        ClientMessage = "You may not read some of the data this asks for. Ask an administrator for access.")]
     public static partial IGenericMessage ContainerAccessDenied(
-        ILogger logger,
+        ILogger<T> logger,
         string containerName,
         string requiredPermission);
 
@@ -591,7 +592,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Error,
         Message = "DataStore '{dataStoreName}' has no ConnectionId. Cannot route container command.")]
     public static partial IGenericMessage DataStoreHasNoConnectionId(
-        ILogger logger,
+        ILogger<T> logger,
         string dataStoreName);
 
     /// <summary>
@@ -602,7 +603,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Error,
         Message = "Connection for DataStore '{dataStoreName}' (ConnectionId={connectionId}) could not be resolved: {reason}")]
     public static partial IGenericMessage DataStoreConnectionNotResolved(
-        ILogger logger,
+        ILogger<T> logger,
         string dataStoreName,
         string connectionId,
         string reason);
@@ -615,7 +616,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Debug,
         Message = "Opening record-source cursor on container '{container}' in DataStore '{dataStore}'")]
     public static partial IGenericMessage OpeningRecordSource(
-        ILogger logger,
+        ILogger<T> logger,
         string dataStore,
         string container);
 
@@ -627,7 +628,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Error,
         Message = "Connection for DataStore '{dataStoreName}' does not support streaming record sources (IRecordSourceConnection).")]
     public static partial IGenericMessage RecordSourceNotSupported(
-        ILogger logger,
+        ILogger<T> logger,
         string dataStoreName);
 
     /// <summary>
@@ -638,7 +639,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Debug,
         Message = "Record-source cursor opened on container '{container}' in DataStore '{dataStore}'")]
     public static partial IGenericMessage RecordSourceOpened(
-        ILogger logger,
+        ILogger<T> logger,
         string dataStore,
         string container);
 
@@ -652,7 +653,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Trace,
         Message = "Executing distributed dataset '{dataSetName}' across {sourceCount} sources")]
     public static partial IGenericMessage ExecutingDistributedDataSetInternal(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName,
         int sourceCount);
 
@@ -664,7 +665,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Debug,
         Message = "Filter decomposed into {filterCount} source-specific filters")]
     public static partial IGenericMessage FilterDecomposed(
-        ILogger logger,
+        ILogger<T> logger,
         int filterCount);
 
     /// <summary>
@@ -675,7 +676,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Debug,
         Message = "Built query for source '{sourceName}': Container='{containerName}', Connection='{connectionName}', HasFilter={hasFilter}")]
     public static partial IGenericMessage BuiltSourceQuery(
-        ILogger logger,
+        ILogger<T> logger,
         string sourceName,
         string containerName,
         string connectionName,
@@ -689,7 +690,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Debug,
         Message = "Executing source query: Source='{sourceName}', Container='{containerName}'")]
     public static partial IGenericMessage ExecutingSourceQuery(
-        ILogger logger,
+        ILogger<T> logger,
         string sourceName,
         string containerName);
 
@@ -701,7 +702,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Information,
         Message = "All source queries completed in {totalMs}ms (parallel execution)")]
     public static partial IGenericMessage SourceQueriesCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         double totalMs);
 
     /// <summary>
@@ -712,7 +713,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Debug,
         Message = "Joined '{leftSource}' with '{rightSource}' on {columnPairs} column pair(s) using {joinType} join - Result count: {count}")]
     public static partial IGenericMessage JoinCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         string leftSource,
         string rightSource,
         int columnPairs,
@@ -724,12 +725,12 @@ public static partial class DataGatewayLogger
     /// <summary>
     /// Logs entry into container execution with resolution strategy.
     /// </summary>
-    [LoggerMessage(
-        EventId = 5206,
+    [MessageLogging(
+        EventId = 11337,
         Level = LogLevel.Trace,
-        Message = "ExecuteContainer entering: DataStore='{DataStoreName}', Path='{PathName}', Container='{ContainerName}'")]
-    public static partial void ExecuteContainerEntering(
-        ILogger logger,
+        Message = "ExecuteContainer entering: DataStore='{dataStoreName}', Path='{pathName}', Container='{containerName}'")]
+    public static partial IGenericMessage ExecuteContainerEntering(
+        ILogger<T> logger,
         string dataStoreName,
         string? pathName,
         string containerName);
@@ -737,53 +738,53 @@ public static partial class DataGatewayLogger
     /// <summary>
     /// Logs entry into source query execution.
     /// </summary>
-    [LoggerMessage(
-        EventId = 5207,
+    [MessageLogging(
+        EventId = 11338,
         Level = LogLevel.Trace,
-        Message = "ExecuteSourceQuery entering: Source='{SourceName}', Connection='{ConnectionName}'")]
-    public static partial void ExecuteSourceQueryEntering(
-        ILogger logger,
+        Message = "ExecuteSourceQuery entering: Source='{sourceName}', Connection='{connectionName}'")]
+    public static partial IGenericMessage ExecuteSourceQueryEntering(
+        ILogger<T> logger,
         string sourceName,
         string connectionName);
 
     /// <summary>
     /// Logs the resolved DataStore type during container building.
     /// </summary>
-    [LoggerMessage(
-        EventId = 5208,
+    [MessageLogging(
+        EventId = 11339,
         Level = LogLevel.Debug,
-        Message = "Resolved DataStoreType '{StoreTypeName}' for DataStore '{DataStoreName}'")]
-    public static partial void DataStoreTypeResolved(
-        ILogger logger,
+        Message = "Resolved DataStoreType '{storeTypeName}' for DataStore '{dataStoreName}'")]
+    public static partial IGenericMessage DataStoreTypeResolved(
+        ILogger<T> logger,
         string storeTypeName,
         string dataStoreName);
 
     /// <summary>
     /// Logs when field mappings are resolved for a dataset source.
     /// </summary>
-    [LoggerMessage(
-        EventId = 5209,
+    [MessageLogging(
+        EventId = 11340,
         Level = LogLevel.Trace,
-        Message = "Resolved {MappingCount} field mappings for source '{SourceName}'")]
-    public static partial void FieldMappingsResolved(
-        ILogger logger,
+        Message = "Resolved {mappingCount} field mappings for source '{sourceName}'")]
+    public static partial IGenericMessage FieldMappingsResolved(
+        ILogger<T> logger,
         int mappingCount,
         string sourceName);
 
     /// <summary>
     /// Logs source query result with row count.
     /// </summary>
-    [LoggerMessage(
-        EventId = 5210,
+    [MessageLogging(
+        EventId = 11341,
         Level = LogLevel.Debug,
-        Message = "Source query for '{SourceName}' returned in {ElapsedMs}ms")]
-    public static partial void SourceQueryCompleted(
-        ILogger logger,
+        Message = "Source query for '{sourceName}' returned in {elapsedMs}ms")]
+    public static partial IGenericMessage SourceQueryCompleted(
+        ILogger<T> logger,
         string sourceName,
         double elapsedMs);
 
     // ═══════════════════════════════════════════════════════════════════════════
-    // Transaction Events (5211-5214)
+    // Transaction Events
     // ═══════════════════════════════════════════════════════════════════════════
 
     /// <summary>
@@ -793,7 +794,7 @@ public static partial class DataGatewayLogger
         EventId = 61010,
         Level = LogLevel.Error,
         Message = "Connection '{connectionName}' does not support transactions")]
-    public static partial IGenericMessage TransactionNotSupported(ILogger logger, string connectionName);
+    public static partial IGenericMessage TransactionNotSupported(ILogger<T> logger, string connectionName);
 
     // Why Error: the caller sent a vectorized command to a store that cannot hold vectors; it fails, and the caller is told.
     /// <summary>
@@ -803,7 +804,7 @@ public static partial class DataGatewayLogger
         EventId = 21013,
         Level = LogLevel.Warning,
         Message = "Data store '{dataStore}' does not hold vectors: its connection is not vectorized, so the {commandType} command is refused")]
-    public static partial IGenericMessage VectorizedNotSupported(ILogger logger, string dataStore, string commandType);
+    public static partial IGenericMessage VectorizedNotSupported(ILogger<T> logger, string dataStore, string commandType);
 
 
     /// <summary>
@@ -813,21 +814,39 @@ public static partial class DataGatewayLogger
         EventId = 71009,
         Level = LogLevel.Error,
         Message = "Failed to begin transaction on connection '{connectionName}': {reason}")]
-    public static partial IGenericMessage BeginTransactionFailed(ILogger logger, string connectionName, string reason);
+    public static partial IGenericMessage BeginTransactionFailed(ILogger<T> logger, string connectionName, string reason);
+
+    /// <summary>
+    /// Logs a command sent to a transaction scope that had already ended (FDW-10131).
+    /// </summary>
+    [MessageLogging(
+        EventId = 41764,
+        Level = LogLevel.Error,
+        Message = "A '{commandType}' command was sent to the transaction on connection '{connectionName}' after it had ended")]
+    public static partial IGenericMessage TransactionEnded(ILogger<T> logger, string connectionName, string commandType);
+
+    /// <summary>
+    /// Logs a command of a transaction whose container is not declared (FDW-10131).
+    /// </summary>
+    [MessageLogging(
+        EventId = 61964,
+        Level = LogLevel.Error,
+        Message = "Container '{container}', which a command of the transaction on connection '{connectionName}' uses, is not declared")]
+    public static partial IGenericMessage TransactionContainerNotDeclared(ILogger<T> logger, string connectionName, string container);
 
     /// <summary>Traces that one of the host's own services reaches a store the host declares as a caller that is not the system context (FDW-10431).</summary>
     [MessageLogging(EventId = 11050, Level = LogLevel.Trace,
         Message = "A host service reaches the declared data store '{dataStore}' (container '{container}') as its caller")]
-    public static partial IGenericMessage HostServiceReachesDeclaredStore(ILogger logger, string dataStore, string container);
+    public static partial IGenericMessage HostServiceReachesDeclaredStore(ILogger<T> logger, string dataStore, string container);
 
     /// <summary>
     /// Traces when a transaction scope is opened via the DataGateway.
     /// </summary>
-    [LoggerMessage(
-        EventId = 5213,
+    [MessageLogging(
+        EventId = 11342,
         Level = LogLevel.Trace,
-        Message = "Transaction scope opened on connection '{ConnectionName}'")]
-    public static partial void TransactionScopeOpened(ILogger logger, string connectionName);
+        Message = "Transaction scope opened on connection '{connectionName}'")]
+    public static partial IGenericMessage TransactionScopeOpened(ILogger<T> logger, string connectionName);
 
     /// <summary>
     /// Logs when a command is executed with a mismatched connection in a transaction scope.
@@ -837,7 +856,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Error,
         Message = "Transaction was opened on connection '{transactionConnectionName}' but command targets '{commandConnectionName}'")]
     public static partial IGenericMessage TransactionConnectionMismatch(
-        ILogger logger,
+        ILogger<T> logger,
         string transactionConnectionName,
         string commandConnectionName);
 
@@ -849,7 +868,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Debug,
         Message = "Applying {mappingCount} physical→logical field renames on rows from source '{sourceName}'")]
     public static partial IGenericMessage ApplyingFieldRename(
-        ILogger logger,
+        ILogger<T> logger,
         int mappingCount,
         string sourceName);
 
@@ -862,7 +881,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Error,
         Message = "Write command '{commandType}' targets DataSet '{dataSetName}' which has {sourceCount} sources; a write requires exactly one source")]
     public static partial IGenericMessage DataSetWriteRequiresSingleSource(
-        ILogger logger,
+        ILogger<T> logger,
         string commandType,
         string dataSetName,
         int sourceCount);
@@ -876,7 +895,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Error,
         Message = "DataSet '{dataSetName}' strategy received an unsupported execution context type '{contextType}'")]
     public static partial IGenericMessage DataSetContextInvalid(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName,
         string contextType);
 
@@ -890,7 +909,7 @@ public static partial class DataGatewayLogger
         Message = "Compound DataSet '{dataSetName}' has sources spanning {storeCount} data stores; a compound (pushed-down) join requires a single store",
         ClientMessage = "Compound DataSet '{dataSetName}' has sources spanning {storeCount} data stores; a compound (pushed-down) join requires a single store")]
     public static partial IGenericMessage CompoundSourcesSpanStores(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName,
         int storeCount);
 
@@ -903,7 +922,7 @@ public static partial class DataGatewayLogger
         Level = LogLevel.Error,
         Message = "Compound DataSet '{dataSetName}' cannot push its join down to store '{dataStore}': {reason}")]
     public static partial IGenericMessage CompoundPushdownUnavailable(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName,
         string dataStore,
         string reason);
@@ -919,7 +938,7 @@ public static partial class DataGatewayLogger
         ClientMessage = "Federated DataSet '{dataSetName}' has no resolvable federation strategy",
         TypeCode = new[] { 'D', 'A', 'T', 'A', 'G', 'A', 'T', 'E', 'W', 'A', 'Y' })]
     public static partial IGenericMessage FederationStrategyMissing(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName,
         string reason);
 
@@ -934,7 +953,7 @@ public static partial class DataGatewayLogger
         Message = "Federated DataSet '{dataSetName}' source '{sourceName}' connection '{connectionName}' does not support record-source streaming (IRecordSourceConnection); a federated in-memory join requires record-source-capable connections",
         ClientMessage = "Federated DataSet '{dataSetName}' source '{sourceName}' connection '{connectionName}' does not support record-source streaming (IRecordSourceConnection); a federated in-memory join requires record-source-capable connections")]
     public static partial IGenericMessage FederatedSourceNotRecordCapable(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName,
         string sourceName,
         string connectionName);
@@ -949,7 +968,7 @@ public static partial class DataGatewayLogger
         Message = "Federated DataSet '{dataSetName}' source '{sourceName}' failed to read a record: {reason}",
         ClientMessage = "Federated DataSet '{dataSetName}' source '{sourceName}' failed to read a record")]
     public static partial IGenericMessage FederatedRecordReadFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName,
         string sourceName,
         string reason);
@@ -957,17 +976,17 @@ public static partial class DataGatewayLogger
     /// <summary>Logs a Federated join refused because the read was built without the policy that says how a join in memory matches text.</summary>
     [MessageLogging(EventId = 91990, Level = LogLevel.Error,
         Message = "DataSet '{dataSetName}' was not joined: the read was built without the policy that says whether a join in memory ignores case (IInMemoryJoinPolicy)")]
-    public static partial IGenericMessage JoinPolicyMissing(ILogger logger, string dataSetName);
+    public static partial IGenericMessage JoinPolicyMissing(ILogger<T> logger, string dataSetName);
 
     /// <summary>Logs that the host registered the data gateway domain but nothing registered the policy a gateway is built with, which says whether a join in memory ignores case.</summary>
     [MessageLogging(EventId = 91991, Level = LogLevel.Critical,
         Message = "The data gateway domain is registered but nothing registered IInMemoryJoinPolicy, which says whether a join run in memory ignores case; register the Settings service type (Fdw.Services.Settings, SettingsServiceTypes), which registers it; the host does not start",
         ClientMessage = "The data gateway domain needs the Settings service type to be registered, and it is not")]
-    public static partial IGenericMessage JoinPolicyNotRegistered(ILogger logger);
+    public static partial IGenericMessage JoinPolicyNotRegistered(ILogger<T> logger);
 
     /// <summary>Logs that the host registered the data gateway domain but nothing registered the federation settings a gateway is built with.</summary>
     [MessageLogging(EventId = 91992, Level = LogLevel.Critical,
         Message = "The data gateway domain is registered but nothing registered FederationSettings, the strategy a Federated data set that states none reads under; register the data store domain (Fdw.Services.Data, DataStoreServiceTypes), which registers them; the host does not start",
         ClientMessage = "The data gateway domain needs the data store domain to be registered, and it is not")]
-    public static partial IGenericMessage FederationSettingsNotRegistered(ILogger logger);
+    public static partial IGenericMessage FederationSettingsNotRegistered(ILogger<T> logger);
 }

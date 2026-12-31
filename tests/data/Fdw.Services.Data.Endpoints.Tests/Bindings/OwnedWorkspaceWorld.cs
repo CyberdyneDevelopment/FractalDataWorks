@@ -97,7 +97,7 @@ public sealed class OwnedWorkspaceWorld
     public List<IReadOnlyCollection<Guid>> UserReads { get; } = [];
 
     /// <summary>Gets what the admission of the last run answered; null until a run was started.</summary>
-    public IGenericResult? RunAnswer { get; private set; }
+    public Result? RunAnswer { get; private set; }
 
     /// <summary>Gets what was changed.</summary>
     public List<string> Changes { get; } = [];
@@ -161,8 +161,8 @@ public sealed class OwnedWorkspaceWorld
             [new DataStoreItemReference(StoreId, PathId, FeedId, new DataStoreItemAddress(StoreName, PathName, FeedName))],
             TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        Standing = read.Value!.ShouldHaveSingleItem();
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        Standing = readValue!.ShouldHaveSingleItem();
     }
 
     /// <summary>Makes one change as a caller.</summary>
@@ -251,27 +251,27 @@ public sealed class OwnedWorkspaceWorld
             stores, workspaces.Object, policy, Owners(), new DefaultAuthorizationService(null), accessor.Object, organizations, audit,
             Settings(), NullLogger<DataStoreItemOwnership>.Instance);
         var gate = new DataStoreOwnedItemGate(
-            stores, ownership, new DataStoreRecordedWriteAudit(audit, NullLogger.Instance), accessor.Object, NullLogger.Instance);
+            stores, ownership, new DataStoreRecordedWriteAudit(audit, NullLogger<DataStoreRecordedWriteAudit>.Instance), accessor.Object, NullLogger<DataStoreOwnedItemGate>.Instance);
 
         var users = new Mock<IUserConfigurationProvider>();
         users.Setup(u => u.Get(It.IsAny<Guid>(), ConfigurationLevels.RecordOnly, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IUserImplementationConfiguration>.Success(new Mock<IUserImplementationConfiguration>().Object));
+            .ReturnsAsync(Result<IUserImplementationConfiguration>.Succeeded(new Mock<IUserImplementationConfiguration>().Object));
         // The caller has no account here, as a member whose account is gone.
         users.Setup(u => u.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>
             {
                 UserReads.Add(ids);
                 return UsersUnreadable
-                    ? GenericResult<IReadOnlyList<UserDomainConfiguration>>.Failure(DataStoreItemOwnershipLog.StoreNotFound(NullLogger.Instance, "users"))
-                    : GenericResult<IReadOnlyList<UserDomainConfiguration>>.Success(
+                    ? Failure.From(DataStoreItemOwnershipLog<OwnedWorkspaceWorld>.StoreNotFound(NullLogger<OwnedWorkspaceWorld>.Instance, "users"))
+                    : Result<IReadOnlyList<UserDomainConfiguration>>.Succeeded(
                         [.. new[] { new UserDomainConfiguration { Id = OwnerId, Name = "owner" }, new UserDomainConfiguration { Id = OtherUserId, Name = "consumer" } }
                             .Where(user => ids.Contains(user.Id))]);
             });
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways.SetupGet(g => g.KeyChunkSize).Returns(1000);
         var permissions = new Mock<IWorkspacePermissions>();
-        permissions.Setup(p => p.Remove(WorkspaceId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-        permissions.Setup(p => p.Create(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        permissions.Setup(p => p.Remove(WorkspaceId, It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
+        permissions.Setup(p => p.Create(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
         Action<DefaultHttpContext> context = http =>
         {
@@ -304,19 +304,19 @@ public sealed class OwnedWorkspaceWorld
     {
         var workspaces = new Mock<IWorkspaceConfigurationProvider>();
         workspaces.Setup(w => w.Get(WorkspaceName, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IWorkspaceImplementationConfiguration>.Success(Workspace(callerIsMember)));
+            .ReturnsAsync(() => Result<IWorkspaceImplementationConfiguration>.Succeeded(Workspace(callerIsMember)));
         workspaces.Setup(w => w.Get(WorkspaceName, It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IWorkspaceImplementationConfiguration>.Success(Workspace(callerIsMember)));
+            .ReturnsAsync(() => Result<IWorkspaceImplementationConfiguration>.Succeeded(Workspace(callerIsMember)));
         workspaces.Setup(w => w.Get(WorkspaceId, It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IWorkspaceImplementationConfiguration>.Success(Workspace(callerIsMember)));
+            .ReturnsAsync(() => Result<IWorkspaceImplementationConfiguration>.Succeeded(Workspace(callerIsMember)));
         workspaces.Setup(w => w.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Success([Workspace(callerIsMember)]));
+            .ReturnsAsync(() => Result<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Succeeded([Workspace(callerIsMember)]));
         workspaces.Setup(w => w.Update(
                 It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => Write("save"));
         workspaces.Setup(w => w.Delete(WorkspaceId, It.IsAny<CancellationToken>())).ReturnsAsync(() => Write("delete"));
         workspaces.Setup(w => w.Get(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<ConfigurationPage<IWorkspaceImplementationConfiguration>>.Success(
+            .ReturnsAsync(() => Result<ConfigurationPage<IWorkspaceImplementationConfiguration>>.Succeeded(
                 new ConfigurationPage<IWorkspaceImplementationConfiguration>(0, 50, false, _ => Yield<IWorkspaceImplementationConfiguration>([Workspace(callerIsMember)]))));
         // The create route calls Create, never Save (FDW-9487): Save is an upsert by name. The change is recorded as the workspace's own write, "save".
         workspaces.Setup(w => w.Create(
@@ -331,13 +331,13 @@ public sealed class OwnedWorkspaceWorld
             {
                 // The owning tenant is the one the database stamps from the session, so a read after the save carries it.
                 Created!.TenantId = TenantId;
-                return GenericResult<IWorkspaceImplementationConfiguration>.Success(Created);
+                return Created is { } created ? Result<IWorkspaceImplementationConfiguration>.Succeeded(created) : Result<IWorkspaceImplementationConfiguration>.NoValue();
             });
         workspaces.Setup(w => w.UpdateAlongside(
                 It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
-                It.IsAny<Func<ConfigurationWriteScope, CancellationToken, Task<IGenericResult>>>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Func<ConfigurationWriteScope, CancellationToken, Task<Result>>>(), It.IsAny<CancellationToken>()))
             .Returns(async (IWorkspaceImplementationConfiguration _, string _, string _, string _,
-                Func<ConfigurationWriteScope, CancellationToken, Task<IGenericResult>> alongside, CancellationToken token) =>
+                Func<ConfigurationWriteScope, CancellationToken, Task<Result>> alongside, CancellationToken token) =>
             {
                 // One unit: what is written inside it is made only if every write of it, the workspace's own included, succeeds.
                 _inUnit.Clear();
@@ -348,12 +348,12 @@ public sealed class OwnedWorkspaceWorld
     }
 
     // One write: made whole, or failed with nothing changed.
-    private IGenericResult Write(params string[] changes)
+    private Result Write(params string[] changes)
     {
-        if (WriteFails) return GenericResult.Failure(DataStoreItemOwnershipLog.StoreNotFound(NullLogger.Instance, "write"));
+        if (WriteFails) return Failure.From(DataStoreItemOwnershipLog<OwnedWorkspaceWorld>.StoreNotFound(NullLogger<OwnedWorkspaceWorld>.Instance, "write"));
 
         Changes.AddRange(changes);
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>Admits a pipeline run, as a caller, that writes one container of the shared store (FDW-8482).</summary>
@@ -369,7 +369,7 @@ public sealed class OwnedWorkspaceWorld
             stores, Workspaces(who.IsMember).Object, new WorkspaceAccessPolicy(accessor.Object, roles, new Mock<IDataSetConfigurationProvider>().Object),
             Owners(), new DefaultAuthorizationService(null), accessor.Object, Organizations(), audit, Settings(), NullLogger<DataStoreItemOwnership>.Instance);
         var writes = new DataStoreRunWrites(
-            stores, ownership, new DataStoreRecordedWriteAudit(audit, NullLogger.Instance), accessor.Object, NullLogger<DataStoreRunWrites>.Instance);
+            stores, ownership, new DataStoreRecordedWriteAudit(audit, NullLogger<DataStoreRecordedWriteAudit>.Instance), accessor.Object, NullLogger<DataStoreRunWrites>.Instance);
 
         RunAnswer = await writes.Admit(
             Caller(who), "Landing", [new DataStoreRunTarget(StoreName, StatedPath, container)], TestContext.Current.CancellationToken);
@@ -393,9 +393,9 @@ public sealed class OwnedWorkspaceWorld
     {
         var roles = new Mock<IRoleConfigurationProvider>();
         roles.Setup(r => r.Get(It.IsAny<int>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IRoleImplementationConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<IRoleImplementationConfiguration>>.Succeeded([]));
         roles.Setup(r => r.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<RoleDomainConfiguration>>.Success([new RoleDomainConfiguration { Id = RoleId, Name = "Analysts" }]));
+            .ReturnsAsync(Result<IReadOnlyList<RoleDomainConfiguration>>.Succeeded([new RoleDomainConfiguration { Id = RoleId, Name = "Analysts" }]));
         return roles.Object;
     }
 
@@ -403,7 +403,7 @@ public sealed class OwnedWorkspaceWorld
     {
         var variations = new Mock<IDataSetVariationConfigurationProvider>();
         variations.Setup(v => v.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<ConfigurationPage<DataSetVariationDomainConfiguration>>.Success(
+            .ReturnsAsync(() => Result<ConfigurationPage<DataSetVariationDomainConfiguration>>.Succeeded(
                 new ConfigurationPage<DataSetVariationDomainConfiguration>(0, 50, false, _ => Yield<DataSetVariationDomainConfiguration>([]))));
         return variations.Object;
     }
@@ -412,7 +412,7 @@ public sealed class OwnedWorkspaceWorld
     {
         var sources = new Mock<IPromotionSources>();
         sources.Setup(s => s.PromotedFromIn(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<(string ResourceType, Guid ResourceId), WorkspacePromotedFrom>>.Success(
+            .ReturnsAsync(Result<IReadOnlyDictionary<(string ResourceType, Guid ResourceId), WorkspacePromotedFrom>>.Succeeded(
                 new Dictionary<(string ResourceType, Guid ResourceId), WorkspacePromotedFrom>()));
         return sources.Object;
     }
@@ -422,20 +422,20 @@ public sealed class OwnedWorkspaceWorld
         IDataStoreImplementationConfiguration store = new DataStoreImplementationConfiguration
         {
             Id = StoreId, Name = StoreName, Domain = "DataStore", Implementation = "MsSql",
-            Paths = [new DataPathConfiguration { Id = PathId, Name = PathName, Containers = [new DataContainerConfiguration { Id = FeedId, Name = FeedName }] }],
+            Paths = [new DataPathConfiguration { Id = PathId, Name = PathName, PathValue = PathName, Containers = [new DataContainerConfiguration { Id = FeedId, Name = FeedName }] }],
         };
         var stores = new Mock<IDataStoreConfigurationProvider>();
         stores.Setup(s => s.Get(It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success([store]));
+            .ReturnsAsync(Result<IReadOnlyList<IDataStoreImplementationConfiguration>>.Succeeded([store]));
         stores.Setup(s => s.Get(StoreName, It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(store));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(store));
         stores.Setup(s => s.Get(StoreName, It.IsAny<int>(), It.IsAny<ChildNarrowing>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(store));
-        stores.Setup(s => s.TenantOf(StoreId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(TenantId));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(store));
+        stores.Setup(s => s.TenantOf(StoreId, It.IsAny<CancellationToken>())).ReturnsAsync(Result<Guid>.Succeeded(TenantId));
         stores.Setup(s => s.TenantsOf(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, Guid>>.Success(new Dictionary<Guid, Guid> { [StoreId] = TenantId }));
-        stores.Setup(s => s.PermitWrite(StoreId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-        stores.Setup(s => s.PermitWriteOf(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result<IReadOnlyDictionary<Guid, Guid>>.Succeeded(new Dictionary<Guid, Guid> { [StoreId] = TenantId }));
+        stores.Setup(s => s.PermitWrite(StoreId, It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
+        stores.Setup(s => s.PermitWriteOf(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         return stores.Object;
     }
 
@@ -449,9 +449,8 @@ public sealed class OwnedWorkspaceWorld
         return owners.Object;
     }
 
-    private IGenericResult<IReadOnlyList<WorkspaceResourceOwner>> OwnedRows(bool owned, Guid item) =>
-        GenericResult<IReadOnlyList<WorkspaceResourceOwner>>.Success(
-            owned && !OwnedByNobody ? [new WorkspaceResourceOwner(AttachmentId, item, WorkspaceId)] : []);
+    private Result<IReadOnlyList<WorkspaceResourceOwner>> OwnedRows(bool owned, Guid item) =>
+        Result<IReadOnlyList<WorkspaceResourceOwner>>.Succeeded(owned && !OwnedByNobody ? [new WorkspaceResourceOwner(AttachmentId, item, WorkspaceId)] : []);
 
     // What a close releases with, in the unit of the workspace's write. A delete takes the rows with it, in its own write.
     private IWorkspaceResourceOwners Releases()
@@ -460,7 +459,7 @@ public sealed class OwnedWorkspaceWorld
         owners.Setup(o => o.ReleaseOnArchive(
                 It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .Callback(() => _inUnit.Add("release"))
-            .ReturnsAsync(GenericResult<IReadOnlyList<WorkspaceResourceConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<WorkspaceResourceConfiguration>>.Succeeded([]));
         return owners.Object;
     }
 
@@ -478,11 +477,11 @@ public sealed class OwnedWorkspaceWorld
         var organization = new OrganizationImplementationConfiguration { Id = OrganizationId, Name = "Acme" };
         var organizations = new Mock<IOrganizationConfigurationProvider>();
         organizations.Setup(o => o.Get(OrganizationId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(organization));
+            .ReturnsAsync(Result<IOrganizationImplementationConfiguration>.Succeeded(organization));
         organizations.Setup(o => o.GetDefault(TenantId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(organization));
+            .ReturnsAsync(Result<IOrganizationImplementationConfiguration>.Succeeded(organization));
         organizations.Setup(o => o.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IOrganizationImplementationConfiguration>>.Success([organization]));
+            .ReturnsAsync(Result<IReadOnlyList<IOrganizationImplementationConfiguration>>.Succeeded([organization]));
         return organizations.Object;
     }
 
@@ -492,10 +491,10 @@ public sealed class OwnedWorkspaceWorld
         audit.Setup(a => a.RecordAll(It.IsAny<IReadOnlyList<AdministrativeChangeEntry>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<AdministrativeChangeEntry> entries, CancellationToken _) =>
             {
-                if (RecordFails) return GenericResult.Failure(DataStoreItemOwnershipLog.StoreNotFound(NullLogger.Instance, "audit"));
+                if (RecordFails) return Failure.From(DataStoreItemOwnershipLog<OwnedWorkspaceWorld>.StoreNotFound(NullLogger<OwnedWorkspaceWorld>.Instance, "audit"));
 
                 Recorded.AddRange(entries);
-                return GenericResult.Success();
+                return Result.Succeeded();
             });
         return audit.Object;
     }
@@ -505,8 +504,8 @@ public sealed class OwnedWorkspaceWorld
         var settings = new Mock<IInheritedSettings>();
         settings.Setup(s => s.InForce(It.IsAny<SettingScope>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => SettingUnreadable
-                ? GenericResult<IReadOnlyList<EffectiveSetting>>.Failure(DataStoreItemOwnershipLog.StoreNotFound(NullLogger.Instance, "settings"))
-                : GenericResult<IReadOnlyList<EffectiveSetting>>.Success(Setting is null
+                ? Failure.From(DataStoreItemOwnershipLog<OwnedWorkspaceWorld>.StoreNotFound(NullLogger<OwnedWorkspaceWorld>.Instance, "settings"))
+                : Result<IReadOnlyList<EffectiveSetting>>.Succeeded(Setting is null
                     ? []
                     : [new EffectiveSetting(SettingDefinitions.DataStoreOwnerNonMemberWrite, "String", null, Setting, SettingScope.TenantLevel, null)]));
         return settings.Object;

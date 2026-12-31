@@ -32,13 +32,14 @@ public sealed class SqlTranslatorRegistry : ISqlTranslatorRegistry
     }
 
     /// <inheritdoc/>
-    public IGenericResult<ISqlCommandTranslator> GetTranslator(Type commandType)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<ISqlCommandTranslator> GetTranslator(Type commandType)
     {
         if (_byCommandType.TryGetValue(commandType, out var t))
-            return GenericResult<ISqlCommandTranslator>.Success(t);
-        return GenericResult<ISqlCommandTranslator>.Failure(
-            SqlResultCodes.TranslatorNotFound,
-            _logger,
+            return Result<ISqlCommandTranslator>.Succeeded(t);
+        return Failure.From(SqlResultCodes.TranslatorNotFound, _logger,
             ResultDetails.Create("CommandType", commandType.Name));
     }
 }

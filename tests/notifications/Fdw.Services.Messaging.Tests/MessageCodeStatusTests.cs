@@ -1,3 +1,4 @@
+using System;
 using System.Globalization;
 using Fdw.Messages;
 using Fdw.Results;
@@ -17,11 +18,11 @@ public sealed class MessageCodeStatusTests
     private static int StatusOf(IGenericMessage message)
     {
         var code = message.Code.ShouldNotBeNull();
-        return ResultCategories.ById(int.Parse(code[(code.LastIndexOf('-') + 1)..], NumberStyles.None, CultureInfo.InvariantCulture) / 10000).HttpStatus;
+        return ResultCategories.ById(int.Parse(code[(code.AsSpan().LastIndexOf('-') + 1)..], NumberStyles.None, CultureInfo.InvariantCulture) / 10000).HttpStatus;
     }
 
     [Fact]
     [Trait("Priority", "P1")]
     public void AnUnresolvedMessagingLocationAnswersServerError()
-        => StatusOf(MessagingLog.LocationNotConfigured(NullLogger.Instance, "no DataStoreName")).ShouldBe(500);
+        => StatusOf(MessagingLog<MessageCodeStatusTests>.LocationNotConfigured(NullLogger<MessageCodeStatusTests>.Instance, "no DataStoreName")).ShouldBe(500);
 }

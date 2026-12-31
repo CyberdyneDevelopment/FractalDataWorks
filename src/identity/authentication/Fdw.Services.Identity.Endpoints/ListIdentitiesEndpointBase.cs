@@ -53,15 +53,17 @@ public abstract class ListIdentitiesEndpointBase : CrudPageEndpointBase<DomainCo
     /// <param name="paging">The page the caller asked for.</param>
     /// <param name="ct">Propagated cancellation token.</param>
     /// <returns>The page, or a structured failure when its rows could not be read or the caller reaches no tenant's identities.</returns>
-    protected override async Task<IGenericResult<ConfigurationPage<DomainConfiguration>>> LoadPage(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<ConfigurationPage<DomainConfiguration>>> LoadPage(
         PaginatedListRequest paging, CancellationToken ct)
     {
         var reach = await IdentityReach.Of(HttpContext.RequestServices, Logger, ct).ConfigureAwait(false);
-        if (reach.IsFailure)
-            return reach.ToNewResult<ConfigurationPage<DomainConfiguration>>();
+        if (!reach.HasSucceeded(out var reachValue))
+            return reach.PassUp<ConfigurationPage<DomainConfiguration>>();
 
         return await Identities.Get(
-            reach.Value!.Reached(new DomainQuery(Search.IdFilter(nameof(DomainConfiguration.Id)), null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search)),
+            reachValue!.Reached(new DomainQuery(Search.IdFilter(nameof(DomainConfiguration.Id)), null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search)),
             ct).ConfigureAwait(false);
     }
 
@@ -69,8 +71,10 @@ public abstract class ListIdentitiesEndpointBase : CrudPageEndpointBase<DomainCo
     /// <param name="item">The identity, as the identities domain table holds it.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The summary.</returns>
-    protected override Task<IGenericResult<IdentitySummaryResponse>> ToSummary(DomainConfiguration item, CancellationToken ct)
-        => Task.FromResult(GenericResult<IdentitySummaryResponse>.Success(MapToSummary(item)));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<IdentitySummaryResponse>> ToSummary(DomainConfiguration item, CancellationToken ct)
+        => Task.FromResult(Result<IdentitySummaryResponse>.Succeeded(MapToSummary(item)));
 
     /// <summary>Maps a domain row to its summary view.</summary>
     /// <param name="configuration">The identity's domain row.</param>

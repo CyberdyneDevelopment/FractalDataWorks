@@ -16,16 +16,16 @@ public sealed class RevertToBaselineTranslator : SqlCommandTranslatorBase<Revert
 {
     public RevertToBaselineTranslator() : base("RevertToBaseline", "Reverts to baseline state.") { }
 
-    public override Task<IGenericResult<MutationResult>> Translate(
+    [ReturnsResultCodes]
+    public override Task<Result<MutationResult>> Translate(
         RevertToBaselineCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<RevertToBaselineTranslator>.Instance;
-        RevertToBaselineTranslatorLog.Translating(logger);
+        RevertToBaselineTranslatorLog<RevertToBaselineTranslator>.Translating(logger);
 
         var n = workspace.RevertToBaseline();
-        RevertToBaselineTranslatorLog.Reverted(logger, n);
-        return Task.FromResult<IGenericResult<MutationResult>>(
-            GenericResult<MutationResult>.Success(
-                new MutationResult($"Reverted {n} script(s) to baseline", workspace.ScriptPaths)));
+        RevertToBaselineTranslatorLog<RevertToBaselineTranslator>.Reverted(logger, n);
+        return Task.FromResult<Result<MutationResult>>(
+            Result<MutationResult>.Succeeded(new MutationResult($"Reverted {n} script(s) to baseline", workspace.ScriptPaths)));
     }
 }

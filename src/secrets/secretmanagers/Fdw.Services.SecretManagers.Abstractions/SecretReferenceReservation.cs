@@ -56,15 +56,16 @@ public static class SecretReferenceReservation
     /// <param name="callerIsPlatformAdmin">Whether the caller is a platform administrator.</param>
     /// <param name="logger">The calling endpoint's logger.</param>
     /// <returns>Success, or <c>SecretReferenceReserved</c> naming the property the caller set.</returns>
-    public static IGenericResult Refuse(string owner, SecretReference? before, SecretReference after, bool callerIsPlatformAdmin, ILogger logger)
+    [ReturnsResultCodes(20002)]
+    public static Result Refuse(string owner, SecretReference? before, SecretReference after, bool callerIsPlatformAdmin, ILogger logger)
     {
         if (callerIsPlatformAdmin)
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         var chosen = Changed(before, after);
         return chosen is null
-            ? GenericResult.Success()
-            : GenericResult.Failure(
+            ? Result.Succeeded()
+            : Failure.From(
                 SecretManagerResultCodes.ByName("SecretReferenceReserved"), logger, ResultDetails.Create("owner", owner, "property", chosen));
     }
 
@@ -77,26 +78,28 @@ public static class SecretReferenceReservation
     /// <param name="callerId">The caller's user id, or <see langword="null"/> when the request carries none.</param>
     /// <param name="logger">The calling endpoint's logger.</param>
     /// <returns>
-    /// The id to store: none when the service reads no secret; the stored id when the reference is unchanged; the caller's id when a
+    /// The id to store: a None when the service reads no secret, or when the stored reference is unchanged and recorded under no one; the stored id when the reference is unchanged; the caller's id when a
     /// platform administrator stated or changed it. <c>SecretReferenceCallerUnknown</c> when an administrator states it with no id,
     /// and <c>SecretReferenceReserved</c> when a caller who is not an administrator changed it.
     /// </returns>
-    public static IGenericResult<Guid?> Attest(
+    [ReturnsResultCodes(91010)]
+    [ReturnsResultCodeRange(20002, 20003)]
+    public static Result<Guid?> Attest(
         string owner, SecretReference? before, Guid? beforeStatedBy, SecretReference after, bool callerIsPlatformAdmin, Guid? callerId, ILogger logger)
     {
         if (after.IsEmpty)
-            return GenericResult<Guid?>.Success(null);
+            return Result<Guid?>.NoValue();
 
         if (before is { } stored && stored.Equals(after))
-            return GenericResult<Guid?>.Success(beforeStatedBy);
+            return beforeStatedBy is { } kept ? Result<Guid?>.Succeeded(kept) : Result<Guid?>.NoValue();
 
         var refused = Refuse(owner, before, after, callerIsPlatformAdmin, logger);
-        if (refused.IsFailure)
-            return refused.ToNewResult<Guid?>();
+        if (!refused.IsSuccess)
+            return refused.PassUp<Guid?>();
 
         return callerId is { } id && id != Guid.Empty
-            ? GenericResult<Guid?>.Success(id)
-            : GenericResult<Guid?>.Failure(
+            ? Result<Guid?>.Succeeded(id)
+            : Failure.From(
                 SecretManagerResultCodes.ByName("SecretReferenceCallerUnknown"), logger, ResultDetails.Create("owner", owner));
     }
 
@@ -105,9 +108,10 @@ public static class SecretReferenceReservation
     /// <param name="stored">The stored service.</param>
     /// <param name="logger">The service's logger.</param>
     /// <returns>Success when the service reads no secret or an administrator stated the reference; otherwise <c>SecretReferenceNotAttested</c>, and the secret is not read.</returns>
-    public static IGenericResult RefuseAtUse(string owner, ISecretReference stored, ILogger logger)
+    [ReturnsResultCodes(100000)]
+    public static Result RefuseAtUse(string owner, ISecretReference stored, ILogger logger)
     {
-        return SecretReference.Of(stored).IsEmpty ? GenericResult.Success() : RefuseAtUse(owner, stored.SecretReferenceStatedBy, logger);
+        return SecretReference.Of(stored).IsEmpty ? Result.Succeeded() : RefuseAtUse(owner, stored.SecretReferenceStatedBy, logger);
     }
 
     /// <summary>Refuses to use a reference that no platform administrator stated, for a service whose reference is kept as several fields (a connection's credentials, FDW-9302).</summary>
@@ -115,11 +119,12 @@ public static class SecretReferenceReservation
     /// <param name="statedBy">The platform administrator who stated the reference, or <see langword="null"/> when none is recorded; the caller has already found that the service names a reference to attest.</param>
     /// <param name="logger">The service's logger.</param>
     /// <returns>Success when an administrator stated the reference; otherwise <c>SecretReferenceNotAttested</c>, and the secret is not read.</returns>
-    public static IGenericResult RefuseAtUse(string owner, Guid? statedBy, ILogger logger)
+    [ReturnsResultCodes(100000)]
+    public static Result RefuseAtUse(string owner, Guid? statedBy, ILogger logger)
     {
         return statedBy is { } by && by != Guid.Empty
-            ? GenericResult.Success()
-            : GenericResult.Failure(
+            ? Result.Succeeded()
+            : Failure.From(
                 SecretManagerResultCodes.ByName("SecretReferenceNotAttested"), logger, ResultDetails.Create("owner", owner));
     }
 }

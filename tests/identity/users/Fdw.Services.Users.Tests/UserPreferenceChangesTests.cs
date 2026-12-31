@@ -24,7 +24,7 @@ public sealed class UserPreferenceChangesTests
     {
         var stored = Stored();
 
-        var result = UserPreferenceChanges.Apply(new UpdateUserPreferencesRequest { ColorMode = colorMode }, stored, NullLogger.Instance);
+        var result = UserPreferenceChanges.Apply(new UpdateUserPreferencesRequest { ColorMode = colorMode }, stored, NullLogger<UserPreferenceChangesTests>.Instance);
 
         result.IsSuccess.ShouldBeTrue();
         stored.ColorMode.ShouldBe(colorMode);
@@ -40,7 +40,7 @@ public sealed class UserPreferenceChangesTests
     {
         var stored = Stored();
 
-        var result = UserPreferenceChanges.Apply(new UpdateUserPreferencesRequest { DarkMode = darkMode }, stored, NullLogger.Instance);
+        var result = UserPreferenceChanges.Apply(new UpdateUserPreferencesRequest { DarkMode = darkMode }, stored, NullLogger<UserPreferenceChangesTests>.Instance);
 
         result.IsSuccess.ShouldBeTrue();
         stored.ColorMode.ShouldBe(expected);
@@ -53,7 +53,7 @@ public sealed class UserPreferenceChangesTests
     {
         var stored = Stored();
 
-        var result = UserPreferenceChanges.Apply(new UpdateUserPreferencesRequest { Language = "fr" }, stored, NullLogger.Instance);
+        var result = UserPreferenceChanges.Apply(new UpdateUserPreferencesRequest { Language = "fr" }, stored, NullLogger<UserPreferenceChangesTests>.Instance);
 
         result.IsSuccess.ShouldBeTrue();
         stored.ColorMode.ShouldBeNull();
@@ -68,7 +68,7 @@ public sealed class UserPreferenceChangesTests
         var stored = Stored();
 
         var result = UserPreferenceChanges.Apply(
-            new UpdateUserPreferencesRequest { ColorMode = "blue", Language = "fr" }, stored, NullLogger.Instance);
+            new UpdateUserPreferencesRequest { ColorMode = "blue", Language = "fr" }, stored, NullLogger<UserPreferenceChangesTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
         stored.ColorMode.ShouldBeNull();
@@ -86,7 +86,7 @@ public sealed class UserPreferenceChangesTests
         var stored = Stored();
 
         var result = UserPreferenceChanges.Apply(
-            new UpdateUserPreferencesRequest { ColorMode = colorMode, DarkMode = darkMode }, stored, NullLogger.Instance);
+            new UpdateUserPreferencesRequest { ColorMode = colorMode, DarkMode = darkMode }, stored, NullLogger<UserPreferenceChangesTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
         stored.ColorMode.ShouldBeNull();
@@ -100,7 +100,7 @@ public sealed class UserPreferenceChangesTests
         var stored = Stored();
 
         var result = UserPreferenceChanges.Apply(
-            new UpdateUserPreferencesRequest { ColorMode = "dark", DarkMode = true }, stored, NullLogger.Instance);
+            new UpdateUserPreferencesRequest { ColorMode = "dark", DarkMode = true }, stored, NullLogger<UserPreferenceChangesTests>.Instance);
 
         result.IsSuccess.ShouldBeTrue();
         stored.ColorMode.ShouldBe("dark");
@@ -113,7 +113,7 @@ public sealed class UserPreferenceChangesTests
     {
         var stored = Stored();
 
-        var result = UserPreferenceChanges.Apply(new UpdateUserPreferencesRequest { Timezone = "Etc/UTC" }, stored, NullLogger.Instance);
+        var result = UserPreferenceChanges.Apply(new UpdateUserPreferencesRequest { Timezone = "Etc/UTC" }, stored, NullLogger<UserPreferenceChangesTests>.Instance);
 
         result.IsSuccess.ShouldBeTrue();
         stored.Timezone.ShouldBe("Etc/UTC");
@@ -130,7 +130,7 @@ public sealed class UserPreferenceChangesTests
         var stored = Stored();
 
         var result = UserPreferenceChanges.Apply(
-            new UpdateUserPreferencesRequest { Timezone = timeZoneId, ColorMode = "dark" }, stored, NullLogger.Instance);
+            new UpdateUserPreferencesRequest { Timezone = timeZoneId, ColorMode = "dark" }, stored, NullLogger<UserPreferenceChangesTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
         stored.Timezone.ShouldBe("UTC");

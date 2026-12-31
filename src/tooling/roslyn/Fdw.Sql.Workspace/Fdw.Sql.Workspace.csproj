@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks>$(FdwTargetFrameworks)</TargetFrameworks>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <RootNamespace>Fdw.Sql.Workspace</RootNamespace>
     <AssemblyName>Fdw.Sql.Workspace</AssemblyName>
@@ -20,5 +20,6 @@
     <ProjectReference Include="..\..\..\foundation\results\Fdw.Results\Fdw.Results.csproj" />
     <ProjectReference Include="..\..\..\foundation\results\Fdw.Results.Abstractions\Fdw.Results.Abstractions.csproj" />
     <ProjectReference Include="..\..\..\foundation\messagelogging\Fdw.MessageLogging.Abstractions\Fdw.MessageLogging.Abstractions.csproj" />
+    <ProjectReference Include="..\..\..\connections\Fdw.Sql.Commands.Abstractions\Fdw.Sql.Commands.Abstractions.csproj" />
   </ItemGroup>
 </Project>

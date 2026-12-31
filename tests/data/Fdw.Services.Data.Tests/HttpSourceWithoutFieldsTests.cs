@@ -41,9 +41,8 @@ public sealed class HttpSourceWithoutFieldsTests : IDisposable
 
         var opened = await new SimpleDataSetType().OpenStream(context, new QueryCommand<Dictionary<string, object?>>(), batchSize: 3, TestContext.Current.CancellationToken);
 
-        opened.IsSuccess.ShouldBeTrue(opened.CurrentMessage);
-        List<IGenericResult<DataRecord>> read = [];
-        await foreach (var record in opened.Value.ShouldNotBeNull().Read(TestContext.Current.CancellationToken))
+        List<Result<DataRecord>> read = [];
+        await foreach (var record in opened.ShouldHaveSucceeded().ShouldNotBeNull().Read(TestContext.Current.CancellationToken))
             read.Add(record);
 
         Refused(read.ShouldHaveSingleItem());
@@ -74,7 +73,7 @@ public sealed class HttpSourceWithoutFieldsTests : IDisposable
         _remote.Dispose();
     }
 
-    private void Refused(IGenericResult read)
+    private void Refused<T>(Result<T> read)
     {
         read.IsFailure.ShouldBeTrue();
         read.CurrentMessage.ShouldNotBeNull().ShouldContain("declare its fields");
@@ -85,10 +84,9 @@ public sealed class HttpSourceWithoutFieldsTests : IDisposable
     private HttpPagedRecordSource Teams()
     {
         var plan = HttpPaging.PlanFor(
-            "SingleResponse", new HttpPagingSettings("Remote", new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase), NullLogger.Instance), HttpReadWindow.All);
-        plan.IsSuccess.ShouldBeTrue(plan.CurrentMessage);
+            "SingleResponse", new HttpPagingSettings("Remote", new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase), NullLogger<HttpPagingSettings>.Instance), HttpReadWindow.All);
         return new HttpPagedRecordSource(
-            _client, new HttpRequestMessage(HttpMethod.Get, new Uri("teams", UriKind.Relative)), Mock.Of<IHttpProtocol>(), Mock.Of<IStorageContainer>(), [], plan.Value!, NullLogger.Instance);
+            _client, new HttpRequestMessage(HttpMethod.Get, new Uri("teams", UriKind.Relative)), Mock.Of<IHttpProtocol>(), Mock.Of<IStorageContainer>(), [], plan.ShouldHaveSucceeded(), NullLogger<HttpPagedRecordSource>.Instance);
     }
 
     private sealed class CountingRemote : HttpMessageHandler

@@ -33,6 +33,7 @@ public static class ConfigurationChildCommands
     /// save command. Name/value lists name their own table and take no command; a list of the owner's own type is a tree, saved on its own
     /// (<see cref="ConfigurationTrees"/>).
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="configurationType">The configuration type the implementation provider saves and reads; null when the provider states none.</param>
     /// <param name="domain">The domain the provider is attached to, which a refusal states.</param>
     /// <param name="implementation">The implementation name the provider is attached under, which a refusal states.</param>
@@ -41,11 +42,11 @@ public static class ConfigurationChildCommands
     /// Success with every list walked, as <c>Owner.List -&gt; ChildType</c>. Otherwise SERVICES-60006 when no type is stated, SERVICES-60007 stating
     /// every walked type with no mapper, or SERVICES-60005 stating every list with no command.
     /// </returns>
-    public static IGenericResult<IReadOnlyList<string>> Check(Type? configurationType, string domain, string implementation, ILogger logger)
+    [ReturnsResultCodeRange(60005, 60007)]
+    public static Result<IReadOnlyList<string>> Check<TOwner>(Type? configurationType, string domain, string implementation, ILogger<TOwner> logger)
     {
         if (configurationType is null)
-            return GenericResult<IReadOnlyList<string>>.Failure(
-                DefaultConfigurationProviderLog.ConfigurationTypeNotStated(logger, domain, implementation));
+            return Failure.From(DefaultConfigurationProviderLog<TOwner>.ConfigurationTypeNotStated(logger, domain, implementation));
 
         var walked = new List<string>();
         var unmapped = new List<string>();
@@ -53,15 +54,13 @@ public static class ConfigurationChildCommands
         Walk(configurationType, walked, unmapped, missing);
 
         if (unmapped.Count > 0)
-            return GenericResult<IReadOnlyList<string>>.Failure(
-                DefaultConfigurationProviderLog.ConfigurationTypeNotMapped(logger, domain, implementation, string.Join("; ", unmapped)));
+            return Failure.From(DefaultConfigurationProviderLog<TOwner>.ConfigurationTypeNotMapped(logger, domain, implementation, string.Join("; ", unmapped)));
 
         if (missing.Count > 0)
-            return GenericResult<IReadOnlyList<string>>.Failure(
-                DefaultConfigurationProviderLog.ChildCommandsMissing(logger, domain, implementation, missing.Count, string.Join("; ", missing)));
+            return Failure.From(DefaultConfigurationProviderLog<TOwner>.ChildCommandsMissing(logger, domain, implementation, missing.Count, string.Join("; ", missing)));
 
-        DefaultConfigurationProviderLog.ChildListsWalked(logger, domain, implementation, configurationType.Name, walked.Count, string.Join("; ", walked));
-        return GenericResult<IReadOnlyList<string>>.Success(walked);
+        DefaultConfigurationProviderLog<TOwner>.ChildListsWalked(logger, domain, implementation, configurationType.Name, walked.Count, string.Join("; ", walked));
+        return Result<IReadOnlyList<string>>.Succeeded(walked);
     }
 
     // Walks the type and its typed child lists, and theirs in turn, each type once: every list walked, every type with no mapper, and every list

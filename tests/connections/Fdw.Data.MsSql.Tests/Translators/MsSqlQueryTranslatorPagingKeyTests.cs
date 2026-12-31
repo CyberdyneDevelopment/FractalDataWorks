@@ -35,14 +35,14 @@ public sealed class MsSqlQueryTranslatorPagingKeyTests
 
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields);
 
         var container = new Mock<IDataContainer>();
         container.Setup(c => c.Name).Returns("OrderLines");
         container.As<IStorageContainer>().Setup(c => c.Name).Returns("OrderLines");
         container.As<IStorageContainer>().Setup(c => c.Path).Returns(new DatabasePath(string.Empty, "dbo", "OrderLines"));
         container.Setup(c => c.Schema).Returns(schema.Object);
-        container.Setup(c => c.ReferencingKeys).Returns(GenericResult<IReadOnlyList<ReferencingKeyBinding>>.Success([]));
+        container.Setup(c => c.ReferencingKeys).Returns(Result<IReadOnlyList<ReferencingKeyBinding>>.Succeeded([]));
         container.Setup(c => c.Keys).Returns(key.Length == 0 ? new List<IContainerKey>() : TestPrimaryKeys.On(key));
         return container;
     }
@@ -65,10 +65,10 @@ public sealed class MsSqlQueryTranslatorPagingKeyTests
     {
         var container = Container(["OrderId", "LineNo", "Status"], "OrderId", "LineNo");
 
-        var result = await _sut.Translate(Page().Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(Page().Object, container.Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("ORDER BY [OrderId], [LineNo] OFFSET 100 ROWS FETCH NEXT 50 ROWS ONLY");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("ORDER BY [OrderId], [LineNo] OFFSET 100 ROWS FETCH NEXT 50 ROWS ONLY");
     }
 
     [Fact]
@@ -78,10 +78,10 @@ public sealed class MsSqlQueryTranslatorPagingKeyTests
     {
         var container = Container(["Id", "Status"], "Id");
 
-        var result = await _sut.Translate(Page().Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(Page().Object, container.Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("ORDER BY [Id] OFFSET 100 ROWS FETCH NEXT 50 ROWS ONLY");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("ORDER BY [Id] OFFSET 100 ROWS FETCH NEXT 50 ROWS ONLY");
     }
 
     [Fact]
@@ -91,8 +91,8 @@ public sealed class MsSqlQueryTranslatorPagingKeyTests
     {
         var container = Container(["Id", "Status"]);
 
-        var result = await _sut.Translate(Page().Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(Page().Object, container.Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 }

@@ -43,7 +43,7 @@ public sealed class InheritedSettingsContainersTests
     [InlineData("OrganizationSetting,OrganizationSettingConfiguration", false, "ServerSetting, ServerSettingConfiguration, TenantSetting, TenantSettingConfiguration")]
     public void AStoreThatDeclaresAnyTenantOrOrganizationSettingsDeclaresAllSix(string declared, bool starts, string missing)
     {
-        var checkedStore = InheritedSettingsContainers.Check(Declaring(declared.Split(',')), Layers, NullLogger.Instance);
+        var checkedStore = InheritedSettingsContainers.Check(Declaring(declared.Split(',')), Layers, NullLogger<InheritedSettingsContainersTests>.Instance);
 
         checkedStore.IsSuccess.ShouldBe(starts, checkedStore.CurrentMessage);
         if (!starts)
@@ -59,9 +59,9 @@ public sealed class InheritedSettingsContainersTests
     public void AStoreTheHostCannotReachIsAFailureNotAPass()
     {
         var gateways = new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict);
-        gateways.Setup(g => g.Get(Store)).Returns(GenericResult<IConfigurationGateway>.Failure(new GenericMessage("the store is not declared")));
+        gateways.Setup(g => g.Get(Store)).Returns(Failure.From(new GenericMessage("the store is not declared")));
 
-        InheritedSettingsContainers.Check(gateways.Object, Layers, NullLogger.Instance).IsFailure.ShouldBeTrue();
+        InheritedSettingsContainers.Check(gateways.Object, Layers, NullLogger<InheritedSettingsContainersTests>.Instance).IsFailure.ShouldBeTrue();
     }
 
     // A provider that answers success with no gateway would leave nothing checked; the check refuses it with its own code instead of passing.
@@ -71,9 +71,9 @@ public sealed class InheritedSettingsContainersTests
     public void AStoreAnsweredWithNoGatewayIsAFailureNotAPass()
     {
         var gateways = new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict);
-        gateways.Setup(g => g.Get(Store)).Returns(GenericResult<IConfigurationGateway>.Success(null!));
+        gateways.Setup(g => g.Get(Store)).Returns(Result<IConfigurationGateway>.NoValue());
 
-        var checkedStore = InheritedSettingsContainers.Check(gateways.Object, Layers, NullLogger.Instance);
+        var checkedStore = InheritedSettingsContainers.Check(gateways.Object, Layers, NullLogger<InheritedSettingsContainersTests>.Instance);
 
         checkedStore.IsFailure.ShouldBeTrue();
         checkedStore.Messages[^1].Code.ShouldBe("SETTINGS-60387");
@@ -87,18 +87,18 @@ public sealed class InheritedSettingsContainersTests
     [Trait("Category", "Settings.FDW8233")]
     public async Task AHostThatDeclaresTheServerSettingsOnlyStartsAndItsServerSettingReadsAnswer()
     {
-        InheritedSettingsContainers.Check(Declaring(["ServerSetting", "ServerSettingConfiguration"]), Layers, NullLogger.Instance)
+        InheritedSettingsContainers.Check(Declaring(["ServerSetting", "ServerSettingConfiguration"]), Layers, NullLogger<InheritedSettingsContainersTests>.Instance)
             .IsSuccess.ShouldBeTrue();
 
         var tenant = System.Guid.CreateVersion7();
         var cancel = TestContext.Current.CancellationToken;
 
         var statesNothing = await Policy(platform: null).Allows(tenant, cancel);
-        statesNothing.IsSuccess.ShouldBeTrue(statesNothing.CurrentMessage);
+        statesNothing.HasSucceeded(out _).ShouldBeTrue(statesNothing.CurrentMessage);
 
         var locked = await Policy(Platform(UnrecordedContainerOption.Refused, locked: true)).Allows(tenant, cancel);
-        locked.IsSuccess.ShouldBeTrue(locked.CurrentMessage);
-        locked.Value.ShouldBeFalse();
+        locked.HasSucceeded(out var lockedValue).ShouldBeTrue(locked.CurrentMessage);
+        lockedValue.ShouldBeFalse();
 
         var unlocked = await Policy(Platform(UnrecordedContainerOption.Refused, locked: false)).Allows(tenant, cancel);
         unlocked.IsFailure.ShouldBeTrue();
@@ -120,7 +120,7 @@ public sealed class InheritedSettingsContainersTests
         var gateway = new Mock<IConfigurationGateway>();
         gateway.Setup(g => g.DataStores).Returns([store.Object]);
         var gateways = new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict);
-        gateways.Setup(g => g.Get(Store)).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(g => g.Get(Store)).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         return gateways.Object;
     }
 
@@ -142,11 +142,10 @@ public sealed class InheritedSettingsContainersTests
                 ? ServerSettingStore.Records()
                 : ServerSettingStore.Records(new DomainConfiguration { Name = SettingDefinitions.UnrecordedContainersInRuns }));
         server.Setup(s => s.Get(SettingDefinitions.UnrecordedContainersInRuns, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IServerSettingImplementationConfiguration>.Success(platform!));
+            .ReturnsAsync((platform is null ? Result<IServerSettingImplementationConfiguration>.NoValue() : Result<IServerSettingImplementationConfiguration>.Succeeded(platform)));
         var tenants = new Mock<ITenantSettingConfigurationProvider>(MockBehavior.Strict);
         tenants.Setup(t => t.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Failure(
-                new GenericMessage("DataContainer 'TenantSetting' not found in path 'settings'")));
+            .ReturnsAsync(Failure.From(new GenericMessage("DataContainer 'TenantSetting' not found in path 'settings'")));
         return new UnrecordedContainerPolicy(server.Object, tenants.Object, NullLogger<UnrecordedContainerPolicy>.Instance);
     }
 }

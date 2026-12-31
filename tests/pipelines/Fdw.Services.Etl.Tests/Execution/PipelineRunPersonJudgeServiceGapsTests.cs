@@ -37,7 +37,7 @@ public sealed class PipelineRunPersonJudgeServiceGapsTests
         _pipelineRuns.OperationalConnection = "OpsDb";
         using var host = Host();
 
-        var gaps = PipelineRunPerson.JudgeServiceGaps(host, NullLogger.Instance).ToList();
+        var gaps = PipelineRunPerson.JudgeServiceGaps(host, NullLogger<PipelineRunPersonJudgeServiceGapsTests>.Instance).ToList();
 
         gaps.Select(g => g.Code).ShouldBe(["RUNPERSON-60838", "RUNPERSON-60838", "RUNPERSON-60838", "RUNPERSON-60838", "RUNPERSON-60838"]);
         gaps.Select(g => g.Message).ShouldContain(m => m.Contains(nameof(ITenantProvider), StringComparison.Ordinal));
@@ -55,7 +55,7 @@ public sealed class PipelineRunPersonJudgeServiceGapsTests
         _pipelineRuns.OperationalConnection = "OpsDb";
         using var host = Host(typeof(ITenantProvider));
 
-        var gaps = PipelineRunPerson.JudgeServiceGaps(host, NullLogger.Instance).ToList();
+        var gaps = PipelineRunPerson.JudgeServiceGaps(host, NullLogger<PipelineRunPersonJudgeServiceGapsTests>.Instance).ToList();
 
         gaps.Count.ShouldBe(4);
         gaps.Select(g => g.Message).ShouldNotContain(m => m.Contains(nameof(ITenantProvider), StringComparison.Ordinal));
@@ -69,7 +69,7 @@ public sealed class PipelineRunPersonJudgeServiceGapsTests
         _pipelineRuns.OperationalConnection = "OpsDb";
         using var host = Host(typeof(IIssuanceEligibility), typeof(ITenantProvider), typeof(ITenantAccess), typeof(IUserPermissions), typeof(IRoleGrants));
 
-        PipelineRunPerson.JudgeServiceGaps(host, NullLogger.Instance).ShouldBeEmpty();
+        PipelineRunPerson.JudgeServiceGaps(host, NullLogger<PipelineRunPersonJudgeServiceGapsTests>.Instance).ShouldBeEmpty();
     }
 
     [Fact]
@@ -80,6 +80,6 @@ public sealed class PipelineRunPersonJudgeServiceGapsTests
         _pipelineRuns.OperationalConnection = null;
         using var host = Host();
 
-        PipelineRunPerson.JudgeServiceGaps(host, NullLogger.Instance).ShouldBeEmpty();
+        PipelineRunPerson.JudgeServiceGaps(host, NullLogger<PipelineRunPersonJudgeServiceGapsTests>.Instance).ShouldBeEmpty();
     }
 }

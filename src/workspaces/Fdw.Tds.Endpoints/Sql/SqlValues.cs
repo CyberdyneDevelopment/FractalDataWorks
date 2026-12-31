@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using Fdw.Abstractions;
 
 namespace Fdw.Tds.Endpoints.Sql;
 
@@ -120,7 +121,7 @@ public static class SqlValues
     private static bool TryFromFloating(double d, out decimal number)
     {
         var fits = !double.IsNaN(d) && !double.IsInfinity(d) && Math.Abs(d) < 7.9e28;
-        number = fits ? (decimal)d : 0m;
+        number = fits ? DecimalValues.FromDouble(d) : 0m;
         return fits;
     }
 
@@ -208,8 +209,8 @@ public static class SqlValues
             regex.Append(".*");
         else if (c == '_')
             regex.Append('.');
-        else if (c == '[' && pattern.IndexOf(']', i + 1) is var close and > 0)
-            return AppendSet(regex, pattern, i, close);
+        else if (c == '[' && pattern.AsSpan(i + 1).IndexOf(']') is var found and >= 0)
+            return AppendSet(regex, pattern, i, i + 1 + found);
         else
             regex.Append(Regex.Escape(c.ToString()));
 
@@ -219,7 +220,7 @@ public static class SqlValues
     private static int AppendSet(StringBuilder regex, string pattern, int open, int close)
     {
         var body = pattern.Substring(open + 1, close - open - 1);
-        var negated = body.StartsWith('^');
+        var negated = body.AsSpan().StartsWith('^');
         regex.Append('[');
         if (negated)
             regex.Append('^');

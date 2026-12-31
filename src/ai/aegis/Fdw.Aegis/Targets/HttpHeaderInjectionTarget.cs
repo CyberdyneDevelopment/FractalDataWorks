@@ -42,15 +42,15 @@ public sealed class HttpHeaderInjectionTarget : IAegisInjectionTarget
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<AegisInjectionOutcome>> Inject(
+    [ReturnsResultCodes(71001)]
+    public async Task<Result<AegisInjectionOutcome>> Inject(
         ApprovalRequest request, SecretValue secret, CancellationToken cancellationToken = default)
     {
         var client = _httpClientFactory.CreateClient(request.ConnectionName);
 
         var token = secret.GetStringValue();
         if (!IsValidHeaderValue(token))
-            return GenericResult<AegisInjectionOutcome>.Failure(
-                AegisLog.InjectionFailed(_logger, request.CommandName, "resolved secret is not a valid HTTP header value"));
+            return Failure.From(AegisLog<HttpHeaderInjectionTarget>.InjectionFailed(_logger, request.CommandName, "resolved secret is not a valid HTTP header value"));
 
         try
         {
@@ -62,24 +62,25 @@ public sealed class HttpHeaderInjectionTarget : IAegisInjectionTarget
 
             if (!response.IsSuccessStatusCode)
             {
-                return GenericResult<AegisInjectionOutcome>.Failure(
-                    AegisLog.InjectionFailed(_logger, request.CommandName, $"downstream returned {(int)response.StatusCode}"));
+                return Failure.From(AegisLog<HttpHeaderInjectionTarget>.InjectionFailed(_logger, request.CommandName, $"downstream returned {(int)response.StatusCode}"));
             }
 
-            return GenericResult<AegisInjectionOutcome>.Success(new AegisInjectionOutcome
+            return Result<AegisInjectionOutcome>.Succeeded(new AegisInjectionOutcome
             {
                 Success = true,
                 CorrelationId = request.CorrelationId,
                 Reference = $"status={(int)response.StatusCode};body={Fingerprint(body)}",
             });
         }
-        catch (OperationCanceledException)
+        // A cancel of the caller's own token is returned as a cancel, not thrown at the caller (FDW-6066). One the caller did not ask for
+        // (HttpClient's own timeout) is a failed injection, below.
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            throw;
+            return Cancelled.From(AegisLog<HttpHeaderInjectionTarget>.InjectionCancelled(_logger, request.CommandName));
         }
-        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or OperationCanceledException)
         {
-            return GenericResult<AegisInjectionOutcome>.Failure(AegisLog.InjectionFailed(_logger, request.CommandName, ex.Message));
+            return Failure.From(AegisLog<HttpHeaderInjectionTarget>.InjectionFailed(_logger, request.CommandName, ex.Message));
         }
     }
 

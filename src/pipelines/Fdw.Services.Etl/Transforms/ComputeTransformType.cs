@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
 using Fdw.Configuration;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions.Runtime;
 using Fdw.Services.Etl.Abstractions;
@@ -57,7 +58,10 @@ public sealed class ComputeTransformType : TransformTypeBase
     public override IReadOnlyList<StageMember> Members => OwnedMembers;
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IDictionary<string, object?>>> Transform(
+    [ReturnsResultCodes(61003)]
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Task<Result<IDictionary<string, object?>>> Transform(
         IDictionary<string, object?> input,
         IGenericConfiguration configuration,
         ITransformContext context,
@@ -65,26 +69,26 @@ public sealed class ComputeTransformType : TransformTypeBase
     {
         if (configuration is not PipelineTransformConfiguration config)
         {
-            return Task.FromResult(GenericResult<IDictionary<string, object?>>.Failure(
-                EtlLog.WrongConfigurationType(context.Logger, Kind, configuration.GetType().Name)));
+            return Task.FromResult<Result<IDictionary<string, object?>>>(Failure.From(EtlLog<ComputeTransformType>.WrongConfigurationType(context.Logger.ForOwner<ComputeTransformType>(), Kind, configuration.GetType().Name)));
         }
 
         if (context.BuiltSets.ContainsKey(config.Id))
         {
-            return Task.FromResult(GenericResult<IDictionary<string, object?>>.Failure(ComputeSetLog.SetNeedsABatchRun(context.Logger, config.Name)));
+            return Task.FromResult<Result<IDictionary<string, object?>>>(Failure.From(ComputeSetLog<ComputeTransformType>.SetNeedsABatchRun(context.Logger.ForOwner<ComputeTransformType>(), config.Name)));
         }
 
         if (!context.BuiltCalculations.TryGetValue(config.Id, out var calculation))
         {
-            return Task.FromResult(GenericResult<IDictionary<string, object?>>.Failure(
-                ComputeLog.CalculationNotResolved(context.Logger, config.Name)));
+            return Task.FromResult<Result<IDictionary<string, object?>>>(Failure.From(ComputeLog<ComputeTransformType>.CalculationNotResolved(context.Logger.ForOwner<ComputeTransformType>(), config.Name)));
         }
 
         return Task.FromResult(Apply(input, config, calculation, new CalculationRunState { Clock = context.Clock }, context));
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IEnumerable<IDictionary<string, object?>>>> TransformBatch(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Task<Result<IEnumerable<IDictionary<string, object?>>>> TransformBatch(
         IEnumerable<IDictionary<string, object?>> inputs,
         IGenericConfiguration configuration,
         ITransformContext context,
@@ -99,7 +103,8 @@ public sealed class ComputeTransformType : TransformTypeBase
     }
 
     // A Built transformation that reads one record at a time is applied to every record of the batch; a record that fails is reported and left out.
-    private static IGenericResult<IEnumerable<IDictionary<string, object?>>> ByRecord(
+    [ReturnsResultCodes(20610, 61003)]
+    private static Result<IEnumerable<IDictionary<string, object?>>> ByRecord(
         IEnumerable<IDictionary<string, object?>> inputs,
         IGenericConfiguration configuration,
         ITransformContext context,
@@ -107,14 +112,12 @@ public sealed class ComputeTransformType : TransformTypeBase
     {
         if (configuration is not PipelineTransformConfiguration config)
         {
-            return GenericResult<IEnumerable<IDictionary<string, object?>>>.Failure(
-                EtlLog.WrongConfigurationType(context.Logger, Kind, configuration.GetType().Name));
+            return Failure.From(EtlLog<ComputeTransformType>.WrongConfigurationType(context.Logger.ForOwner<ComputeTransformType>(), Kind, configuration.GetType().Name));
         }
 
         if (!context.BuiltCalculations.TryGetValue(config.Id, out var calculation))
         {
-            return GenericResult<IEnumerable<IDictionary<string, object?>>>.Failure(
-                ComputeLog.CalculationNotResolved(context.Logger, config.Name));
+            return Failure.From(ComputeLog<ComputeTransformType>.CalculationNotResolved(context.Logger.ForOwner<ComputeTransformType>(), config.Name));
         }
 
         // One run state for the batch: the calculation resets it before every record, so it carries no state between them.
@@ -124,35 +127,36 @@ public sealed class ComputeTransformType : TransformTypeBase
         {
             cancellationToken.ThrowIfCancellationRequested();
             var applied = Apply(input, config, calculation, state, context);
-            if (applied.IsFailure)
+            if (!applied.HasSucceeded(out var appliedValue))
             {
-                context.ReportError(string.Join("; ", applied.Messages.Select(message => message.Message)), input);
+                context.ReportError(applied.WithoutValue(), input);
                 continue;
             }
 
-            results.Add(applied.Value!);
+            results.Add(appliedValue!);
         }
 
-        return GenericResult<IEnumerable<IDictionary<string, object?>>>.Success(results);
+        return Result<IEnumerable<IDictionary<string, object?>>>.Succeeded(results);
     }
 
     /// <inheritdoc />
-    public override IGenericResult MapSpecToConfiguration(ITransformOperationSpec spec, IGenericConfiguration target, ILogger logger)
+    [ReturnsResultCodes(20101, 61003)]
+    public override Result MapSpecToConfiguration(ITransformOperationSpec spec, IGenericConfiguration target, ILogger logger)
     {
         if (target is not PipelineTransformConfiguration config)
         {
-            return GenericResult.Failure(EtlLog.WrongConfigurationType(logger, spec.Name, target.GetType().Name));
+            return Failure.From(EtlLog<ComputeTransformType>.WrongConfigurationType(logger.ForOwner<ComputeTransformType>(), spec.Name, target.GetType().Name));
         }
 
         if (spec is not ITransformComputeSpec compute)
         {
-            return GenericResult.Failure(TransformLog.TransformParamsInvalid(logger, spec.Name, Kind, "the request does not state a transformation"));
+            return Failure.From(TransformLog<ComputeTransformType>.TransformParamsInvalid(logger.ForOwner<ComputeTransformType>(), spec.Name, Kind, "the request does not state a transformation"));
         }
 
         var problem = FirstProblem(compute);
         if (problem is not null)
         {
-            return GenericResult.Failure(TransformLog.TransformParamsInvalid(logger, spec.Name, Kind, problem));
+            return Failure.From(TransformLog<ComputeTransformType>.TransformParamsInvalid(logger.ForOwner<ComputeTransformType>(), spec.Name, Kind, problem));
         }
 
         // A request that states the transformation by name leaves the id empty here: the API resolves the name when the
@@ -171,13 +175,15 @@ public sealed class ComputeTransformType : TransformTypeBase
         config.ComputeScalars = compute.ComputeScalars
             .Select(scalar => new PipelineTransformComputeScalarConfiguration { InputName = scalar.InputName, ValueText = scalar.ValueText, ValueType = scalar.ValueType })
             .ToList();
-        EtlLog.TransformSpecMapped(logger, spec.Name, spec.OperationType);
-        return GenericResult.Success();
+        EtlLog<ComputeTransformType>.TransformSpecMapped(logger.ForOwner<ComputeTransformType>(), spec.Name, spec.OperationType);
+        return Result.Succeeded();
     }
 
     // The record the calculation reads has one field per declared input, named as the input is: the stage's mapping says which
     // field of the stage's record each one comes from. A mapped field the record lacks is a refusal, never an empty value.
-    private static IGenericResult<IDictionary<string, object?>> Apply(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<IDictionary<string, object?>> Apply(
         IDictionary<string, object?> input,
         PipelineTransformConfiguration config,
         ICompiledCalculation calculation,
@@ -189,8 +195,7 @@ public sealed class ComputeTransformType : TransformTypeBase
         {
             if (!input.TryGetValue(mapping.SourceField, out var value))
             {
-                return GenericResult<IDictionary<string, object?>>.Failure(
-                    ComputeLog.SourceFieldMissing(context.Logger, config.Name, mapping.InputName, mapping.SourceField));
+                return Failure.From(ComputeLog<ComputeTransformType>.SourceFieldMissing(context.Logger.ForOwner<ComputeTransformType>(), config.Name, mapping.InputName, mapping.SourceField));
             }
 
             inputs[mapping.InputName] = value;
@@ -199,7 +204,7 @@ public sealed class ComputeTransformType : TransformTypeBase
         var results = new decimal[calculation.EmittedNames.Count];
         if (!calculation.TryEvaluate(inputs, results, state))
         {
-            return calculation.Describe(state).ToNewResult<IDictionary<string, object?>>();
+            return calculation.Describe(state).PassUp<IDictionary<string, object?>>();
         }
 
         var output = new Dictionary<string, object?>(input, StringComparer.OrdinalIgnoreCase);
@@ -208,7 +213,7 @@ public sealed class ComputeTransformType : TransformTypeBase
             output[calculation.EmittedNames[index]] = calculation.EmittedKinds[index].Read(results[index]);
         }
 
-        return GenericResult<IDictionary<string, object?>>.Success(output);
+        return Result<IDictionary<string, object?>>.Succeeded(output);
     }
 
     private static string? FirstProblem(ITransformComputeSpec compute)

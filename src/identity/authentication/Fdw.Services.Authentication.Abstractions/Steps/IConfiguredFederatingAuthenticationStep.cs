@@ -24,22 +24,24 @@ namespace Fdw.Services.Authentication.Abstractions.Steps;
 /// step, through these members when the step implements them and through the unnamed reads otherwise.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IConfiguredFederatingAuthenticationStep : IFederatingAuthenticationStep
 {
     /// <summary>Names the authority the step's settings for one flow hand the caller to.</summary>
     /// <param name="configuration">The step row's Configuration column; null when the row carries none.</param>
     /// <param name="cancellationToken">A token to cancel the read.</param>
     /// <returns>The authority's name, or a failure with its own coded message when the settings or the authority cannot be read.</returns>
-    Task<IGenericResult<string>> GetAuthorityName(string? configuration, CancellationToken cancellationToken = default);
+    Task<Result<string>> GetAuthorityName(string? configuration, CancellationToken cancellationToken = default);
 
     /// <summary>States the issuer a subject proved by the authority the step's settings for one flow name carries.</summary>
     /// <param name="configuration">The step row's Configuration column; null when the row carries none.</param>
     /// <param name="cancellationToken">A token to cancel the read.</param>
     /// <returns>The authority's issuer, or a failure with its own coded message when the settings or the authority cannot be read.</returns>
-    Task<IGenericResult<string>> GetIssuer(string? configuration, CancellationToken cancellationToken = default);
+    Task<Result<string>> GetIssuer(string? configuration, CancellationToken cancellationToken = default);
 
     /// <summary>States every issuer a subject proved by this step can carry, whichever flow runs it.</summary>
     /// <param name="cancellationToken">A token to cancel the read.</param>
     /// <returns>The distinct issuers of every authority the step can use, or a failure with its own coded message when none can be read.</returns>
-    Task<IGenericResult<IReadOnlyList<string>>> GetIssuers(CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<string>>> GetIssuers(CancellationToken cancellationToken = default);
 }

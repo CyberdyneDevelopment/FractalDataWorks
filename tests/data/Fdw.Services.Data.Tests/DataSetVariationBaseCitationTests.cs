@@ -24,15 +24,15 @@ public sealed class DataSetVariationBaseCitationTests
     {
         var sets = new Mock<IDataSetConfigurationProvider>(MockBehavior.Strict);
         sets.Setup(p => p.Get(Base, It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .Returns(Task.FromResult<IGenericResult<IDataSetImplementationConfiguration>>(
-                GenericResult<IDataSetImplementationConfiguration>.Success(
-                    baseExists ? new SimpleDataSetConfiguration { Id = Base, Name = "Players", Implementation = "Simple" } : null!)));
+            .Returns(Task.FromResult(baseExists
+                ? Result<IDataSetImplementationConfiguration>.Succeeded(new SimpleDataSetConfiguration { Id = Base, Name = "Players", Implementation = "Simple" })
+                : Result<IDataSetImplementationConfiguration>.NoValue()));
         sets.Setup(p => p.Save(It.IsAny<IDataSetVariationImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns(Task.FromResult<IGenericResult>(GenericResult.Success()));
+            .Returns(Task.FromResult<Result>(Result.Succeeded()));
         sets.Setup(p => p.Create(It.IsAny<IDataSetVariationImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns(Task.FromResult<IGenericResult>(GenericResult.Success()));
+            .Returns(Task.FromResult<Result>(Result.Succeeded()));
         sets.Setup(p => p.Update(It.IsAny<IDataSetVariationImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns(Task.FromResult<IGenericResult>(GenericResult.Success()));
+            .Returns(Task.FromResult<Result>(Result.Succeeded()));
         return sets;
     }
 

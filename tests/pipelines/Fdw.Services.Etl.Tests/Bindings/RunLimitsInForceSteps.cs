@@ -60,8 +60,8 @@ internal sealed class RunLimitsInForceSteps : IDisposable
     {
         for (var run = 0; run < runs; run++)
         {
-            var limits = await PipelineRunLimits.Read(_settings, Tenant, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, TestContext.Current.CancellationToken);
-            var read = Assert.IsType<PipelineRunLimitValues>(limits.Value);
+            var limits = await PipelineRunLimits.Read(_settings, Tenant, Microsoft.Extensions.Logging.Abstractions.NullLogger<RunLimitsInForceSteps>.Instance, TestContext.Current.CancellationToken);
+            var read = Assert.IsType<PipelineRunLimitValues>(limits.ShouldHaveSucceeded());
             var identity = new PipelineRunIdentity(Guid.NewGuid(), Guid.NewGuid(), $"Pipeline {run}", Tenant);
             _places.Add(_scheduler.Queue(new PipelineRunClaim(identity, read.PerServer, read.PerTenant, null)));
         }

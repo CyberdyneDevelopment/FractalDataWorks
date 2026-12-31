@@ -6,10 +6,12 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Commands.Data.Logging;
 using Fdw.Commands.Data.Deletes;
 using Fdw.Commands.Data.SoftDeletes;
 using Fdw.Data.Abstractions;
 using Fdw.Data.MsSql.Logging;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Sql;
@@ -39,101 +41,103 @@ public sealed class MsSqlBulkDeleteTranslator : MsSqlDataCommandTranslatorBase, 
     public override IReadOnlyList<string> Operations => ["Delete"];
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<SqlCommand>> Translate(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Task<Result<SqlCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
         ILogger logger,
         CancellationToken cancellationToken = default)
     {
         if (container is null)
-            return Task.FromResult(GenericResult<SqlCommand>.Failure(MsSqlUpsertTranslatorLog.ContainerNull(logger, nameof(MsSqlBulkDeleteTranslator))));
+            return Task.FromResult<Result<SqlCommand>>(Failure.From(MsSqlUpsertTranslatorLog<MsSqlBulkDeleteTranslator>.ContainerNull(logger.ForOwner<MsSqlBulkDeleteTranslator>(), nameof(MsSqlBulkDeleteTranslator))));
 
         try
         {
-            return Task.FromResult(Inline(Batch(command, container, logger), container, logger));
+            return Task.FromResult(Inline(Batch(command, container, logger.ForOwner<MsSqlBulkDeleteTranslator>())));
         }
         catch (Exception ex)
         {
-            return Task.FromResult(GenericResult<SqlCommand>.Failure(
-                MsSqlBulkDeleteTranslatorLog.TranslationFailed(logger, ex, container.Name, ex.Message)));
+            return Task.FromResult<Result<SqlCommand>>(Failure.From(MsSqlBulkDeleteTranslatorLog<MsSqlBulkDeleteTranslator>.TranslationFailed(logger.ForOwner<MsSqlBulkDeleteTranslator>(), ex, container.Name, ex.Message)));
         }
     }
 
     /// <inheritdoc/>
     /// <remarks>The same write as the inline translation, with the keys bulk copied into the temporary table instead of sent as JSON (FDW-4958).</remarks>
-    public IGenericResult<MsSqlStagedWrite> Stage(IDataCommand command, IStorageContainer container, ILogger logger)
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<MsSqlStagedWrite> Stage(IDataCommand command, IStorageContainer container, ILogger logger)
     {
         try
         {
-            var batch = Batch(command, container, logger);
-            return batch.IsFailure ? batch.ToNewResult<MsSqlStagedWrite>() : batch.Value!.AsStaged(container, logger);
+            var batch = Batch(command, container, logger.ForOwner<MsSqlBulkDeleteTranslator>());
+            return !batch.HasSucceeded(out var batchValue) ? batch.PassUp<MsSqlStagedWrite>() : batchValue!.AsStaged(container, logger);
         }
         catch (Exception ex)
         {
-            return GenericResult<MsSqlStagedWrite>.Failure(
-                MsSqlBulkDeleteTranslatorLog.TranslationFailed(logger, ex, container.Name, ex.Message));
+            return Failure.From(MsSqlBulkDeleteTranslatorLog<MsSqlBulkDeleteTranslator>.TranslationFailed(logger.ForOwner<MsSqlBulkDeleteTranslator>(), ex, container.Name, ex.Message));
         }
     }
 
-    private static IGenericResult<SqlCommand> Inline(IGenericResult<MsSqlSetBasedBatch> batch, IStorageContainer container, ILogger logger)
-    {
-        if (batch.IsFailure)
-            return batch.ToNewResult<SqlCommand>();
+    // A row that cannot be staged answers its own coded message, MSSQL-21040 or 21041 (FDW-6952).
+    [ReturnsResultCodes(91010)]
+    [ReturnsResultCodeRange(21040, 21041)]
+    [ReturnsCodesOfArgument(nameof(batch))]
+    private static Result<SqlCommand> Inline(Result<MsSqlSetBasedBatch> batch)
+        => !batch.HasSucceeded(out var batchValue) ? batch.PassUp<SqlCommand>() : batchValue!.Inline();
 
-        var command = batch.Value!.Inline(out var problem);
-        return command is null
-            ? GenericResult<SqlCommand>.Failure(MsSqlBulkDeleteTranslatorLog.Refused(logger, container.Name, problem ?? string.Empty))
-            : GenericResult<SqlCommand>.Success(command);
-    }
-
-    private static IGenericResult<MsSqlSetBasedBatch> Batch(IDataCommand command, IStorageContainer container, ILogger logger)
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<MsSqlSetBasedBatch> Batch(IDataCommand command, IStorageContainer container, ILogger<MsSqlBulkDeleteTranslator> logger)
     {
         if (container.Path is not IDatabasePath path)
-            return GenericResult<MsSqlSetBasedBatch>.Failure(MsSqlUpsertTranslatorLog.InvalidContainerPath(logger, nameof(MsSqlBulkDeleteTranslator), container.Name));
+            return Failure.From(MsSqlUpsertTranslatorLog<MsSqlBulkDeleteTranslator>.InvalidContainerPath(logger, nameof(MsSqlBulkDeleteTranslator), container.Name));
 
         if (command is not IBulkDeleteCommand bulk)
-            return GenericResult<MsSqlSetBasedBatch>.Failure(
-                MsSqlTranslatorLog.InvalidCommandType(logger, nameof(MsSqlBulkDeleteTranslator), nameof(IBulkDeleteCommand), command.GetType().Name));
+            return Failure.From(MsSqlTranslatorLog<MsSqlBulkDeleteTranslator>.InvalidCommandType(logger, nameof(MsSqlBulkDeleteTranslator), nameof(IBulkDeleteCommand), command.GetType().Name));
 
         var data = GetCommandData(command);
         if (data is null)
-            return GenericResult<MsSqlSetBasedBatch>.Failure(MsSqlUpsertTranslatorLog.MissingInputData(logger, nameof(MsSqlBulkDeleteTranslator), container.Name));
+            return Failure.From(MsSqlUpsertTranslatorLog<MsSqlBulkDeleteTranslator>.MissingInputData(logger, nameof(MsSqlBulkDeleteTranslator), container.Name));
         if (data is not IEnumerable rows)
-            return GenericResult<MsSqlSetBasedBatch>.Failure(
-                MsSqlUpsertTranslatorLog.InvalidDataType(logger, nameof(MsSqlBulkDeleteTranslator), container.Name, data.GetType().Name));
+            return Failure.From(MsSqlUpsertTranslatorLog<MsSqlBulkDeleteTranslator>.InvalidDataType(logger, nameof(MsSqlBulkDeleteTranslator), container.Name, data.GetType().Name));
 
         var problem = SetBasedColumns.Problem(bulk.Options, container, logger);
         if (problem is not null)
-            return GenericResult<MsSqlSetBasedBatch>.Failure(problem);
+            return Failure.From(problem);
 
-        var unsafeName = MsSqlLoadColumns.UnknownOrUnsafe(container, bulk.Options.KeyColumns);
+        // SetBasedColumns.Problem has refused a column the container does not declare; a declared name SQL Server cannot quote is refused here (FDW-6952).
+        var unsafeName = MsSqlLoadColumns.FirstUnsafe(bulk.Options.KeyColumns);
         if (unsafeName is not null)
-            return GenericResult<MsSqlSetBasedBatch>.Failure(MsSqlBulkDeleteTranslatorLog.Refused(logger, container.Name, unsafeName));
+            return Failure.From(BulkDeleteOptionsLog<MsSqlBulkDeleteTranslator>.ColumnNameUnsafe(logger, unsafeName));
 
         if (command is ISoftDeletableCommand { SoftDelete.HasAbsentSet: true })
-            return GenericResult<MsSqlSetBasedBatch>.Failure(MsSqlBulkDeleteTranslatorLog.Refused(
-                logger, container.Name, "flagging the keys absent from a source set is a delete with an absent-key set, not a bulk delete"));
+            return Failure.From(BulkDeleteOptionsLog<MsSqlBulkDeleteTranslator>.AbsentSetRefused(logger));
 
         var soft = MsSqlSoftDeleteSql.For(command, container, path.Dialect, allowAbsentSet: false, logger);
-        if (soft.Problem is not null)
-            return MsSqlSoftDeleteSql.Refusal(soft, logger).ToNewResult<MsSqlSetBasedBatch>();
+        if (soft.Problem is { } softProblem)
+            return Failure.From(softProblem);
 
         var sample = SetBasedUnmatchedKeys.SampleOf(command, logger);
-        return sample.IsFailure ? sample.ToNewResult<MsSqlSetBasedBatch>() : Statement(bulk.Options, rows, container, path, soft, sample.Value, logger);
+        return !sample.HasSucceeded(out var sampleValue) ? sample.PassUp<MsSqlSetBasedBatch>() : Statement(bulk.Options, rows, container, path, soft, sampleValue, logger);
     }
 
-    private static IGenericResult<MsSqlSetBasedBatch> Statement(
+    [ReturnsResultCodes(21030, 91010)]
+    private static Result<MsSqlSetBasedBatch> Statement(
         BulkDeleteOptions options, IEnumerable rows, IStorageContainer container, IDatabasePath path, MsSqlSoftDeleteFragments soft, int? sample,
-        ILogger logger)
+        ILogger<MsSqlBulkDeleteTranslator> logger)
     {
         var keys = SetBasedColumns.Declared(container, options.KeyColumns);
         var batch = SetBasedRows.LastPerKey(rows, keys, out _);
-        MsSqlBulkDeleteTranslatorLog.Translating(logger, container.Name, batch.Count);
+        MsSqlBulkDeleteTranslatorLog<MsSqlBulkDeleteTranslator>.Translating(logger, container.Name, batch.Count);
 
         // A value a date key cannot take is refused here, with its own code, not left for SQL Server converting the staged rows (FDW-4726).
         var refused = MsSqlDateValues.Refusal(container, keys, batch, logger);
-        if (refused is not null)
-            return refused.ToNewResult<MsSqlSetBasedBatch>();
+        if (!refused.IsSuccess)
+            return refused.PassUp<MsSqlSetBasedBatch>();
 
         var dialect = path.Dialect;
         var target = BuildQualifiedTableName(path);
@@ -145,8 +149,8 @@ public sealed class MsSqlBulkDeleteTranslator : MsSqlDataCommandTranslatorBase, 
 
         var command = CreateCommand(string.Empty);
         command.Parameters.AddRange(soft.Parameters.ToArray());
-        MsSqlBulkDeleteTranslatorLog.Translated(logger, soft.Applies ? "soft delete" : "delete", container.Name, batch.Count, keys.Count);
-        return GenericResult<MsSqlSetBasedBatch>.Success(new MsSqlSetBasedBatch(
+        MsSqlBulkDeleteTranslatorLog<MsSqlBulkDeleteTranslator>.Translated(logger, soft.Applies ? "soft delete" : "delete", container.Name, batch.Count, keys.Count);
+        return Result<MsSqlSetBasedBatch>.Succeeded(new MsSqlSetBasedBatch(
             command, temp, target, dialect, keys, keys, batch, string.Empty, MsSqlUnmatchedKeys.Around(statement, sample, target, temp, keys, dialect, command),
             // Why a transaction when the command reports (FDW-4988): the count is read before the delete under UPDLOCK, HOLDLOCK, which holds only inside one.
             UseTransaction: sample is not null,

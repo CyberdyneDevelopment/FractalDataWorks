@@ -16,7 +16,8 @@ namespace Fdw.Services.Authentication.Abstractions.Security;
 /// <para>
 /// Only the lookup of the manager (<c>Resolve</c>) and the read of the secret the platform stated (<c>ExecuteInPlatformScope</c>) run in that scope: each ends before it returns,
 /// so the value and everything else the caller does run in the caller's own session. Never pass a name that a caller of the request stated: the provider's Get by name (<see cref="ISecretManagerProvider"/>) in the caller's own session is the call for that, and it
-/// answers what a missing manager answers for a manager the caller's tenant does not reach.
+/// answers what a missing manager answers for a manager the caller's tenant does not reach. The one exception is the check of a connection a platform administrator saves: only such a
+/// caller may name the platform's manager, and the check then reads the secret as the connection will when it is opened.
 /// </para>
 /// </remarks>
 public static class StoredSecretManagerReference
@@ -27,7 +28,9 @@ public static class StoredSecretManagerReference
     /// <param name="name">The secret manager's name, as stored.</param>
     /// <param name="cancellationToken">Cancels the lookup.</param>
     /// <returns>The manager, or the provider's failure for the name.</returns>
-    public static async Task<IGenericResult<ISecretManager>> Resolve(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<ISecretManager>> Resolve(
         this ISecretManagerProvider provider,
         IAuthenticationContextAccessor accessor,
         string name,
@@ -48,7 +51,9 @@ public static class StoredSecretManagerReference
     /// The platform's own secrets are rows of the system tenant, which only the system context reads (<c>sec.Secret</c> is under a tenant row policy), so the read of the value is the
     /// platform's act as the lookup of the manager is. The scope ends before this method returns: the value is used, and everything else runs, in the caller's own session.
     /// </remarks>
-    public static async Task<IGenericResult<TResult>> ExecuteInPlatformScope<TResult>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<TResult>> ExecuteInPlatformScope<TResult>(
         this ISecretManager manager,
         IAuthenticationContextAccessor accessor,
         ISecretManagerCommand<TResult> command,

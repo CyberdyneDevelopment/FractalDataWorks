@@ -33,20 +33,19 @@ internal static class ImplementationGuideLoader
     /// <param name="logger">The logger the translator owns.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The catalog, or a failure naming why the document could not be used.</returns>
-    public static async Task<IGenericResult<ImplementationGuideCatalog>> Load(
+    [ReturnsResultCodes(31035, 90003)]
+    public static async Task<Result<ImplementationGuideCatalog>> Load(
         string guidesPath,
-        ILogger logger,
+        ILogger<Abstractions.RoslynCommandTranslatorBase> logger,
         CancellationToken cancellationToken = default)
     {
-        ImplementationGuideLoaderLog.Reading(logger, guidesPath);
+        ImplementationGuideLoaderLog<Abstractions.RoslynCommandTranslatorBase>.Reading(logger, guidesPath);
 
         var contentPath = Path.Combine(guidesPath, ContentFile);
         var metaPath = Path.Combine(guidesPath, MetaFile);
         if (!File.Exists(contentPath) || !File.Exists(metaPath))
         {
-            return GenericResult<ImplementationGuideCatalog>.Failure(
-                RoslynResultCodes.ByName("GuideDocumentNotFound"),
-                logger,
+            return Failure.From(RoslynResultCodes.ByName("GuideDocumentNotFound"), logger,
                 ResultDetails.Create().With("GuidesPath", guidesPath));
         }
 
@@ -55,11 +54,12 @@ internal static class ImplementationGuideLoader
         return Parse(guidesPath, content, meta, logger);
     }
 
-    private static IGenericResult<ImplementationGuideCatalog> Parse(
+    [ReturnsResultCodes(90003)]
+    private static Result<ImplementationGuideCatalog> Parse(
         string guidesPath,
         string content,
         string meta,
-        ILogger logger)
+        ILogger<Abstractions.RoslynCommandTranslatorBase> logger)
     {
         List<GuidePageModel>? pages;
         GuideMetaModel? stamp;
@@ -77,9 +77,9 @@ internal static class ImplementationGuideLoader
             return Invalid(guidesPath, "the document is empty", logger);
 
         var guides = pages.Where(p => p.Guide is not null).ToList();
-        ImplementationGuideLoaderLog.Read(logger, guides.Count, stamp.Repo, stamp.Commit);
+        ImplementationGuideLoaderLog<Abstractions.RoslynCommandTranslatorBase>.Read(logger, guides.Count, stamp.Repo, stamp.Commit);
 
-        return GenericResult<ImplementationGuideCatalog>.Success(new ImplementationGuideCatalog
+        return Result<ImplementationGuideCatalog>.Succeeded(new ImplementationGuideCatalog
         {
             Provenance = new GuideProvenanceInfo
             {
@@ -92,11 +92,10 @@ internal static class ImplementationGuideLoader
         });
     }
 
-    private static IGenericResult<ImplementationGuideCatalog> Invalid(string guidesPath, string reason, ILogger logger)
+    [ReturnsResultCodes(90003)]
+    private static Result<ImplementationGuideCatalog> Invalid(string guidesPath, string reason, ILogger logger)
     {
-        return GenericResult<ImplementationGuideCatalog>.Failure(
-            RoslynResultCodes.ByName("GuideDocumentInvalid"),
-            logger,
-            ResultDetails.Create().With("GuidesPath", guidesPath).With("Reason", reason));
+        return Failure.From(RoslynResultCodes.ByName("GuideDocumentInvalid"),
+            logger, ResultDetails.Create().With("GuidesPath", guidesPath).With("Reason", reason));
     }
 }

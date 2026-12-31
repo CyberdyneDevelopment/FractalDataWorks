@@ -27,7 +27,7 @@ public sealed class StartingRolesOfDefaultOrganization : ICreatedWith<NewOrganiz
     private readonly IOrganizationConfigurationProvider _organizations;
     private readonly OrganizationRoleRows _roles;
     private readonly IAuthenticationContextAccessor _authentication;
-    private readonly ILogger _logger;
+    private readonly ILogger<StartingRolesOfDefaultOrganization> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="StartingRolesOfDefaultOrganization"/> class.</summary>
     /// <param name="organizations">Reads the organizations.</param>
@@ -52,39 +52,47 @@ public sealed class StartingRolesOfDefaultOrganization : ICreatedWith<NewOrganiz
 
     /// <inheritdoc/>
     /// <remarks>A global tenant without roles to copy refuses the tenant before anything is written.</remarks>
-    public async Task<IGenericResult> Check(NewOrganization request, CancellationToken cancellationToken = default)
-        => await Source(cancellationToken).ConfigureAwait(false);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Check(NewOrganization request, CancellationToken cancellationToken = default)
+        => (await Source(cancellationToken).ConfigureAwait(false)).WithoutValue();
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> Make(NewOrganization request, Guid createdId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Make(NewOrganization request, Guid createdId, CancellationToken cancellationToken = default)
     {
         var source = await Source(cancellationToken).ConfigureAwait(false);
-        if (source.IsFailure || source.Value is not { } roles) return source;
+        if (!source.HasSucceeded(out var sourceValue) || sourceValue is not { } roles) return source.PassUp();
 
         using var acting = TenantActing.In(_authentication, request.TenantId, request.DefaultWorkspace.OwnerUserId, Purpose, _logger);
         var copied = await _roles.Copy(roles, createdId, cancellationToken).ConfigureAwait(false);
-        if (copied.IsFailure) return copied;
+        if (!copied.IsSuccess) return copied;
 
-        OrganizationBootstrapLog.StartingRolesGiven(_logger, createdId, request.TenantId, roles.Count);
-        return GenericResult.Success();
+        OrganizationBootstrapLog<StartingRolesOfDefaultOrganization>.StartingRolesGiven(_logger, createdId, request.TenantId, roles.Count);
+        return Result.Succeeded();
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> Remove(NewOrganization request, Guid createdId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Remove(NewOrganization request, Guid createdId, CancellationToken cancellationToken = default)
     {
         using var acting = TenantActing.In(_authentication, request.TenantId, request.DefaultWorkspace.OwnerUserId, Purpose, _logger);
         return await _roles.Remove(createdId, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult<IReadOnlyList<IOrganizationRoleImplementationConfiguration>>> Source(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<IOrganizationRoleImplementationConfiguration>>> Source(CancellationToken cancellationToken)
     {
         var organization = await _organizations.GetDefault(PlatformTenants.GlobalTenant, cancellationToken).ConfigureAwait(false);
-        if (organization.IsFailure || organization.Value is not { } home)
-            return organization.ToNewResult<IReadOnlyList<IOrganizationRoleImplementationConfiguration>>();
+        if (!organization.HasSucceeded(out var organizationValue) || organizationValue is not { } home)
+            return organization.PassUp<IReadOnlyList<IOrganizationRoleImplementationConfiguration>>();
 
         var read = await _roles.Of(home.Id, cancellationToken).ConfigureAwait(false);
-        return read.IsSuccess && read.Value is { Count: 0 }
-            ? GenericResult<IReadOnlyList<IOrganizationRoleImplementationConfiguration>>.Failure(OrganizationBootstrapLog.NoStartingRoles(_logger, home.Id))
+        return read.HasSucceeded(out var readValue) && readValue is { Count: 0 }
+            ? Failure.From(OrganizationBootstrapLog<StartingRolesOfDefaultOrganization>.NoStartingRoles(_logger, home.Id))
             : read;
     }
 }

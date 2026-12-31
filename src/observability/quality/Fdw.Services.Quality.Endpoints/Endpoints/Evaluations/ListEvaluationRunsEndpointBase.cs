@@ -28,7 +28,7 @@ public abstract class ListEvaluationRunsEndpointBase : Endpoint<EvaluationRunsRe
     private IDataGateway Gateway => _dataGateways.ByName(DataGatewayNames.HostServices);
 
     /// <summary>Initializes a new instance of the <see cref="ListEvaluationRunsEndpointBase"/> class.</summary>
-    protected ListEvaluationRunsEndpointBase(ILogger logger, IDataGatewayProvider dataGateways)
+    protected ListEvaluationRunsEndpointBase(ILogger<ListEvaluationRunsEndpointBase> logger, IDataGatewayProvider dataGateways)
     {
         Logger = logger;
         _dataGateways = dataGateways;
@@ -38,7 +38,7 @@ public abstract class ListEvaluationRunsEndpointBase : Endpoint<EvaluationRunsRe
     protected virtual string ReadPolicy => "datasets:read";
 
     /// <summary>Gets the logger.</summary>
-    protected new ILogger Logger { get; }
+    protected new ILogger<ListEvaluationRunsEndpointBase> Logger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -61,34 +61,34 @@ public abstract class ListEvaluationRunsEndpointBase : Endpoint<EvaluationRunsRe
     {
         if (req.Take < 1)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(QualityCheckEndpointLog.TakeNotPositive(Logger, req.Take)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(QualityCheckEndpointLog<ListEvaluationRunsEndpointBase>.TakeNotPositive(Logger, req.Take)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         // The largest page is the paging settings' every list is held to (FDW-7106); a take they would cut is refused, never cut short.
         var page = await PaginationQuery.Resolve(HttpContext, Logger, 0, req.Take, ct).ConfigureAwait(false);
-        if (page.IsFailure)
+        if (!page.HasSucceeded(out var pageValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(page, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (page.Value!.Take < req.Take)
+        if (pageValue!.Take < req.Take)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(QualityCheckEndpointLog.TakeOutOfRange(Logger, page.Value.Take, req.Take)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(QualityCheckEndpointLog<ListEvaluationRunsEndpointBase>.TakeOutOfRange(Logger, pageValue.Take, req.Take)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var tenant = EvaluationRuns.CallerTenant(User, Logger);
-        if (tenant.IsFailure)
+        if (!tenant.HasSucceeded(out var tenantValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(tenant, HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var read = await EvaluationRuns.ForEvaluation(
-            Gateway, Resolve<IHostPipelineRuns>().OperationalConnection, tenant.Value, req.Id, null, req.Take, Logger, ct).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } rows)
+            Gateway, Resolve<IHostPipelineRuns>().OperationalConnection, tenantValue, req.Id, null, req.Take, Logger, ct).ConfigureAwait(false);
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } rows)
         {
             var (statusCode, problem) = ResultHttpStatusMapper.Map(read, HttpContext);
             await Send.ResultAsync(TypedResults.Json(problem, statusCode: statusCode)).ConfigureAwait(false);

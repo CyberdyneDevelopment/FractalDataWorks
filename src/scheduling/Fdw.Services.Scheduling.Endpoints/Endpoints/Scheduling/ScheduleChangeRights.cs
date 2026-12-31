@@ -46,21 +46,24 @@ internal sealed class ScheduleChangeRights
     }
 
     /// <summary>Judges the update against the stored schedule, before anything of it is applied.</summary>
-    /// <returns>The run roles to record, or null when the request states none; or the refusal.</returns>
-    public async Task<IGenericResult<IReadOnlyList<string>?>> Judge(
-        IAuthenticationContext caller, UpdateScheduleRequest request, IScheduleImplementationConfiguration stored, ILogger logger, CancellationToken cancellationToken)
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
+    /// <returns>The run roles to record, or no value when the request states none; or the refusal.</returns>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<string>?>> Judge<TOwner>(
+        IAuthenticationContext caller, UpdateScheduleRequest request, IScheduleImplementationConfiguration stored, ILogger<TOwner> logger, CancellationToken cancellationToken)
     {
         var changes = Changes(request, stored);
         if (request.RunAs is null && stored.RunGrantId is { } grantId && changes.Count > 0)
         {
             var own = await OwnGrant(caller, request.Name, grantId, Named(changes), logger, cancellationToken).ConfigureAwait(false);
-            return own.IsFailure
-                ? own.ToNewResult<IReadOnlyList<string>?>()
-                : await Stated(caller, request, stored, changes, logger, cancellationToken).ConfigureAwait(false);
+            return own.IsSuccess
+                ? await Stated(caller, request, stored, changes, logger, cancellationToken).ConfigureAwait(false)
+                : own.PassUp<IReadOnlyList<string>?>();
         }
 
         var recorded = await Stated(caller, request, stored, changes, logger, cancellationToken).ConfigureAwait(false);
-        if (recorded.IsFailure)
+        if (!recorded.HasSucceeded(out _))
         {
             return recorded;
         }
@@ -75,7 +78,7 @@ internal sealed class ScheduleChangeRights
         }
 
         var held = await HoldsStoredRoles(caller, request.Name, stored, Named(removes ? [.. changes, GrantRemoval] : changes), logger, cancellationToken).ConfigureAwait(false);
-        return held.IsFailure ? held.ToNewResult<IReadOnlyList<string>?>() : recorded;
+        return held.IsSuccess ? recorded : held.PassUp<IReadOnlyList<string>?>();
     }
 
     private static string Named(List<string> changes) => string.Join(" and ", changes);
@@ -115,51 +118,57 @@ internal sealed class ScheduleChangeRights
     }
 
     // Only the grant's own person changes what a schedule with a grant runs without stating a RunAs.
-    private async Task<IGenericResult> OwnGrant(
-        IAuthenticationContext caller, string scheduleName, Guid grantId, string changed, ILogger logger, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> OwnGrant<TOwner>(
+        IAuthenticationContext caller, string scheduleName, Guid grantId, string changed, ILogger<TOwner> logger, CancellationToken cancellationToken)
     {
         var read = await _grants.Read(grantId, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
+        if (!read.HasSucceeded(out var grant))
         {
-            return read;
+            return read.PassUp();
         }
 
         // A read that answers no grant matches no person, so the change is refused.
-        return RunPerson.Of(caller) is { } person && person == read.Value?.PersonId
-            ? GenericResult.Success()
-            : GenericResult.Failure(ScheduleEndpointLog.RunAsOfAnotherPerson(logger, scheduleName, changed));
+        return RunPerson.Of(caller) is { } person && person == grant?.PersonId
+            ? Result.Succeeded()
+            : Failure.From(ScheduleEndpointLog<TOwner>.RunAsOfAnotherPerson(logger, scheduleName, changed));
     }
 
     // Roles the request states that differ from the stored ones replace them, and only with roles the caller holds (FDW-1161). Stated roles equal to the stored ones
     // change nothing, so the stored ones are recorded again without judging them as newly named.
-    private async Task<IGenericResult<IReadOnlyList<string>?>> Stated(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<string>?>> Stated<TOwner>(
         IAuthenticationContext caller, UpdateScheduleRequest request, IScheduleImplementationConfiguration stored, List<string> changes,
-        ILogger logger, CancellationToken cancellationToken)
+        ILogger<TOwner> logger, CancellationToken cancellationToken)
     {
         if (request.RunRoles is null)
         {
-            return GenericResult<IReadOnlyList<string>?>.Success(null);
+            return Result<IReadOnlyList<string>?>.NoValue();
         }
 
         if (!changes.Contains(RunRolesChange, StringComparer.Ordinal))
         {
-            return GenericResult<IReadOnlyList<string>?>.Success(stored.RunRoleNames);
+            return Result<IReadOnlyList<string>?>.Succeeded(stored.RunRoleNames);
         }
 
         var authorized = await _runRoles.Authorize(caller, stored.PipelineName, request.RunRoles, logger, cancellationToken).ConfigureAwait(false);
-        return authorized.IsFailure
-            ? authorized.ToNewResult<IReadOnlyList<string>?>()
-            : GenericResult<IReadOnlyList<string>?>.Success(authorized.Value);
+        return authorized.HasSucceeded(out var roles) && roles is not null
+            ? Result<IReadOnlyList<string>?>.Succeeded(roles)
+            : authorized.PassUp<IReadOnlyList<string>?>();
     }
 
-    private async Task<IGenericResult> HoldsStoredRoles(
-        IAuthenticationContext caller, string scheduleName, IScheduleImplementationConfiguration stored, string changed, ILogger logger, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> HoldsStoredRoles<TOwner>(
+        IAuthenticationContext caller, string scheduleName, IScheduleImplementationConfiguration stored, string changed, ILogger<TOwner> logger, CancellationToken cancellationToken)
     {
         if (RunRoleSelection.Refusal(caller, RunRoleSelection.Chosen(stored.RunRoleNames)) is { } reason)
         {
-            return GenericResult.Failure(ScheduleEndpointLog.StoredRunRolesNotHeld(logger, scheduleName, changed, reason));
+            return Failure.From(ScheduleEndpointLog<TOwner>.StoredRunRolesNotHeld(logger, scheduleName, changed, reason));
         }
 
-        return await _runRoles.Authorize(caller, stored.PipelineName, stored.RunRoleNames, logger, cancellationToken).ConfigureAwait(false);
+        return (await _runRoles.Authorize(caller, stored.PipelineName, stored.RunRoleNames, logger, cancellationToken).ConfigureAwait(false)).WithoutValue();
     }
 }

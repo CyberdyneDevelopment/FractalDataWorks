@@ -31,11 +31,11 @@ public abstract class GetSignInMethodsEndpointBase : Endpoint<UserScopedRequest,
     private readonly IUserConfigurationProvider _userProvider;
     private readonly IUserCredentialService _credentialService;
     private readonly IExternalIdentityConfigurationProvider _externalIdentities;
-    private readonly ILogger _logger;
+    private readonly ILogger<GetSignInMethodsEndpointBase> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="GetSignInMethodsEndpointBase"/> class.</summary>
     protected GetSignInMethodsEndpointBase(
-        ILogger logger,
+        ILogger<GetSignInMethodsEndpointBase> logger,
         IUserConfigurationProvider userProvider,
         IUserCredentialService credentialService,
         IExternalIdentityConfigurationProvider externalIdentities)
@@ -75,19 +75,19 @@ public abstract class GetSignInMethodsEndpointBase : Endpoint<UserScopedRequest,
 
         // Row-level security hides accounts outside the caller's tenant, so "not found" also covers
         // "not yours to see".
-        if (userResult.IsFailure)
+        if (!userResult.HasSucceeded(out var userResultValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(userResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (userResult.Value is null)
+        if (userResultValue is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.GetSignInMethodsUserNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<GetSignInMethodsEndpointBase>.GetSignInMethodsUserNotFound(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var user = userResult.Value;
+        var user = userResultValue;
         var userId = user.Id;
 
         var roles = Resolve<ISystemRoleConfiguration>();
@@ -97,22 +97,16 @@ public abstract class GetSignInMethodsEndpointBase : Endpoint<UserScopedRequest,
         var administers = AccountAuthority.Administers(User, user, roles);
 
         var hasPassword = await _credentialService.HasCredential(userId, "Password", ct).ConfigureAwait(false);
-        if (hasPassword.IsFailure)
+        if (!hasPassword.HasSucceeded(out var hasPasswordValue))
         {
-            UserEndpointLog.SignInMethodsReadFailed(_logger, req.IdOrName);
+            UserEndpointLog<GetSignInMethodsEndpointBase>.SignInMethodsReadFailed(_logger, req.IdOrName);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(hasPassword, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        // The same question the password routes ask before issuing one (FDW-910), asked here so the
-        // panel neither promises a password the route refuses nor hides why a set one does not work.
-        var usable = await PasswordAdmission.Check(Resolve<ISignInMethodAdmission>(), userId, ct).ConfigureAwait(false);
-        if (usable.IsFailure)
-            UserEndpointLog.PasswordAdmissionUndecided(_logger, req.IdOrName);
-
         var response = new SignInMethodsResponse
         {
-            Password = BuildPasswordState(user, hasPassword.Value, isPlatformAdmin, administers, usable.IsSuccess ? usable.Value : null),
+            Password = BuildPasswordState(user, hasPasswordValue, isPlatformAdmin, administers, await PasswordUsable(req.IdOrName, userId, ct).ConfigureAwait(false)),
             CanMintKeys = AccountAuthority.ManagesKeys(User, user, roles),
             CanBind = administers,
         };
@@ -120,13 +114,14 @@ public abstract class GetSignInMethodsEndpointBase : Endpoint<UserScopedRequest,
         if (response.CanBind)
             await AddBindableIssuers(response, ct).ConfigureAwait(false);
 
-        await AddExternalIdentities(response, userId, ct).ConfigureAwait(false);
+        var added = await AddExternalIdentities(response, userId, ct).ConfigureAwait(false);
+        if (added.IsSuccess)
+            added = await AddKeys(response, userId, ct).ConfigureAwait(false);
 
-        var keys = await AddKeys(response, userId, ct).ConfigureAwait(false);
-        if (keys.IsFailure)
+        if (!added.IsSuccess)
         {
-            UserEndpointLog.SignInMethodsReadFailed(_logger, req.IdOrName);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(keys, HttpContext)).ConfigureAwait(false);
+            UserEndpointLog<GetSignInMethodsEndpointBase>.SignInMethodsReadFailed(_logger, req.IdOrName);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(added, HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -180,32 +175,48 @@ public abstract class GetSignInMethodsEndpointBase : Endpoint<UserScopedRequest,
             : "Whether this account may sign in with a password could not be decided.";
     }
 
+    // The same question the password routes ask before issuing one (FDW-910), asked here so the
+    // panel neither promises a password the route refuses nor hides why a set one does not work. Null when it could not be decided.
+    private async Task<bool?> PasswordUsable(string idOrName, Guid userId, CancellationToken ct)
+    {
+        var usable = await PasswordAdmission.Check(Resolve<ISignInMethodAdmission>(), userId, ct).ConfigureAwait(false);
+        if (usable.HasSucceeded(out var usableValue))
+            return usableValue;
+
+        // The caller is told in the response: the reason beside CanSet says that it could not be decided.
+        usable.LogAndEnd(reason => UserEndpointLog<GetSignInMethodsEndpointBase>.PasswordAdmissionNotShown(_logger, idOrName, reason.Message));
+        return null;
+    }
+
     private async Task AddBindableIssuers(SignInMethodsResponse response, CancellationToken ct)
     {
         // The values a binding may name come from the same read that decides whether the caller
         // may bind at all, so a console cannot be told "yes, you may" and left to guess with what.
         var issuers = await Resolve<IExternalIssuerCatalog>().Read(ct).ConfigureAwait(false);
-        if (issuers.IsSuccess && issuers.Value is not null)
+        if (issuers.HasSucceeded(out var issuersValue) && issuersValue is not null)
         {
-            response.BindableIssuers = [.. issuers.Value.Issuers];
-            response.BindableIssuersComplete = issuers.Value.IsComplete;
+            response.BindableIssuers = [.. issuersValue.Issuers];
+            response.BindableIssuersComplete = issuersValue.IsComplete;
         }
         else
         {
             // The read itself failed rather than one authority within it: nothing is known, and
-            // saying so is different from saying this deployment federates with nobody.
+            // saying so is different from saying this deployment federates with nobody. The caller is told in the response.
+            issuers.LogAndEnd(reason => UserEndpointLog<GetSignInMethodsEndpointBase>.BindableIssuersNotRead(_logger, reason.Message));
             response.BindableIssuersComplete = false;
         }
     }
 
-    private async Task AddExternalIdentities(SignInMethodsResponse response, Guid userId, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> AddExternalIdentities(SignInMethodsResponse response, Guid userId, CancellationToken ct)
     {
         var bindings = await _externalIdentities
             .Find<ExternalIdentityConfiguration>(b => b.UserId == userId, ct).ConfigureAwait(false);
-        if (bindings.IsFailure || bindings.Value is null)
-            return;
+        if (!bindings.HasSucceeded(out var bindingsValue))
+            return bindings.PassUp();
 
-        foreach (var binding in bindings.Value)
+        foreach (var binding in bindingsValue ?? [])
         {
             response.External.Add(new ExternalIdentityState
             {
@@ -221,18 +232,22 @@ public abstract class GetSignInMethodsEndpointBase : Endpoint<UserScopedRequest,
                 BoundAt = binding.BoundAt,
             });
         }
+
+        return Result.Succeeded();
     }
 
     // Every kind's keys, or the failure of the kind that could not list its own: an answer without them would say the account holds none.
-    private async Task<IGenericResult> AddKeys(SignInMethodsResponse response, Guid userId, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> AddKeys(SignInMethodsResponse response, Guid userId, CancellationToken ct)
     {
         var keys = await ApiKeyIssuance.List(HttpContext.RequestServices, userId, _logger, ct).ConfigureAwait(false);
-        if (keys.IsFailure || keys.Value is null)
-            return keys;
+        if (!keys.HasSucceeded(out var keysValue) || keysValue is null)
+            return keys.PassUp();
 
-        foreach (var key in keys.Value)
+        foreach (var key in keysValue)
             response.Keys.Add(key);
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

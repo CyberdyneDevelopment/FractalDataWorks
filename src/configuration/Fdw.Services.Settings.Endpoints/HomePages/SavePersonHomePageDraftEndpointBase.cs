@@ -19,10 +19,10 @@ public abstract class SavePersonHomePageDraftEndpointBase : Endpoint<SavePersonH
     private readonly IAdministrativeAudit _audit;
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<SavePersonHomePageDraftEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="SavePersonHomePageDraftEndpointBase"/> class.</summary>
-    protected SavePersonHomePageDraftEndpointBase(IHomePages pages, IAuthenticationContextAccessor authContext, IAdministrativeAudit audit, ILogger logger)
+    protected SavePersonHomePageDraftEndpointBase(IHomePages pages, IAuthenticationContextAccessor authContext, IAdministrativeAudit audit, ILogger<SavePersonHomePageDraftEndpointBase> logger)
     {
         _pages = pages;
         _authContext = authContext;
@@ -45,14 +45,14 @@ public abstract class SavePersonHomePageDraftEndpointBase : Endpoint<SavePersonH
     {
         if (PersonHomePageAccess.Of(_authContext) is not { } held)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SettingsAnswerLog.SavePersonHomePageDraftNotSignedIn(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SettingsAnswerLog<SavePersonHomePageDraftEndpointBase>.SavePersonHomePageDraftNotSignedIn(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var saved = await HomePageChange.Save(_pages, _audit, EndpointLogger, held, req.Page, ct).ConfigureAwait(false);
-        if (saved.IsFailure || saved.Value is not { } response)
+        if (!saved.HasSucceeded(out var savedValue) || savedValue is not { } response)
         {
-            await Send.ResultAsync(InheritedSettingProblem.Of(saved, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(InheritedSettingProblem.Of(saved.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 

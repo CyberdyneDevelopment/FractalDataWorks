@@ -15,7 +15,7 @@ namespace Fdw.Services.Etl.Projects.Execution;
 /// Runs the pipelines of one node in the order their prerequisites allow, never more than the stated number at once.
 /// </summary>
 /// <remarks>
-/// A pipeline starts only when every pipeline it needs has succeeded. When a prerequisite fails, or is itself not run,
+/// A pipeline starts only when every pipeline it needs has succeeded. When a prerequisite fails, is cancelled, or is itself not run,
 /// the pipelines that need it are never started. Nothing is assumed about a graph that cannot be run: a prerequisite that
 /// names a pipeline outside the node, a cycle, or a limit below 1 fails the whole node with a logged message.
 /// </remarks>
@@ -27,39 +27,53 @@ internal static class PipelinePrerequisiteScheduler
     /// <param name="pipelineIds">The pipelines to run, in the order to prefer when several can start.</param>
     /// <param name="prerequisites">What each pipeline needs to have succeeded first.</param>
     /// <param name="maxParallelPipelines">The most pipelines that may run at once.</param>
-    /// <param name="run">Runs one pipeline and returns whether it succeeded.</param>
+    /// <param name="run">Runs one pipeline and returns how its run ended.</param>
     /// <param name="cancellationToken">Cancels the waiting; the token is passed to every run.</param>
-    /// <returns>Success holding whether every pipeline succeeded, or the failure that says why the graph cannot be run.</returns>
-    internal static async Task<IGenericResult<bool>> Execute(
-        ILogger logger,
+    /// <returns>
+    /// How the node's pipelines ended (FDW-6065): success when every one succeeded; else the first failure; else the first cancel, passed up whole. Or the failure
+    /// that says why the graph cannot be run.
+    /// </returns>
+    [ReturnsResultCodes(41001)]
+    [ReturnsResultCodeRange(31013, 31014)]
+    internal static async Task<Result> Execute(
+        ILogger<OrchestrationNodeOrchestrator> logger,
         string nodeName,
         IReadOnlyList<Guid> pipelineIds,
         IEnumerable<OrchestrationNodePipelinePrerequisiteConfiguration> prerequisites,
         int maxParallelPipelines,
-        Func<Guid, CancellationToken, Task<bool>> run,
+        Func<Guid, CancellationToken, Task<Result>> run,
         CancellationToken cancellationToken = default)
     {
         if (maxParallelPipelines < 1)
         {
-            return GenericResult<bool>.Failure(
-                OrchestrationNodeOrchestratorLog.MaxParallelPipelinesInvalid(logger, nodeName, maxParallelPipelines));
+            return Failure.From(OrchestrationNodeOrchestratorLog<OrchestrationNodeOrchestrator>.MaxParallelPipelinesInvalid(logger, nodeName, maxParallelPipelines));
         }
 
         var ids = pipelineIds.Distinct().ToList();
         var graph = CheckGraph(logger, nodeName, ids, prerequisites);
-        if (graph.IsFailure)
+        if (!graph.IsSuccess)
         {
-            return graph.ToNewResult<bool>();
+            return graph;
         }
 
-        var states = await Drive(logger, nodeName, ids, BuildNeeds(ids, prerequisites), maxParallelPipelines, run, cancellationToken)
+        var unsucceeded = await Drive(logger, nodeName, ids, BuildNeeds(ids, prerequisites), maxParallelPipelines, run, cancellationToken)
             .ConfigureAwait(false);
-        return GenericResult<bool>.Success(states.Values.All(s => s.Succeeded));
+        if (unsucceeded.Count == 0)
+        {
+            return Result.Succeeded();
+        }
+
+        // A pipeline that was not run is not here: it was held back by one that did not succeed, which is.
+        // The first failure is the node's answer; with none, the first run that did not succeed (a cancel). A result is a struct, so Find
+        // answers a default one when nothing matches, not null.
+        var firstFailure = unsucceeded.FindIndex(outcome => outcome.IsFailure);
+        return unsucceeded[firstFailure >= 0 ? firstFailure : 0];
     }
 
     // Refuses a prerequisite outside the node and any cycle (the test the validator shares).
-    private static IGenericResult CheckGraph(
-        ILogger logger,
+    [ReturnsResultCodes(31013, 41001)]
+    private static Result CheckGraph(
+        ILogger<OrchestrationNodeOrchestrator> logger,
         string nodeName,
         List<Guid> ids,
         IEnumerable<OrchestrationNodePipelinePrerequisiteConfiguration> prerequisites)
@@ -69,16 +83,15 @@ internal static class PipelinePrerequisiteScheduler
         {
             if (!members.Contains(prerequisite.PipelineId) || !members.Contains(prerequisite.PrerequisitePipelineId))
             {
-                return GenericResult.Failure(
-                    OrchestrationNodeOrchestratorLog.PrerequisiteOutsideNode(
+                return Failure.From(OrchestrationNodeOrchestratorLog<OrchestrationNodeOrchestrator>.PrerequisiteOutsideNode(
                         logger, nodeName, prerequisite.PipelineId, prerequisite.PrerequisitePipelineId));
             }
         }
 
         var cyclic = PipelinePrerequisiteGraph.FindCyclic(ids, prerequisites);
         return cyclic.Count > 0
-            ? GenericResult.Failure(OrchestrationNodeConfigurationLog.PrerequisiteCycleDetected(logger, nodeName, cyclic[0]))
-            : GenericResult.Success();
+            ? Failure.From(OrchestrationNodeConfigurationLog<OrchestrationNodeOrchestrator>.PrerequisiteCycleDetected(logger, nodeName, cyclic[0]))
+            : Result.Succeeded();
     }
 
     // Maps each pipeline to the pipelines it needs; only called for a graph CheckGraph accepted, so every end is a member.
@@ -95,18 +108,20 @@ internal static class PipelinePrerequisiteScheduler
         return needs;
     }
 
-    // Starts what can start, waits for one to finish, repeats until nothing is running and nothing more can start.
-    private static async Task<Dictionary<Guid, IPipelineRunState>> Drive(
-        ILogger logger,
+    // Starts what can start, waits for one to finish, repeats until nothing is running and nothing more can start. Returns the outcome of each run that did not
+    // succeed, in the order they ended.
+    private static async Task<List<Result>> Drive(
+        ILogger<OrchestrationNodeOrchestrator> logger,
         string nodeName,
         List<Guid> ids,
         Dictionary<Guid, List<Guid>> needs,
         int limit,
-        Func<Guid, CancellationToken, Task<bool>> run,
+        Func<Guid, CancellationToken, Task<Result>> run,
         CancellationToken cancellationToken)
     {
         var states = ids.ToDictionary<Guid, Guid, IPipelineRunState>(id => id, _ => PipelineRunStates.Waiting);
-        var finished = Channel.CreateUnbounded<(Guid PipelineId, bool Succeeded)>();
+        var unsucceeded = new List<Result>();
+        var finished = Channel.CreateUnbounded<(Guid PipelineId, bool Threw, Result Outcome)>();
         var started = new List<Task>();
         var running = 0;
         try
@@ -123,12 +138,24 @@ internal static class PipelinePrerequisiteScheduler
 
                 if (running == 0)
                 {
-                    return states;
+                    return unsucceeded;
                 }
 
                 var done = await finished.Reader.ReadAsync(cancellationToken).ConfigureAwait(false);
                 running--;
-                states[done.PipelineId] = done.Succeeded ? PipelineRunStates.Succeeded : PipelineRunStates.Failed;
+                if (!done.Threw && done.Outcome.IsSuccess)
+                {
+                    states[done.PipelineId] = PipelineRunStates.Succeeded;
+                    continue;
+                }
+
+                // Failed here means it did not succeed: a failed run and a cancelled one both hold back the pipelines that need it. A run that threw has no
+                // outcome; its exception is thrown when the runs are awaited below.
+                states[done.PipelineId] = PipelineRunStates.Failed;
+                if (!done.Threw)
+                {
+                    unsucceeded.Add(done.Outcome);
+                }
             }
         }
         finally
@@ -142,7 +169,7 @@ internal static class PipelinePrerequisiteScheduler
 
     // A waiting pipeline whose prerequisite failed or was not run can never start; this carries that down the chain.
     private static void MarkBlockedAsNotRun(
-        ILogger logger,
+        ILogger<OrchestrationNodeOrchestrator> logger,
         string nodeName,
         List<Guid> ids,
         Dictionary<Guid, List<Guid>> needs,
@@ -161,28 +188,29 @@ internal static class PipelinePrerequisiteScheduler
                 }
 
                 states[id] = PipelineRunStates.NotRun;
-                OrchestrationNodeOrchestratorLog.PipelineNotStartedPrerequisiteNotMet(logger, nodeName, id, blockedBy[0]);
+                OrchestrationNodeOrchestratorLog<OrchestrationNodeOrchestrator>.PipelineNotStartedPrerequisiteNotMet(logger, nodeName, id, blockedBy[0]);
                 changed = true;
             }
         }
         while (changed);
     }
 
-    // Runs one pipeline and always reports back, so the loop never waits for a run that threw.
+    // Runs one pipeline and always reports back, so the loop never waits for a run that threw; a run that threw reports that it threw, and its outcome is not
+    // read (it has none: the success it carries is only the slot's value).
     private static async Task RunOne(
         Guid id,
-        Func<Guid, CancellationToken, Task<bool>> run,
-        ChannelWriter<(Guid PipelineId, bool Succeeded)> finished,
+        Func<Guid, CancellationToken, Task<Result>> run,
+        ChannelWriter<(Guid PipelineId, bool Threw, Result Outcome)> finished,
         CancellationToken cancellationToken)
     {
-        var succeeded = false;
         try
         {
-            succeeded = await run(id, cancellationToken).ConfigureAwait(false);
+            finished.TryWrite((id, false, await run(id, cancellationToken).ConfigureAwait(false)));
         }
-        finally
+        catch
         {
-            finished.TryWrite((id, succeeded));
+            finished.TryWrite((id, true, Result.Succeeded()));
+            throw;
         }
     }
 }

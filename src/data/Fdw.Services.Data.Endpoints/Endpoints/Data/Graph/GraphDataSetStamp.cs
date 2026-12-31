@@ -32,7 +32,8 @@ internal sealed record GraphDataSetStamp(Guid? Caller, DateTimeOffset Now, bool 
     /// <summary>Names the author of what a saved change makes new; a check names none, and a caller that cannot be named is refused.</summary>
     /// <param name="dataSet">The name of the Graph data set.</param>
     /// <param name="logger">The logger.</param>
-    internal IGenericResult<Guid?> Author(string dataSet, ILogger logger) => !Saves || Caller is not null
-        ? GenericResult<Guid?>.Success(Caller)
-        : GenericResult<Guid?>.Failure(DataServiceResultCodes.ByName("GraphDataSetAuthorUnresolved"), logger, ResultDetails.Create("dataSet", dataSet));
+    [ReturnsResultCodes(21430)]
+    internal Result<Guid?> Author(string dataSet, ILogger logger) => !Saves || Caller is not null
+        ? (Caller) is { } found ? Result<Guid?>.Succeeded(found) : Result<Guid?>.NoValue()
+        : Failure.From(DataServiceResultCodes.ByName("GraphDataSetAuthorUnresolved"), logger, ResultDetails.Create("dataSet", dataSet));
 }

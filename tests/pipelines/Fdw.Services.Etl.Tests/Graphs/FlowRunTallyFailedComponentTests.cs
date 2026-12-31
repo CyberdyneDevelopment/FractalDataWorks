@@ -25,7 +25,7 @@ public sealed class FlowRunTallyFailedComponentTests
     }
 
     private static FlowRunOutcome Failed(string component) =>
-        new(GenericResult.Failure(new GenericMessage("it failed")), new FlowRunReport([], TimeSpan.Zero, [], component));
+        new(Failure.From(new GenericMessage("it failed")), new FlowRunReport([], TimeSpan.Zero, [], component));
 
     private static Task<FlowRunOutcome> Run(FlowRunTally tally) =>
         tally.Execute(new FlowGraph([], [], []), new FlowRunOptions { LinkCapacity = 2 }, TestContext.Current.CancellationToken);
@@ -60,7 +60,7 @@ public sealed class FlowRunTallyFailedComponentTests
     [Trait("Category", "Etl")]
     public async Task ARunThatHasNotFailedNamesNoComponent()
     {
-        var tally = Tally(new FlowRunOutcome(GenericResult.Success(), new FlowRunReport([], TimeSpan.Zero, [])));
+        var tally = Tally(new FlowRunOutcome(Result.Succeeded(), new FlowRunReport([], TimeSpan.Zero, [])));
 
         await Run(tally);
 

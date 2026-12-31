@@ -60,7 +60,7 @@ public abstract class DeleteSecretManagerEndpointBase : Endpoint<DeleteSecretMan
     {
         try
         {
-            SecretManagerEndpointLog.DeletingSecretManager(_logger, req.Name);
+            SecretManagerEndpointLog<DeleteSecretManagerEndpointBase>.DeletingSecretManager(_logger, req.Name);
 
             // The platform's own managers are rows of the system tenant, which only the system context reads (FDW-9246): a platform administrator reads them in the
             // platform's scope, every other caller in its own session under the tenant row policy (PlatformAdministratorScope, the reservation's own test).
@@ -70,33 +70,33 @@ public abstract class DeleteSecretManagerEndpointBase : Endpoint<DeleteSecretMan
             var existingResult = await _configProvider.Get(req.Name, ct).ConfigureAwait(false);
 
             // A read that failed is passed up with its own failure, never answered as "not found" (FDW-7144).
-            if (existingResult.IsFailure)
+            if (!existingResult.HasSucceeded(out var existingResultValue))
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(existingResult, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            var existing = existingResult.Value;
+            var existing = existingResultValue;
             if (existing == null)
             {
-                SecretManagerEndpointLog.SecretManagerNotFound(_logger, req.Name);
+                SecretManagerEndpointLog<DeleteSecretManagerEndpointBase>.SecretManagerNotFound(_logger, req.Name);
                 await HttpContext.WriteNotFound("SecretManager", req.Name, ct).ConfigureAwait(false);
                 return;
             }
 
             var deleteResult = await Deleted(platform is not null, accessor, existing.Id, ct).ConfigureAwait(false);
-            if (deleteResult.IsFailure)
+            if (!deleteResult.IsSuccess)
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(deleteResult, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            SecretManagerEndpointLog.SecretManagerDeleted(_logger, req.Name);
+            SecretManagerEndpointLog<DeleteSecretManagerEndpointBase>.SecretManagerDeleted(_logger, req.Name);
             await Send.NoContentAsync(ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            SecretManagerEndpointLog.UnexpectedError(_logger, ex);
+            SecretManagerEndpointLog<DeleteSecretManagerEndpointBase>.UnexpectedError(_logger, ex);
             throw;
         }
     }
@@ -105,16 +105,18 @@ public abstract class DeleteSecretManagerEndpointBase : Endpoint<DeleteSecretMan
 
     // The delete. A platform administrator's runs in the platform's scope for the tenant the manager belongs to, read from its own row, so the version that marks
     // it deleted stays that tenant's; every other caller deletes in its own session, where the tenant write rule decides.
-    private async Task<IGenericResult> Deleted(bool platformAdministrator, IAuthenticationContextAccessor accessor, Guid id, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Deleted(bool platformAdministrator, IAuthenticationContextAccessor accessor, Guid id, CancellationToken ct)
     {
         if (!platformAdministrator)
             return await _configProvider.Delete(id, ct).ConfigureAwait(false);
 
         var owner = await Resolve<SecretManagerConfigurationProvider>().TenantOf(id, ct).ConfigureAwait(false);
-        if (owner.IsFailure)
-            return owner;
+        if (!owner.HasSucceeded(out var ownerValue))
+            return owner.PassUp();
 
-        using (PlatformAdministratorScope.EnterOwnedBy(RouteText, accessor, owner.Value, _logger))
+        using (PlatformAdministratorScope.EnterOwnedBy(RouteText, accessor, ownerValue, _logger))
             return await _configProvider.Delete(id, ct).ConfigureAwait(false);
     }
 }

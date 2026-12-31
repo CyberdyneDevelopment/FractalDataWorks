@@ -32,15 +32,16 @@ public static class UserRouteTarget
     /// <param name="idOrName">The route segment: a Guid id, a username, or <c>me</c>.</param>
     /// <param name="logger">The logger a refusal this method makes writes its line to.</param>
     /// <param name="ct">Propagated cancellation token.</param>
-    public static Task<IGenericResult<IUserImplementationConfiguration>> Resolve(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Task<Result<IUserImplementationConfiguration>> Resolve(
         IUserConfigurationProvider provider, ClaimsPrincipal caller, string idOrName, ILogger logger, CancellationToken ct)
     {
         if (string.Equals(idOrName, Self, StringComparison.OrdinalIgnoreCase))
         {
             return CallerClaims.TryGetUserId(caller, out var callerId)
                 ? provider.Get(callerId, ct)
-                : Task.FromResult(GenericResult<IUserImplementationConfiguration>.Failure(
-                    UserResultCodes.ByName("UserNotFound"), logger));
+                : Task.FromResult<Result<IUserImplementationConfiguration>>(Failure.From(UserResultCodes.ByName("UserNotFound"), logger));
         }
 
         return Guid.TryParse(idOrName, out var requestedId)

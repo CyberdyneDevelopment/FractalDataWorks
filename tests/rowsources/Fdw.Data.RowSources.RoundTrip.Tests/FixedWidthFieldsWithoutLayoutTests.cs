@@ -39,13 +39,11 @@ public sealed class FixedWidthFieldsWithoutLayoutTests
         var read = new FixedWidthRowSourceType().CreateOptions(container);
         var written = new FixedWidthRowWriterType().CreateOptions(container);
 
-        read.IsSuccess.ShouldBeTrue();
-        read.Value.ShouldBeOfType<FixedWidthRowSourceOptions>().Fields.Select(f => (f.Name, f.StartIndex, f.Length)).ShouldBe([("Team", 0, 5), ("Wins", 5, 1)]);
-        written.IsSuccess.ShouldBeTrue();
-        written.Value.ShouldBeOfType<FixedWidthRowWriterOptions>().Fields.Select(f => f.Name).ShouldBe(["Team", "Wins"]);
+        read.ShouldHaveSucceeded().ShouldBeOfType<FixedWidthRowSourceOptions>().Fields.Select(f => (f.Name, f.StartIndex, f.Length)).ShouldBe([("Team", 0, 5), ("Wins", 5, 1)]);
+        written.ShouldHaveSucceeded().ShouldBeOfType<FixedWidthRowWriterOptions>().Fields.Select(f => f.Name).ShouldBe(["Team", "Wins"]);
     }
 
-    private static void Refused<T>(IGenericResult<T> options)
+    private static void Refused<T>(Result<T> options)
     {
         options.IsFailure.ShouldBeTrue();
         options.FirstFailureMessage().ShouldNotBeNull().Number.ShouldBe(61001);

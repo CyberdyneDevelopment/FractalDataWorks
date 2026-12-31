@@ -20,12 +20,14 @@ public sealed class UpperFunction : SqlScalarFunctionBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<object?> Run(SqlFunctionCall call)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<object?> Run(SqlFunctionCall call)
     {
         var text = call.Text(0);
-        if (text.IsFailure || text.Value is null)
-            return text.ToNewResult<object?>();
+        if (!text.HasSucceeded(out var textValue) || textValue is null)
+            return text.PassUp<object?>();
 
-        return SqlFunctionCall.Ok(text.Value.ToUpperInvariant());
+        return SqlFunctionCall.Ok(textValue.ToUpperInvariant());
     }
 }

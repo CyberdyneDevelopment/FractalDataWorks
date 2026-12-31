@@ -32,12 +32,13 @@ public static class PolicyMapper
     /// <param name="payload">The payload.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The type, or the refusal.</returns>
-    public static IGenericResult<IPolicyType> TypeOf(PolicyPayload payload, ILogger logger)
+    [ReturnsResultCodes(20024)]
+    public static Result<IPolicyType> TypeOf(PolicyPayload payload, ILogger logger)
     {
         var type = PolicyTypes.ByName(payload.Type);
         return ReferenceEquals(type, PolicyTypes.NotFound)
             ? PolicyRefusal.Of<IPolicyType>(payload.Name, $"'{payload.Type}' is not a policy type (GET /policies/types)", logger)
-            : GenericResult<IPolicyType>.Success(type);
+            : Result<IPolicyType>.Succeeded(type);
     }
 
     /// <summary>The configuration a payload states, read into its type's configuration class.</summary>
@@ -46,7 +47,8 @@ public static class PolicyMapper
     /// <param name="id">The policy's Id: a new one on a create, the stored one on a replace.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The configuration, or the refusal of a configuration that is not an object of the type's members.</returns>
-    public static IGenericResult<IPolicyImplementationConfiguration> ToConfiguration(PolicyPayload payload, IPolicyType type, Guid id, ILogger logger)
+    [ReturnsResultCodes(20024)]
+    public static Result<IPolicyImplementationConfiguration> ToConfiguration(PolicyPayload payload, IPolicyType type, Guid id, ILogger logger)
     {
         if (payload.Configuration.ValueKind != JsonValueKind.Object)
         {
@@ -70,6 +72,6 @@ public static class PolicyMapper
 
         read.Id = id;
         read.Description = payload.Description;
-        return GenericResult<IPolicyImplementationConfiguration>.Success(read);
+        return Result<IPolicyImplementationConfiguration>.Succeeded(read);
     }
 }

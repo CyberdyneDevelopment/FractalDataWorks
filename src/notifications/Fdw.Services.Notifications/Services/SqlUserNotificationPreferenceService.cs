@@ -48,64 +48,107 @@ public sealed class SqlUserNotificationPreferenceService : IUserNotificationPref
 
     // The platform's own rows are read through the configuration gateway onto that store, never the request-facing
     // Main gateway (FDW-1068): Main runs whatever data store a request names, and these rows are not a request's to name.
-    private IDataGateway Gateway => _configurationGateways.Get(DataStoreName) is { IsSuccess: true, Value: { } gateway }
-        ? gateway
-        : throw new InvalidOperationException(
-            $"No configuration gateway is available for connection '{DataStoreName}'. It must be declared in the host's configurationSchema.json.");
-
-    /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<NotificationPreference>>> GetPreferences(
-        Guid userId,
-        CancellationToken cancellationToken = default)
+    private IDataGateway Gateway
     {
-        UserNotificationPreferenceLog.LoadingPreferences(_logger, userId);
-
-        try
+        get
         {
-            var current = await QueryCurrent(userId, cancellationToken).ConfigureAwait(false);
-            if (!current.IsSuccess)
-            {
-                return GenericResult<IReadOnlyList<NotificationPreference>>.Failure(
-                    UserNotificationPreferenceLog.QueryFailed(
-                        _logger,
-                        new InvalidOperationException(current.FailureReason().Message),
-                        userId));
-            }
-
-            return GenericResult<IReadOnlyList<NotificationPreference>>.Success(Project(current.Value));
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            return GenericResult<IReadOnlyList<NotificationPreference>>.Failure(
-                UserNotificationPreferenceLog.QueryFailed(_logger, ex, userId));
+            var found = _configurationGateways.Get(DataStoreName);
+            return found.HasSucceeded(out var foundValue) && foundValue is { } gateway
+                ? gateway
+                : throw new InvalidOperationException(
+                    $"No configuration gateway is available for connection '{DataStoreName}'. It must be declared in the host's configurationSchema.json. Reason: {found.NoValueReason().Message}",
+                    new UnsuccessfulResultException(found.PassUp()));
         }
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<NotificationPreference>>> SavePreferences(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<NotificationPreference>>> GetPreferences(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        UserNotificationPreferenceLog<SqlUserNotificationPreferenceService>.LoadingPreferences(_logger, userId);
+
+        try
+        {
+            var current = await QueryCurrent(userId, cancellationToken).ConfigureAwait(false);
+            // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+            if (current.IsCancelled)
+            {
+                return current.PassUp<IReadOnlyList<NotificationPreference>>();
+            }
+
+            if (!current.HasSucceeded(out var currentValue))
+            {
+                return current.Caused(UserNotificationPreferenceLog<SqlUserNotificationPreferenceService>.QueryFailed(
+                        _logger,
+                        new UnsuccessfulResultException(current.WithoutValue()),
+                        userId)).PassUp<IReadOnlyList<NotificationPreference>>();
+            }
+
+            return Result<IReadOnlyList<NotificationPreference>>.Succeeded(Project(currentValue));
+        }
+        // A cancel of the caller's own token is returned as a cancel, not thrown at the caller (FDW-6066). One the caller did not ask for
+        // is a failed query, below.
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return Cancelled.From(UserNotificationPreferenceLog<SqlUserNotificationPreferenceService>.PreferencesCancelled(_logger, userId));
+        }
+        catch (Exception ex)
+        {
+            return Failure.From(UserNotificationPreferenceLog<SqlUserNotificationPreferenceService>.QueryFailed(_logger, ex, userId));
+        }
+    }
+    // The update of one existing preference row: only the fields this change sets. The record states no others, and writing it whole set the user,
+    // type, channel and the rest of the row to their defaults (FDW-8698).
+    private static DataGatewayCall UpdateCommand(UserNotificationPreferenceConfiguration row, NotificationPreference preference, DateTimeOffset now)
+        => CmdBuilders.Update.In<UserNotificationPreferenceConfiguration>(ContainerName)
+            .DataStore(DataStoreName).Path(PathName)
+            .Where(nameof(UserNotificationPreferenceConfiguration.UserId), row.UserId)
+            .Where(nameof(UserNotificationPreferenceConfiguration.NotificationType), row.NotificationType)
+            .Where(nameof(UserNotificationPreferenceConfiguration.Channel), row.Channel)
+            .Where(nameof(UserNotificationPreferenceConfiguration.IsCurrent), true)
+            .Sets(
+                nameof(UserNotificationPreferenceConfiguration.IsEnabled),
+                nameof(UserNotificationPreferenceConfiguration.ModifyDate),
+                nameof(UserNotificationPreferenceConfiguration.ModifyBy))
+            .Value(new UserNotificationPreferenceConfiguration
+            {
+                IsEnabled = preference.IsEnabled,
+                ModifyDate = now,
+                ModifyBy = SystemActor,
+            });
+
+
+    /// <inheritdoc />
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<NotificationPreference>>> SavePreferences(
         Guid userId,
         IReadOnlyList<NotificationPreference> preferences,
         CancellationToken cancellationToken = default)
     {
-        UserNotificationPreferenceLog.SavingPreferences(_logger, preferences.Count, userId);
+        UserNotificationPreferenceLog<SqlUserNotificationPreferenceService>.SavingPreferences(_logger, preferences.Count, userId);
 
         try
         {
             var existingResult = await QueryCurrent(userId, cancellationToken).ConfigureAwait(false);
-            if (!existingResult.IsSuccess)
+            if (existingResult.IsFailure)
             {
-                return GenericResult<IReadOnlyList<NotificationPreference>>.Failure(
-                    UserNotificationPreferenceLog.QueryFailed(
+                return existingResult.Caused(UserNotificationPreferenceLog<SqlUserNotificationPreferenceService>.QueryFailed(
                         _logger,
-                        new InvalidOperationException(existingResult.FailureReason().Message),
-                        userId));
+                        new UnsuccessfulResultException(existingResult.WithoutValue()),
+                        userId)).PassUp<IReadOnlyList<NotificationPreference>>();
             }
 
-            var existing = (existingResult.Value ?? [])
+            // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure above (FDW-6830).
+            if (!existingResult.HasSucceeded(out var existingResultValue) || existingResultValue is null)
+            {
+                return existingResult.PassUp<IReadOnlyList<NotificationPreference>>();
+            }
+
+            var existing = existingResultValue
                 .ToDictionary(r => Key(r.NotificationType, r.Channel), StringComparer.OrdinalIgnoreCase);
 
             var now = DateTimeOffset.UtcNow;
@@ -114,29 +157,16 @@ public sealed class SqlUserNotificationPreferenceService : IUserNotificationPref
             {
                 if (existing.TryGetValue(Key(preference.NotificationType, preference.Channel), out var row))
                 {
-                    var updateCommand = CmdBuilders.Update.In<UserNotificationPreferenceConfiguration>(ContainerName)
-                        .DataStore(DataStoreName).Path(PathName)
-                        .Where(nameof(UserNotificationPreferenceConfiguration.UserId), row.UserId)
-                        .Where(nameof(UserNotificationPreferenceConfiguration.NotificationType), row.NotificationType)
-                        .Where(nameof(UserNotificationPreferenceConfiguration.Channel), row.Channel)
-                        .Where(nameof(UserNotificationPreferenceConfiguration.IsCurrent), true)
-                        // Only the fields this change sets: the record below states no others, and writing it whole set the user, type, channel and the
-                        // rest of the row to their defaults (FDW-8698).
-                        .Sets(
-                            nameof(UserNotificationPreferenceConfiguration.IsEnabled),
-                            nameof(UserNotificationPreferenceConfiguration.ModifyDate),
-                            nameof(UserNotificationPreferenceConfiguration.ModifyBy))
-                        .Value(new UserNotificationPreferenceConfiguration
-                        {
-                            IsEnabled = preference.IsEnabled,
-                            ModifyDate = now,
-                            ModifyBy = SystemActor,
-                        });
-
-                    var updateResult = await Gateway.Execute<int>(updateCommand, cancellationToken).ConfigureAwait(false);
-                    if (!updateResult.IsSuccess)
+                    var updateResult = await Gateway.Execute<int>(UpdateCommand(row, preference, now), cancellationToken).ConfigureAwait(false);
+                    // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+                    if (updateResult.IsCancelled)
                     {
-                        return Fail(updateResult.FailureReason(), preference, userId);
+                        return updateResult.PassUp<IReadOnlyList<NotificationPreference>>();
+                    }
+
+                    if (updateResult.IsFailure)
+                    {
+                        return Fail(updateResult.WithoutValue(), preference, userId);
                     }
                 }
                 else
@@ -158,29 +188,38 @@ public sealed class SqlUserNotificationPreferenceService : IUserNotificationPref
                         });
 
                     var insertResult = await Gateway.Execute<int>(insertCommand, cancellationToken).ConfigureAwait(false);
-                    if (!insertResult.IsSuccess)
+                    // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+                    if (insertResult.IsCancelled)
                     {
-                        return Fail(insertResult.FailureReason(), preference, userId);
+                        return insertResult.PassUp<IReadOnlyList<NotificationPreference>>();
+                    }
+
+                    if (insertResult.IsFailure)
+                    {
+                        return Fail(insertResult.WithoutValue(), preference, userId);
                     }
                 }
             }
 
-            UserNotificationPreferenceLog.PreferencesPersisted(_logger, preferences.Count, userId);
+            UserNotificationPreferenceLog<SqlUserNotificationPreferenceService>.PreferencesPersisted(_logger, preferences.Count, userId);
 
             return await GetPreferences(userId, cancellationToken).ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
+        // A cancel of the caller's own token is returned as a cancel, not thrown at the caller (FDW-6066). One the caller did not ask for
+        // is a failed query, below.
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            throw;
+            return Cancelled.From(UserNotificationPreferenceLog<SqlUserNotificationPreferenceService>.PreferencesCancelled(_logger, userId));
         }
         catch (Exception ex)
         {
-            return GenericResult<IReadOnlyList<NotificationPreference>>.Failure(
-                UserNotificationPreferenceLog.QueryFailed(_logger, ex, userId));
+            return Failure.From(UserNotificationPreferenceLog<SqlUserNotificationPreferenceService>.QueryFailed(_logger, ex, userId));
         }
     }
 
-    private Task<IGenericResult<IEnumerable<UserNotificationPreferenceConfiguration>>> QueryCurrent(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result<IEnumerable<UserNotificationPreferenceConfiguration>>> QueryCurrent(
         Guid userId,
         CancellationToken cancellationToken)
     {
@@ -193,18 +232,19 @@ public sealed class SqlUserNotificationPreferenceService : IUserNotificationPref
         return Gateway.Execute<IEnumerable<UserNotificationPreferenceConfiguration>>(command, cancellationToken);
     }
 
-    private IGenericResult<IReadOnlyList<NotificationPreference>> Fail(
-        IGenericMessage reason,
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result<IReadOnlyList<NotificationPreference>> Fail(
+        Result refusal,
         NotificationPreference preference,
         Guid userId)
     {
-        return GenericResult<IReadOnlyList<NotificationPreference>>.Failure(
-            UserNotificationPreferenceLog.SaveFailed(
+        return refusal.Caused(UserNotificationPreferenceLog<SqlUserNotificationPreferenceService>.SaveFailed(
                 _logger,
-                new InvalidOperationException(reason.Message),
+                new UnsuccessfulResultException(refusal),
                 preference.NotificationType,
                 preference.Channel,
-                userId));
+                userId)).PassUp<IReadOnlyList<NotificationPreference>>();
     }
 
     private static List<NotificationPreference> Project(

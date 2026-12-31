@@ -84,19 +84,19 @@ public abstract class GenerateDdlEndpointBase : Endpoint<GenerateDdlRequest, Gen
     /// </summary>
     public override async Task HandleAsync(GenerateDdlRequest req, CancellationToken ct)
     {
-        SchemaEndpointLog.DiscoveringSchema(_logger, req.Name);
+        SchemaEndpointLog<GenerateDdlEndpointBase>.DiscoveringSchema(_logger, req.Name);
 
         try
         {
             var connectionType = await GetConnectionType(req.Name, ct).ConfigureAwait(false);
             if (string.IsNullOrEmpty(connectionType))
             {
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SchemaEndpointLog.GenerateDdlUnableToDetermineConnectionType(_logger)), HttpContext)).ConfigureAwait(false);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SchemaEndpointLog<GenerateDdlEndpointBase>.GenerateDdlUnableToDetermineConnectionType(_logger)), HttpContext)).ConfigureAwait(false);
                 return;
             }
 
             var generator = DdlGeneratorFor(connectionType);
-            if (generator.IsFailure)
+            if (!generator.HasSucceeded(out var generatorValue))
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(generator, HttpContext)).ConfigureAwait(false);
                 return;
@@ -106,13 +106,13 @@ public abstract class GenerateDdlEndpointBase : Endpoint<GenerateDdlRequest, Gen
             var discovery = DataStoreDiscoveryChoices.FromRequest(
                 req.ExcludedSchemas, req.IncludeOnlySchemas, req.DiscoverViews, req.DiscoverIndexes, req.DiscoverForeignKeys,
                 req.DiscoverDescriptions, req.Name, _logger);
-            if (discovery.IsFailure)
+            if (!discovery.HasSucceeded(out var discoveryValue))
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(discovery, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            await AnswerWithDdl(req, generator.Value!, discovery.Value!, ct).ConfigureAwait(false);
+            await AnswerWithDdl(req, generatorValue!, discoveryValue!, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -120,8 +120,8 @@ public abstract class GenerateDdlEndpointBase : Endpoint<GenerateDdlRequest, Gen
         }
         catch (Exception ex)
         {
-            SchemaEndpointLog.SchemaOperationFailed(_logger, ex, "generate-ddl", req.Name);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SchemaEndpointLog.GenerateDdlFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            SchemaEndpointLog<GenerateDdlEndpointBase>.SchemaOperationFailed(_logger, ex, "generate-ddl", req.Name);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SchemaEndpointLog<GenerateDdlEndpointBase>.GenerateDdlFaulted(_logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 
@@ -132,23 +132,23 @@ public abstract class GenerateDdlEndpointBase : Endpoint<GenerateDdlRequest, Gen
     {
         var containersResult = await DiscoverContainers(req.Name, options, ct).ConfigureAwait(false);
 
-        if (containersResult.IsFailure)
+        if (!containersResult.HasSucceeded(out var containers))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(containersResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (containersResult.Value == null)
+        if (containers == null)
         {
-            SchemaEndpointLog.SchemaConnectionNotFound(_logger, req.Name, "generate-ddl");
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SchemaEndpointLog.GenerateDdlConnectionNotFound(_logger, req.Name)), HttpContext)).ConfigureAwait(false);
+            SchemaEndpointLog<GenerateDdlEndpointBase>.SchemaConnectionNotFound(_logger, req.Name, "generate-ddl");
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SchemaEndpointLog<GenerateDdlEndpointBase>.GenerateDdlConnectionNotFound(_logger, req.Name)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var commands = BuildCreateTableCommands(containersResult.Value, req.SchemaFilter);
-        var warnings = WarningsOf(containersResult, containersResult.Value, req.SchemaFilter);
+        var commands = BuildCreateTableCommands(containers, req.SchemaFilter);
+        var warnings = WarningsOf(containersResult.WithoutValue(), containers, req.SchemaFilter);
         var script = generator.GenerateScript(commands);
-        if (script.IsFailure)
+        if (!script.HasSucceeded(out var scriptValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(script, HttpContext)).ConfigureAwait(false);
             return;
@@ -157,7 +157,7 @@ public abstract class GenerateDdlEndpointBase : Endpoint<GenerateDdlRequest, Gen
         await Send.OkAsync(new GenerateDdlResponse
         {
             ConnectionName = req.Name,
-            Ddl = script.Value!,
+            Ddl = scriptValue!,
             StatementCount = commands.Count,
             Warnings = warnings,
         }, ct).ConfigureAwait(false);
@@ -170,7 +170,9 @@ public abstract class GenerateDdlEndpointBase : Endpoint<GenerateDdlRequest, Gen
     /// <param name="options">The discovery choices the request stated.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the discovered storage containers.</returns>
-    protected abstract Task<IGenericResult<IReadOnlyList<IStorageContainer>>> DiscoverContainers(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<IReadOnlyList<IStorageContainer>>> DiscoverContainers(
         string connectionName,
         DataStoreDiscoveryOptions options,
         CancellationToken ct);
@@ -193,13 +195,15 @@ public abstract class GenerateDdlEndpointBase : Endpoint<GenerateDdlRequest, Gen
     /// </remarks>
     /// <param name="connectionType">The connection type's name, as <see cref="GetConnectionType"/> answered it.</param>
     /// <returns>The generator, or the refusal.</returns>
-    protected virtual IGenericResult<IDdlGenerator> DdlGeneratorFor(string connectionType)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected virtual Result<IDdlGenerator> DdlGeneratorFor(string connectionType)
     {
         var type = ConnectionTypes.ByName(connectionType);
 
         // Why ReferenceEquals: ByName answers an unknown name with the NotFound sentinel, never null.
         return ReferenceEquals(type, ConnectionTypes.NotFound)
-            ? GenericResult<IDdlGenerator>.Failure(SchemaEndpointLog.GenerateDdlConnectionTypeUnknown(_logger, connectionType))
+            ? Failure.From(SchemaEndpointLog<GenerateDdlEndpointBase>.GenerateDdlConnectionTypeUnknown(_logger, connectionType))
             : type.DdlGenerator(_logger);
     }
 
@@ -225,7 +229,7 @@ public abstract class GenerateDdlEndpointBase : Endpoint<GenerateDdlRequest, Gen
     /// <param name="containers">The discovered storage containers.</param>
     /// <param name="schemaFilter">Optional schema name filter.</param>
     /// <returns>The warnings, in the order of the containers.</returns>
-    protected virtual IList<GenerateDdlWarning> WarningsOf(IGenericResult discovery, IReadOnlyList<IStorageContainer> containers, string? schemaFilter)
+    protected virtual IList<GenerateDdlWarning> WarningsOf(Result discovery, IReadOnlyList<IStorageContainer> containers, string? schemaFilter)
     {
         var warnings = new List<IGenericMessage>(discovery.Messages);
         foreach (var group in TablesToGenerate(containers, schemaFilter))
@@ -233,7 +237,7 @@ public abstract class GenerateDdlEndpointBase : Endpoint<GenerateDdlRequest, Gen
             foreach (var container in group)
             {
                 foreach (var key in container.Keys.Where(key => key.KeyType.IsReference))
-                    warnings.Add(SchemaEndpointLog.GenerateDdlForeignKeyNotGenerated(_logger, key.KeyName, group.Key, container.Name));
+                    warnings.Add(SchemaEndpointLog<GenerateDdlEndpointBase>.GenerateDdlForeignKeyNotGenerated(_logger, key.KeyName, group.Key, container.Name));
             }
         }
 

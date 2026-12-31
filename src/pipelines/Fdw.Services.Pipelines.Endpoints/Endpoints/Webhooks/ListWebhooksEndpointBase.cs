@@ -44,7 +44,9 @@ public abstract class ListWebhooksEndpointBase : CrudPageEndpointBase<IWebhookTr
         "another page follows.";
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<ConfigurationPage<IWebhookTriggerImplementationConfiguration>>> LoadPage(PaginatedListRequest paging, CancellationToken ct) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<ConfigurationPage<IWebhookTriggerImplementationConfiguration>>> LoadPage(PaginatedListRequest paging, CancellationToken ct) =>
         _provider.Get(
             new DomainQuery(Search.IdFilter(nameof(DomainConfiguration.Id)), null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search),
             ConfigurationLevels.RecordOnly,
@@ -56,8 +58,10 @@ public abstract class ListWebhooksEndpointBase : CrudPageEndpointBase<IWebhookTr
         ValueTask.FromResult(!string.IsNullOrWhiteSpace(item.Name));
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<WebhookSummaryPayload>> ToSummary(IWebhookTriggerImplementationConfiguration item, CancellationToken ct) =>
-        Task.FromResult<IGenericResult<WebhookSummaryPayload>>(item is WebhookTriggerConfiguration trigger
-            ? GenericResult<WebhookSummaryPayload>.Success(WebhookPayloadWriter.Summarize(trigger))
-            : GenericResult<WebhookSummaryPayload>.Failure(WebhookEndpointLog.SavedButUnreadable(Logger, item.Name)));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<WebhookSummaryPayload>> ToSummary(IWebhookTriggerImplementationConfiguration item, CancellationToken ct) =>
+        Task.FromResult<Result<WebhookSummaryPayload>>(item is WebhookTriggerConfiguration trigger
+            ? Result<WebhookSummaryPayload>.Succeeded(WebhookPayloadWriter.Summarize(trigger))
+            : Failure.From(WebhookEndpointLog<CrudPageEndpointBase<IWebhookTriggerImplementationConfiguration, WebhookSummaryPayload>>.SavedButUnreadable(Logger, item.Name)));
 }

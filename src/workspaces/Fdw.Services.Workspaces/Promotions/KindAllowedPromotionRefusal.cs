@@ -24,9 +24,10 @@ public sealed class KindAllowedPromotionRefusal : PromotionRefusalBase
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IReadOnlyList<IGenericResult>>> Judge(PromotionJudgement judgement, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(90015, 91010)]
+    public override Task<Result<IReadOnlyList<Result>>> Judge(PromotionJudgement judgement, CancellationToken cancellationToken = default)
     {
-        List<IGenericResult> refusals = [];
+        List<Result> refusals = [];
         if (!judgement.Source.HoldsDevelopmentWork)
             refusals.Add(Refuse(judgement, $"workspace '{judgement.Source.Name}' holds no development work to promote"));
         if (!judgement.Target.AcceptsPromotions)
@@ -35,8 +36,9 @@ public sealed class KindAllowedPromotionRefusal : PromotionRefusalBase
         return Task.FromResult(PromotionRefusalResults.Found(refusals));
     }
 
-    private static IGenericResult Refuse(PromotionJudgement judgement, string reason) =>
-        GenericResult.Failure(
+    [ReturnsResultCodes(20020)]
+    private static Result Refuse(PromotionJudgement judgement, string reason) =>
+        Failure.From(
             WorkspacesResultCodes.ByName("PromotionKindNotAllowed"), judgement.Logger,
             ResultDetails.Create("name", judgement.Source.Name, "target", judgement.Target.Name, "reason", reason));
 }

@@ -35,14 +35,14 @@ public sealed class DataSetVariationConfigurationProviderTests
         _dataSets
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string name, int _, CancellationToken _) =>
-                GenericResult<IDataSetImplementationConfiguration>.Success(name == _variation.Name ? _variation : _simple));
+                Result<IDataSetImplementationConfiguration>.Succeeded(name == _variation.Name ? _variation : _simple));
         _dataSets
             .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid id, int _, CancellationToken _) =>
-                GenericResult<IDataSetImplementationConfiguration>.Success(id == VariationId ? _variation : _simple));
+                Result<IDataSetImplementationConfiguration>.Succeeded(id == VariationId ? _variation : _simple));
         _dataSets
             .Setup(p => p.Delete(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         return new DataSetVariationConfigurationProvider(
             _dataSets.Object,
@@ -59,8 +59,8 @@ public sealed class DataSetVariationConfigurationProviderTests
     {
         var result = await Provider().Get("AbacusSolutions/GasPrices", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldBeSameAs(_variation);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldBeSameAs(_variation);
     }
 
     [Fact]
@@ -70,8 +70,8 @@ public sealed class DataSetVariationConfigurationProviderTests
     {
         var result = await Provider().Get("GasObservations", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldBeNull();
     }
 
     [Fact]
@@ -81,8 +81,8 @@ public sealed class DataSetVariationConfigurationProviderTests
     {
         var provider = Provider();
 
-        (await provider.Get(VariationId, TestContext.Current.CancellationToken)).Value.ShouldBeSameAs(_variation);
-        (await provider.Get(SimpleId, TestContext.Current.CancellationToken)).Value.ShouldBeNull();
+        (await provider.Get(VariationId, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBeSameAs(_variation);
+        (await provider.Get(SimpleId, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBeNull();
     }
 
     [Fact]

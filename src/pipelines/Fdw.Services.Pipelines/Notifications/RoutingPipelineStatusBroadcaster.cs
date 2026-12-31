@@ -33,7 +33,7 @@ public sealed class RoutingPipelineStatusBroadcaster : IPipelineStatusBroadcaste
     private readonly IHostConfigurationProvider _hosts;
     private readonly IHostEnvironment _environment;
     private readonly PipelineEventRelaySwitch _relaySwitch;
-    private readonly ILogger _logger;
+    private readonly ILogger<RoutingPipelineStatusBroadcaster> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="RoutingPipelineStatusBroadcaster"/> class.</summary>
     /// <param name="hub">The SignalR broadcaster, used on a host that serves the hubs.</param>
@@ -101,9 +101,16 @@ public sealed class RoutingPipelineStatusBroadcaster : IPipelineStatusBroadcaste
     {
         var hostName = _environment.ApplicationName;
         var host = await _hosts.Get(hostName, cancellationToken).ConfigureAwait(false);
-        if (host.IsFailure || host.Value is not HostImplementationConfiguration configured)
+        if (!host.HasSucceeded(out var hostValue))
         {
-            PipelineEventRelayLog.HostRowUnavailable(_logger, hostName);
+            // An event that is not delivered never fails the run it is about.
+            host.LogAndEnd(reason => PipelineEventRelayLog<RoutingPipelineStatusBroadcaster>.HostRowUnreadable(_logger, hostName, reason.Message));
+            return;
+        }
+
+        if (hostValue is not HostImplementationConfiguration configured)
+        {
+            PipelineEventRelayLog<RoutingPipelineStatusBroadcaster>.HostRowUnavailable(_logger, hostName);
             return;
         }
 
@@ -114,21 +121,23 @@ public sealed class RoutingPipelineStatusBroadcaster : IPipelineStatusBroadcaste
         }
 
         var on = await _relaySwitch.IsOn(cancellationToken).ConfigureAwait(false);
-        if (on.IsFailure)
+        if (!on.HasSucceeded(out var onValue))
         {
-            // The event is dropped and says why; a setting that cannot be read is not taken as off (FDW-8119).
-            PipelineEventRelayLog.RelaySettingUnreadable(_logger, SettingDefinitions.PipelineEventRelayEnabled, on.FailureReason().Message);
+            // The event is dropped and says why; a setting that cannot be read is not taken as off (FDW-8119). A cancelled read is no reason to
+            // give, so it drops the event with no log line (FDW070).
+            if (on.IsFailure)
+                on.LogAndEnd(reason => PipelineEventRelayLog<RoutingPipelineStatusBroadcaster>.RelaySettingUnreadable(_logger, SettingDefinitions.PipelineEventRelayEnabled, reason.Message));
             return;
         }
 
-        if (!on.Value)
+        if (!onValue)
         {
             return;
         }
 
         if (Relay() is not { } relay)
         {
-            PipelineEventRelayLog.RelayClientMissing(_logger, hostName);
+            PipelineEventRelayLog<RoutingPipelineStatusBroadcaster>.RelayClientMissing(_logger, hostName);
             return;
         }
 

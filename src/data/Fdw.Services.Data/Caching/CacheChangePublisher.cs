@@ -1,3 +1,4 @@
+using Fdw.Abstractions;
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -43,7 +44,7 @@ namespace Fdw.Services.Data.Caching;
 /// </remarks>
 public sealed class CacheChangePublisher : ICacheChangePublisher
 {
-    private readonly Func<IGenericResult<IConfigurationGateway>> _gateway;
+    private readonly Func<Result<IConfigurationGateway>> _gateway;
     private readonly IAuthenticationContextAccessor _authenticationContextAccessor;
     private readonly DataStoreTarget _target;
     private readonly string _ownTag;
@@ -69,7 +70,7 @@ public sealed class CacheChangePublisher : ICacheChangePublisher
     /// <param name="target">The container the tokens live in.</param>
     /// <param name="logger">Optional logger.</param>
     public CacheChangePublisher(
-        Func<IGenericResult<IConfigurationGateway>> gateway,
+        Func<Result<IConfigurationGateway>> gateway,
         IAuthenticationContextAccessor authenticationContextAccessor,
         DataStoreTarget target,
         ILogger<CacheChangePublisher>? logger = null)
@@ -139,6 +140,7 @@ public sealed class CacheChangePublisher : ICacheChangePublisher
             _ = Task.Run(Run);
     }
 
+    [RunsToCompletion("Publishes every queued change before it ends; completing the queue is what ends it")]
     private async Task Run()
     {
         await foreach (var request in _requests.Reader.ReadAllAsync(CancellationToken.None).ConfigureAwait(false))
@@ -204,9 +206,10 @@ public sealed class CacheChangePublisher : ICacheChangePublisher
         try
         {
             var gateway = _gateway();
-            if (!gateway.IsSuccess || gateway.Value is not { } store)
+            if (!gateway.HasSucceeded(out var gatewayValue) || gatewayValue is not { } store)
             {
-                CacheChangeLog.GatewayUnavailable(_logger, _target.DataStore, tags, gateway.NoValueReason().Message);
+                // The writes that queued the tags are done and answered, and the publisher has no caller to tell: a change it cannot publish is logged and dropped.
+                gateway.PassUp().LogAndEnd(reason => CacheChangeLog<CacheChangePublisher>.GatewayUnavailable(_logger, _target.DataStore, tags, reason.Message));
                 return 0;
             }
 
@@ -220,51 +223,59 @@ public sealed class CacheChangePublisher : ICacheChangePublisher
             }
 
             if (published.Count > 0)
-                CacheChangeLog.Published(_logger, published.Count, string.Join(", ", published));
+                CacheChangeLog<CacheChangePublisher>.Published(_logger, published.Count, string.Join(", ", published));
 
             return published.Count;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            CacheChangeLog.FlushThrew(_logger, ex, tags);
+            CacheChangeLog<CacheChangePublisher>.FlushThrew(_logger, ex, tags);
             return 0;
         }
     }
 
-    // Update, then Insert when no row matched, then the Update once more when the Insert lost a race with another host.
+    // Update, then Insert when no row matched, then the Update once more when the Insert lost a race with another host. A write that failed ends here: the
+    // writes that queued the tag are done and answered, so there is no caller to tell. One the flush's own cancel stopped throws that cancel, and Flush puts
+    // the batch back in the queue.
     private async Task<bool> WriteToken(IConfigurationGateway store, string tag, CancellationToken cancellationToken)
     {
         var row = new CacheChangeToken { Tag = tag, Token = Guid.CreateVersion7(), ChangedAt = DateTimeOffset.UtcNow };
 
         var updated = await Update(store, row, cancellationToken).ConfigureAwait(false);
-        if (!updated.IsSuccess)
+        if (!updated.HasSucceeded(out var updatedValue))
         {
-            CacheChangeLog.UpdateFailed(_logger, tag, updated.FailureReason().Message);
+            cancellationToken.ThrowIfCancellationRequested();
+            updated.PassUp().LogAndEnd(reason => CacheChangeLog<CacheChangePublisher>.UpdateFailed(_logger, tag, reason.Message));
             return false;
         }
 
-        if (updated.Value > 0)
+        if (updatedValue > 0)
             return true;
 
         var inserted = await store.Execute<int>(new InsertCommand<CacheChangeToken>(row), _target, cancellationToken).ConfigureAwait(false);
-        if (inserted.IsSuccess)
+        if (inserted.HasSucceeded(out _))
             return true;
 
         var retried = await Update(store, row, cancellationToken).ConfigureAwait(false);
-        if (!retried.IsSuccess)
+        if (!retried.HasSucceeded(out var retriedValue))
         {
-            CacheChangeLog.InsertAndRetryFailed(_logger, tag, inserted.FailureReason().Message, retried.FailureReason().Message);
+            cancellationToken.ThrowIfCancellationRequested();
+            retried.PassUp().LogAndEnd(
+                reason => CacheChangeLog<CacheChangePublisher>.InsertAndRetryFailed(_logger, tag, inserted.NoValueReason().Message, reason.Message));
             return false;
         }
 
-        if (retried.Value > 0)
+        if (retriedValue > 0)
             return true;
 
-        CacheChangeLog.InsertFailedNoRow(_logger, tag, inserted.FailureReason().Message);
+        cancellationToken.ThrowIfCancellationRequested();
+        inserted.PassUp().LogAndEnd(reason => CacheChangeLog<CacheChangePublisher>.InsertFailedNoRow(_logger, tag, reason.Message));
         return false;
     }
 
-    private Task<IGenericResult<int>> Update(IConfigurationGateway store, CacheChangeToken row, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result<int>> Update(IConfigurationGateway store, CacheChangeToken row, CancellationToken cancellationToken)
         => store.Execute<int>(
             new UpdateCommand<CacheChangeToken>(row)
             {

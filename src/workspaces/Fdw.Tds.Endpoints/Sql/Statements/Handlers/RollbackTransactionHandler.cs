@@ -23,7 +23,8 @@ public sealed class RollbackTransactionHandler : SqlStatementHandlerBase<Rollbac
     }
 
     /// <inheritdoc/>
-    protected override Task<IGenericResult<SqlStatementOutcome>> Run(RollbackTransactionStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
+    [ReturnsResultCodes(20001)]
+    protected override Task<Result<SqlStatementOutcome>> Run(RollbackTransactionStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
     {
         if (context.Session.TransactionCount == 0)
         {

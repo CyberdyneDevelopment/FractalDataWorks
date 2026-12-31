@@ -29,8 +29,8 @@ public sealed class OutputRowContext
     /// <summary>Gets the formula results, by column name.</summary>
     public IReadOnlyDictionary<string, decimal> Computed { get; }
 
-    /// <summary>Gets the first refusal a column hit while the row was built, or null.</summary>
-    public IGenericResult? Failure { get; private set; }
+    /// <summary>Gets the first refusal a column hit while the row was built, or a success when none did.</summary>
+    public Result Failure { get; private set; } = Result.Succeeded();
 
     /// <summary>Reads a visible value; a missing one is recorded as a refusal and reads as null.</summary>
     /// <param name="column">The value's name.</param>
@@ -42,7 +42,7 @@ public sealed class OutputRowContext
             return value;
         }
 
-        if (Failure is null)
+        if (Failure.IsSuccess)
             Failure = SetFailure.Of("SetColumnMissing", _logger, _output, $"the row has no value '{column}' to copy");
         return null;
     }

@@ -34,7 +34,9 @@ public interface ICalculationContext : IExecutionContext
     /// <param name="containerName">The name of the container (table, collection, etc.).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result containing the data or failure information.</returns>
-    Task<IGenericResult<TData>> GetData<TData>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<TData>> GetData<TData>(
         string connectionName,
         string containerName,
         CancellationToken cancellationToken = default);
@@ -49,7 +51,9 @@ public interface ICalculationContext : IExecutionContext
     /// <param name="target">The DataStore target that identifies which container to query.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result containing the data or failure information.</returns>
-    Task<IGenericResult<TData>> GetData<TData>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<TData>> GetData<TData>(
         IDataCommand command,
         DataStoreTarget target,
         CancellationToken cancellationToken = default);

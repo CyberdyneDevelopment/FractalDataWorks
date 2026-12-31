@@ -11,6 +11,7 @@ using Fdw.Data.Abstractions.Rows;
 using Fdw.Data.MsSql.Logging;
 using Fdw.Data.MsSql.Results;
 using Fdw.Data.MsSql.Translators;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Microsoft.Data.SqlClient;
@@ -56,7 +57,10 @@ public sealed class MsSqlUpdateTranslator : MsSqlDataCommandTranslatorBase
     /// <summary>
     /// Base Translate - dispatches to typed overload or returns error for invalid command types.
     /// </summary>
-    public override Task<IGenericResult<SqlCommand>> Translate(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Task<Result<SqlCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
         ILogger logger,
@@ -64,13 +68,12 @@ public sealed class MsSqlUpdateTranslator : MsSqlDataCommandTranslatorBase
     {
         if (command is IFilterableCommand filterableCommand)
         {
-            return Translate(filterableCommand, container, logger, cancellationToken);
+            return Translate(filterableCommand, container, logger.ForOwner<MsSqlUpdateTranslator>(), cancellationToken);
         }
 
-        return Task.FromResult(
-            GenericResult<SqlCommand>.Failure(
-                MsSqlTranslatorLog.InvalidCommandType(
-                    logger,
+        return Task.FromResult<Result<SqlCommand>>(
+            Failure.From(MsSqlTranslatorLog<MsSqlUpdateTranslator>.InvalidCommandType(
+                    logger.ForOwner<MsSqlUpdateTranslator>(),
                     "MsSqlUpdateTranslator",
                     "IFilterableCommand with IDataCommandWithInput",
                     command.GetType().Name)));
@@ -81,79 +84,77 @@ public sealed class MsSqlUpdateTranslator : MsSqlDataCommandTranslatorBase
     /// Overload resolution ensures this method is called for UpdateCommand instances.
     /// </summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Cannot be static - overload resolution pattern requires instance method")]
-    public Task<IGenericResult<SqlCommand>> Translate(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Task<Result<SqlCommand>> Translate(
         IFilterableCommand command,
         IStorageContainer container,
-        ILogger logger,
+        ILogger<MsSqlUpdateTranslator> logger,
         CancellationToken cancellationToken = default)
     {
         try
         {
             if (container == null)
             {
-                return Task.FromResult(
-                    GenericResult<SqlCommand>.Failure(MsSqlDataResultCodes.ByName("ContainerNull"), logger));
+                return Task.FromResult<Result<SqlCommand>>(
+                    Failure.From(MsSqlDataResultCodes.ByName("ContainerNull"), logger));
             }
 
             // Validate container path is a database path
             if (container.Path is not IDatabasePath dbPath)
             {
-                return Task.FromResult(
-                    GenericResult<SqlCommand>.Failure(MsSqlDataResultCodes.ByName("InvalidContainerPath"), logger));
+                return Task.FromResult<Result<SqlCommand>>(
+                    Failure.From(MsSqlDataResultCodes.ByName("InvalidContainerPath"), logger));
             }
 
             // Get entity data from command
             var dataObj = GetCommandData(command);
             if (dataObj == null)
             {
-                return Task.FromResult(
-                    GenericResult<SqlCommand>.Failure(
-                        MsSqlDataResultCodes.ByName("MissingInputData"), logger,
-                        ResultDetails.Create("CommandType", "UpdateCommand")));
+                return Task.FromResult<Result<SqlCommand>>(
+                    Failure.From(MsSqlDataResultCodes.ByName("MissingInputData"), logger, ResultDetails.Create("CommandType", "UpdateCommand")));
             }
 
             // A soft-deleting update also flags the matching rows deleted (FDW-1107).
             var soft = MsSqlSoftDeleteSql.For(command, container, dbPath.Dialect, allowAbsentSet: false, logger);
-            if (soft.Problem is not null)
-                return Task.FromResult(MsSqlSoftDeleteSql.Refusal(soft, logger));
+            if (soft.Problem is { } softProblem)
+                return Task.FromResult<Result<SqlCommand>>(Failure.From(softProblem));
 
             // A value a date column cannot take is refused here, with its own code, not left for SQL Server (FDW-4726).
-            var refused = MsSqlDateValues.Refusal(container.Name, UpdatableFields.Of(container), new[] { dataObj }, logger)
-                ?? MsSqlDateValues.Refusal(container.Name, container.Schema.Fields, command.Filter, logger);
-            if (refused is not null)
-                return Task.FromResult(refused.ToNewResult<SqlCommand>());
+            var refused = MsSqlDateValues.Refusal(container.Name, UpdatableFields.Of(container), new[] { dataObj }, logger);
+            if (!refused.IsSuccess)
+                return Task.FromResult(refused.PassUp<SqlCommand>());
+
+            var filterRefused = MsSqlDateValues.Refusal(container.Name, container.Schema.Fields, command.Filter, logger);
+            if (!filterRefused.IsSuccess)
+                return Task.FromResult(filterRefused.PassUp<SqlCommand>());
 
             // An update writes the fields it states, or a record built to update writes what it carries; one that could set a field its read withheld to
             // its default is refused, never sent (FDW-8698).
             var choice = UpdateScope.Of(command, dataObj, container.Schema.Fields, UpdatableFields.Of(container));
             if (choice.Problem is { } problem)
-                return Task.FromResult(GenericResult<SqlCommand>.Failure(UpdateScopeLog.Refused(logger, container.Name, problem)));
+                return Task.FromResult<Result<SqlCommand>>(Failure.From(UpdateScopeLog<MsSqlUpdateTranslator>.Refused(logger, container.Name, problem)));
 
             // Build UPDATE statement with strongly-typed Filter property (no reflection!)
             var sqlCommand = BuildUpdateStatement(container, dbPath, dataObj, command.Filter, soft, ReturnedColumnsOf(command, container), choice.Fields, command is IRowSeekCommand { SeeksRows: true });
 
-            return Task.FromResult(GenericResult<SqlCommand>.Success(sqlCommand));
+            return Task.FromResult(Result<SqlCommand>.Succeeded(sqlCommand));
         }
         catch (MissingPrimaryKeyException ex)
         {
-            return Task.FromResult(
-                GenericResult<SqlCommand>.Failure(
-                    MsSqlDataResultCodes.ByName("MissingPrimaryKeyValue"), logger,
-                    ResultDetails.Create("Container", ex.ContainerName, "PrimaryKeyField", ex.PrimaryKeyField)));
+            return Task.FromResult<Result<SqlCommand>>(
+                Failure.From(MsSqlDataResultCodes.ByName("MissingPrimaryKeyValue"), logger, ResultDetails.Create("Container", ex.ContainerName, "PrimaryKeyField", ex.PrimaryKeyField)));
         }
         catch (NullPrimaryKeyException ex)
         {
-            return Task.FromResult(
-                GenericResult<SqlCommand>.Failure(
-                    MsSqlDataResultCodes.ByName("NullPrimaryKeyValue"), logger,
-                    ResultDetails.Create("PrimaryKeyField", ex.PrimaryKeyField)));
+            return Task.FromResult<Result<SqlCommand>>(
+                Failure.From(MsSqlDataResultCodes.ByName("NullPrimaryKeyValue"), logger, ResultDetails.Create("PrimaryKeyField", ex.PrimaryKeyField)));
         }
         catch (Exception ex)
         {
-            return Task.FromResult(
-                GenericResult<SqlCommand>.Failure(
-                    MsSqlDataResultCodes.ByName("UpdateTranslationFailed"), logger,
-                    ResultDetails.Create("ErrorMessage", ex.Message)));
+            return Task.FromResult<Result<SqlCommand>>(
+                Failure.From(MsSqlDataResultCodes.ByName("UpdateTranslationFailed"), logger, ResultDetails.Create("ErrorMessage", ex.Message)));
         }
     }
 

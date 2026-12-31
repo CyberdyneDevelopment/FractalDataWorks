@@ -43,12 +43,16 @@ public abstract class RemoveDataOptionRowsEndpointBase : CrudDeleteEndpointBase<
     protected override string GetResourceIdentifier(RemoveDataOptionRowsRequest request) => $"{request.Name}/{request.PathName}/{request.ContainerName}/options";
 
     /// <summary>Answers that the rows are there to remove: the service refuses ids that are not the container's, naming them.</summary>
-    protected override Task<IGenericResult<bool>> CheckExistsForDelete(RemoveDataOptionRowsRequest request, CancellationToken ct)
-        => Task.FromResult<IGenericResult<bool>>(GenericResult<bool>.Success(true));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<bool>> CheckExistsForDelete(RemoveDataOptionRowsRequest request, CancellationToken ct)
+        => Task.FromResult<Result<bool>>(Result<bool>.Succeeded(true));
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult> Delete(RemoveDataOptionRowsRequest request, CancellationToken ct)
-        => await _rows.Remove(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result> Delete(RemoveDataOptionRowsRequest request, CancellationToken ct)
+        => (await _rows.Remove(
             new DataOptionRowsRemoval { Target = DataOptionRowMapping.Target(request.Name, request.PathName, request.ContainerName), Ids = request.Id },
-            ct).ConfigureAwait(false);
+            ct).ConfigureAwait(false)).WithoutValue();
 }

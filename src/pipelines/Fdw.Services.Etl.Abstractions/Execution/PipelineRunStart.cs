@@ -1,3 +1,4 @@
+using Fdw.Services.Pipelines.Abstractions.Content;
 using System;
 using System.Collections.Generic;
 
@@ -55,6 +56,9 @@ public sealed class PipelineRunStart
     /// not its caller, so a run can never start a pipeline as anyone but the person it acts as.
     /// </summary>
     public Guid? PersonId { get; init; }
+
+    /// <summary>The content the run's rights were given for.</summary>
+    public IReadOnlyList<RunContentEntry>? Content { get; init; }
 
     /// <summary>
     /// Gets a value indicating whether the pipeline was named by a variable (FDW-6135) and so must be one the run's tenant and person are offered; the host refuses the start otherwise.

@@ -19,25 +19,25 @@ public sealed class DataStoreDiscoveryChoicesTests
     [Fact]
     public void EveryStatedChoiceIsCarried()
     {
-        var options = DataStoreDiscoveryChoices.FromRequest(Excluded, ["dbo"], true, false, true, false, "OpsDb", NullLogger.Instance);
+        var options = DataStoreDiscoveryChoices.FromRequest(Excluded, ["dbo"], true, false, true, false, "OpsDb", NullLogger<DataStoreDiscoveryChoicesTests>.Instance);
 
-        options.IsSuccess.ShouldBeTrue();
-        options.Value!.ExcludedSchemas.ShouldBe(Excluded);
-        options.Value.IncludeOnlySchemas.ShouldBe(["dbo"]);
-        options.Value.DiscoverViews.ShouldBeTrue();
-        options.Value.DiscoverIndexes.ShouldBeFalse();
-        options.Value.DiscoverForeignKeys.ShouldBeTrue();
-        options.Value.DiscoverDescriptions.ShouldBeFalse();
+        options.HasSucceeded(out var optionsValue).ShouldBeTrue();
+        optionsValue!.ExcludedSchemas.ShouldBe(Excluded);
+        optionsValue.IncludeOnlySchemas.ShouldBe(["dbo"]);
+        optionsValue.DiscoverViews.ShouldBeTrue();
+        optionsValue.DiscoverIndexes.ShouldBeFalse();
+        optionsValue.DiscoverForeignKeys.ShouldBeTrue();
+        optionsValue.DiscoverDescriptions.ShouldBeFalse();
     }
 
     [Fact]
     public void AnEmptyExcludedListAndNoIncludeListAreStatedChoices()
     {
-        var options = DataStoreDiscoveryChoices.FromRequest(Array.Empty<string>(), null, false, false, false, false, "OpsDb", NullLogger.Instance);
+        var options = DataStoreDiscoveryChoices.FromRequest(Array.Empty<string>(), null, false, false, false, false, "OpsDb", NullLogger<DataStoreDiscoveryChoicesTests>.Instance);
 
-        options.IsSuccess.ShouldBeTrue();
-        options.Value!.ExcludedSchemas.ShouldBeEmpty();
-        options.Value.IncludeOnlySchemas.ShouldBeNull();
+        options.HasSucceeded(out var optionsValue).ShouldBeTrue();
+        optionsValue!.ExcludedSchemas.ShouldBeEmpty();
+        optionsValue.IncludeOnlySchemas.ShouldBeNull();
     }
 
     public static TheoryData<string> Choices => new() { "ExcludedSchemas", "DiscoverViews", "DiscoverIndexes", "DiscoverForeignKeys", "DiscoverDescriptions" };
@@ -54,7 +54,7 @@ public sealed class DataStoreDiscoveryChoicesTests
             leftOut == "DiscoverForeignKeys" ? null : true,
             leftOut == "DiscoverDescriptions" ? null : true,
             "OpsDb",
-            NullLogger.Instance);
+            NullLogger<DataStoreDiscoveryChoicesTests>.Instance);
 
         options.IsSuccess.ShouldBeFalse();
         options.CurrentMessage.ShouldNotBeNull().ShouldContain(leftOut);
@@ -63,7 +63,7 @@ public sealed class DataStoreDiscoveryChoicesTests
     [Fact]
     public void ARequestThatLeavesOutSeveralChoicesIsRefusedNamingEveryOne()
     {
-        var options = DataStoreDiscoveryChoices.FromRequest(null, null, null, true, null, true, "OpsDb", NullLogger.Instance);
+        var options = DataStoreDiscoveryChoices.FromRequest(null, null, null, true, null, true, "OpsDb", NullLogger<DataStoreDiscoveryChoicesTests>.Instance);
 
         options.IsSuccess.ShouldBeFalse();
         var message = options.CurrentMessage.ShouldNotBeNull();

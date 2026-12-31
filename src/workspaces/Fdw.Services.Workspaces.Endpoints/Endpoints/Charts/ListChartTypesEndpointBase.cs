@@ -45,7 +45,9 @@ public abstract class ListChartTypesEndpointBase : CrudListEndpointBase<ChartTyp
         "whether a slot is required or takes several fields, and the axes it accepts.";
 
     /// <summary>Loads the chart types from the ChartTypes type collection.</summary>
-    protected override Task<IGenericResult<List<ChartTypeResponse>>> LoadItems(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<List<ChartTypeResponse>>> LoadItems(CancellationToken ct)
     {
         var items = ChartTypes.All()
             .Where(type => !ReferenceEquals(type, ChartTypes.NotFound))
@@ -68,6 +70,6 @@ public abstract class ListChartTypesEndpointBase : CrudListEndpointBase<ChartTyp
             })
             .ToList();
 
-        return Task.FromResult(GenericResult<List<ChartTypeResponse>>.Success(items));
+        return Task.FromResult(Result<List<ChartTypeResponse>>.Succeeded(items));
     }
 }

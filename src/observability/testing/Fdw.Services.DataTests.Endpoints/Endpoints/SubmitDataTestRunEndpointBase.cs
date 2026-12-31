@@ -45,12 +45,12 @@ public abstract class SubmitDataTestRunEndpointBase : Endpoint<SubmitDataTestRun
     public override async Task HandleAsync(SubmitDataTestRunRequest req, CancellationToken ct)
     {
         var submitted = await _runs.Submit(req.Name, ApiTrigger, ct).ConfigureAwait(false);
-        if (submitted.IsFailure)
+        if (!submitted.HasSucceeded(out var runId))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(submitted, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.ResponseAsync(new SubmitDataTestRunResponse { RunId = submitted.Value }, StatusCodes.Status202Accepted, ct).ConfigureAwait(false);
+        await Send.ResponseAsync(new SubmitDataTestRunResponse { RunId = runId }, StatusCodes.Status202Accepted, ct).ConfigureAwait(false);
     }
 }

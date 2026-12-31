@@ -22,7 +22,9 @@ public abstract class AggregateValueDefinition : DerivedValueDefinition
     public sealed override string Column { get; }
 
     /// <inheritdoc />
-    public sealed override IGenericResult<object?> Compute(string output, DriverRow driver, SetRunScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public sealed override Result<object?> Compute(string output, DriverRow driver, SetRunScope scope)
     {
         if (driver.ScopeRows is not null && string.Equals(driver.ScopeTable, Table, StringComparison.Ordinal))
         {
@@ -32,28 +34,30 @@ public abstract class AggregateValueDefinition : DerivedValueDefinition
         var memoKey = string.Concat(GetType().Name, "\u001f", Table, "\u001f", Column);
         if (scope.Memo.TryGetValue(memoKey, out var known))
         {
-            return GenericResult<object?>.Success(known);
+            return known is null ? Result<object?>.NoValue() : Result<object?>.Succeeded(known);
         }
 
         var table = scope.Table(output, Table);
-        if (table.IsFailure)
+        if (!table.HasSucceeded(out var tableValue))
         {
-            return table.ToNewResult<object?>();
+            return table.PassUp<object?>();
         }
 
-        var total = Total(output, table.Value!, scope.Logger);
-        if (total.IsSuccess)
+        var total = Total(output, tableValue!, scope.Logger);
+        if (total.HasSucceeded(out var totalValue))
         {
-            scope.Memo[memoKey] = total.Value;
+            scope.Memo[memoKey] = totalValue;
         }
 
         return total;
     }
 
-    private IGenericResult<object?> Total(string output, IReadOnlyList<IReadOnlyDictionary<string, object?>> rows, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<object?> Total(string output, IReadOnlyList<IReadOnlyDictionary<string, object?>> rows, ILogger logger)
     {
         var values = Collect(output, rows, logger);
-        return values.IsFailure ? values.ToNewResult<object?>() : GenericResult<object?>.Success(Fold(values.Value!));
+        return !values.HasSucceeded(out var valuesValue) ? values.PassUp<object?>() : (Fold(valuesValue!)) is { } found ? Result<object?>.Succeeded(found) : Result<object?>.NoValue();
     }
 
     /// <summary>Folds the non-empty values of the column into the total.</summary>
@@ -69,9 +73,13 @@ public abstract class AggregateValueDefinition : DerivedValueDefinition
     /// <param name="raw">The cell's value.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The number it stands for, or none for an empty cell.</returns>
-    protected virtual IGenericResult<decimal?> Read(string output, object? raw, ILogger logger) => SetNumbers.Read(output, Column, raw, logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected virtual Result<decimal?> Read(string output, object? raw, ILogger logger) => SetNumbers.Read(output, Column, raw, logger);
 
-    private IGenericResult<List<decimal>> Collect(string output, IReadOnlyList<IReadOnlyDictionary<string, object?>> rows, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<List<decimal>> Collect(string output, IReadOnlyList<IReadOnlyDictionary<string, object?>> rows, ILogger logger)
     {
         var values = new List<decimal>(rows.Count);
         foreach (var row in rows)
@@ -82,17 +90,17 @@ public abstract class AggregateValueDefinition : DerivedValueDefinition
             }
 
             var number = Read(output, raw, logger);
-            if (number.IsFailure)
+            if (!number.HasSucceeded(out var numberValue))
             {
-                return number.ToNewResult<List<decimal>>();
+                return number.PassUp<List<decimal>>();
             }
 
-            if (number.Value is { } value)
+            if (numberValue is { } value)
             {
                 values.Add(value);
             }
         }
 
-        return GenericResult<List<decimal>>.Success(values);
+        return Result<List<decimal>>.Succeeded(values);
     }
 }

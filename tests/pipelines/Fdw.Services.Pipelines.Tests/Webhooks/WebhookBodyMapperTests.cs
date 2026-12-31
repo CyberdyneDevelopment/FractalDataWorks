@@ -19,8 +19,8 @@ public sealed class WebhookBodyMapperTests
     private static List<KeyValuePair<string, string>> Values(string body, params WebhookTriggerParameterMapConfiguration[] maps)
     {
         var read = WebhookBodyMapper.Map(body, maps, NullLogger.Instance);
-        read.IsSuccess.ShouldBeTrue();
-        return [.. read.Value!];
+        read.HasSucceeded(out var readValue).ShouldBeTrue();
+        return [.. readValue!];
     }
 
     [Fact]
@@ -89,8 +89,8 @@ public sealed class WebhookBodyMapperTests
     {
         var read = WebhookBodyMapper.Map("{ nope", [], NullLogger.Instance);
 
-        read.IsSuccess.ShouldBeTrue();
-        read.Value.ShouldBeEmpty();
+        read.HasSucceeded(out var readValue).ShouldBeTrue();
+        readValue.ShouldBeEmpty();
     }
 
     private sealed class CapturingLogger : ILogger

@@ -19,7 +19,7 @@ public sealed class WorkspaceReadinessCountsTests
 {
     private static WorkspaceConfiguration Workspace() => new() { Id = Guid.NewGuid(), Name = "Sketch" };
 
-    private static ServiceProvider Services(IGenericResult<IReadOnlyList<WorkspaceOpenQuestion>> answer)
+    private static ServiceProvider Services(Result<IReadOnlyList<WorkspaceOpenQuestion>> answer)
     {
         var questions = new Mock<IWorkspaceOpenQuestions>(MockBehavior.Strict);
         questions.Setup(q => q.RaisedIn(It.IsAny<Guid>(), It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync(answer);
@@ -31,7 +31,7 @@ public sealed class WorkspaceReadinessCountsTests
     [Fact]
     public async Task TheOpenQuestionsCountIsTheNumberOfQuestionsTheReaderGives()
     {
-        using var services = Services(GenericResult<IReadOnlyList<WorkspaceOpenQuestion>>.Success([Question("One?"), Question("Two?")]));
+        using var services = Services(Result<IReadOnlyList<WorkspaceOpenQuestion>>.Succeeded([Question("One?"), Question("Two?")]));
         var report = new WorkspaceReadinessResponse();
 
         var counted = await WorkspaceReadinessCounts.ByName("OpenQuestions")
@@ -44,7 +44,7 @@ public sealed class WorkspaceReadinessCountsTests
     [Fact]
     public async Task AWorkspaceWithNoOpenQuestionsCountsZero()
     {
-        using var services = Services(GenericResult<IReadOnlyList<WorkspaceOpenQuestion>>.Success([]));
+        using var services = Services(Result<IReadOnlyList<WorkspaceOpenQuestion>>.Succeeded([]));
         var report = new WorkspaceReadinessResponse();
 
         var counted = await WorkspaceReadinessCounts.ByName("OpenQuestions")
@@ -57,7 +57,7 @@ public sealed class WorkspaceReadinessCountsTests
     [Fact]
     public async Task AReadThatFailsEndsTheCountAsItWasAndLeavesTheReportAlone()
     {
-        var failed = GenericResult<IReadOnlyList<WorkspaceOpenQuestion>>.Failure(
+        var failed = Failure.From(
             WorkspacesResultCodes.ByName("WorkspaceAccessUndetermined"), NullLogger.Instance, ResultDetails.Create("name", "Sketch"));
         using var services = Services(failed);
         var report = new WorkspaceReadinessResponse();
@@ -70,7 +70,7 @@ public sealed class WorkspaceReadinessCountsTests
         report.OpenQuestions.ShouldBe(0);
     }
 
-    private static ServiceProvider DocumentServices(IGenericResult mayRead, IGenericResult<int> count)
+    private static ServiceProvider DocumentServices(Result mayRead, Result<int> count)
     {
         var access = new Mock<IWorkspaceAccessPolicy>(MockBehavior.Strict);
         access.Setup(a => a.MayReadItems(It.IsAny<IWorkspaceImplementationConfiguration>(), DocumentItemType.KindName, It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync(mayRead);
@@ -82,7 +82,7 @@ public sealed class WorkspaceReadinessCountsTests
     [Fact]
     public async Task TheDocumentsCountIsTheNumberTheDocumentServiceGivesToACallerWhoMayRead()
     {
-        using var services = DocumentServices(GenericResult.Success(), GenericResult<int>.Success(3));
+        using var services = DocumentServices(Result.Succeeded(), Result<int>.Succeeded(3));
         var report = new WorkspaceReadinessResponse();
 
         var counted = await WorkspaceReadinessCounts.ByName("Documents")
@@ -95,7 +95,7 @@ public sealed class WorkspaceReadinessCountsTests
     [Fact]
     public async Task ACallerWhoMayViewAndMayNotReadGetsNoCountAndTheDocumentServiceIsNotAsked()
     {
-        var denied = GenericResult.Failure(
+        var denied = Failure.From(
             WorkspacesResultCodes.ByName("WorkspaceReadNotPermitted"), NullLogger.Instance, ResultDetails.Create("name", "Sketch"));
         var access = new Mock<IWorkspaceAccessPolicy>(MockBehavior.Strict);
         access.Setup(a => a.MayReadItems(It.IsAny<IWorkspaceImplementationConfiguration>(), DocumentItemType.KindName, It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync(denied);
@@ -112,9 +112,9 @@ public sealed class WorkspaceReadinessCountsTests
     [Fact]
     public async Task ADecisionThatCannotBeMadeEndsTheDocumentsCountAsItWasGiven()
     {
-        var undetermined = GenericResult.Failure(
+        var undetermined = Failure.From(
             WorkspacesResultCodes.ByName("WorkspaceAccessUndetermined"), NullLogger.Instance, ResultDetails.Create("name", "Sketch"));
-        using var services = DocumentServices(undetermined, GenericResult<int>.Success(3));
+        using var services = DocumentServices(undetermined, Result<int>.Succeeded(3));
         var report = new WorkspaceReadinessResponse();
 
         var counted = await WorkspaceReadinessCounts.ByName("Documents")
@@ -128,7 +128,7 @@ public sealed class WorkspaceReadinessCountsTests
     [Fact]
     public async Task ACountNoOptionHoldsIsRefusedAsTheReportsOwnFaultNotCountedAsNothing()
     {
-        using var services = Services(GenericResult<IReadOnlyList<WorkspaceOpenQuestion>>.Success([]));
+        using var services = Services(Result<IReadOnlyList<WorkspaceOpenQuestion>>.Succeeded([]));
 
         var counted = await WorkspaceReadinessCounts.ByName("Attachments")
             .Count(Workspace(), new WorkspaceReadinessResponse(), services, NullLogger.Instance, TestContext.Current.CancellationToken);

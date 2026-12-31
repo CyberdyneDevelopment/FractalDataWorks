@@ -127,6 +127,7 @@ internal static class ScopedThingCalls
             name,
             version = "1.0",
             fields = new[] { DataSetKindBodies.OrdersFieldBody() },
+            keyFields = new[] { DataSetKindBodies.OrdersKeyBody() },
             sources = new[] { DataSetKindBodies.Orders() },
         })!.AsObject();
         if (organizationId is { } owner)

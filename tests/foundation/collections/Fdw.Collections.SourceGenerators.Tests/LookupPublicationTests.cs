@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using Shouldly;
 using Xunit;
@@ -89,8 +90,8 @@ public class LookupPublicationTests
         guard.ShouldBeGreaterThan(-1, "_all is published through Volatile.Write");
 
         // Nothing after the publishing statement but the closing braces of the lock and of the method: no lookup is assigned after the guard.
-        var statementEnd = method.IndexOf('\n', guard);
-        var after = statementEnd < 0 ? string.Empty : method[statementEnd..];
+        var statementEnd = method.AsSpan(guard).IndexOf('\n');
+        var after = statementEnd < 0 ? string.Empty : method[(guard + statementEnd)..];
         after.Where(character => !char.IsWhiteSpace(character) && character != '}').ShouldBeEmpty("only closing braces follow the statement that publishes _all");
     }
 

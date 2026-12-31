@@ -38,7 +38,7 @@ public sealed class ODataUpdateTranslatorTests
     {
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields ?? []);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields ?? []);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields ?? []);
 
         // A container states its primary key in Keys (FDW-6309).
         var metadata = new Dictionary<string, object>();
@@ -95,7 +95,7 @@ public sealed class ODataUpdateTranslatorTests
         var command = CreateCommand(new Dictionary<string, object> { ["Data"] = entity });
 
         var result = await _sut.Translate(command.Object, null!, NullLogger.Instance, TestContext.Current.CancellationToken);
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -107,7 +107,7 @@ public sealed class ODataUpdateTranslatorTests
         var command = CreateCommand();
 
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -120,7 +120,7 @@ public sealed class ODataUpdateTranslatorTests
         var command = CreateCommand(new Dictionary<string, object> { ["Data"] = entity });
 
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -142,9 +142,9 @@ public sealed class ODataUpdateTranslatorTests
 
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Method.ShouldBe(HttpMethod.Put);
-        result.Value.RequestUri!.ToString().ShouldBe("/Customers/42");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Method.ShouldBe(HttpMethod.Put);
+        resultValue.RequestUri!.ToString().ShouldBe("/Customers/42");
     }
 
     [Fact]
@@ -166,11 +166,11 @@ public sealed class ODataUpdateTranslatorTests
 
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Content.ShouldNotBeNull();
-        result.Value.Content!.Headers.ContentType!.MediaType.ShouldBe("application/json");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Content.ShouldNotBeNull();
+        resultValue.Content!.Headers.ContentType!.MediaType.ShouldBe("application/json");
 
-        var body = await result.Value.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        var body = await resultValue.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         body.ShouldContain("Updated");
     }
 
@@ -186,8 +186,8 @@ public sealed class ODataUpdateTranslatorTests
 
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.RequestUri!.ToString().ShouldBe("/Customers/99");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.RequestUri!.ToString().ShouldBe("/Customers/99");
     }
 
     [Fact]
@@ -201,8 +201,8 @@ public sealed class ODataUpdateTranslatorTests
 
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.RequestUri!.ToString().ShouldBe("/Customers/77");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.RequestUri!.ToString().ShouldBe("/Customers/77");
     }
 
     [Fact]
@@ -224,8 +224,8 @@ public sealed class ODataUpdateTranslatorTests
 
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.RequestUri!.ToString().ShouldBe("/api/Customers/1");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.RequestUri!.ToString().ShouldBe("/api/Customers/1");
     }
 
     [Fact]
@@ -248,7 +248,7 @@ public sealed class ODataUpdateTranslatorTests
 
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.RequestUri!.ToString().ShouldBe("/Customers/55");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.RequestUri!.ToString().ShouldBe("/Customers/55");
     }
 }

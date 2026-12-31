@@ -26,28 +26,23 @@ public static class DataStoreContainerWriteTarget
     /// <param name="method">The HTTP method, or null when not stated.</param>
     /// <param name="contentType">The content type, or null when not stated.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
-    /// <returns>The refusal, a validation result whose code carries the reason for the caller; null when every part stated is one a destination can use.</returns>
-    public static IGenericResult? Refusal(string containerName, string? endpoint, string? method, string? contentType, ILogger logger)
+    /// <returns>The refusal, a validation result whose code carries the reason for the caller; a success when every part stated is one a destination can use.</returns>
+    [ReturnsResultCodeRange(21023, 21025)]
+    public static Result Refusal(string containerName, string? endpoint, string? method, string? contentType, ILogger logger)
     {
         if (method is not null && !IsPostOrPut(method))
         {
-            return GenericResult.Failure(
-                DataServiceResultCodes.ByName("ContainerWriteMethodInvalid"), logger,
-                ResultDetails.Create("container", containerName, "method", method));
+            return Failure.From(DataServiceResultCodes.ByName("ContainerWriteMethodInvalid"), logger, ResultDetails.Create("container", containerName, "method", method));
         }
 
         if (endpoint is not null && !IsPathAfterTheAddress(endpoint))
         {
-            return GenericResult.Failure(
-                DataServiceResultCodes.ByName("ContainerWriteEndpointInvalid"), logger,
-                ResultDetails.Create("container", containerName, "endpoint", endpoint));
+            return Failure.From(DataServiceResultCodes.ByName("ContainerWriteEndpointInvalid"), logger, ResultDetails.Create("container", containerName, "endpoint", endpoint));
         }
 
         return contentType is not null && !MediaTypeHeaderValue.TryParse(contentType, out _)
-            ? GenericResult.Failure(
-                DataServiceResultCodes.ByName("ContainerWriteContentTypeInvalid"), logger,
-                ResultDetails.Create("container", containerName, "contentType", contentType))
-            : null;
+            ? Failure.From(DataServiceResultCodes.ByName("ContainerWriteContentTypeInvalid"), logger, ResultDetails.Create("container", containerName, "contentType", contentType))
+            : Result.Succeeded();
     }
 
     private static bool IsPostOrPut(string method)

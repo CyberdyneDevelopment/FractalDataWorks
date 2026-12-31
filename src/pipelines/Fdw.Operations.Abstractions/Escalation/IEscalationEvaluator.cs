@@ -8,6 +8,8 @@ namespace Fdw.Operations.Abstractions.Escalation;
 /// <summary>
 /// Service for evaluating and triggering escalation policies.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IEscalationEvaluator
 {
     /// <summary>
@@ -16,7 +18,7 @@ public interface IEscalationEvaluator
     /// <param name="executionItemId">The execution item ID.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result indicating whether escalation should be triggered.</returns>
-    Task<IGenericResult<bool>> ShouldEscalate(
+    Task<Result<bool>> ShouldEscalate(
         Guid executionItemId,
         CancellationToken cancellationToken = default);
 
@@ -28,7 +30,7 @@ public interface IEscalationEvaluator
     /// <param name="message">Optional message to include in the notification.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result indicating success or failure.</returns>
-    Task<IGenericResult> TriggerEscalation(
+    Task<Result> TriggerEscalation(
         Guid executionItemId,
         int level,
         string? message = null,
@@ -40,7 +42,7 @@ public interface IEscalationEvaluator
     /// <param name="executionItemId">The execution item ID.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The escalation policy, or null if none applies.</returns>
-    Task<IGenericResult<IEscalationPolicy?>> GetPolicy(
+    Task<Result<IEscalationPolicy?>> GetPolicy(
         Guid executionItemId,
         CancellationToken cancellationToken = default);
 
@@ -50,7 +52,7 @@ public interface IEscalationEvaluator
     /// <param name="executionItemId">The execution item ID.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The current escalation level (0 if not escalated).</returns>
-    Task<IGenericResult<int>> GetCurrentLevel(
+    Task<Result<int>> GetCurrentLevel(
         Guid executionItemId,
         CancellationToken cancellationToken = default);
 
@@ -60,7 +62,7 @@ public interface IEscalationEvaluator
     /// <param name="executionItemId">The execution item ID.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result indicating success or failure.</returns>
-    Task<IGenericResult> ResetEscalation(
+    Task<Result> ResetEscalation(
         Guid executionItemId,
         CancellationToken cancellationToken = default);
 }

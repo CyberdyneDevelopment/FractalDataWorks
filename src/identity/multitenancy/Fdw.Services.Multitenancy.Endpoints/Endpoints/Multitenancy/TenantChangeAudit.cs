@@ -1,5 +1,5 @@
+using Fdw.Abstractions;
 using System;
-using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Operations.Abstractions.Audit;
 using Fdw.Results;
@@ -14,10 +14,12 @@ internal static class TenantChangeAudit
 {
     private const string TenantItemKind = "Tenant";
 
-    internal static Task<IGenericResult> Record(IAdministrativeAudit audit, string changeKind, Guid tenantId, string? oldValue, string? newValue,
-        CancellationToken cancellationToken)
-        => audit.Record(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    [AnswersNoCancel]
+    [RunsToCompletion("The change is committed; a stop would leave it without its audit record.")]
+    internal static Task<Result> Record(IAdministrativeAudit audit, string changeKind, Guid tenantId, string? oldValue, string? newValue)
+        => audit.RecordCommitted(
             new AdministrativeChangeEntry(changeKind, TenantItemKind, tenantId.ToString(), AdministrativeLevels.ByName("Platform"), null,
-                oldValue, newValue, null),
-            cancellationToken);
+                oldValue, newValue, null));
 }

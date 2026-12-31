@@ -92,8 +92,8 @@ public sealed class DataStoreConfigurationValidator : FdwConfigurationValidator<
             {
                 var configuration = store.Paths[path].Containers[container];
                 var refused = storeTypeKnown
-                    ? DataContainerTypeRule.Check(configuration, storeType, NullLogger.Instance)
-                    : DataContainerTypeRule.Stated(configuration, NullLogger.Instance);
+                    ? DataContainerTypeRule.Check(configuration, storeType, NullLogger<DataStoreConfigurationValidator>.Instance)
+                    : DataContainerTypeRule.Stated(configuration, NullLogger<DataStoreConfigurationValidator>.Instance);
 
                 if (refused.IsFailure)
                 {

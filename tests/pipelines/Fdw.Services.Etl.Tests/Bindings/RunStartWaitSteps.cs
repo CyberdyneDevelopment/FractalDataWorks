@@ -49,13 +49,13 @@ internal sealed class RunStartWaitSteps(RunStarterScenario scenario)
         => Assert.Equal(answers, string.Join(", ", scenario.CheckedLists.Select(check => check.IsSuccess ? "success" : "failure")));
 
     [Given("the completion signaler answers that the run started succeeded")]
-    public void TheSignalerAnswersSucceeded() => scenario.Signaler.Setup(s => s.Await(RunStarterScenario.Child, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+    public void TheSignalerAnswersSucceeded() => scenario.Signaler.Setup(s => s.Await(RunStarterScenario.Child, It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
     [When("the run started is awaited")]
     public async Task TheRunStartedIsAwaited() => scenario.Waited = await scenario.Starter.Await(RunStarterScenario.Child, TestContext.Current.CancellationToken);
 
     [Then("the wait answers that the run succeeded")]
-    public void TheWaitAnswersSucceeded() => Assert.True(scenario.Waited);
+    public void TheWaitAnswersSucceeded() => Assert.True(scenario.Waited is { IsSuccess: true });
 
     [Given("a run of the pipeline {string}, capped at one run at a time, has taken its place")]
     public async Task ARunHasTakenItsPlace(string pipeline)
@@ -81,7 +81,7 @@ internal sealed class RunStartWaitSteps(RunStarterScenario scenario)
         => scenario.Signaler.Setup(s => s.Await(RunStarterScenario.Child, It.IsAny<CancellationToken>())).Returns(async () =>
         {
             scenario.ChildRanWhileWaiting = await Task.Run(TakeAndLeaveThePlace);
-            return true;
+            return Result.Succeeded();
         });
 
     [Then("the run started ran while the run that started it waited")]

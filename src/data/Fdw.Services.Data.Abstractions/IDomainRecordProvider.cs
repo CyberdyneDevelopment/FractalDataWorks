@@ -28,7 +28,9 @@ public interface IDomainRecordProvider<TDomain>
     /// The page, or a structured failure when the query is not valid (a negative skip, a take below
     /// one) or the store could not answer it. The page carries a total only when the query asked for one.
     /// </returns>
-    Task<IGenericResult<ConfigurationPage<TDomain>>> Get(DomainQuery query, CancellationToken ct = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<ConfigurationPage<TDomain>>> Get(DomainQuery query, CancellationToken ct = default);
 
     /// <summary>Gets the members with the given ids, as domain records, in one query.</summary>
     /// <param name="ids">The ids wanted. Duplicates are asked once; none asked answers none without a query.</param>
@@ -43,5 +45,7 @@ public interface IDomainRecordProvider<TDomain>
     /// asks the connection domain's provider for the connections its stores use, and gets their names from
     /// the connection domain table alone.
     /// </remarks>
-    Task<IGenericResult<IReadOnlyList<TDomain>>> Get(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IReadOnlyList<TDomain>>> Get(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
 }

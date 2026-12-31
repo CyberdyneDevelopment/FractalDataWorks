@@ -1,3 +1,4 @@
+using Fdw.Abstractions;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Buffering;
 using System;
@@ -7,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Operations.Abstractions.Execution;
 using Fdw.Operations.Abstractions.TypeCollections.Execution;
+using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Etl.Logging;
@@ -94,24 +96,21 @@ public sealed class OrchestrationNodeOrchestrator : IOrchestrationNodeOrchestrat
             .ConfigureAwait(false);
 
         // A node that could not be read is said so with the read's own message; only a node that is not there is not found (FDW-8952).
-        if (configResult.IsFailure || configResult.Value is null)
+        if (!configResult.HasSucceeded(out var config) || config is null)
         {
-            if (configResult.IsFailure)
-            {
-                OrchestrationNodeOrchestratorLog.NodeNotRead(_logger, request.RootNodeId, configResult.FailureReason().Message);
-            }
-            else
-            {
-                OrchestrationNodeOrchestratorLog.NodeNotFound(_logger, request.RootNodeId);
-            }
-
-            await CompleteRootExecution(request, nodeName: request.RootNodeId.ToString("N"), succeeded: false, orgId: null)
+            await CompleteRootExecution(
+                request,
+                nodeName: request.RootNodeId.ToString("N"),
+                configResult.IsFailure || configResult.IsCancelled
+                    ? configResult.Caused(OrchestrationNodeOrchestratorLog<OrchestrationNodeOrchestrator>.NodeNotRead(_logger, request.RootNodeId, string.Concat(configResult.CurrentMessage))).PassUp()
+                    : Failure.From(OrchestrationNodeOrchestratorLog<OrchestrationNodeOrchestrator>.NodeNotFound(_logger, request.RootNodeId)),
+                orgId: null)
                 .ConfigureAwait(false);
             return;
         }
 
-        var rootNode = configResult.Value;
-        OrchestrationNodeOrchestratorLog.NodeExecutionStarted(
+        var rootNode = config;
+        OrchestrationNodeOrchestratorLog<OrchestrationNodeOrchestrator>.NodeExecutionStarted(
             _logger, rootNode.Name, rootNode.NodeTypeId.ToString(System.Globalization.CultureInfo.InvariantCulture), request.ExecutionId, request.TriggerSource);
 
         // The root's move to Running is queued (FDW-9639); its children's records follow it in the same writer.
@@ -124,23 +123,25 @@ public sealed class OrchestrationNodeOrchestrator : IOrchestrationNodeOrchestrat
 
         // The root inherits from the server defaults, read now from their provider; a run cannot start without them.
         var rootPolicyResult = await _policyResolver.ResolveForRootNode(rootNode, cancellationToken).ConfigureAwait(false);
-        if (rootPolicyResult.IsFailure || rootPolicyResult.Value is not { } rootPolicy)
+        if (!rootPolicyResult.HasSucceeded(out var rootPolicyResultValue) || rootPolicyResultValue is not { } rootPolicy)
         {
-            OrchestrationNodeOrchestratorLog.RootPolicyUnresolved(_logger, request.ExecutionId, rootPolicyResult.NoValueReason().Message);
-            await CompleteRootExecution(request, nodeName: rootNode.Name, succeeded: false, orgId).ConfigureAwait(false);
+            await CompleteRootExecution(
+                request,
+                nodeName: rootNode.Name,
+                rootPolicyResult.Caused(OrchestrationNodeOrchestratorLog<OrchestrationNodeOrchestrator>.RootPolicyUnresolved(_logger, request.ExecutionId, rootPolicyResult.NoValueReason().Message)).PassUp(),
+                orgId).ConfigureAwait(false);
             return;
         }
 
         // Recursive execution.
-        var overallSuccess = await ExecuteNode(
+        var outcome = await ExecuteNode(
             rootNode, rootPolicy, request.ExecutionId, new RunScope(request.TenantId, request.RunRoles), cancellationToken)
             .ConfigureAwait(false);
 
-        var finalStatus = overallSuccess ? "Succeeded" : "Failed";
-        OrchestrationNodeOrchestratorLog.NodeExecutionCompleted(
-            _logger, rootNode.Name, request.ExecutionId, finalStatus);
+        OrchestrationNodeOrchestratorLog<OrchestrationNodeOrchestrator>.NodeExecutionCompleted(
+            _logger, rootNode.Name, request.ExecutionId, StatusOf(EndStateOf(outcome)));
 
-        await CompleteRootExecution(request, rootNode.Name, overallSuccess, orgId).ConfigureAwait(false);
+        await CompleteRootExecution(request, rootNode.Name, outcome, orgId).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -149,7 +150,13 @@ public sealed class OrchestrationNodeOrchestrator : IOrchestrationNodeOrchestrat
     /// - Else: run children sequentially in Ordinal order, applying failure policies (branch behavior).
     /// Stage-level nodes additionally wrap their children in IResiliencyExecutor.
     /// </summary>
-    private async Task<bool> ExecuteNode(
+    /// <returns>
+    /// How the node ended (FDW-6065): a success; the first failure of a child; or a cancel, when a child was cancelled or the run was cancelled before the next
+    /// child started, unless a child failed first.
+    /// </returns>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> ExecuteNode(
         IOrchestrationNodeImplementationConfiguration node,
         ExecutionPolicySnapshot effectivePolicy,
         Guid parentExecutionItemId,
@@ -165,13 +172,19 @@ public sealed class OrchestrationNodeOrchestrator : IOrchestrationNodeOrchestrat
                 .ConfigureAwait(false);
         }
 
-        // Branch: execute children sequentially.
-        var overallSuccess = true;
+        // Branch: execute children sequentially. The first failure is the node's; with none, what stopped the loop early (a cancel, or a child that could not
+        // be tracked) ends the node with it.
+        var failed = Result.Succeeded();
+        var stopped = Result.Succeeded();
         var children = node.Children.OrderBy(c => c.Ordinal).ToList();
 
         foreach (var child in children)
         {
-            if (cancellationToken.IsCancellationRequested) break;
+            if (cancellationToken.IsCancellationRequested)
+            {
+                stopped = Cancelled.From(OrchestrationNodeOrchestratorLog<OrchestrationNodeOrchestrator>.NodeRunCancelled(_logger, node.Name, parentExecutionItemId));
+                break;
+            }
 
             var childPolicy = _policyResolver.ResolveForNode(child, effectivePolicy);
 
@@ -188,48 +201,76 @@ public sealed class OrchestrationNodeOrchestrator : IOrchestrationNodeOrchestrat
                 triggerSource: $"Node:{node.Name}",
                 cancellationToken: cancellationToken).ConfigureAwait(false);
 
-            if (!childItemResult.IsSuccess || childItemResult.Value is null)
+            if (!childItemResult.HasSucceeded(out var childItemResultValue) || childItemResultValue is null)
             {
-                overallSuccess = false;
+                // A tracking item answered with no value is not a child that can run: the node fails with the missing value, never as if nothing stopped it.
+                stopped = childItemResult.IsNone
+                    ? childItemResult.Caused(OrchestrationNodeOrchestratorLog<OrchestrationNodeOrchestrator>.NodeFailed(_logger, parentExecutionItemId)).WithoutValue()
+                    : childItemResult.PassUp();
                 break;
             }
 
-            var childItem = childItemResult.Value;
+            var childItem = childItemResultValue;
             await _records.ChildRunning(childItem.Id, cancellationToken).ConfigureAwait(false);
 
-            OrchestrationNodeOrchestratorLog.ChildNodeExecutionStarted(_logger, child.Name, child.Ordinal, childItem.Id);
+            OrchestrationNodeOrchestratorLog<OrchestrationNodeOrchestrator>.ChildNodeExecutionStarted(_logger, child.Name, child.Ordinal, childItem.Id);
 
-            var childSucceeded = await ExecuteChildNode(child, childPolicy, parentExecutionItemId, childItem.Id, scope, cancellationToken)
+            var childOutcome = await ExecuteChildNode(child, childPolicy, parentExecutionItemId, childItem.Id, scope, cancellationToken)
                 .ConfigureAwait(false);
 
             // Why None: the child's record is closed after a cancel too; the queued close is written with none, and None here never ends the wait for room early.
-            await _records.ChildEnded(childItem.Id, childSucceeded, CancellationToken.None).ConfigureAwait(false);
+            // The child ends in the state its outcome names (FDW-6065): a cancelled child is Cancelled, never Failed.
+            await _records.ChildEnded(childItem.Id, childOutcome, CancellationToken.None).ConfigureAwait(false);
 
-            if (!childSucceeded)
+            if (childOutcome.IsFailure)
             {
-                OrchestrationNodeOrchestratorLog.ChildNodeExecutionFailed(_logger, child.Name, child.Ordinal, parentExecutionItemId);
+                OrchestrationNodeOrchestratorLog<OrchestrationNodeOrchestrator>.ChildNodeExecutionFailed(_logger, child.Name, child.Ordinal, parentExecutionItemId);
+                failed = FirstRefusal(failed, childOutcome);
 
                 if (ShouldHaltOnChildFailure(effectivePolicy, child))
                 {
-                    OrchestrationNodeOrchestratorLog.HaltingDueToPolicy(
+                    OrchestrationNodeOrchestratorLog<OrchestrationNodeOrchestrator>.HaltingDueToPolicy(
                         _logger, GetHaltPolicy(effectivePolicy, child), node.Name, parentExecutionItemId);
-                    overallSuccess = false;
                     break;
                 }
 
-                overallSuccess = false;
                 // Continue: mark degraded but keep running remaining siblings.
+                continue;
+            }
+
+            // A child that neither succeeded nor failed was cancelled: it is passed up whole and the node ends with it (FDW-6065).
+            if (!childOutcome.IsSuccess)
+            {
+                return FirstRefusal(failed, childOutcome);
             }
         }
 
-        return overallSuccess;
+        if (!failed.IsSuccess)
+        {
+            return failed;
+        }
+
+        if (!stopped.IsSuccess)
+        {
+            return stopped;
+        }
+
+        return Result.Succeeded();
     }
+
+    // A node ends with the first refusal of its children. A later one stays in its own child's record.
+    [ReturnsResultCodes]
+    [ReturnsCodesOfArgument(nameof(held))]
+    [ReturnsCodesOfArgument(nameof(next))]
+    private static Result FirstRefusal(Result held, Result next) => held.IsSuccess ? next : held;
 
     /// <summary>
     /// Executes a single child node, optionally wrapped in IResiliencyExecutor for Stage-band nodes.
     /// Extracted from ExecuteNode to satisfy FDW006 (60-line method limit).
     /// </summary>
-    private async Task<bool> ExecuteChildNode(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> ExecuteChildNode(
         OrchestrationNodeImplementationConfiguration child,
         ExecutionPolicySnapshot childPolicy,
         Guid parentExecutionItemId,
@@ -245,19 +286,18 @@ public sealed class OrchestrationNodeOrchestrator : IOrchestrationNodeOrchestrat
                 StageId = childItemId
             };
 
-            var resiliencyResult = await _resiliencyExecutor.Execute(
+            // The stage's outcome goes to the resiliency policy whole (FDW-6065): a failure is retried, a cancelled stage is not, and a cancel passes up as cancelled.
+            return await _resiliencyExecutor.Execute(
                 childPolicy.ResiliencyPolicyId,
                 async ct =>
                 {
-                    var nodeSucceeded = await ExecuteNode(child, childPolicy, childItemId, scope, ct).ConfigureAwait(false);
-                    return nodeSucceeded
-                        ? GenericResult.Success()
-                        : GenericResult.Failure(OrchestrationNodeOrchestratorLog.NodeFailed(_logger, childItemId));
+                    var nodeOutcome = await ExecuteNode(child, childPolicy, childItemId, scope, ct).ConfigureAwait(false);
+                    return nodeOutcome.IsFailure
+                        ? nodeOutcome.Caused(OrchestrationNodeOrchestratorLog<OrchestrationNodeOrchestrator>.NodeFailed(_logger, childItemId))
+                        : nodeOutcome;
                 },
                 resiliencyCtx,
                 cancellationToken).ConfigureAwait(false);
-
-            return resiliencyResult.IsSuccess;
         }
 
         return await ExecuteNode(child, childPolicy, childItemId, scope, cancellationToken).ConfigureAwait(false);
@@ -267,7 +307,9 @@ public sealed class OrchestrationNodeOrchestrator : IOrchestrationNodeOrchestrat
     /// Executes a leaf node by running its pipeline memberships as their prerequisites allow,
     /// never more than MaxParallelPipelines in the effective policy at once.
     /// </summary>
-    private async Task<bool> ExecuteLeafNode(
+    [ReturnsResultCodes(20815, 41001)]
+    [ReturnsResultCodeRange(31013, 31014)]
+    private async Task<Result> ExecuteLeafNode(
         IOrchestrationNodeImplementationConfiguration node,
         ExecutionPolicySnapshot effectivePolicy,
         Guid parentExecutionItemId,
@@ -276,16 +318,15 @@ public sealed class OrchestrationNodeOrchestrator : IOrchestrationNodeOrchestrat
     {
         if (node.PipelineMemberships.Count == 0)
         {
-            return true;
+            return Result.Succeeded();
         }
 
         if (scope.TenantId is not { } tenantId)
         {
-            PipelineRunStartLog.OrchestrationHasNoTenant(_logger, node.Name);
-            return false;
+            return Failure.From(PipelineRunStartLog<OrchestrationNodeOrchestrator>.OrchestrationHasNoTenant(_logger, node.Name));
         }
 
-        var scheduled = await PipelinePrerequisiteScheduler.Execute(
+        return await PipelinePrerequisiteScheduler.Execute(
             _logger,
             node.Name,
             node.PipelineMemberships.OrderBy(p => p.Ordinal).Select(p => p.PipelineId).ToList(),
@@ -293,12 +334,13 @@ public sealed class OrchestrationNodeOrchestrator : IOrchestrationNodeOrchestrat
             effectivePolicy.MaxParallelPipelines,
             (pipelineId, ct) => RunPipeline(node, pipelineId, parentExecutionItemId, tenantId, scope, ct),
             cancellationToken).ConfigureAwait(false);
-
-        return scheduled.IsSuccess && scheduled.Value;
     }
 
     // Started under this node's execution item: its child, in its tenant, with its correlation, acting with its roles.
-    private async Task<bool> RunPipeline(
+    // How the pipeline's run ended, whole (FDW-6065): a cancelled run reaches the node as cancelled, not as a failure.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> RunPipeline(
         IOrchestrationNodeImplementationConfiguration node,
         Guid pipelineId,
         Guid parentExecutionItemId,
@@ -317,16 +359,16 @@ public sealed class OrchestrationNodeOrchestrator : IOrchestrationNodeOrchestrat
                 Parameters = [],
                 AwaitCompletion = true
             }, cancellationToken).ConfigureAwait(false);
-        if (started.IsFailure)
+        if (!started.HasSucceeded(out var startedValue))
         {
-            return false;
+            return started.PassUp();
         }
 
-        OrchestrationNodeOrchestratorLog.PipelineDispatched(_logger, node.Name, pipelineId, started.Value);
+        OrchestrationNodeOrchestratorLog<OrchestrationNodeOrchestrator>.PipelineDispatched(_logger, node.Name, pipelineId, startedValue);
 
-        var pipelineSucceeded = await _starter.Await(started.Value, cancellationToken).ConfigureAwait(false);
-        OrchestrationNodeOrchestratorLog.PipelineCompletionReceived(_logger, started.Value, pipelineSucceeded);
-        return pipelineSucceeded;
+        var ended = await _starter.Await(startedValue, cancellationToken).ConfigureAwait(false);
+        OrchestrationNodeOrchestratorLog<OrchestrationNodeOrchestrator>.PipelineCompletionReceived(_logger, startedValue, ended.IsSuccess);
+        return ended;
     }
 
     /// <summary>
@@ -358,22 +400,31 @@ public sealed class OrchestrationNodeOrchestrator : IOrchestrationNodeOrchestrat
             : parentPolicy.StageFailurePolicy;
     }
 
-    /// <summary>Completes the root execution item and broadcasts final status.</summary>
+    // The state an orchestration item ends in is the one its outcome names (FDW-6065): a success ends Completed, a failure Failed, and a cancel (a cancelled pipeline,
+    // or a run cancelled before its next child) Cancelled, never Failed.
+    internal static IExecutionStateType EndStateOf(Result outcome) =>
+        outcome.IsSuccess ? ExecutionStateTypes.Completed : outcome.IsFailure ? ExecutionStateTypes.Failed : ExecutionStateTypes.Cancelled;
+
+    // The code and the broadcast status of an ended item: Succeeded, Failed or Cancelled.
+    internal static string StatusOf(IExecutionStateType end) => end.IsSuccess ? "Succeeded" : end.Name;
+
+    /// <summary>Completes the root execution item in its end state and broadcasts final status.</summary>
+    [RunsToCompletion("The record is of a run that has ended; a stop would leave it open.")]
     private async Task CompleteRootExecution(
         OrchestrationNodeExecutionRequest request,
         string nodeName,
-        bool succeeded,
+        Result outcome,
         Guid? orgId)
     {
         // Why None: the root record is closed however the node ended, a cancel included, and this method has no token to pass.
-        await _records.RootEnded(request.ExecutionId, succeeded, CancellationToken.None).ConfigureAwait(false);
+        await _records.RootEnded(request.ExecutionId, outcome, CancellationToken.None).ConfigureAwait(false);
 
         // Why drained before the broadcast (FDW-9639): whoever is told the run ended reads its records, so every node record the run queued is written first. The
         // drain limit the orchestration type declares ends the wait; None, because the run's end is written however the run ended.
         _ = await _writers.Drain(CancellationToken.None).ConfigureAwait(false);
 
         await _broadcaster.BroadcastStatusChange(
-            nodeName, request.ExecutionId, succeeded ? "Succeeded" : "Failed", orgId: orgId)
+            nodeName, request.ExecutionId, StatusOf(EndStateOf(outcome)), orgId: orgId)
             .ConfigureAwait(false);
     }
 

@@ -32,27 +32,25 @@ public sealed class GetSymbolInfoTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<SymbolInfoData>>> Translate(
+    [ReturnsResultCodes(31001, 31010, 91003, 91009)]
+    public override async Task<Result<QueryResult<SymbolInfoData>>> Translate(
         GetSymbolInfoCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        GetSymbolInfoTranslatorLog.Retrieving(Logger, command.FilePath, command.Line, command.Column);
+        GetSymbolInfoTranslatorLog<RoslynCommandTranslatorBase>.Retrieving(Logger, command.FilePath, command.Line, command.Column);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            return GenericResult<QueryResult<SymbolInfoData>>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
-                Logger,
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"), Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            return GenericResult<QueryResult<SymbolInfoData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -61,8 +59,7 @@ public sealed class GetSymbolInfoTranslator
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            return GenericResult<QueryResult<SymbolInfoData>>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -71,10 +68,8 @@ public sealed class GetSymbolInfoTranslator
 
         if (symbol is null)
         {
-            return GenericResult<QueryResult<SymbolInfoData>>.Failure(
-                RoslynResultCodes.ByName("NoSymbolFoundAtLineColumn"),
-                Logger,
-                ResultDetails.Create().With("Line", command.Line).With("Column", command.Column));
+            return Failure.From(RoslynResultCodes.ByName("NoSymbolFoundAtLineColumn"),
+                Logger, ResultDetails.Create().With("Line", command.Line).With("Column", command.Column));
         }
 
         var symbolData = new SymbolInfoData
@@ -163,8 +158,8 @@ public sealed class GetSymbolInfoTranslator
             $"Retrieved info for '{symbol.Name}'",
             symbolData);
 
-        GetSymbolInfoTranslatorLog.Retrieved(Logger, symbol.Name);
+        GetSymbolInfoTranslatorLog<RoslynCommandTranslatorBase>.Retrieved(Logger, symbol.Name);
 
-        return GenericResult<QueryResult<SymbolInfoData>>.Success(result);
+        return Result<QueryResult<SymbolInfoData>>.Succeeded(result);
     }
 }

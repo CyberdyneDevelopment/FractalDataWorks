@@ -16,7 +16,7 @@ internal sealed class PipelineRunWork
     private readonly TaskCompletionSource _begun = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _told = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource<string> _end = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private IGenericResult<IEtlPipelineExecutionResult> _failure = GenericResult<IEtlPipelineExecutionResult>.Failure(new GenericMessage("The work failed."));
+    private Result<IEtlPipelineExecutionResult> _failure = Failure.From(new GenericMessage("The work failed."));
 
     /// <summary>Waits until the work has begun.</summary>
     /// <returns>A task that completes when it has.</returns>
@@ -38,7 +38,7 @@ internal sealed class PipelineRunWork
 
     /// <summary>Ends the work with a failure.</summary>
     /// <param name="failure">The failure.</param>
-    public void FailWith(IGenericResult<IEtlPipelineExecutionResult> failure)
+    public void FailWith(Result<IEtlPipelineExecutionResult> failure)
     {
         _failure = failure;
         End("fails");
@@ -48,14 +48,14 @@ internal sealed class PipelineRunWork
     /// <param name="run">The run.</param>
     /// <param name="cancellationToken">The run's token.</param>
     /// <returns>The result of finished work.</returns>
-    public async Task<IGenericResult<IEtlPipelineExecutionResult>> Do(Guid run, CancellationToken cancellationToken)
+    public async Task<Result<IEtlPipelineExecutionResult>> Do(Guid run, CancellationToken cancellationToken)
     {
         await using var telling = cancellationToken.Register(() => _told.TrySetResult());
         _begun.TrySetResult();
         switch (await _end.Task)
         {
             case "finishes":
-                return GenericResult<IEtlPipelineExecutionResult>.Success(EtlPipelineExecutionResult.Success(run, 0, 0, 0));
+                return Result<IEtlPipelineExecutionResult>.Succeeded(EtlPipelineExecutionResult.Success(run, 0, 0, 0));
             case "fails":
                 return _failure;
             case "stops":

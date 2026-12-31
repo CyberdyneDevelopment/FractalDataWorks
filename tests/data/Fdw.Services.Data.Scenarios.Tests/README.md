@@ -97,9 +97,9 @@ They share the host's one `DescriptionSearchReach` server setting, and each writ
 1.7.0 dev (scen-desc-170) they set the setting at the same moment (a unique-key refusal, then 409) and deadlocked on the descriptions
 read (503 MSSQL-81000). A new feature of FDW-7441 takes the tag too.
 
-## A data set's owner (FDW-11065: `Features/DataSetOwnerChange.feature`)
+## A data set's owner (FDW-11065, FDW-11068: `Features/DataSetOwnerChange.feature`)
 
-A person who may change data sets cannot give a data set of one workspace to another without the right to manage the first. It needs no person or permission of its own: `configuration` makes both workspaces and the data set, `write` (no `datasets:grant`) asks for the change, and `none` reads. It reads the `KindOrders` fixture of the data set kind scenarios (`Fixture/setup-kinds-data.sql`, `setup-kinds-configuration.sql`), `FDW_SCENARIO_DATASTORE` and `FDW_SCENARIO_PATH`.
+A person who may change data sets cannot give a data set of one workspace to another without the right to manage the first. It needs no person or permission of its own: `configuration` makes both workspaces and the data set, `write` (no `datasets:grant`) asks for the change, and `none` reads. It reads the `KindOrders` fixture of the data set kind scenarios (`Fixture/setup-kinds-data.sql`, `setup-kinds-configuration.sql`), `FDW_SCENARIO_DATASTORE` and `FDW_SCENARIO_PATH`. The scenarios of FDW-11068 give a data set to the organization of `FDW_SCENARIO_ORGANIZATION`, which `lists` finds; it is one of the scenarios' own tenant.
 
 ## Data set kinds (FDW-8007: `Features/DataSetKinds.feature`)
 
@@ -107,7 +107,7 @@ A data set gains and loses sources and its kind follows (FDW-6806, FDW-6807). Th
 
 A data set over two data stores is Federated. The scenarios that need the second one make it in a Given step through the API and delete it afterwards: a data store of their own over the connection of `FDW_SCENARIO_DATASTORE`, with the same path and the container `KindRegions`. So no second data store is seeded or configured, and no further secret is needed.
 
-The routes are called under `/api/v1`. The fixture is `Fixture/setup-kinds-data.sql` (tables `KindOrders` rows 1 to 3, `KindCustomers` rows 1 and 2, `KindRegions` row 7, all in the path's schema) and `Fixture/setup-kinds-configuration.sql`, removed by the two `teardown-kinds-*` scripts; it does not need the data option fixture. A failure forced in the middle of a move has no scenario: a running host gives no way to force one and no switch is built for it; `RecursiveCascadeSaveTests` (FDW-7136) holds it. A Federated data set does not page in the store, so the row route refuses a page of it (DATA-20004); its scenario records that refusal and reads no rows. The proof is that the kind follows the sources on a real host; rows from a Federated set on the row route are the product work of FDW-876 and FDW-884, not planned into 1.7.0 (release manager, 2026-11-29).
+The routes are called under `/api/v1`. The fixture is `Fixture/setup-kinds-data.sql` (tables `KindOrders` rows 1 to 3, `KindCustomers` rows 1 and 2, `KindRegions` row 7, `KindClosed` row 9, all in the path's schema) and `Fixture/setup-kinds-configuration.sql`, removed by the two `teardown-kinds-*` scripts; it does not need the data option fixture. A failure forced in the middle of a move has no scenario: a running host gives no way to force one and no switch is built for it; `RecursiveCascadeSaveTests` (FDW-7136) holds it. A Federated data set does not page in the store, so the row route refuses a page of it (DATA-20004); its scenario records that refusal and reads no rows. The proof is that the kind follows the sources on a real host; rows from a Federated set on the row route are the product work of FDW-876 and FDW-884, not planned into 1.7.0 (release manager, 2026-11-29).
 
 Nothing assumes tst. The run is started by TechCom's runner (TC-1578) or by build-agent, after the build, against the host named by the variables.
 
@@ -126,6 +126,16 @@ Nothing assumes tst. The run is started by TechCom's runner (TC-1578) or by buil
 | Remove the second data store (after the scenario, after the data set) | `DELETE /datastores/{Name}`, 204 | exists | `datastores:delete` | the store | not reached |
 
 What only a run can show: whether the host takes a second data store that declares a path of the same name and physical path over the same connection (`POST /datastores` reads no rule against it); whether the union of `KindOrders` and `KindCustomers` answers 5 rows (two of them share an `OrderKey`, which is the key a page is ordered by; one page of 50 holds them all); and the federated scenarios' kinds and refusals after the store is made.
+
+## Closed containers (FDW-11100: `Features/ClosedContainers.feature`)
+
+A data set over a container that asks for a permission gives no rows to a person who does not hold it. The scenarios use the data set kinds fixture and variables above. `KindClosed` in that fixture asks for `scenario:kind-closed`, a permission of no scenario person.
+
+| Request | Permission |
+|---|---|
+| `POST /datasets`, `DELETE /datasets/{Name}` | `datasets:write`, `datasets:delete` |
+| `POST /data/{DataSetName}` | `datasets:read` |
+| `POST /schema/preview` with `dataSetName` | `datastores:write`, as the hosts ask |
 
 ## Description search (FDW-8143: `Features/DataSetDescriptionSearch.feature`)
 

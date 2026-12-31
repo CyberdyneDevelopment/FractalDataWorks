@@ -1,4 +1,5 @@
 using Fdw.Messages;
+using Fdw.Results;
 
 namespace Fdw.Services.Abstractions;
 
@@ -18,6 +19,23 @@ public class LeftOutListMemberMessage : GenericMessage
     {
         Member = member;
     }
+
+    /// <summary>Makes the message of a member from its refusal.</summary>
+    /// <param name="name">The member's name.</param>
+    /// <param name="implementation">The implementation the member's row states.</param>
+    /// <param name="refusal">The failure or the cancel that left the member out.</param>
+    /// <returns>The message, with the refusal's last code and text.</returns>
+    [ReturnsCodesOfArgument(nameof(refusal))]
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static LeftOutListMemberMessage Of(string name, string implementation, Result refusal) =>
+        new(new LeftOutListMember
+        {
+            Name = name,
+            Implementation = implementation,
+            Code = refusal.Messages[refusal.Messages.Count - 1].Code,
+            Message = refusal.Messages[refusal.Messages.Count - 1].Message,
+        });
 
     /// <summary>Gets the member the list answered without.</summary>
     public LeftOutListMember Member { get; }

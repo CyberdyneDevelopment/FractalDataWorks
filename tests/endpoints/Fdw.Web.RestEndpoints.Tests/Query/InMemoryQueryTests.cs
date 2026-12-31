@@ -29,8 +29,8 @@ public sealed class InMemoryQueryTests
             ],
             "rows",
             new Refusals(),
-            allowCalculated: true).Value!;
-        return translator.Plan(request, take, 100).Value!;
+            allowCalculated: true).ShouldHaveSucceeded()!;
+        return translator.Plan(request, take, 100).ShouldHaveSucceeded()!;
     }
 
     private static QueryFilterNode Leaf(string field, string op, string? valueJson = null)
@@ -39,8 +39,7 @@ public sealed class InMemoryQueryTests
     private static List<Dictionary<string, object?>> Applied(IEnumerable<Dictionary<string, object?>> rows, QueryPlan plan)
     {
         var applied = InMemoryQuery.Apply(rows, plan, NullLogger.Instance);
-        applied.IsSuccess.ShouldBeTrue(applied.CurrentMessage);
-        return applied.Value!;
+        return applied.ShouldHaveSucceeded()!;
     }
 
     private static object?[] Scores(IEnumerable<Dictionary<string, object?>> rows) => rows.Select(r => r["Score"]).ToArray();
@@ -99,7 +98,7 @@ public sealed class InMemoryQueryTests
     private static QueryPlan CreatedPlan(QueryRequest request)
         => QueryTranslator.Create(
             [new QueryableField("created", "Created", typeof(DateTimeOffset), IsCalculated: true)], "rows", new Refusals(), allowCalculated: true)
-            .Value!.Plan(request, 10, 100).Value!;
+            .ShouldHaveSucceeded()!.Plan(request, 10, 100).ShouldHaveSucceeded()!;
 
     // FDW-10361: no time zone is assumed, so a date with an offset is not compared with one without, whichever condition would be judged first.
     [Theory]
@@ -112,10 +111,10 @@ public sealed class InMemoryQueryTests
         var written = new Dictionary<string, object?> { ["Created"] = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Unspecified) };
         var mixing = Leaf("created", op, "\"2026-01-01T00:00:00Z\"");
 
-        InMemoryQuery.Apply([written], CreatedPlan(new QueryRequest { Filter = mixing }), NullLogger.Instance).Code!.Name.ShouldBe("DateOffsetsDiffer");
+        InMemoryQuery.Apply([written], CreatedPlan(new QueryRequest { Filter = mixing }), NullLogger.Instance).FailureResultCode().ShouldBe(21005, "DateOffsetsDiffer");
 
         var either = new QueryFilterNode { Logic = "Or", Nodes = [Leaf("created", "IsNotNull"), mixing] };
-        InMemoryQuery.Apply([written], CreatedPlan(new QueryRequest { Filter = either }), NullLogger.Instance).Code!.Name.ShouldBe("DateOffsetsDiffer");
+        InMemoryQuery.Apply([written], CreatedPlan(new QueryRequest { Filter = either }), NullLogger.Instance).FailureResultCode().ShouldBe(21005, "DateOffsetsDiffer");
     }
 
     [Fact]
@@ -126,8 +125,8 @@ public sealed class InMemoryQueryTests
         var written = new Dictionary<string, object?> { ["Created"] = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Unspecified) };
         var plan = CreatedPlan(new QueryRequest { Sort = [new QuerySort { Field = "created", Direction = "Ascending" }] });
 
-        InMemoryQuery.Apply([later, earlier], plan, NullLogger.Instance).Value!.Select(row => row["Created"]).ShouldBe([earlier["Created"], later["Created"]]);
-        InMemoryQuery.Apply([later, written], plan, NullLogger.Instance).Code!.Name.ShouldBe("DateOffsetsDiffer");
+        InMemoryQuery.Apply([later, earlier], plan, NullLogger.Instance).ShouldHaveSucceeded()!.Select(row => row["Created"]).ShouldBe([earlier["Created"], later["Created"]]);
+        InMemoryQuery.Apply([later, written], plan, NullLogger.Instance).FailureResultCode().ShouldBe(21005, "DateOffsetsDiffer");
     }
 
     [Fact]
@@ -188,6 +187,8 @@ public sealed class InMemoryQueryTests
 
     private sealed class Refusals : IQueryRefusals
     {
-        public IGenericResult<T> Invalid<T>(string reason) => GenericResult<T>.Failure(new GenericMessage(reason));
+        public Result<T> Invalid<T>(string reason) => Failure.From(new GenericMessage(reason));
+
+        public Result<T> Invalid<T>(string reason, Result cause) => cause.Caused(new GenericMessage(reason)).PassUp<T>();
     }
 }

@@ -37,7 +37,9 @@ public sealed class FlowGatedRead : IFlowComponent
     public IReadOnlyList<string> Outputs => _read.Outputs;
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Run(IFlowPorts ports, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Run(IFlowPorts ports, CancellationToken cancellationToken = default)
     {
         var slot = await _gate.Enter(_buildSide, cancellationToken).ConfigureAwait(false);
         await using (slot.ConfigureAwait(false))

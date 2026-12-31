@@ -31,7 +31,9 @@ public static class EvaluationMapper
     /// <param name="id">The evaluation's identifier: new for a create, the stored one for a replace.</param>
     /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>The configuration, of the payload's type; a refusal stating what the payload does not state or the type cannot read.</returns>
-    public static IGenericResult<IEvaluationImplementationConfiguration> ToConfiguration(EvaluationPayload payload, Guid id, ILogger logger)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Result<IEvaluationImplementationConfiguration> ToConfiguration(EvaluationPayload payload, Guid id, ILogger logger)
     {
         if (payload.IsEnabled is not { } isEnabled)
         {
@@ -46,18 +48,17 @@ public static class EvaluationMapper
         var type = EvaluationTypes.ByName(payload.Type);
         if (ReferenceEquals(type, EvaluationTypes.NotFound))
         {
-            return GenericResult.Failure(
-                OperationsResultCodes.ByName("EvaluationTypeUnknown"), logger, ResultDetails.Create().With("Evaluation", payload.Name).With("Type", payload.Type))
-                .ToNewResult<IEvaluationImplementationConfiguration>();
+            return Failure.From(
+                OperationsResultCodes.ByName("EvaluationTypeUnknown"), logger, ResultDetails.Create().With("Evaluation", payload.Name).With("Type", payload.Type));
         }
 
         var read = type.ReadConfiguration(payload.Name, payload.Configuration, logger);
-        if (read.IsFailure || read.Value is null)
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
         {
-            return read.ToNewResult<IEvaluationImplementationConfiguration>();
+            return read.PassUp<IEvaluationImplementationConfiguration>();
         }
 
-        if (read.Value is not IEvaluationImplementationConfiguration configuration)
+        if (readValue is not IEvaluationImplementationConfiguration configuration)
         {
             return EvaluationRefusal.Of<IEvaluationImplementationConfiguration>(payload.Name, $"the type '{type.Name}' makes a configuration that carries no rules", logger);
         }
@@ -66,12 +67,12 @@ public static class EvaluationMapper
         for (var i = 0; i < payload.Rules.Count; i++)
         {
             var rule = Rule(payload.Name, type, payload.Rules[i], i + 1, logger);
-            if (rule.IsFailure || rule.Value is null)
+            if (!rule.HasSucceeded(out var ruleValue) || ruleValue is null)
             {
-                return rule.ToNewResult<IEvaluationImplementationConfiguration>();
+                return rule.PassUp<IEvaluationImplementationConfiguration>();
             }
 
-            rules.Add(rule.Value);
+            rules.Add(ruleValue);
         }
 
         configuration.Id = id;
@@ -85,44 +86,45 @@ public static class EvaluationMapper
 
         // Why the rules are read back here: the runner reads them so, and criteria it cannot read are refused before they are stored, not at the first judgment.
         var judged = EvaluationDefinitions.Rules(type.Name, type.Fields, configuration, logger);
-        return judged.IsFailure
-            ? judged.ToNewResult<IEvaluationImplementationConfiguration>()
-            : GenericResult<IEvaluationImplementationConfiguration>.Success(configuration);
+        return !judged.IsSuccess
+            ? judged.PassUp<IEvaluationImplementationConfiguration>()
+            : Result<IEvaluationImplementationConfiguration>.Succeeded(configuration);
     }
 
     /// <summary>Builds the payload that answers a read from a stored evaluation: its type writes its own members as a create states them.</summary>
     /// <param name="stored">The stored evaluation.</param>
     /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>The payload; a refusal when its type is not registered in this host (<c>EvaluationTypeNotRegistered</c>) or a rule holds rows that do not make criteria.</returns>
-    public static IGenericResult<EvaluationPayload> ToPayload(IEvaluationImplementationConfiguration stored, ILogger logger)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Result<EvaluationPayload> ToPayload(IEvaluationImplementationConfiguration stored, ILogger logger)
     {
         var type = EvaluationTypes.ByName(stored.Implementation);
         if (ReferenceEquals(type, EvaluationTypes.NotFound))
         {
-            return GenericResult.Failure(
-                OperationsResultCodes.ByName("EvaluationTypeNotRegistered"), logger, ResultDetails.Create().With("Evaluation", stored.Name).With("EvaluationType", stored.Implementation))
-                .ToNewResult<EvaluationPayload>();
+            return Failure.From(
+                OperationsResultCodes.ByName("EvaluationTypeNotRegistered"), logger, ResultDetails.Create().With("Evaluation", stored.Name).With("EvaluationType", stored.Implementation));
         }
 
         var written = type.WriteConfiguration(stored, logger);
-        if (written.IsFailure || written.Value is not { } own)
+        if (!written.HasSucceeded(out var writtenValue) || writtenValue is not { } own)
         {
-            return written.ToNewResult<EvaluationPayload>();
+            return written.PassUp<EvaluationPayload>();
         }
 
         var rules = new List<EvaluationRulePayload>();
         foreach (var rule in stored.Rules.OrderBy(rule => rule.Ordinal))
         {
             var read = RuleOf(stored.Name, rule, logger);
-            if (read.IsFailure || read.Value is null)
+            if (!read.HasSucceeded(out var readValue) || readValue is null)
             {
-                return read.ToNewResult<EvaluationPayload>();
+                return read.PassUp<EvaluationPayload>();
             }
 
-            rules.Add(read.Value);
+            rules.Add(readValue);
         }
 
-        return GenericResult<EvaluationPayload>.Success(new EvaluationPayload
+        return Result<EvaluationPayload>.Succeeded(new EvaluationPayload
         {
             Id = stored.Id,
             Name = stored.Name,
@@ -185,7 +187,8 @@ public static class EvaluationMapper
         };
     }
 
-    private static IGenericResult<EvaluationRuleConfiguration> Rule(string evaluation, IEvaluationType type, EvaluationRulePayload payload, int ordinal, ILogger logger)
+    [ReturnsResultCodes(20012, 90002, 91010)]
+    private static Result<EvaluationRuleConfiguration> Rule(string evaluation, IEvaluationType type, EvaluationRulePayload payload, int ordinal, ILogger logger)
     {
         if (payload.Criteria.ValueKind != JsonValueKind.Object)
         {
@@ -194,12 +197,12 @@ public static class EvaluationMapper
 
         var groups = new List<EvaluationFilterGroupConfiguration>();
         var root = Group(evaluation, type, payload.Criteria, null, 1, ordinal, groups, logger);
-        if (root.IsFailure)
+        if (!root.IsSuccess)
         {
-            return root.ToNewResult<EvaluationRuleConfiguration>();
+            return root.PassUp<EvaluationRuleConfiguration>();
         }
 
-        return GenericResult<EvaluationRuleConfiguration>.Success(new EvaluationRuleConfiguration
+        return Result<EvaluationRuleConfiguration>.Succeeded(new EvaluationRuleConfiguration
         {
             Id = Guid.CreateVersion7(),
             Ordinal = ordinal,
@@ -209,7 +212,8 @@ public static class EvaluationMapper
     }
 
     // A node that is a condition on its own is the root: it is wrapped in an All group, since the stored criteria have one root group.
-    private static IGenericResult Group(string evaluation, IEvaluationType type, JsonElement node, Guid? parent, int place, int rule, List<EvaluationFilterGroupConfiguration> groups, ILogger logger)
+    [ReturnsResultCodes(20012, 90002, 91010)]
+    private static Result Group(string evaluation, IEvaluationType type, JsonElement node, Guid? parent, int place, int rule, List<EvaluationFilterGroupConfiguration> groups, ILogger logger)
     {
         var isGroup = node.TryGetProperty("nodes", out var children) && children.ValueKind == JsonValueKind.Array;
         var group = new EvaluationFilterGroupConfiguration
@@ -221,7 +225,7 @@ public static class EvaluationMapper
         };
         if (group.Operator.Length == 0)
         {
-            return EvaluationRefusal.Of<bool>(evaluation, $"rule {rule} has a group whose logic is neither And nor Or", logger);
+            return EvaluationRefusal.Of<bool>(evaluation, $"rule {rule} has a group whose logic is neither And nor Or", logger).WithoutValue();
         }
 
         groups.Add(group);
@@ -229,13 +233,13 @@ public static class EvaluationMapper
         {
             if (item.ValueKind != JsonValueKind.Object)
             {
-                return EvaluationRefusal.Of<bool>(evaluation, $"rule {rule} has a criteria node that is not an object", logger);
+                return EvaluationRefusal.Of<bool>(evaluation, $"rule {rule} has a criteria node that is not an object", logger).WithoutValue();
             }
 
             if (isGroup && item.TryGetProperty("nodes", out _))
             {
                 var nested = Group(evaluation, type, item, group.Id, groups.Count(candidate => candidate.ParentGroupId == group.Id) + 1, rule, groups, logger);
-                if (nested.IsFailure)
+                if (!nested.IsSuccess)
                 {
                     return nested;
                 }
@@ -244,15 +248,15 @@ public static class EvaluationMapper
             }
 
             var condition = Condition(evaluation, type, item, group.Conditions.Count + 1, rule, logger);
-            if (condition.IsFailure || condition.Value is null)
+            if (!condition.HasSucceeded(out var conditionValue) || conditionValue is null)
             {
-                return condition;
+                return condition.PassUp();
             }
 
-            group.Conditions.Add(condition.Value);
+            group.Conditions.Add(conditionValue);
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     private static string OperatorOf(JsonElement group)
@@ -263,7 +267,8 @@ public static class EvaluationMapper
             : string.Empty;
     }
 
-    private static IGenericResult<EvaluationFilterConditionConfiguration> Condition(string evaluation, IEvaluationType type, JsonElement node, int place, int rule, ILogger logger)
+    [ReturnsResultCodes(20012)]
+    private static Result<EvaluationFilterConditionConfiguration> Condition(string evaluation, IEvaluationType type, JsonElement node, int place, int rule, ILogger logger)
     {
         var field = node.TryGetProperty("field", out var fieldName) && fieldName.ValueKind == JsonValueKind.String ? fieldName.GetString() : null;
         if (string.IsNullOrWhiteSpace(field))
@@ -294,7 +299,7 @@ public static class EvaluationMapper
             return EvaluationRefusal.Of<EvaluationFilterConditionConfiguration>(evaluation, $"rule {rule} compares '{field}' with '{comparison}', which a {reported.ValueType.Name} value does not take; it takes {string.Join(", ", reported.Operators)}", logger);
         }
 
-        return GenericResult<EvaluationFilterConditionConfiguration>.Success(new EvaluationFilterConditionConfiguration
+        return Result<EvaluationFilterConditionConfiguration>.Succeeded(new EvaluationFilterConditionConfiguration
         {
             Id = Guid.CreateVersion7(),
             FieldName = reported.Name,
@@ -340,7 +345,8 @@ public static class EvaluationMapper
     private static string? TextOf(JsonElement value) =>
         ScalarTexts.TryGetValue(value.ValueKind, out var text) ? text(value) : null;
 
-    private static IGenericResult<EvaluationRulePayload> RuleOf(string evaluation, EvaluationRuleConfiguration rule, ILogger logger)
+    [ReturnsResultCodes(20012)]
+    private static Result<EvaluationRulePayload> RuleOf(string evaluation, EvaluationRuleConfiguration rule, ILogger logger)
     {
         var roots = rule.FilterGroups.Where(group => group.ParentGroupId is null).ToList();
         if (roots.Count != 1)
@@ -348,7 +354,7 @@ public static class EvaluationMapper
             return EvaluationRefusal.Of<EvaluationRulePayload>(evaluation, $"rule {rule.Ordinal} has {roots.Count} root filter groups; criteria need exactly one", logger);
         }
 
-        return GenericResult<EvaluationRulePayload>.Success(new EvaluationRulePayload
+        return Result<EvaluationRulePayload>.Succeeded(new EvaluationRulePayload
         {
             Criteria = JsonSerializer.SerializeToElement(GroupNode(roots[0], rule)),
             PolicyId = rule.PolicyId,

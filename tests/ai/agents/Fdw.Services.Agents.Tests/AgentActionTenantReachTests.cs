@@ -38,10 +38,10 @@ public sealed class AgentActionTenantReachTests
         store.SignIn(TenantB, Read);
         var asB = await store.Service.List(null, TestContext.Current.CancellationToken);
 
-        asA.IsSuccess.ShouldBeTrue();
-        asA.Value!.Select(a => a.Id).ShouldBe([ofA.Id]);
-        asB.IsSuccess.ShouldBeTrue();
-        asB.Value!.Select(a => a.Id).ShouldBe([ofB.Id]);
+        asA.HasSucceeded(out var ofTenantA).ShouldBeTrue();
+        ofTenantA.ShouldNotBeNull().Select(a => a.Id).ShouldBe([ofA.Id]);
+        asB.HasSucceeded(out var ofTenantB).ShouldBeTrue();
+        ofTenantB.ShouldNotBeNull().Select(a => a.Id).ShouldBe([ofB.Id]);
     }
 
     [Fact]
@@ -54,7 +54,8 @@ public sealed class AgentActionTenantReachTests
 
         var result = await store.Service.List("Pending", TestContext.Current.CancellationToken);
 
-        result.Value!.Select(a => a.Id).ShouldBe([ofA.Id]);
+        result.HasSucceeded(out var actions).ShouldBeTrue();
+        actions.ShouldNotBeNull().Select(a => a.Id).ShouldBe([ofA.Id]);
     }
 
     [Fact]
@@ -67,9 +68,9 @@ public sealed class AgentActionTenantReachTests
 
         var result = await store.Service.Get(ofA.Id, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Id.ShouldBe(ofA.Id);
-        result.Value.TenantId.ShouldBe(TenantA);
+        result.HasSucceeded(out var action).ShouldBeTrue();
+        action.ShouldNotBeNull().Id.ShouldBe(ofA.Id);
+        action.TenantId.ShouldBe(TenantA);
     }
 
     [Fact]

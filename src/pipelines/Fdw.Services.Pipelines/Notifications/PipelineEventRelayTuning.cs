@@ -37,14 +37,14 @@ public sealed class PipelineEventRelayTuning
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The tuning.</returns>
     /// <exception cref="InvalidOperationException">A key is not declared as a positive whole number.</exception>
-    public static PipelineEventRelayTuning Read(ILogger logger)
+    public static PipelineEventRelayTuning Read(ILogger<PipelineEventRelayTuning> logger)
         => new(TimeSpan.FromMilliseconds(Positive(logger, PipelineHubOption.RelayFlushMilliseconds)), Positive(logger, PipelineHubOption.RelayBufferCapacity));
 
-    private static int Positive(ILogger logger, string key)
+    private static int Positive(ILogger<PipelineEventRelayTuning> logger, string key)
     {
         if (!ServiceTypeDefaults.TryResolve(new PipelineHubOption(), key, out var declared) || declared is not int value || value <= 0)
         {
-            throw new InvalidOperationException(PipelineEventRelayLog.RelayTuningNotDeclared(logger, key, declared?.ToString() ?? string.Empty).Message);
+            throw new InvalidOperationException(PipelineEventRelayLog<PipelineEventRelayTuning>.RelayTuningNotDeclared(logger, key, declared?.ToString() ?? string.Empty).Message);
         }
 
         return value;

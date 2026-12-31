@@ -18,6 +18,7 @@ public sealed class UploadNarrowingCommandHandler : NarrowingCommandHandlerBase<
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<IDocumentCommand> Rewrite(UploadCommand command, DocumentScope folder) =>
+    [ReturnsResultCodes(20450, 91010)]
+    protected override Result<IDocumentCommand> Rewrite(UploadCommand command, DocumentScope folder) =>
         NarrowedPaths.Below(folder, command.Path, path => new UploadCommand(path, command.Content, command.ContentType, command.CreateOnly, command.Metadata));
 }

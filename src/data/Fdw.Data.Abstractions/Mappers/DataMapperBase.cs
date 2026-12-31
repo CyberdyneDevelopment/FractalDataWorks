@@ -49,7 +49,7 @@ public abstract class DataMapperBase<TSource, TTarget>(
     /// <returns>The mapped value in target type system.</returns>
     public virtual object? MapViaClr(object? sourceValue)
     {
-        DataMapperBaseLog.MappingViaClr(
+        DataMapperBaseLog<DataMapperBase<TSource, TTarget>>.MappingViaClr(
             NullLogger<DataMapperBase<TSource, TTarget>>.Instance, SourceConverter.Name, TargetConverter.Name);
 
         // Step 1: Source → CLR

@@ -15,10 +15,6 @@ namespace Fdw.Collections.SourceGenerators.Tests;
 /// </summary>
 public class DiagnosticIdUniquenessTests
 {
-    // Each is stated by a generator rule and by an analyzer rule, and both shipped in 1.8.1: renumbering either changes what a consumer's
-    // suppression silences. The test fails on any other id stated twice, and when one of these stops being stated twice.
-    private static readonly string[] StatedTwiceSinceBeforeTheTest = ["TC001", "TC002", "TC003", "TC004"];
-
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "SourceGen")]
@@ -35,8 +31,7 @@ public class DiagnosticIdUniquenessTests
         rules.GroupBy(rule => rule.Id, StringComparer.Ordinal)
             .Where(stated => stated.Select(rule => rule.MessageFormat.ToString()).Distinct(StringComparer.Ordinal).Count() > 1)
             .Select(stated => stated.Key)
-            .Order(StringComparer.Ordinal)
-            .ShouldBe(StatedTwiceSinceBeforeTheTest);
+            .ShouldBeEmpty();
     }
 
     private static IEnumerable<DiagnosticDescriptor> Rules(Assembly assembly)

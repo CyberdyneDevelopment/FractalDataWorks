@@ -76,24 +76,27 @@ public abstract class AddWorkspaceMemberEndpointBase
     /// UX_WorkspaceMember_Workspace_Subject_Current is unique on (WorkspaceConfigurationRowId,
     /// SubjectType, SubjectId) WHERE IsCurrent = 1 -- a subject holds at most one role at a time.
     /// </remarks>
-    protected override async Task<IGenericResult<bool>> CheckExists(AddWorkspaceMemberRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExists(AddWorkspaceMemberRequest request, CancellationToken ct)
     {
         var workspace = await _workspaces.Get(request.Name, ct).ConfigureAwait(false);
-        if (workspace.IsFailure) return workspace.ToNewResult<bool>();
-        if (workspace.Value is null) return GenericResult<bool>.Success(false);
+        if (!workspace.HasSucceeded(out var workspaceValue)) return workspace.PassUp<bool>();
+        if (workspaceValue is null) return Result<bool>.Succeeded(false);
 
         // Asked before any conflict is reported: the base answers 409 ahead of Create, and a 409 naming
         // what is already here would confirm a workspace the caller may not see. A refused caller goes
         // on to Create, which refuses them with the policy's own answer (FDW-937).
-        var permitted = await _access.MayManageMembers(workspace.Value, ct).ConfigureAwait(false);
-        if (WorkspaceAccessRefusals.IsUndetermined(permitted)) return permitted.ToNewResult<bool>();
-        if (permitted.IsFailure) return GenericResult<bool>.Success(false);
+        var permitted = await _access.MayManageMembers(workspaceValue, ct).ConfigureAwait(false);
+        // A refusal reads as no; an undetermined answer or a cancel passes up whole (FDW-6830).
+        if (WorkspaceAccessRefusals.IsRefusal(permitted)) return Result<bool>.Succeeded(false);
+        if (!permitted.IsSuccess) return permitted.PassUp<bool>();
 
         // The workspace's members are composed with it: a member row hangs from the workspace by RowId.
-        _conflict = workspace.Value.Members.FirstOrDefault(m =>
+        _conflict = workspaceValue.Members.FirstOrDefault(m =>
             string.Equals(m.SubjectType, request.SubjectType, StringComparison.Ordinal)
             && m.SubjectId == request.SubjectId);
-        return GenericResult<bool>.Success(_conflict is not null);
+        return Result<bool>.Succeeded(_conflict is not null);
     }
 
     /// <inheritdoc />
@@ -103,45 +106,41 @@ public abstract class AddWorkspaceMemberEndpointBase
             : $"{_conflict.SubjectType} '{_conflict.SubjectId}' already holds {_conflict.MemberRole} on '{request.Name}'";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<WorkspaceMemberDto>> Create(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<WorkspaceMemberDto>> Create(
         AddWorkspaceMemberRequest request, CancellationToken ct)
     {
         if (ReferenceEquals(WorkspaceSubjectTypes.ByName(request.SubjectType), WorkspaceSubjectTypes.NotFound))
         {
-            return GenericResult<WorkspaceMemberDto>.Failure(
-                WorkspacesResultCodes.ByName("WorkspaceLifecycleValueInvalid"), Logger,
-                ResultDetails.Create("name", request.Name, "field", "subjectType", "value", request.SubjectType));
+            return Failure.From(WorkspacesResultCodes.ByName("WorkspaceLifecycleValueInvalid"), Logger, ResultDetails.Create("name", request.Name, "field", "subjectType", "value", request.SubjectType));
         }
 
         var workspace = await _workspaces.Get(request.Name, ct).ConfigureAwait(false);
-        if (workspace.IsFailure) return workspace.ToNewResult<WorkspaceMemberDto>();
-        if (workspace.Value is null) return WorkspaceAccessRefusals.Absent<WorkspaceMemberDto>(request.Name, Logger);
+        if (!workspace.HasSucceeded(out var workspaceValue)) return workspace.PassUp<WorkspaceMemberDto>();
+        if (workspaceValue is null) return WorkspaceAccessRefusals.Absent<WorkspaceMemberDto>(request.Name, Logger);
 
         // Who may decide the members is asked first, so a caller who may not learns nothing of which roles the workspace has.
-        var manages = await _access.MayManageMembers(workspace.Value, ct).ConfigureAwait(false);
-        if (manages.IsFailure) return manages.ToNewResult<WorkspaceMemberDto>();
+        var manages = await _access.MayManageMembers(workspaceValue, ct).ConfigureAwait(false);
+        if (!manages.IsSuccess) return manages.PassUp<WorkspaceMemberDto>();
 
-        var role = WorkspaceRoles.ByName(workspace.Value, request.MemberRole);
+        var role = WorkspaceRoles.ByName(workspaceValue, request.MemberRole);
         if (!WorkspaceRoles.IsKnown(role))
         {
-            return GenericResult<WorkspaceMemberDto>.Failure(
-                WorkspacesResultCodes.ByName("WorkspaceLifecycleValueInvalid"), Logger,
-                ResultDetails.Create("name", request.Name, "field", "memberRole", "value", request.MemberRole));
+            return Failure.From(WorkspacesResultCodes.ByName("WorkspaceLifecycleValueInvalid"), Logger, ResultDetails.Create("name", request.Name, "field", "memberRole", "value", request.MemberRole));
         }
 
-        var permitted = await _access.MayManageRole(workspace.Value, role, ct).ConfigureAwait(false);
-        if (permitted.IsFailure) return permitted.ToNewResult<WorkspaceMemberDto>();
+        var permitted = await _access.MayManageRole(workspaceValue, role, ct).ConfigureAwait(false);
+        if (!permitted.IsSuccess) return permitted.PassUp<WorkspaceMemberDto>();
 
         var subject = await WorkspaceMemberSubjects.Resolve(
             request.Name, request.SubjectType, request.SubjectId,
             Resolve<IUserConfigurationProvider>(), Resolve<IRoleConfigurationProvider>(), Logger, ct).ConfigureAwait(false);
-        if (subject.IsFailure) return subject.ToNewResult<WorkspaceMemberDto>();
+        if (!subject.IsSuccess) return subject.PassUp<WorkspaceMemberDto>();
 
         if (_authContext.Current is not { } caller || !Guid.TryParse(caller.UserId, out var invitedByUserId))
         {
-            return GenericResult<WorkspaceMemberDto>.Failure(
-                WorkspacesResultCodes.ByName("WorkspaceOwnerUnresolved"), Logger,
-                ResultDetails.Create("name", request.Name, "reason", "the caller could not be resolved"));
+            return Failure.From(WorkspacesResultCodes.ByName("WorkspaceOwnerUnresolved"), Logger, ResultDetails.Create("name", request.Name, "reason", "the caller could not be resolved"));
         }
 
         var joinedAt = DateTimeOffset.UtcNow;
@@ -171,15 +170,15 @@ public abstract class AddWorkspaceMemberEndpointBase
         // Giving someone standing in a workspace that owns a lent item passes the owned item gate, asked of the workspace before the member is on it
         // (FDW-8121).
         var saved = await Resolve<IWorkspaceOwnedItemGate>().Admit(
-            workspace.Value, WorkspaceStandingGrant.MemberAdded(request.SubjectType, request.SubjectId, request.MemberRole), async token =>
+            workspaceValue, WorkspaceStandingGrant.MemberAdded(request.SubjectType, request.SubjectId, request.MemberRole), async token =>
             {
-                workspace.Value.Members.Add(member);
+                workspaceValue.Members.Add(member);
                 return await _workspaces.Update(
-                    workspace.Value, workspace.Value.Domain, workspace.Value.Implementation, workspace.Value.Name, token).ConfigureAwait(false);
+                    workspaceValue, workspaceValue.Domain, workspaceValue.Implementation, workspaceValue.Name, token).ConfigureAwait(false);
             }, ct).ConfigureAwait(false);
-        if (saved.IsFailure) return saved.ToNewResult<WorkspaceMemberDto>();
+        if (!saved.IsSuccess) return saved.PassUp<WorkspaceMemberDto>();
 
-        return GenericResult<WorkspaceMemberDto>.Success(new WorkspaceMemberDto
+        return Result<WorkspaceMemberDto>.Succeeded(new WorkspaceMemberDto
         {
             Id = member.Id,
             SubjectType = member.SubjectType,

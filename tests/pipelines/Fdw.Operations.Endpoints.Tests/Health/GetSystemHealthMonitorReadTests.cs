@@ -61,7 +61,7 @@ public sealed class GetSystemHealthMonitorReadTests
     }
 
     private static (Probe Endpoint, CapturingLogger<GetSystemHealthEndpointBase> Log, Mock<IHealthMonitorProvider> Monitors) Create(
-        IGenericResult<IReadOnlyList<IHealthMonitorImplementationConfiguration>> read)
+        Result<IReadOnlyList<IHealthMonitorImplementationConfiguration>> read)
     {
         var configurations = new Mock<IHealthMonitorConfigurationProvider>(MockBehavior.Strict);
         configurations.Setup(c => c.Get(It.IsAny<CancellationToken>())).ReturnsAsync(read);
@@ -95,8 +95,7 @@ public sealed class GetSystemHealthMonitorReadTests
     [Fact]
     public async Task AReadThatFailedIsAnsweredWithItsOwnCodeAndTheMonitorIsNeverAsked()
     {
-        var failed = GenericResult<IReadOnlyList<IHealthMonitorImplementationConfiguration>>.Failure(
-            new GenericMessage(MessageSeverity.Error, ReadText, ReadCode));
+        var failed = Failure.From(new GenericMessage(MessageSeverity.Error, ReadText, ReadCode));
         var (endpoint, _, monitors) = Create(failed);
 
         await endpoint.HandleAsync(TestContext.Current.CancellationToken);
@@ -110,8 +109,7 @@ public sealed class GetSystemHealthMonitorReadTests
     [Fact]
     public async Task AReadThatFailedIsLoggedWithItsOwnTextAndCode()
     {
-        var failed = GenericResult<IReadOnlyList<IHealthMonitorImplementationConfiguration>>.Failure(
-            new GenericMessage(MessageSeverity.Error, ReadText, ReadCode));
+        var failed = Failure.From(new GenericMessage(MessageSeverity.Error, ReadText, ReadCode));
         var (endpoint, log, _) = Create(failed);
 
         await endpoint.HandleAsync(TestContext.Current.CancellationToken);
@@ -122,8 +120,7 @@ public sealed class GetSystemHealthMonitorReadTests
     [Fact]
     public async Task AReadThatFailedIsNotAnsweredAsAHostThatDoesNotKnowWhichMonitorToReportTo()
     {
-        var failed = GenericResult<IReadOnlyList<IHealthMonitorImplementationConfiguration>>.Failure(
-            new GenericMessage(MessageSeverity.Error, ReadText, ReadCode));
+        var failed = Failure.From(new GenericMessage(MessageSeverity.Error, ReadText, ReadCode));
         var (endpoint, log, _) = Create(failed);
 
         await endpoint.HandleAsync(TestContext.Current.CancellationToken);
@@ -135,7 +132,7 @@ public sealed class GetSystemHealthMonitorReadTests
     [Fact]
     public async Task AReadThatSucceededAndNamedNoMonitorSaysTheHostDoesNotKnowWhichToReportTo()
     {
-        var (endpoint, log, monitors) = Create(GenericResult<IReadOnlyList<IHealthMonitorImplementationConfiguration>>.Success([]));
+        var (endpoint, log, monitors) = Create(Result<IReadOnlyList<IHealthMonitorImplementationConfiguration>>.Succeeded([]));
 
         await endpoint.HandleAsync(TestContext.Current.CancellationToken);
 
@@ -148,7 +145,7 @@ public sealed class GetSystemHealthMonitorReadTests
     public async Task AReadThatSucceededAndNamedSeveralMonitorsSaysSoAndCountsThem()
     {
         var (endpoint, log, monitors) = Create(
-            GenericResult<IReadOnlyList<IHealthMonitorImplementationConfiguration>>.Success([Row("Default"), Row("Second")]));
+            Result<IReadOnlyList<IHealthMonitorImplementationConfiguration>>.Succeeded([Row("Default"), Row("Second")]));
 
         await endpoint.HandleAsync(TestContext.Current.CancellationToken);
 
@@ -160,8 +157,7 @@ public sealed class GetSystemHealthMonitorReadTests
     [Fact]
     public async Task AServiceHealthRequestWhoseMonitorReadFailedIsAnsweredWithTheReadsCodeNotAsAServiceNotFound()
     {
-        var failed = GenericResult<IReadOnlyList<IHealthMonitorImplementationConfiguration>>.Failure(
-            new GenericMessage(MessageSeverity.Error, ReadText, ReadCode));
+        var failed = Failure.From(new GenericMessage(MessageSeverity.Error, ReadText, ReadCode));
         var configurations = new Mock<IHealthMonitorConfigurationProvider>(MockBehavior.Strict);
         configurations.Setup(c => c.Get(It.IsAny<CancellationToken>())).ReturnsAsync(failed);
         var monitors = new Mock<IHealthMonitorProvider>(MockBehavior.Strict);
@@ -184,16 +180,16 @@ public sealed class GetSystemHealthMonitorReadTests
     }
 
     private static (ServiceProbe Endpoint, Mock<IHealthMonitorService> Monitor) CreateServiceProbeWithAMonitorThatAnswers(
-        IGenericResult<ServiceHealthSnapshot> health)
+        Result<ServiceHealthSnapshot> health)
     {
         var configurations = new Mock<IHealthMonitorConfigurationProvider>(MockBehavior.Strict);
         configurations.Setup(c => c.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IHealthMonitorImplementationConfiguration>>.Success([Row("Default")]));
+            .ReturnsAsync(Result<IReadOnlyList<IHealthMonitorImplementationConfiguration>>.Succeeded([Row("Default")]));
         var monitor = new Mock<IHealthMonitorService>(MockBehavior.Strict);
         monitor.Setup(m => m.GetServiceHealth("Etl", It.IsAny<CancellationToken>())).ReturnsAsync(health);
         var monitors = new Mock<IHealthMonitorProvider>(MockBehavior.Strict);
         monitors.Setup(m => m.Get("Default", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IHealthMonitorService>.Success(monitor.Object));
+            .ReturnsAsync(Result<IHealthMonitorService>.Succeeded(monitor.Object));
         var endpoint = Factory.Create<ServiceProbe>(
             ctx =>
             {
@@ -209,7 +205,7 @@ public sealed class GetSystemHealthMonitorReadTests
     [Fact]
     public async Task AServiceHealthReadThatFailedIsAnsweredWithItsOwnCodeNotAsAServiceNotFound()
     {
-        var failed = GenericResult<ServiceHealthSnapshot>.Failure(new GenericMessage(MessageSeverity.Error, "the health check could not run", "HEALTH-70777"));
+        var failed = Failure.From(new GenericMessage(MessageSeverity.Error, "the health check could not run", "HEALTH-70777"));
         var (endpoint, _) = CreateServiceProbeWithAMonitorThatAnswers(failed);
 
         await endpoint.HandleAsync(new ServiceHealthRequest { Name = "Etl" }, TestContext.Current.CancellationToken);
@@ -222,7 +218,7 @@ public sealed class GetSystemHealthMonitorReadTests
     [Fact]
     public async Task AServiceTheMonitorDoesNotKnowIsStillAnswered404ByTheMonitorsOwnNotFound()
     {
-        var notFound = GenericResult<ServiceHealthSnapshot>.Failure(new GenericMessage(MessageSeverity.Warning, "Service 'Etl' not found in registered services", "HEALTH-31000"));
+        var notFound = Failure.From(new GenericMessage(MessageSeverity.Warning, "Service 'Etl' not found in registered services", "HEALTH-31000"));
         var (endpoint, _) = CreateServiceProbeWithAMonitorThatAnswers(notFound);
 
         await endpoint.HandleAsync(new ServiceHealthRequest { Name = "Etl" }, TestContext.Current.CancellationToken);

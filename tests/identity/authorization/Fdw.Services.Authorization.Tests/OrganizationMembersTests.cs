@@ -41,18 +41,18 @@ public sealed class OrganizationMembersTests
 
         public Rig()
         {
-            Scope.Setup(s => s.TenantOf(It.IsAny<string>(), Finance, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(Tenant));
-            Scope.Setup(s => s.TenantOf(It.IsAny<string>(), Legal, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Failure(Fail("not acting in Legal")));
+            Scope.Setup(s => s.TenantOf(It.IsAny<string>(), Finance, It.IsAny<CancellationToken>())).ReturnsAsync(Result<Guid>.Succeeded(Tenant));
+            Scope.Setup(s => s.TenantOf(It.IsAny<string>(), Legal, It.IsAny<CancellationToken>())).ReturnsAsync(Failure.From(Fail("not acting in Legal")));
             Roles.Setup(r => r.Get(Finance, "Clerk", It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<OrganizationRoleView>.Success(new OrganizationRoleView("Clerk", null, false, ["datasets:read", "datasets:write"])));
+                .ReturnsAsync(Result<OrganizationRoleView>.Succeeded(new OrganizationRoleView("Clerk", null, false, ["datasets:read", "datasets:write"])));
             Roles.Setup(r => r.Get(Finance, "Nobody", It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<OrganizationRoleView>.Failure(Fail("no such role")));
-            GrantRule.Setup(g => g.CanDefine(It.IsAny<IReadOnlyList<string>>(), Tenant)).Returns(GenericResult.Success());
+                .ReturnsAsync(Failure.From(Fail("no such role")));
+            GrantRule.Setup(g => g.CanDefine(It.IsAny<IReadOnlyList<string>>(), Tenant)).Returns(Result.Succeeded());
             Access.Setup(a => a.Get(It.IsAny<Guid>(), Tenant, Finance, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Success([]));
+                .ReturnsAsync(Result<IReadOnlyList<TenantOrgAccessConfiguration>>.Succeeded([]));
             Access.Setup(a => a.Replace(It.IsAny<Guid>(), Tenant, Finance, It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult.Success());
-            Access.Setup(a => a.Clear(It.IsAny<Guid>(), Tenant, Finance, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+                .ReturnsAsync(Result.Succeeded());
+            Access.Setup(a => a.Clear(It.IsAny<Guid>(), Tenant, Finance, It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         }
 
         public OrganizationMembers Service() =>
@@ -60,7 +60,7 @@ public sealed class OrganizationMembersTests
 
         public void Holds(Guid user, string role, params string[] permissions) =>
             Access.Setup(a => a.Get(user, Tenant, Finance, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Success([.. permissions.Select(p => Row(user, Finance, role, p))]));
+                .ReturnsAsync(Result<IReadOnlyList<TenantOrgAccessConfiguration>>.Succeeded([.. permissions.Select(p => Row(user, Finance, role, p))]));
 
         public void NothingWritten()
         {
@@ -79,9 +79,9 @@ public sealed class OrganizationMembersTests
 
         var result = await rig.Service().Give(Finance, Jo, "Clerk", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.PreviousRole.ShouldBe("Observer");
-        result.Value.Role.ShouldBe("Clerk");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.PreviousRole.ShouldBe("Observer");
+        resultValue.Role.ShouldBe("Clerk");
         rig.Access.Verify(a => a.Replace(Jo, Tenant, Finance, "Clerk",
             It.Is<IReadOnlyList<string>>(p => p.SequenceEqual(new[] { "datasets:read", "datasets:write" })), It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -95,7 +95,7 @@ public sealed class OrganizationMembersTests
 
         var result = await rig.Service().Give(Finance, Sam, "Clerk", TestContext.Current.CancellationToken);
 
-        result.Value!.PreviousRole.ShouldBeNull();
+        result.ShouldHaveSucceeded()!.PreviousRole.ShouldBeNull();
     }
 
     [Fact]
@@ -104,7 +104,7 @@ public sealed class OrganizationMembersTests
     public async Task ARoleTheCallerDoesNotHoldTheRightsOfIsNotGivenAndNothingChanges()
     {
         var rig = new Rig();
-        rig.GrantRule.Setup(g => g.CanDefine(It.IsAny<IReadOnlyList<string>>(), Tenant)).Returns(GenericResult.Failure(Fail("the caller does not hold datasets:write")));
+        rig.GrantRule.Setup(g => g.CanDefine(It.IsAny<IReadOnlyList<string>>(), Tenant)).Returns(Failure.From(Fail("the caller does not hold datasets:write")));
 
         var result = await rig.Service().Give(Finance, Jo, "Clerk", TestContext.Current.CancellationToken);
 
@@ -137,8 +137,8 @@ public sealed class OrganizationMembersTests
 
         var result = await rig.Service().Remove(Finance, Jo, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe("Clerk");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe("Clerk");
         rig.Access.Verify(a => a.Clear(Jo, Tenant, Finance, It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -162,12 +162,11 @@ public sealed class OrganizationMembersTests
     {
         var rig = new Rig();
         rig.Access.Setup(a => a.Members(Tenant, Finance, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Success(
-                [Row(Jo, Finance, "Clerk", "datasets:read"), Row(Jo, Finance, "Clerk", "datasets:write"), Row(Sam, Finance, "Observer", "organizations:read")]));
+            .ReturnsAsync(Result<IReadOnlyList<TenantOrgAccessConfiguration>>.Succeeded([Row(Jo, Finance, "Clerk", "datasets:read"), Row(Jo, Finance, "Clerk", "datasets:write"), Row(Sam, Finance, "Observer", "organizations:read")]));
 
         var result = await rig.Service().List(Finance, TestContext.Current.CancellationToken);
 
-        result.Value!.ShouldBe([new OrganizationMember(Jo, "Clerk"), new OrganizationMember(Sam, "Observer")]);
+        result.ShouldHaveSucceeded()!.ShouldBe([new OrganizationMember(Jo, "Clerk"), new OrganizationMember(Sam, "Observer")]);
     }
 
     [Fact]
@@ -177,12 +176,12 @@ public sealed class OrganizationMembersTests
     {
         var rig = new Rig();
         rig.Access.Setup(a => a.Get(Jo, Tenant, Legal, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Success([Row(Jo, Legal, "Member", "organizations:read")]));
+            .ReturnsAsync(Result<IReadOnlyList<TenantOrgAccessConfiguration>>.Succeeded([Row(Jo, Legal, "Member", "organizations:read")]));
         rig.Holds(Jo, "Administrator", "organizations:read", "organizations/members:write");
 
         var finance = await rig.Service().Remove(Finance, Jo, TestContext.Current.CancellationToken);
 
-        finance.Value.ShouldBe("Administrator");
+        finance.ShouldHaveSucceeded().ShouldBe("Administrator");
         rig.Access.Verify(a => a.Clear(Jo, Tenant, Legal, It.IsAny<CancellationToken>()), Times.Never);
     }
 

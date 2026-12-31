@@ -20,14 +20,16 @@ public sealed class ConcatFunction : SqlScalarFunctionBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<object?> Run(SqlFunctionCall call)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<object?> Run(SqlFunctionCall call)
     {
         var values = call.Values();
-        if (values.IsFailure)
-            return values.ToNewResult<object?>();
+        if (!values.HasSucceeded(out var valuesValue))
+            return values.PassUp<object?>();
 
         var joined = new System.Text.StringBuilder();
-        foreach (var value in values.Value!)
+        foreach (var value in valuesValue!)
         {
             if (value is not null)
                 joined.Append(SqlValues.ToText(value));

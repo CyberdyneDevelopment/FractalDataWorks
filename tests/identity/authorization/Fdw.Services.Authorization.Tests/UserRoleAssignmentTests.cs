@@ -28,9 +28,9 @@ public sealed class UserRoleAssignmentTests
         var provider = new Mock<IUserRoleConfigurationProvider>();
         provider.Setup(p => p.Find(It.IsAny<Func<UserRoleImplementationConfiguration, bool>>(), It.IsAny<CancellationToken>()))
             .Returns((Func<UserRoleImplementationConfiguration, bool> predicate, CancellationToken _) =>
-                Task.FromResult(GenericResult<IReadOnlyList<UserRoleImplementationConfiguration>>.Success(held.Where(predicate).ToArray())));
+                Task.FromResult(Result<IReadOnlyList<UserRoleImplementationConfiguration>>.Succeeded(held.Where(predicate).ToArray())));
         provider.Setup(p => p.Save(It.IsAny<UserRoleImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         return provider;
     }
 
@@ -38,7 +38,7 @@ public sealed class UserRoleAssignmentTests
     {
         var roles = new Mock<IRoleConfigurationProvider>();
         roles.Setup(r => r.Get(name, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IRoleImplementationConfiguration>.Success(role!));
+            .ReturnsAsync((role is null ? Result<IRoleImplementationConfiguration>.NoValue() : Result<IRoleImplementationConfiguration>.Succeeded(role)));
         return roles;
     }
 
@@ -110,7 +110,7 @@ public sealed class UserRoleAssignmentTests
     {
         var provider = new Mock<IUserRoleConfigurationProvider>();
         provider.Setup(p => p.Find(It.IsAny<Func<UserRoleImplementationConfiguration, bool>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<UserRoleImplementationConfiguration>>.Failure(new GenericMessage("the store is down")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the store is down")));
 
         var result = await Assignment(provider).Assign(User, "Admin", TenantA, TestContext.Current.CancellationToken);
 
@@ -125,7 +125,7 @@ public sealed class UserRoleAssignmentTests
     {
         var provider = Provider([]);
         provider.Setup(p => p.Save(It.IsAny<UserRoleImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new GenericMessage("the index refused it")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the index refused it")));
 
         var result = await Assignment(provider).Assign(User, "Admin", TenantA, TestContext.Current.CancellationToken);
 

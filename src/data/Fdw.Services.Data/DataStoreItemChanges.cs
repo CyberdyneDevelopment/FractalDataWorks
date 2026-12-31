@@ -39,11 +39,13 @@ public sealed class DataStoreItemChanges
     public IReadOnlyList<DataStoreItemChange> Items { get; }
 
     /// <summary>Compares the store as stored with the store as written.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="stored">The store as it is stored now.</param>
     /// <param name="written">The store as the write would save it.</param>
     /// <param name="logger">The logger a comparison that cannot be made is reported to.</param>
     /// <returns>What the write touches; a failure when the two cannot be compared.</returns>
-    public static IGenericResult<DataStoreItemChanges> Between(IDataStoreImplementationConfiguration stored, IDataStoreImplementationConfiguration written, ILogger logger)
+    [ReturnsResultCodes(91762)]
+    public static Result<DataStoreItemChanges> Between<TOwner>(IDataStoreImplementationConfiguration stored, IDataStoreImplementationConfiguration written, ILogger<TOwner> logger)
     {
         try
         {
@@ -60,19 +62,21 @@ public sealed class DataStoreItemChanges
             foreach (var path in stored.Paths.Where(path => !writtenPaths.ContainsKey(path.Id)))
                 Removed(path, items);
 
-            return GenericResult<DataStoreItemChanges>.Success(new DataStoreItemChanges(!string.Equals(Own(stored), Own(written), StringComparison.Ordinal), items));
+            return Result<DataStoreItemChanges>.Succeeded(new DataStoreItemChanges(!string.Equals(Own(stored), Own(written), StringComparison.Ordinal), items));
         }
         catch (Exception ex) when (ex is NotSupportedException or JsonException or InvalidOperationException or ArgumentException)
         {
-            return GenericResult<DataStoreItemChanges>.Failure(DataStoreItemOwnershipLog.ChangeNotCompared(logger, ex, written.Name));
+            return Failure.From(DataStoreItemOwnershipLog<TOwner>.ChangeNotCompared(logger, ex, written.Name));
         }
     }
 
     /// <summary>Every path and container of a store, as a delete of the store touches them all.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="stored">The store as it is stored now.</param>
     /// <param name="logger">The logger a store whose items cannot be told is reported to.</param>
     /// <returns>Every item of the store; a failure when their definitions cannot be written down.</returns>
-    public static IGenericResult<DataStoreItemChanges> Every(IDataStoreImplementationConfiguration stored, ILogger logger)
+    [ReturnsResultCodes(91762)]
+    public static Result<DataStoreItemChanges> Every<TOwner>(IDataStoreImplementationConfiguration stored, ILogger<TOwner> logger)
     {
         try
         {
@@ -80,11 +84,11 @@ public sealed class DataStoreItemChanges
             foreach (var path in stored.Paths)
                 Removed(path, items);
 
-            return GenericResult<DataStoreItemChanges>.Success(new DataStoreItemChanges(true, items));
+            return Result<DataStoreItemChanges>.Succeeded(new DataStoreItemChanges(true, items));
         }
         catch (Exception ex) when (ex is NotSupportedException or JsonException or InvalidOperationException or ArgumentException)
         {
-            return GenericResult<DataStoreItemChanges>.Failure(DataStoreItemOwnershipLog.ChangeNotCompared(logger, ex, stored.Name));
+            return Failure.From(DataStoreItemOwnershipLog<TOwner>.ChangeNotCompared(logger, ex, stored.Name));
         }
     }
 

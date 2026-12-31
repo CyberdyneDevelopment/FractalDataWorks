@@ -38,12 +38,12 @@ public sealed class PipelineRunsPersonTests
         _pipeline.SetupGet(p => p.Name).Returns("Consolidate");
         _pipeline.SetupGet(p => p.Implementation).Returns("Graph");
         _pipelines.Setup(p => p.Get(It.IsAny<string>(),ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(_pipeline.Object));
+            .ReturnsAsync(Result<IPipelineImplementationConfiguration>.Succeeded(_pipeline.Object));
         _queued.SetupGet(r => r.RunMode).Returns(PipelineRunModes.ByName("Queued"));
         _queued
             .Setup(r => r.Start(It.IsAny<PipelineStart>(), It.IsAny<IPipelineImplementationConfiguration>(), It.IsAny<CancellationToken>()))
             .Callback<PipelineStart, IPipelineImplementationConfiguration, CancellationToken>((start, _, _) => _handed = start)
-            .ReturnsAsync(GenericResult<Guid>.Success(Execution));
+            .ReturnsAsync(Result<Guid>.Succeeded(Execution));
     }
 
     private PipelineRuns Sut() => new(
@@ -75,7 +75,7 @@ public sealed class PipelineRunsPersonTests
 
         var result = await Sut().Start(Start(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         _handed.ShouldNotBeNull().PersonId.ShouldBe(Person);
     }
 
@@ -116,7 +116,7 @@ public sealed class PipelineRunsPersonTests
 
         var result = await Sut().Start(Start(Person), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         _handed.ShouldNotBeNull().PersonId.ShouldBe(Person);
     }
 
@@ -146,7 +146,7 @@ public sealed class PipelineRunsPersonTests
             Start(Person) with { Opened = new PipelineStartOpened(Execution, null) { ReleasesHeldRun = true } },
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         _handed.ShouldNotBeNull().PersonId.ShouldBe(Person);
     }
 
@@ -161,7 +161,7 @@ public sealed class PipelineRunsPersonTests
             Start() with { Opened = new PipelineStartOpened(Execution, null) { ReleasesHeldRun = true } },
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         _handed.ShouldNotBeNull().PersonId.ShouldBeNull();
     }
 
@@ -192,7 +192,7 @@ public sealed class PipelineRunsPersonTests
             Start(Person) with { Opened = new PipelineStartOpened(Execution, null) { ActsAsGrantedPerson = true } },
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         _handed.ShouldNotBeNull().PersonId.ShouldBe(Person);
     }
 
@@ -237,7 +237,7 @@ public sealed class PipelineRunsPersonTests
 
         var result = await Sut().Start(Start(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         _handed.ShouldNotBeNull().PersonId.ShouldBe(Person);
     }
 
@@ -250,7 +250,7 @@ public sealed class PipelineRunsPersonTests
 
         var result = await Sut().Start(Start(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         _handed.ShouldNotBeNull().PersonId.ShouldBeNull();
     }
 }

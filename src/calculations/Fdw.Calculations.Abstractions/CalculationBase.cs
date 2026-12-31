@@ -68,17 +68,23 @@ public abstract class CalculationBase<TInput, TOutput> : ICalculation<TInput, TO
     public virtual IReadOnlyList<string> DependsOn => EmptyList;
 
     /// <inheritdoc/>
-    public abstract Task<IGenericResult<TOutput>> Execute(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<TOutput>> Execute(
         TInput input,
         ICalculationContext context,
         CancellationToken cancellationToken = default);
 
     /// <inheritdoc/>
-    public abstract Task<IGenericResult> Validate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result> Validate(
         CancellationToken cancellationToken = default);
 
     /// <inheritdoc/>
-    public virtual IGenericResult ValidateDependencies(ICalculationContext context)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Result ValidateDependencies(ICalculationContext context)
     {
         var missingDataSets = RequiredDataSets
             .Where(ds => !context.SharedState.ContainsKey($"DataSet:{ds}"))
@@ -90,7 +96,7 @@ public abstract class CalculationBase<TInput, TOutput> : ICalculation<TInput, TO
 
         if (missingDataSets.Count == 0 && missingCalculations.Count == 0)
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         var errors = new List<string>();
@@ -105,8 +111,6 @@ public abstract class CalculationBase<TInput, TOutput> : ICalculation<TInput, TO
             errors.Add($"Missing dependent calculations: {string.Join(", ", missingCalculations)}");
         }
 
-        return GenericResult.Failure(
-            CalculationResultCodes.ByName("DependencyValidationFailed"), context.Logger,
-            ResultDetails.Create().With("Errors", string.Join("; ", errors)));
+        return Failure.From(CalculationResultCodes.ByName("DependencyValidationFailed"), context.Logger, ResultDetails.Create().With("Errors", string.Join("; ", errors)));
     }
 }

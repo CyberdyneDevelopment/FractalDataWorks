@@ -45,34 +45,34 @@ public sealed class CompoundDataSetTypeTests
     };
 
     // Reads a Compound data set joining Orders to Customers by the given join type; returns the result and the query the store was sent, if any.
-    private static async Task<(IGenericResult<IEnumerable<IDataRow>> Result, IQueryCommand? Sent)> Read(
+    private static async Task<(Result<IEnumerable<IDataRow>> Result, IQueryCommand? Sent)> Read(
         string joinType, Action<CompoundDataSetConfiguration>? change = null)
     {
         var container = new Mock<IDataContainer> { DefaultValue = DefaultValue.Mock };
         container.Setup(c => c.Parent.Store.ConnectionId).Returns(ConnectionId);
         var stores = new Mock<IDataStoreProvider>();
         stores.Setup(s => s.Get("Store", "dbo", "Order", It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataContainer>.Success(container.Object));
+            .ReturnsAsync(Result<IDataContainer>.Succeeded(container.Object));
 
         IDataCommand? received = null;
         var connection = new Mock<IDataConnection>();
         connection.Setup(c => c.Execute<IEnumerable<IDataRow>>(It.IsAny<IDataCommand>(), It.IsAny<IDataContainer>(), It.IsAny<CancellationToken>()))
             .Callback<IDataCommand, IDataContainer, CancellationToken>((command, _, _) => received = command)
-            .ReturnsAsync(GenericResult<IEnumerable<IDataRow>>.Success(Array.Empty<IDataRow>()));
+            .ReturnsAsync(Result<IEnumerable<IDataRow>>.Succeeded(Array.Empty<IDataRow>()));
         var connections = new Mock<IDataConnectionProvider>();
-        connections.Setup(c => c.Get(ConnectionId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IDataConnection>.Success(connection.Object));
+        connections.Setup(c => c.Get(ConnectionId, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IDataConnection>.Succeeded(connection.Object));
 
         var gateway = new Mock<IConfigurationGateway>();
         gateway.Setup(g => g.Execute<IEnumerable<FieldMappingTransformationConfiguration>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<FieldMappingTransformationConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IEnumerable<FieldMappingTransformationConfiguration>>.Succeeded([]));
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         var resolver = new FieldMappingTransformationResolver(
             gateways.Object,
             new TransformationConfigurationProvider(
                 NullLogger<TransformationConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "transform", "Transformation",
-                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries()));
+                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries(), Mock.Of<Fdw.Services.Configuration.IRunContentSaveGate>(gate => gate.Admits(It.IsAny<Fdw.Services.Configuration.RunContentChange>(), It.IsAny<System.Threading.CancellationToken>()) == System.Threading.Tasks.Task.FromResult(Fdw.Results.Result.Succeeded()))));
 
         var config = new CompoundDataSetConfiguration
         {
@@ -102,7 +102,7 @@ public sealed class CompoundDataSetTypeTests
         change?.Invoke(config);
         var context = new DataSetExecutionContext(
             config, connections.Object, stores.Object,
-            new PredicatePushdownAnalyzer(NullLogger<PredicatePushdownAnalyzer>.Instance), resolver, NullLogger.Instance);
+            new PredicatePushdownAnalyzer(NullLogger<PredicatePushdownAnalyzer>.Instance), resolver, NullLogger.Instance, new ContainerReader(null, null, null));
 
         var result = await new CompoundDataSetType()
             .Execute<IEnumerable<IDataRow>>(context, new QueryCommand<IDataRow>(), TestContext.Current.CancellationToken);
@@ -115,7 +115,7 @@ public sealed class CompoundDataSetTypeTests
     {
         var (result, received) = await Read("Inner");
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         var sent = received.ShouldNotBeNull();
         var join = sent.Joins.ShouldHaveSingleItem();
         join.TargetContainerName.ShouldBe("Customer");
@@ -145,7 +145,7 @@ public sealed class CompoundDataSetTypeTests
             dataSet.Joins[0].Columns = [Pair(2, "Year", "JoinedYear"), Pair(0, "CustomerId", "Id"), Pair(1, "Region", "HomeRegion")];
         });
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         var join = received.ShouldNotBeNull().Joins.ShouldHaveSingleItem();
         join.JoinConditions.ShouldBe([("cust_id", "id"), ("order_region", "region"), ("order_year", "year")]);
     }
@@ -169,7 +169,7 @@ public sealed class CompoundDataSetTypeTests
             ];
         });
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         var second = received.ShouldNotBeNull().Joins[1];
         second.SourceContainerName.ShouldBe("Customer");
         second.TargetContainerName.ShouldBe("Region");
@@ -197,7 +197,7 @@ public sealed class CompoundDataSetTypeTests
     {
         var (result, received) = await Read(stored);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         var join = received.ShouldNotBeNull().Joins.ShouldHaveSingleItem();
         join.JoinType.ShouldBe(sentName);
         join.JoinConditions.ShouldHaveSingleItem().ShouldBe(("cust_id", "id"));
@@ -209,7 +209,7 @@ public sealed class CompoundDataSetTypeTests
     {
         var (result, received) = await Read("Cross");
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         var join = received.ShouldNotBeNull().Joins.ShouldHaveSingleItem();
         join.JoinType.ShouldBe("Cross");
         join.JoinConditions.ShouldBeEmpty();

@@ -55,88 +55,98 @@ public sealed class WebMcpHostSettingsReader
     /// <summary>Reads the settings, the first time from the row and after that from what was read.</summary>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The settings, or a failure naming what the row is missing or gets wrong.</returns>
-    public async Task<IGenericResult<WebMcpHostSettings>> Read(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<WebMcpHostSettings>> Read(CancellationToken cancellationToken = default)
     {
         if (Volatile.Read(ref _settings) is { } known)
         {
-            return GenericResult<WebMcpHostSettings>.Success(known);
+            return Result<WebMcpHostSettings>.Succeeded(known);
         }
 
         // Two first callers may both read; the row says the same thing to both, and the first to land
         // is the one kept.
         var read = await ReadRow(cancellationToken).ConfigureAwait(false);
-        if (read.IsSuccess)
+        if (read.HasSucceeded(out var readValue))
         {
-            Interlocked.CompareExchange(ref _settings, read.Value, null);
+            Interlocked.CompareExchange(ref _settings, readValue, null);
         }
 
         return read;
     }
 
-    private async Task<IGenericResult<WebMcpHostSettings>> ReadRow(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<WebMcpHostSettings>> ReadRow(CancellationToken cancellationToken)
     {
         var name = WebMcpHosting.ConfigurationName;
-        var row = await _configurations.Get(name, cancellationToken).ConfigureAwait(false);
-        if (row.IsFailure || row.Value is not { } configuration)
+        var row = (await _configurations.Get(name, cancellationToken).ConfigureAwait(false)).NoValueWhenMissing();
+        if (!row.HasSucceeded(out var configuration))
+            return row.PassUp<WebMcpHostSettings>();
+
+        if (configuration is null)
         {
-            return GenericResult<WebMcpHostSettings>.Failure(WebMcpLog.NotConfigured(_logger, name));
+            return Failure.From(WebMcpLog<WebMcpHostSettingsReader>.NotConfigured(_logger, name));
         }
 
         if (string.IsNullOrWhiteSpace(configuration.ApiKeyHeader))
         {
-            return GenericResult<WebMcpHostSettings>.Failure(
-                WebMcpLog.ConfigurationMissing(_logger, name, nameof(configuration.ApiKeyHeader)));
+            return Failure.From(WebMcpLog<WebMcpHostSettingsReader>.ConfigurationMissing(_logger, name, nameof(configuration.ApiKeyHeader)));
         }
 
         var clientKey = await ClientKey(name, configuration, cancellationToken).ConfigureAwait(false);
-        if (clientKey.IsFailure)
+        if (!clientKey.HasSucceeded(out var clientKeyValue))
         {
-            return clientKey.ToNewResult<WebMcpHostSettings>();
+            return clientKey.PassUp<WebMcpHostSettings>();
         }
 
         var source = SelfAddressSource(name, configuration);
-        if (source.IsFailure)
+        if (!source.HasSucceeded(out var sourceValue))
         {
-            return source.ToNewResult<WebMcpHostSettings>();
+            return source.PassUp<WebMcpHostSettings>();
         }
 
-        var selfAddress = source.Value is { } chosen
+        var selfAddress = sourceValue is { } chosen
             ? chosen.Check(name, configuration.SelfBaseAddress, _logger)
-            : GenericResult<Uri?>.Success(null);
-        if (selfAddress.IsFailure)
+            : Result<Uri?>.NoValue();
+        if (!selfAddress.HasSucceeded(out var selfAddressValue))
         {
-            return selfAddress.ToNewResult<WebMcpHostSettings>();
+            return selfAddress.PassUp<WebMcpHostSettings>();
         }
 
         var depth = await SchemaMaxDepth(cancellationToken).ConfigureAwait(false);
-        if (depth.IsFailure)
+        if (!depth.HasSucceeded(out var depthValue))
         {
-            return depth.ToNewResult<WebMcpHostSettings>();
+            return depth.PassUp<WebMcpHostSettings>();
         }
 
-        var settings = new WebMcpHostSettings(configuration.ApiKeyHeader, clientKey.Value, source.Value, selfAddress.Value, depth.Value);
-        WebMcpLog.SettingsRead(_logger, name, settings.ApiKeyHeader,
+        var settings = new WebMcpHostSettings(configuration.ApiKeyHeader, clientKeyValue, sourceValue, selfAddressValue, depthValue);
+        WebMcpLog<WebMcpHostSettingsReader>.SettingsRead(_logger, name, settings.ApiKeyHeader,
             servesClientKey: settings.ClientApiKey is not null, selfAddressSource: settings.SelfAddressSource?.Name ?? string.Empty);
-        return GenericResult<WebMcpHostSettings>.Success(settings);
+        return Result<WebMcpHostSettings>.Succeeded(settings);
     }
 
     /// <summary>The depth the setting states for how many lists and objects a tool's request may nest.</summary>
     /// <remarks>
     /// A setting that is absent or not positive is refused, naming it; one that cannot be read is answered with the read's own failure (FDW-8119).
     /// </remarks>
-    private async Task<IGenericResult<int>> SchemaMaxDepth(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<int>> SchemaMaxDepth(CancellationToken cancellationToken)
     {
         var read = await _settingsProvider.Read<int>(SettingDefinitions.WebMcpToolSchemaMaxDepth, null, null, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } stated)
-            return read.ToNewResult<int>();
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } stated)
+            return read.PassUp<int>();
 
         return stated.TryGetValue(out var depth) && depth > 0
-            ? GenericResult<int>.Success(depth)
-            : GenericResult<int>.Failure(WebMcpLog.SchemaMaxDepthNotSet(_logger));
+            ? Result<int>.Succeeded(depth)
+            : Failure.From(WebMcpLog<WebMcpHostSettingsReader>.SchemaMaxDepthNotSet(_logger));
     }
 
     /// <summary>The client key the row names, or <see langword="null"/> when it names none.</summary>
-    private async Task<IGenericResult<string?>> ClientKey(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<string?>> ClientKey(
         string name,
         IWebMcpImplementationConfiguration configuration,
         CancellationToken cancellationToken)
@@ -145,12 +155,12 @@ public sealed class WebMcpHostSettingsReader
         var keyName = configuration.SecretKeyName;
         if (string.IsNullOrWhiteSpace(managerName) && string.IsNullOrWhiteSpace(keyName))
         {
-            return GenericResult<string?>.Success(null);
+            return Result<string?>.NoValue();
         }
 
         if (string.IsNullOrWhiteSpace(managerName) || string.IsNullOrWhiteSpace(keyName))
         {
-            return GenericResult<string?>.Failure(WebMcpLog.ConfigurationInvalid(_logger, name,
+            return Failure.From(WebMcpLog<WebMcpHostSettingsReader>.ConfigurationInvalid(_logger, name,
                 "SecretManagerName and SecretKeyName name the client key together; one without the other names nothing"));
         }
 
@@ -158,7 +168,9 @@ public sealed class WebMcpHostSettingsReader
     }
 
     /// <summary>The client key's value, from the secret manager and name the row gives.</summary>
-    private async Task<IGenericResult<string?>> ResolveKey(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<string?>> ResolveKey(
         string name,
         string managerName,
         string keyName,
@@ -166,24 +178,24 @@ public sealed class WebMcpHostSettingsReader
     {
         // The manager is the one the host's own configuration row names, a stored reference, so it is resolved, and the key it names read, in the platform's scope (FDW-9246).
         var manager = await _secretManagers.Resolve(_authenticationContext, managerName, cancellationToken).ConfigureAwait(false);
-        if (manager.IsFailure || manager.Value is not { } secretManager)
+        if (!manager.HasSucceeded(out var managerValue) || managerValue is not { } secretManager)
         {
-            return manager.ToNewResult<string?>();
+            return manager.PassUp<string?>();
         }
 
         var secret = await secretManager
             .ExecuteInPlatformScope(_authenticationContext, GetSecretManagerCommand.Latest(container: null, secretKey: keyName), cancellationToken)
             .ConfigureAwait(false);
-        if (secret.IsFailure || secret.Value is not { } value)
+        if (!secret.HasSucceeded(out var secretValue) || secretValue is not { } value)
         {
-            return secret.ToNewResult<string?>();
+            return secret.PassUp<string?>();
         }
 
         using (value)
         {
             return value.GetStringValue() is { Length: > 0 } key
-                ? GenericResult<string?>.Success(key)
-                : GenericResult<string?>.Failure(WebMcpLog.ConfigurationMissing(_logger, name, keyName));
+                ? Result<string?>.Succeeded(key)
+                : Failure.From(WebMcpLog<WebMcpHostSettingsReader>.ConfigurationMissing(_logger, name, keyName));
         }
     }
 
@@ -195,20 +207,19 @@ public sealed class WebMcpHostSettingsReader
     /// An address stated with no source is refused rather than read as FixedAddress: the row has to say
     /// where the address comes from, and nothing is assumed for it.
     /// </remarks>
-    private IGenericResult<WebMcpSelfAddressSourceBase?> SelfAddressSource(string name, IWebMcpImplementationConfiguration configuration)
+    [ReturnsResultCodeRange(61008, 61009)]
+    private Result<WebMcpSelfAddressSourceBase?> SelfAddressSource(string name, IWebMcpImplementationConfiguration configuration)
     {
         if (string.IsNullOrWhiteSpace(configuration.SelfAddressSource))
         {
             return string.IsNullOrWhiteSpace(configuration.SelfBaseAddress)
-                ? GenericResult<WebMcpSelfAddressSourceBase?>.Success(null)
-                : GenericResult<WebMcpSelfAddressSourceBase?>.Failure(
-                    WebMcpLog.SelfAddressSourceNotStated(_logger, name, configuration.SelfBaseAddress));
+                ? Result<WebMcpSelfAddressSourceBase?>.NoValue()
+                : Failure.From(WebMcpLog<WebMcpHostSettingsReader>.SelfAddressSourceNotStated(_logger, name, configuration.SelfBaseAddress));
         }
 
         var source = WebMcpSelfAddressSources.ByName(configuration.SelfAddressSource.Trim());
         return source.IsEmpty
-            ? GenericResult<WebMcpSelfAddressSourceBase?>.Failure(
-                WebMcpLog.SelfAddressSourceUnknown(_logger, name, configuration.SelfAddressSource))
-            : GenericResult<WebMcpSelfAddressSourceBase?>.Success(source);
+            ? Failure.From(WebMcpLog<WebMcpHostSettingsReader>.SelfAddressSourceUnknown(_logger, name, configuration.SelfAddressSource))
+            : Result<WebMcpSelfAddressSourceBase?>.Succeeded(source);
     }
 }

@@ -22,7 +22,7 @@ public abstract class GetSystemHealthEndpointBase : EndpointWithoutRequest<Syste
 {
     private readonly IHealthMonitorProvider _monitors;
     private readonly IHealthMonitorConfigurationProvider _monitorConfigurations;
-    private readonly ILogger _logger;
+    private readonly ILogger<GetSystemHealthEndpointBase> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="GetSystemHealthEndpointBase"/> class.
@@ -55,36 +55,46 @@ public abstract class GetSystemHealthEndpointBase : EndpointWithoutRequest<Syste
     /// <summary>Retrieves the current system health snapshot.</summary>
     public override async Task HandleAsync(CancellationToken ct)
     {
-        OperationsEndpointLog.GettingSystemHealth(_logger);
+        OperationsEndpointLog<GetSystemHealthEndpointBase>.GettingSystemHealth(_logger);
 
         try
         {
             var monitorResult = await ReportingMonitor(ct).ConfigureAwait(false);
 
-            if (monitorResult.IsFailure)
+            if (!monitorResult.HasSucceeded(out var monitor))
             {
-                OperationsEndpointLog.GetSystemHealthFailed(_logger, Describe(monitorResult.FailureReason()));
+                if (monitorResult.IsFailure)
+                {
+                    OperationsEndpointLog<GetSystemHealthEndpointBase>.GetSystemHealthFailed(_logger, Describe(monitorResult.FailureReason()));
+                }
+
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(monitorResult, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            if (monitorResult.Value is null)
+            if (monitor is null)
             {
-                OperationsEndpointLog.GetSystemHealthFailed(_logger, monitorResult.NoValueReason().Message);
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.GetSystemHealthReturnedNothing(_logger)), HttpContext)).ConfigureAwait(false);
+                OperationsEndpointLog<GetSystemHealthEndpointBase>.GetSystemHealthFailed(_logger, monitorResult.NoValueReason().Message);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OperationsEndpointLog<GetSystemHealthEndpointBase>.GetSystemHealthReturnedNothing(_logger)), HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            var result = await monitorResult.Value.GetSystemHealth(ct).ConfigureAwait(false);
+            var result = await monitor.GetSystemHealth(ct).ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            if (result.IsCancelled)
             {
-                OperationsEndpointLog.GetSystemHealthFailed(_logger, result.FailureReason().Message);
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            await Send.OkAsync(result.Value!, ct).ConfigureAwait(false);
+            if (!result.HasSucceeded(out var resultValue))
+            {
+                OperationsEndpointLog<GetSystemHealthEndpointBase>.GetSystemHealthFailed(_logger, result.FailureReason().Message);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
+                return;
+            }
+
+            await Send.OkAsync(resultValue!, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -92,14 +102,16 @@ public abstract class GetSystemHealthEndpointBase : EndpointWithoutRequest<Syste
         }
         catch (Exception ex)
         {
-            OperationsEndpointLog.GetSystemHealthFailed(_logger, ex.Message);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.GetSystemHealthFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            OperationsEndpointLog<GetSystemHealthEndpointBase>.GetSystemHealthFailed(_logger, ex.Message);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OperationsEndpointLog<GetSystemHealthEndpointBase>.GetSystemHealthFaulted(_logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 
     // The monitor this host reports to, resolved by the one mechanism the four health endpoints share (FDW-6466): a failed read
     // comes back as it failed, with its own message and code.
-    private Task<IGenericResult<IHealthMonitorService>> ReportingMonitor(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result<IHealthMonitorService>> ReportingMonitor(CancellationToken ct)
         => HealthMonitorSelection.Reporting(_monitors, _monitorConfigurations, Resolve<IAuthenticationContextAccessor>(), _logger, ct);
 
     // The message and its code, so the line in the log names what the answer names.

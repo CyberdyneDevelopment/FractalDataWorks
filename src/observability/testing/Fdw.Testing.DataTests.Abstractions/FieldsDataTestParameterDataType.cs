@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Testing.DataTests.Abstractions.Logging;
 using Microsoft.Extensions.Logging;
@@ -21,14 +22,17 @@ public sealed class FieldsDataTestParameterDataType : DataTestParameterDataTypeB
     public override bool CanCapture(string candidate) => DataTestQuotedValue.CanCapture(candidate);
 
     /// <inheritdoc />
-    public override IGenericResult<object> ReadText(string parameter, string text, ILogger logger)
+    [ReturnsResultCodes(21014)]
+    [ReturnsResultCodeRange(21005, 21006)]
+    public override Result<object> ReadText(string parameter, string text, ILogger logger)
     {
-        var read = DataTestQuotedValue.Read(parameter, text, mayBeEmpty: false, logger);
-        if (read.IsFailure) return read;
+        var owned = logger.ForOwner<FieldsDataTestParameterDataType>();
+        var read = DataTestQuotedValue.Read(parameter, text, mayBeEmpty: false, owned);
+        if (!read.HasSucceeded(out var readValue)) return read;
 
-        string[] fields = [.. ((string)read.Value!).Split(Separator).Select(field => field.Trim())];
+        string[] fields = [.. ((string)readValue!).Split(Separator).Select(field => field.Trim())];
         return Array.Exists(fields, field => field.Length == 0)
-            ? GenericResult<object>.Failure(DataTestGrammarLog.FieldEmpty(logger, parameter, text))
-            : GenericResult<object>.Success(fields);
+            ? Failure.From(DataTestGrammarLog<FieldsDataTestParameterDataType>.FieldEmpty(owned, parameter, text))
+            : Result<object>.Succeeded(fields);
     }
 }

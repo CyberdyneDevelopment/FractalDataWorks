@@ -33,16 +33,16 @@ internal sealed class DataSetSourceColumnsSteps
     private readonly Mock<IDataStoreConfigurationProvider> _storeDomain = new(MockBehavior.Strict);
     private string _store = string.Empty;
     private string _path = string.Empty;
-    private IGenericResult<IDataStoreImplementationConfiguration>? _storeFailure;
+    private Result<IDataStoreImplementationConfiguration>? _storeFailure;
     private CompoundDataSetConfiguration? _dataSet;
-    private IGenericResult? _outcome;
+    private Result? _outcome;
 
     [Given("the data store {string} has a path {string} with the container {string} of columns {string}")]
     public void TheStoreHasAContainer(string store, string path, string container, string columns)
     {
         _store = store;
         _path = path;
-        _stores[store] = new DataStoreImplementationConfiguration { Name = store, Paths = [new DataPathConfiguration { Name = path }] };
+        _stores[store] = new DataStoreImplementationConfiguration { Name = store, Paths = [new DataPathConfiguration { Name = path, PathValue = path }] };
         TheContainer(path, store, container, columns);
     }
 
@@ -98,7 +98,7 @@ internal sealed class DataSetSourceColumnsSteps
 
     [Given("the read of the data store {string} fails")]
     public void TheStoreReadFails(string store)
-        => _storeFailure = GenericResult<IDataStoreImplementationConfiguration>.Failure(new Fdw.Messages.GenericMessage($"the data store '{store}' could not be read"));
+        => _storeFailure = Failure.From(new Fdw.Messages.GenericMessage($"the data store '{store}' could not be read"));
 
     [When("the data set's save is prepared")]
     public async Task TheSaveIsPrepared()
@@ -112,14 +112,14 @@ internal sealed class DataSetSourceColumnsSteps
     public void TheSaveIsRefused(string code)
     {
         _outcome.ShouldNotBeNull().IsFailure.ShouldBeTrue();
-        _outcome.Code.ShouldNotBeNull().Code.ShouldBe(code);
+        _outcome.ShouldNotBeNull().Code.ShouldNotBeNull().Code.ShouldBe(code);
     }
 
     [Then("the write is refused with the code {string}")]
     public void TheWriteIsRefused(string code)
     {
         _outcome.ShouldNotBeNull().IsFailure.ShouldBeTrue();
-        _outcome.Messages[^1].Code.ShouldBe(code);
+        _outcome.ShouldNotBeNull().Messages[^1].Code.ShouldBe(code);
     }
 
     [Then("the refusal says {string}")]
@@ -128,7 +128,7 @@ internal sealed class DataSetSourceColumnsSteps
 
     [Then("the save is prepared")]
     public void TheSaveIsPreparedSuccessfully()
-        => _outcome.ShouldNotBeNull().IsSuccess.ShouldBeTrue(_outcome.CurrentMessage);
+        => _outcome.ShouldNotBeNull().IsSuccess.ShouldBeTrue(_outcome.ShouldNotBeNull().CurrentMessage);
 
     [Then("the store {string} was read narrowed to the containers {string}")]
     public void TheStoreWasReadNarrowed(string store, string containers)
@@ -144,7 +144,7 @@ internal sealed class DataSetSourceColumnsSteps
     public void TheSaveIsRefusedWithTheStoresFailure()
     {
         _outcome.ShouldNotBeNull().IsFailure.ShouldBeTrue();
-        _outcome.CurrentMessage.ShouldBe(_storeFailure.ShouldNotBeNull().CurrentMessage);
+        _outcome.ShouldNotBeNull().CurrentMessage.ShouldBe(_storeFailure.ShouldNotBeNull().CurrentMessage);
     }
 
     // The provider as its registration builds it; the descriptions are strict stand-ins, because preparing a save never writes one.
@@ -154,7 +154,7 @@ internal sealed class DataSetSourceColumnsSteps
             .Setup(domain => domain.Get(It.IsAny<string>(), ConfigurationLevels.WholeAggregate, It.IsAny<ChildNarrowing>(), It.IsAny<CancellationToken>()))
             .Callback<string, int, ChildNarrowing, CancellationToken>((_, _, narrowing, _) => _narrowings.Add(narrowing))
             .ReturnsAsync((string store, int _, ChildNarrowing _, CancellationToken _) => _storeFailure
-                ?? GenericResult<IDataStoreImplementationConfiguration>.Success(_stores[store]));
+                ?? Result<IDataStoreImplementationConfiguration>.Succeeded(_stores[store]));
 
         return new DataSetConfigurationProvider(
             NullLogger<DataSetConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>().Object, "PlatformConfiguration", "data", "DataSet",

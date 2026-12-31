@@ -31,21 +31,22 @@ public static class CalculationTypedConfigurationReader
     /// Deserializes <paramref name="configuration"/> into <paramref name="calculationEntityType"/>'s
     /// configuration class and validates it.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="calculationEntityType">The calculation entity type name, e.g. <c>Windowed</c>.</param>
     /// <param name="configuration">The type-specific settings, as a JSON object.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The typed configuration, or a validation failure naming what was wrong.</returns>
-    public static IGenericResult<IGenericConfiguration> Read(
-        string calculationEntityType, JsonElement configuration, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<IGenericConfiguration> Read<TOwner>(
+        string calculationEntityType, JsonElement configuration, ILogger<TOwner> logger)
     {
         var option = CalculationEntityTypes.ByName(calculationEntityType);
         if (option == CalculationEntityTypes.NotFound)
-            return GenericResult<IGenericConfiguration>.Failure(
-                CalculationEndpointLog.TypedConfigurationUnknownType(logger, calculationEntityType));
+            return Failure.From(CalculationEndpointLog<TOwner>.TypedConfigurationUnknownType(logger, calculationEntityType));
 
         if (configuration.ValueKind != JsonValueKind.Object)
-            return GenericResult<IGenericConfiguration>.Failure(
-                CalculationEndpointLog.TypedConfigurationUnreadable(
+            return Failure.From(CalculationEndpointLog<TOwner>.TypedConfigurationUnreadable(
                     logger, calculationEntityType, option.ConfigurationType.Name, "configuration must be a JSON object"));
 
         var declared = option.Settings.Select(setting => setting.Name).ToList();
@@ -53,8 +54,7 @@ public static class CalculationTypedConfigurationReader
             .Select(member => member.Name)
             .FirstOrDefault(name => !declared.Contains(name, StringComparer.OrdinalIgnoreCase));
         if (undeclared is not null)
-            return GenericResult<IGenericConfiguration>.Failure(
-                CalculationEndpointLog.ConfigurationMemberNotDeclared(
+            return Failure.From(CalculationEndpointLog<TOwner>.ConfigurationMemberNotDeclared(
                     logger, calculationEntityType, undeclared, string.Join(", ", declared)));
 
         var cleared = configuration.EnumerateObject()
@@ -62,8 +62,7 @@ public static class CalculationTypedConfigurationReader
             .Select(member => member.Name)
             .FirstOrDefault();
         if (cleared is not null)
-            return GenericResult<IGenericConfiguration>.Failure(
-                CalculationEndpointLog.ConfigurationMemberNull(logger, calculationEntityType, cleared));
+            return Failure.From(CalculationEndpointLog<TOwner>.ConfigurationMemberNull(logger, calculationEntityType, cleared));
 
         object? parsed;
         try
@@ -73,28 +72,27 @@ public static class CalculationTypedConfigurationReader
         catch (JsonException ex)
         {
             // The framework's text names CLR types and byte positions: it goes to the server log, and the caller is told the member.
-            CalculationEndpointLog.TypedConfigurationBindFailed(logger, calculationEntityType, ex.Message);
-            return GenericResult<IGenericConfiguration>.Failure(
-                CalculationEndpointLog.TypedConfigurationUnreadable(
+            CalculationEndpointLog<TOwner>.TypedConfigurationBindFailed(logger, calculationEntityType, ex.Message);
+            return Failure.From(CalculationEndpointLog<TOwner>.TypedConfigurationUnreadable(
                     logger, calculationEntityType, option.ConfigurationType.Name, UnreadableReason(option.ConfigurationType, ex.Path)));
         }
 
         if (parsed is not IGenericConfiguration typed)
-            return GenericResult<IGenericConfiguration>.Failure(
-                CalculationEndpointLog.TypedConfigurationUnreadable(
+            return Failure.From(CalculationEndpointLog<TOwner>.TypedConfigurationUnreadable(
                     logger, calculationEntityType, option.ConfigurationType.Name, "configuration did not deserialize"));
 
         var valid = option.ValidateConfiguration(typed, logger);
-        if (valid.IsFailure)
-            return valid.ToNewResult<IGenericConfiguration>();
+        if (!valid.IsSuccess)
+            return valid.PassUp<IGenericConfiguration>();
 
-        return GenericResult<IGenericConfiguration>.Success(typed);
+        return Result<IGenericConfiguration>.Succeeded(typed);
     }
 
     /// <summary>
     /// Reads the settings an update sends over the configuration the calculation already holds: a member that is sent replaces the stored
     /// one, a member that is not sent keeps its stored value, and the result is read and validated as a whole by <see cref="Read"/>.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="calculationEntityType">The calculation entity type name, e.g. <c>Windowed</c>.</param>
     /// <param name="stored">The configuration the calculation holds.</param>
     /// <param name="sent">The settings the update sent, as a JSON object.</param>
@@ -103,8 +101,10 @@ public static class CalculationTypedConfigurationReader
     /// The merged typed configuration, or a validation failure naming what was wrong. A stored configuration of another kind
     /// than <paramref name="calculationEntityType"/> has nothing to keep, so the sent settings are read whole.
     /// </returns>
-    public static IGenericResult<IGenericConfiguration> ReadOver(
-        string calculationEntityType, IGenericConfiguration stored, JsonElement sent, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<IGenericConfiguration> ReadOver<TOwner>(
+        string calculationEntityType, IGenericConfiguration stored, JsonElement sent, ILogger<TOwner> logger)
     {
         var option = CalculationEntityTypes.ByName(calculationEntityType);
         if (option == CalculationEntityTypes.NotFound

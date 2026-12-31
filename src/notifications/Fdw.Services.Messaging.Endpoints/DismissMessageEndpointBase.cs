@@ -16,7 +16,7 @@ namespace Fdw.Services.Messaging.Endpoints;
 public abstract class DismissMessageEndpointBase : Endpoint<MessageIdRequest>
 {
     private readonly IAlertActionService _alerts;
-    private readonly ILogger _logger;
+    private readonly ILogger<DismissMessageEndpointBase> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DismissMessageEndpointBase"/> class.
@@ -25,7 +25,7 @@ public abstract class DismissMessageEndpointBase : Endpoint<MessageIdRequest>
     /// <param name="logger">The logger.</param>
     protected DismissMessageEndpointBase(
         IAlertActionService alerts,
-        ILogger logger)
+        ILogger<DismissMessageEndpointBase> logger)
     {
         _alerts = alerts;
         _logger = logger;
@@ -60,19 +60,19 @@ public abstract class DismissMessageEndpointBase : Endpoint<MessageIdRequest>
     /// <inheritdoc/>
     public override async Task HandleAsync(MessageIdRequest req, CancellationToken ct)
     {
-        MessagingEndpointLog.DismissingMessage(_logger, req.Id.ToString());
+        MessagingEndpointLog<DismissMessageEndpointBase>.DismissingMessage(_logger, req.Id.ToString());
 
         try
         {
             var result = await _alerts.Apply(MessageAlert.Kind, req.Id, MessageAlert.DismissAction, null, ct).ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            if (!result.HasSucceeded(out _))
             {
-                await Send.ResultAsync(MessagingFailures.Of(result, HttpContext)).ConfigureAwait(false);
+                await Send.ResultAsync(MessagingFailures.Of(result.PassUp(), HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            MessagingEndpointLog.MessageDismissed(_logger, req.Id.ToString());
+            MessagingEndpointLog<DismissMessageEndpointBase>.MessageDismissed(_logger, req.Id.ToString());
             await Send.NoContentAsync(ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -81,8 +81,8 @@ public abstract class DismissMessageEndpointBase : Endpoint<MessageIdRequest>
         }
         catch (Exception ex)
         {
-            MessagingEndpointLog.MessagingException(_logger, ex, "dismiss-message");
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(MessagingEndpointLog.DismissMessageFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            MessagingEndpointLog<DismissMessageEndpointBase>.MessagingException(_logger, ex, "dismiss-message");
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(MessagingEndpointLog<DismissMessageEndpointBase>.DismissMessageFaulted(_logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 }

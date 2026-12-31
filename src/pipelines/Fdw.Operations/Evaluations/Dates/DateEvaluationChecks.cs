@@ -17,19 +17,21 @@ internal static class DateEvaluationChecks
     /// <param name="timeZone">The zone's id.</param>
     /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>The zone; <c>TimeZoneUnknown</c> (OPS-20025) when the server knows none of that id.</returns>
-    public static IGenericResult<TimeZoneInfo> Zone(string evaluation, string timeZone, ILogger logger)
+    [ReturnsResultCodes(20025)]
+    public static Result<TimeZoneInfo> Zone(string evaluation, string timeZone, ILogger logger)
         => TimeZoneInfo.TryFindSystemTimeZoneById(timeZone, out var zone)
-            ? GenericResult<TimeZoneInfo>.Success(zone)
-            : GenericResult<TimeZoneInfo>.Failure(OperationsResultCodes.ByName("TimeZoneUnknown"), logger, ResultDetails.Create("Evaluation", evaluation).With("TimeZone", timeZone));
+            ? Result<TimeZoneInfo>.Succeeded(zone)
+            : Failure.From(OperationsResultCodes.ByName("TimeZoneUnknown"), logger, ResultDetails.Create("Evaluation", evaluation).With("TimeZone", timeZone));
 
     /// <summary>The kind of window an evaluation states.</summary>
     /// <param name="window">The evaluation's configuration.</param>
     /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>The kind; <c>EvaluationConfigurationInvalid</c> when it is not an option of <see cref="DateWindowKinds"/>.</returns>
-    public static IGenericResult<IDateWindowKind> Kind(DateWindowEvaluationConfiguration window, ILogger logger)
+    [ReturnsResultCodes(20020)]
+    public static Result<IDateWindowKind> Kind(DateWindowEvaluationConfiguration window, ILogger logger)
         => DateWindowKinds.All().FirstOrDefault(kind => string.Equals(kind.Name, window.WindowKind, StringComparison.Ordinal)) is { } kind
-            ? GenericResult<IDateWindowKind>.Success(kind)
-            : GenericResult<IDateWindowKind>.Failure(
+            ? Result<IDateWindowKind>.Succeeded(kind)
+            : Failure.From(
                 OperationsResultCodes.ByName("EvaluationConfigurationInvalid"),
                 logger,
                 ResultDetails.Create("Evaluation", window.Name).With("EvaluationType", "DateWindow").With("Member", nameof(DateWindowEvaluationConfiguration.WindowKind))
@@ -40,8 +42,9 @@ internal static class DateEvaluationChecks
     /// <param name="kind">Its kind.</param>
     /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>Success; or <c>DateWindowInvalid</c> (OPS-20026) with every fault in its reason.</returns>
-    public static IGenericResult Shape(DateWindowEvaluationConfiguration window, IDateWindowKind kind, ILogger logger)
+    [ReturnsResultCodes(20026)]
+    public static Result Shape(DateWindowEvaluationConfiguration window, IDateWindowKind kind, ILogger logger)
         => kind.Faults(window) is { Count: > 0 } faults
-            ? GenericResult.Failure(OperationsResultCodes.ByName("DateWindowInvalid"), logger, ResultDetails.Create("Evaluation", window.Name).With("Reason", string.Join("; ", faults)))
-            : GenericResult.Success();
+            ? Failure.From(OperationsResultCodes.ByName("DateWindowInvalid"), logger, ResultDetails.Create("Evaluation", window.Name).With("Reason", string.Join("; ", faults)))
+            : Result.Succeeded();
 }

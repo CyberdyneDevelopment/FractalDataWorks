@@ -26,7 +26,7 @@ public sealed class TenantProvider : ITenantProvider
 {
     private readonly ITenantConfigurationProvider _tenants;
     private readonly TenantRows _rows;
-    private readonly ILogger _logger;
+    private readonly ILogger<TenantProvider> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="TenantProvider"/> class.</summary>
     /// <param name="tenants">Supplies the configured tenants.</param>
@@ -41,76 +41,98 @@ public sealed class TenantProvider : ITenantProvider
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<ITenant>> Get(Guid tenantId, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<ITenant>> Get(Guid tenantId, CancellationToken ct = default)
     {
         var found = await _tenants.Get(tenantId, ct).ConfigureAwait(false);
-        if (found.IsFailure)
-            return found.ToNewResult<ITenant>();
+        if (!found.HasSucceeded(out var foundValue))
+            return found.PassUp<ITenant>();
 
-        return found.Value is { } record
+        return foundValue is { } record
             ? await Whole(record, ct).ConfigureAwait(false)
-            : GenericResult<ITenant>.Failure(TenantLookupLog.TenantNotFound(_logger, tenantId));
+            : Failure.From(TenantLookupLog<TenantProvider>.TenantNotFound(_logger, tenantId));
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<ITenant>> Get(string nameOrSlug, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<ITenant>> Get(string nameOrSlug, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(nameOrSlug))
-            return GenericResult<ITenant>.Failure(TenantLookupLog.TenantNameOrSlugNotFound(_logger, string.Empty));
+            return Failure.From(TenantLookupLog<TenantProvider>.TenantNameOrSlugNotFound(_logger, string.Empty));
 
         var found = await _tenants.Get(nameOrSlug, ct).ConfigureAwait(false);
-        if (found.IsFailure)
-            return found.ToNewResult<ITenant>();
+        if (!found.HasSucceeded(out var foundValue))
+            return found.PassUp<ITenant>();
 
-        return found.Value is { } record
+        return foundValue is { } record
             ? await Whole(record, ct).ConfigureAwait(false)
-            : GenericResult<ITenant>.Failure(TenantLookupLog.TenantNameOrSlugNotFound(_logger, nameOrSlug));
+            : Failure.From(TenantLookupLog<TenantProvider>.TenantNameOrSlugNotFound(_logger, nameOrSlug));
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IEnumerable<ITenant>>> Get(CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IEnumerable<ITenant>>> Get(CancellationToken ct = default)
     {
         var records = await _tenants.Get(ct).ConfigureAwait(false);
-        return records.IsSuccess && records.Value is { } read
+        return records.HasSucceeded(out var recordsValue) && recordsValue is { } read
             ? await Whole(read, null, ct).ConfigureAwait(false)
-            : records.ToNewResult<IEnumerable<ITenant>>();
+            : records.PassUp<IEnumerable<ITenant>>();
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IEnumerable<ITenant>>> GetDeleted(CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IEnumerable<ITenant>>> GetDeleted(CancellationToken ct = default)
     {
         var records = await _tenants.GetDeleted(ct).ConfigureAwait(false);
-        return records.IsSuccess && records.Value is { } read
+        return records.HasSucceeded(out var recordsValue) && recordsValue is { } read
             ? await Whole(read, null, ct).ConfigureAwait(false)
-            : records.ToNewResult<IEnumerable<ITenant>>();
+            : records.PassUp<IEnumerable<ITenant>>();
     }
 
-    private async Task<IGenericResult<ITenant>> Whole(ITenantImplementationConfiguration record, CancellationToken ct)
+    [ReturnsResultCodes(60001, 60004, 90002, 90003, 91010)]
+    [ReturnsResultCodeRange(20000, 60000)]
+    [ReturnsResultCodeRange(60002, 60003)]
+    [ReturnsResultCodeRange(60005, 90001)]
+    [ReturnsResultCodeRange(90004, 91009)]
+    [ReturnsResultCodeRange(91011, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<ITenant>> Whole(ITenantImplementationConfiguration record, CancellationToken ct)
     {
         var whole = await Whole([record], record.Id, ct).ConfigureAwait(false);
-        return whole.IsSuccess && whole.Value is { } tenants
-            ? GenericResult<ITenant>.Success(tenants.Single())
-            : whole.ToNewResult<ITenant>();
+        return whole.HasSucceeded(out var wholeValue) && wholeValue is { } tenants
+            ? Result<ITenant>.Succeeded(tenants.Single())
+            : whole.PassUp<ITenant>();
     }
 
     // The records with their features and roles. Those are two reads however many tenants there are: one tenant's rows, or every tenant's when none is stated.
-    private async Task<IGenericResult<IEnumerable<ITenant>>> Whole(IReadOnlyList<ITenantImplementationConfiguration> records, Guid? only, CancellationToken ct)
+    [ReturnsResultCodes(60001, 60004, 90002, 90003, 91010)]
+    [ReturnsResultCodeRange(20000, 60000)]
+    [ReturnsResultCodeRange(60002, 60003)]
+    [ReturnsResultCodeRange(60005, 90001)]
+    [ReturnsResultCodeRange(90004, 91009)]
+    [ReturnsResultCodeRange(91011, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IEnumerable<ITenant>>> Whole(IReadOnlyList<ITenantImplementationConfiguration> records, Guid? only, CancellationToken ct)
     {
         var features = await _rows.Read<TenantFeatureRow>(
             tables => tables.Features,
             query => only is { } tenant ? query.Where("TenantId", tenant) : query,
-            (container, reason) => TenantLookupLog.TenantDetailReadFailed(_logger, container, reason),
+            (container, reason) => TenantLookupLog<TenantProvider>.TenantDetailReadFailed(_logger, container, reason),
             ct).ConfigureAwait(false);
-        if (features.IsFailure || features.Value is not { } switchedOn)
-            return features.ToNewResult<IEnumerable<ITenant>>();
+        if (!features.HasSucceeded(out var featuresValue) || featuresValue is not { } switchedOn)
+            return features.PassUp<IEnumerable<ITenant>>();
 
         var roles = await _rows.Read<TenantRoleRow>(
             tables => tables.Roles,
             query => only is { } tenant ? query.Where("TenantId", tenant) : query,
-            (container, reason) => TenantLookupLog.TenantDetailReadFailed(_logger, container, reason),
+            (container, reason) => TenantLookupLog<TenantProvider>.TenantDetailReadFailed(_logger, container, reason),
             ct).ConfigureAwait(false);
-        if (roles.IsFailure || roles.Value is not { } offered)
-            return roles.ToNewResult<IEnumerable<ITenant>>();
+        if (!roles.HasSucceeded(out var rolesValue) || rolesValue is not { } offered)
+            return roles.PassUp<IEnumerable<ITenant>>();
 
         var featuresOf = switchedOn.ToLookup(row => row.TenantId, row => row.Feature);
         var rolesOf = offered.ToLookup(row => row.TenantId, row => row.Role);
@@ -118,12 +140,12 @@ public sealed class TenantProvider : ITenantProvider
         foreach (var record in records)
         {
             var implementation = _rows.ImplementationOf(record.Id, record.Implementation);
-            if (implementation.IsFailure || implementation.Value is not { } known)
-                return implementation.ToNewResult<IEnumerable<ITenant>>();
+            if (!implementation.HasSucceeded(out var implementationValue) || implementationValue is not { } known)
+                return implementation.PassUp<IEnumerable<ITenant>>();
 
             tenants.Add(new StoredTenant(record, known, featuresOf[record.Id], [.. rolesOf[record.Id]]));
         }
 
-        return GenericResult<IEnumerable<ITenant>>.Success(tenants);
+        return Result<IEnumerable<ITenant>>.Succeeded(tenants);
     }
 }

@@ -23,18 +23,20 @@ public static class DataTestQuotedValue
         => IsQuoted(candidate) || (candidate.Length > 0 && !candidate.Any(c => char.IsWhiteSpace(c) || c == Quote));
 
     /// <summary>Reads a quoted value.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="parameter">The parameter's name, for the refusal.</param>
     /// <param name="text">The captured run.</param>
     /// <param name="mayBeEmpty">Whether <c>""</c> is a value; a name is never empty.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The text inside the quotes, or the refusal naming the parameter.</returns>
-    public static IGenericResult<object> Read(string parameter, string text, bool mayBeEmpty, ILogger logger)
+    [ReturnsResultCodeRange(21005, 21006)]
+    public static Result<object> Read<TOwner>(string parameter, string text, bool mayBeEmpty, ILogger<TOwner> logger)
     {
         if (!IsQuoted(text))
-            return GenericResult<object>.Failure(DataTestGrammarLog.NotQuoted(logger, parameter, text));
+            return Failure.From(DataTestGrammarLog<TOwner>.NotQuoted(logger, parameter, text));
         if (text.Length == 2 && !mayBeEmpty)
-            return GenericResult<object>.Failure(DataTestGrammarLog.NameEmpty(logger, parameter));
-        return GenericResult<object>.Success(text.Substring(1, text.Length - 2));
+            return Failure.From(DataTestGrammarLog<TOwner>.NameEmpty(logger, parameter));
+        return Result<object>.Succeeded(text.Substring(1, text.Length - 2));
     }
 
     private static bool IsQuoted(string candidate)

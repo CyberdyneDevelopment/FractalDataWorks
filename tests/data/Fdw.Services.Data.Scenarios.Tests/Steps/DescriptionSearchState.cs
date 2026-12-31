@@ -39,9 +39,10 @@ internal sealed class DescriptionSearchState
         var open = text.IndexOf('{', StringComparison.Ordinal);
         while (open >= 0)
         {
-            var close = text.IndexOf('}', open);
-            if (close < 0)
+            var found = text.AsSpan(open).IndexOf('}');
+            if (found < 0)
                 throw new InvalidOperationException($"The text '{text}' opens a brace it never closes.");
+            var close = open + found;
             text = string.Concat(text.AsSpan(0, open), Word(text[(open + 1)..close]), text.AsSpan(close + 1));
             open = text.IndexOf('{', StringComparison.Ordinal);
         }

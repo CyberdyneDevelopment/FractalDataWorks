@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
+using Fdw.Abstractions;
 using Fdw.Collections.Attributes;
 
 namespace Fdw.Services.Etl.Abstractions.OptionTypes;
@@ -17,5 +17,5 @@ public sealed class AvgAggregateFunction : AggregateFunctionBase
 
     /// <inheritdoc/>
     public override object? Apply(IReadOnlyList<object?> values)
-        => values.Average(v => Convert.ToDecimal(v, CultureInfo.InvariantCulture));
+        => values.Average(v => DecimalValues.From(v));
 }

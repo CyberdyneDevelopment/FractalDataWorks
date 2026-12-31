@@ -21,6 +21,7 @@ public static class SharedConfigurationName
 {
     /// <summary>Refuses a name for a shared row when another shared row has it.</summary>
     /// <typeparam name="TDomain">The domain's record.</typeparam>
+    /// <typeparam name="TOwner">The class that logs.</typeparam>
     /// <param name="unit">The unit of work of the write.</param>
     /// <param name="table">The domain table.</param>
     /// <param name="id">The Id of the member that is written.</param>
@@ -29,20 +30,22 @@ public static class SharedConfigurationName
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success when the tenant is not a shared one or no other shared row has the name; otherwise the refusal, or the failure of the read.</returns>
-    public static async Task<IGenericResult> Admits<TDomain>(
-        ConfigurationWriteScope unit, DataStoreTarget table, Guid id, string name, Guid? tenantId, ILogger logger, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result> Admits<TDomain, TOwner>(
+        ConfigurationWriteScope unit, DataStoreTarget table, Guid id, string name, Guid? tenantId, ILogger<TOwner> logger, CancellationToken cancellationToken = default)
         where TDomain : DomainConfiguration, ITenantOwnedDomainConfiguration
     {
         if (tenantId is not { } tenant || !PlatformTenants.Shared.Contains(tenant))
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         var read = await unit.Read<IEnumerable<TDomain>>(SharedRows<TDomain>(name), table, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } rows)
-            return read;
+        if (!read.HasSucceeded(out var rows) || rows is null)
+            return read.PassUp();
 
         return rows.FirstOrDefault(row => row.Id != id) is { } other
-            ? GenericResult.Failure(DefaultConfigurationProviderLog.NameHeldBySharedRow(logger, table.Container, name, other.Id, other.TenantId))
-            : GenericResult.Success();
+            ? Failure.From(DefaultConfigurationProviderLog<TOwner>.NameHeldBySharedRow(logger, table.Container, name, other.Id, other.TenantId))
+            : Result.Succeeded();
     }
 
     private static QueryCommand<TDomain> SharedRows<TDomain>(string name)

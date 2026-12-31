@@ -68,27 +68,27 @@ public abstract class EnableConnectionEndpointBase : Endpoint<EnableConnectionRe
     {
         if (string.IsNullOrWhiteSpace(req.Reason))
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(ConnectionEndpointLog.EnableConnectionAReasonIsRequiredTo(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(ConnectionEndpointLog<EnableConnectionEndpointBase>.EnableConnectionAReasonIsRequiredTo(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var connection = await _connections.Get(req.Name, ConfigurationLevels.RecordOnly, ct).ConfigureAwait(false);
-        if (connection.IsFailure)
+        if (!connection.HasSucceeded(out var connectionValue))
         {
             // The cause is in the log; the caller gets our sentence and never the database's.
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(connection, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (connection.Value is null)
+        if (connectionValue is null)
         {
-            ConnectionEndpointLog.ConnectionNotFound(_logger, req.Name);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(ConnectionEndpointLog.EnableConnectionEnableconnectionNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+            ConnectionEndpointLog<EnableConnectionEndpointBase>.ConnectionNotFound(_logger, req.Name);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(ConnectionEndpointLog<EnableConnectionEndpointBase>.EnableConnectionEnableconnectionNotFound(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var enabled = await _states.Enable(connection.Value.Id, req.Reason, ct).ConfigureAwait(false);
-        if (enabled.IsFailure)
+        var enabled = await _states.Enable(connectionValue.Id, req.Reason, ct).ConfigureAwait(false);
+        if (!enabled.IsSuccess)
         {
             // Answered as every endpoint answers a failed result: the status is its category's, and the reason is the client text its own message declares, so a refusal by the
             // cross-tenant change setting names the setting and nothing the log holds reaches the caller (FDW-4193, FDW-4459).

@@ -9,7 +9,7 @@ namespace Fdw.Services.Calculations.Abstractions.Lineage;
 /// <para>
 /// Why the trace is written to a caller-owned recorder rather than returned in the result: a
 /// failure result carries no value by framework invariant — every
-/// <see cref="Fdw.Results.GenericResult{T}"/> failure factory sets the value to
+/// <see cref="Fdw.Results.Result{T}"/> failure factory sets the value to
 /// <see langword="default"/> — so a trace that rode the return value would exist on exactly the
 /// path where it matters least. A calculation that fails at step 7 of 12 has already produced six
 /// defensible steps and one that shows precisely where it stopped, and that partial record is the

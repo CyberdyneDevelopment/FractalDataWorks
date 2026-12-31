@@ -58,10 +58,10 @@ Feature: A run of a data set's evaluations keeps each verdict and fires the poli
     When the tenant of a caller with no active tenant is read
     Then the check is refused with the code "QUALITYENDPOINTS-20002"
 
-  Scenario: A read of the data set the gateway refuses is that failure, and answers 400 with the reason
+  Scenario: A read of the data set the gateway refuses is that failure, and answers 403 with the reason
     Given the gateway refuses the read of "Secrets" because the store "PlatformConfiguration" is the host's own
     When the rows of "Secrets" are read for a check
-    Then the read fails and answers 400 with a reason that states "PlatformConfiguration"
+    Then the read fails and answers 403 with a reason that states "PlatformConfiguration"
     And the gateway was asked once for the data set "Secrets"
 
   Scenario: A read of the data set that ran carries its rows

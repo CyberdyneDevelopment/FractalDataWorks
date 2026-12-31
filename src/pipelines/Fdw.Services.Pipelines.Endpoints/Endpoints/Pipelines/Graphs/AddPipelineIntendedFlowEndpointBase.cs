@@ -54,21 +54,28 @@ public abstract class AddPipelineIntendedFlowEndpointBase : CrudCreateEndpointBa
     protected override string GetResourceName(AddPipelineIntendedFlowRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<bool>> CheckExists(AddPipelineIntendedFlowRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExists(AddPipelineIntendedFlowRequest request, CancellationToken ct)
     {
         var graph = await IntendedFlowEdits.Read(_provider, request.Name, Logger, ct).ConfigureAwait(false);
-        return graph.IsFailure || graph.Value is not { } read
-            ? graph.ToNewResult<bool>()
-            : GenericResult<bool>.Success(IntendedFlowEdits.States(read, GraphPayloadReader.IntendedFlow(request, read.IntendedFlows.Count)));
+        if (!graph.HasSucceeded(out var graphValue) || graphValue is not { } read)
+        {
+            return graph.PassUp<bool>();
+        }
+
+        return Result<bool>.Succeeded(IntendedFlowEdits.States(read, GraphPayloadReader.IntendedFlow(request, read.IntendedFlows.Count)));
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<GraphPayload>> Create(AddPipelineIntendedFlowRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<GraphPayload>> Create(AddPipelineIntendedFlowRequest request, CancellationToken ct)
     {
         var graph = await IntendedFlowEdits.Read(_provider, request.Name, Logger, ct).ConfigureAwait(false);
-        if (graph.IsFailure || graph.Value is not { } read)
+        if (!graph.HasSucceeded(out var graphValue) || graphValue is not { } read)
         {
-            return graph.ToNewResult<GraphPayload>();
+            return graph.PassUp<GraphPayload>();
         }
 
         read.IntendedFlows.Add(GraphPayloadReader.IntendedFlow(request, read.IntendedFlows.Count));

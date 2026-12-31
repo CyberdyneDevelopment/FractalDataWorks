@@ -19,7 +19,7 @@ public sealed class GraphDataSetNestingTests
         Components = [.. reads.Select((read, position) => new GraphDataSetComponentConfiguration { Name = $"src{position}", ComponentType = "DataSetSource", DataSetName = read })],
     };
 
-    private static Task<IGenericResult> Check(GraphDataSetConfiguration start, FakeGraphDataSetSources sources, int maxDepth = 5) =>
+    private static Task<Result> Check(GraphDataSetConfiguration start, FakeGraphDataSetSources sources, int maxDepth = 5) =>
         GraphDataSetNesting.Check(start, sources, maxDepth, NullLogger.Instance, TestContext.Current.CancellationToken);
 
     [Fact]

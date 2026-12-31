@@ -50,7 +50,10 @@ public interface IDataCommandTranslator<TCommand> : ITypeOption<int>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result containing the translated command of type TCommand.</returns>
-    Task<IGenericResult<TCommand>> Translate(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Task<Result<TCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
         ILogger logger,

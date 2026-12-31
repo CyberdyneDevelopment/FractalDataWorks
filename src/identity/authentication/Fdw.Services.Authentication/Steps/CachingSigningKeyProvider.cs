@@ -50,17 +50,17 @@ public sealed class CachingSigningKeyProvider : ISigningKeyProvider
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyCollection<SecurityKey>>> Current(
+    [ReturnsResultCodeRange(91172, 91174)]
+    public async Task<Result<IReadOnlyCollection<SecurityKey>>> Current(
         Uri jwksUri, CancellationToken cancellationToken = default)
     {
         if (jwksUri is null)
-            return GenericResult<IReadOnlyCollection<SecurityKey>>.Failure(
-                SigningKeyLog.UriMissing(_logger));
+            return Failure.From(SigningKeyLog<CachingSigningKeyProvider>.UriMissing(_logger));
 
         if (_cache.TryGetValue(jwksUri, out var entry) && entry.FetchedAt.Add(_lifetime) > DateTimeOffset.UtcNow)
         {
-            SigningKeyLog.ServedFromCache(_logger, jwksUri.ToString());
-            return GenericResult<IReadOnlyCollection<SecurityKey>>.Success(entry.Keys);
+            SigningKeyLog<CachingSigningKeyProvider>.ServedFromCache(_logger, jwksUri.ToString());
+            return Result<IReadOnlyCollection<SecurityKey>>.Succeeded(entry.Keys);
         }
 
         return await Fetch(jwksUri, cancellationToken).ConfigureAwait(false);
@@ -74,20 +74,22 @@ public sealed class CachingSigningKeyProvider : ISigningKeyProvider
     /// into a stream of requests at the identity provider, which is a denial of service anyone can
     /// trigger by sending rubbish.
     /// </remarks>
-    public async Task<IGenericResult<IReadOnlyCollection<SecurityKey>>> Refresh(
+    [ReturnsResultCodeRange(91172, 91173)]
+    public async Task<Result<IReadOnlyCollection<SecurityKey>>> Refresh(
         Uri jwksUri, CancellationToken cancellationToken = default)
     {
         if (_cache.TryGetValue(jwksUri, out var entry)
             && entry.FetchedAt.Add(_minimumRefreshInterval) > DateTimeOffset.UtcNow)
         {
-            SigningKeyLog.RefreshThrottled(_logger, jwksUri.ToString());
-            return GenericResult<IReadOnlyCollection<SecurityKey>>.Success(entry.Keys);
+            SigningKeyLog<CachingSigningKeyProvider>.RefreshThrottled(_logger, jwksUri.ToString());
+            return Result<IReadOnlyCollection<SecurityKey>>.Succeeded(entry.Keys);
         }
 
         return await Fetch(jwksUri, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult<IReadOnlyCollection<SecurityKey>>> Fetch(
+    [ReturnsResultCodeRange(91172, 91173)]
+    private async Task<Result<IReadOnlyCollection<SecurityKey>>> Fetch(
         Uri jwksUri, CancellationToken cancellationToken)
     {
         try
@@ -96,18 +98,16 @@ public sealed class CachingSigningKeyProvider : ISigningKeyProvider
             var keys = new JsonWebKeySet(document).GetSigningKeys();
 
             if (keys.Count == 0)
-                return GenericResult<IReadOnlyCollection<SecurityKey>>.Failure(
-                    SigningKeyLog.NoKeysPublished(_logger, jwksUri.ToString()));
+                return Failure.From(SigningKeyLog<CachingSigningKeyProvider>.NoKeysPublished(_logger, jwksUri.ToString()));
 
             _cache[jwksUri] = new CacheEntry([.. keys], DateTimeOffset.UtcNow);
-            SigningKeyLog.Fetched(_logger, jwksUri.ToString(), keys.Count);
+            SigningKeyLog<CachingSigningKeyProvider>.Fetched(_logger, jwksUri.ToString(), keys.Count);
 
-            return GenericResult<IReadOnlyCollection<SecurityKey>>.Success([.. keys]);
+            return Result<IReadOnlyCollection<SecurityKey>>.Succeeded([.. keys]);
         }
         catch (HttpRequestException ex)
         {
-            return GenericResult<IReadOnlyCollection<SecurityKey>>.Failure(
-                SigningKeyLog.FetchFailed(_logger, jwksUri.ToString(), ex.GetType().Name));
+            return Failure.From(SigningKeyLog<CachingSigningKeyProvider>.FetchFailed(_logger, jwksUri.ToString(), ex.GetType().Name));
         }
     }
 

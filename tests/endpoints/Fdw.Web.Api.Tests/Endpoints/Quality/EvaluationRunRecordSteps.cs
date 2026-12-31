@@ -30,10 +30,10 @@ internal sealed class EvaluationRunRecordSteps
     private const string NameField = "Name";
 
     private readonly QualityEvaluationWorld _world;
-    private IGenericResult? _answer;
+    private Result? _answer;
     private IReadOnlyList<EvaluationRunResultResponse>? _answers;
     private Mock<IDataGateway>? _reads;
-    private IGenericResult<IReadOnlyList<Dictionary<string, object>>>? _rows;
+    private Result<IReadOnlyList<Dictionary<string, object>>>? _rows;
 
     /// <summary>Initializes a new instance of the <see cref="EvaluationRunRecordSteps"/> class.</summary>
     /// <param name="world">The scenario's evaluations.</param>
@@ -76,11 +76,11 @@ internal sealed class EvaluationRunRecordSteps
             _world.Gateway(),
             _world.ExecutionStore,
             _world.Read(dataSetId, dataSet, NameField, QualityEvaluationWorld.Values(names)),
-            Assert.IsAssignableFrom<IReadOnlyList<QualityCheckTarget>>(targets.Value),
-            NullLogger.Instance,
+            targets.ShouldHaveSucceeded(),
+            NullLogger<EvaluationRunRecordSteps>.Instance,
             TestContext.Current.CancellationToken);
-        _answer = ran;
-        _answers = ran.IsSuccess ? ran.Value : null;
+        _answer = ran.WithoutValue();
+        _answers = ran.HasSucceeded(out var answers) ? answers : null;
     }
 
     [Then("the check of {string} answered {string} with {int} failure(s) of {int} rows")]
@@ -140,14 +140,14 @@ internal sealed class EvaluationRunRecordSteps
     [Then("the check is refused with the code {string}")]
     public void TheCheckIsRefused(string code)
     {
-        var answer = Assert.IsAssignableFrom<IGenericResult>(_answer);
+        var answer = Assert.IsAssignableFrom<Result>(_answer);
         Assert.True(answer.IsFailure);
         Assert.Equal(code, answer.FirstFailureMessage()?.Code);
     }
 
     [When("the tenant of a caller with no active tenant is read")]
     public void TheTenantOfACallerWithNoTenantIsRead() =>
-        _answer = EvaluationRuns.CallerTenant(new ClaimsPrincipal(new ClaimsIdentity()), NullLogger.Instance);
+        _answer = EvaluationRuns.CallerTenant(new ClaimsPrincipal(new ClaimsIdentity()), NullLogger<EvaluationRunRecordSteps>.Instance).WithoutValue();
 
     [Given("the gateway refuses the read of {string} because the store {string} is the host's own")]
     public void TheGatewayRefusesTheRead(string dataSet, string store)
@@ -155,7 +155,7 @@ internal sealed class EvaluationRunRecordSteps
         _reads = new Mock<IDataGateway>();
         _reads
             .Setup(g => g.Execute<IEnumerable<Dictionary<string, object>>>(It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object>>>.Failure(
+            .ReturnsAsync(Failure.From(
                 DataServiceResultCodes.ByName("HostDeclaredStoreRefused"),
                 ResultDetails.Create("dataStore", store, "container", dataSet)));
     }
@@ -166,20 +166,20 @@ internal sealed class EvaluationRunRecordSteps
         _reads = new Mock<IDataGateway>();
         _reads
             .Setup(g => g.Execute<IEnumerable<Dictionary<string, object>>>(It.IsAny<IDataCommand>(), new DataSetTarget(dataSet), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object>>>.Success(
+            .ReturnsAsync(Result<IEnumerable<Dictionary<string, object>>>.Succeeded(
                 [.. QualityEvaluationWorld.Values(names).Select(name => new Dictionary<string, object>(StringComparer.Ordinal) { [NameField] = Assert.IsType<string>(name) })]));
     }
 
     [When("the rows of {string} are read for a check")]
     public async Task TheRowsAreRead(string dataSet) =>
-        _rows = await EvaluationRunTarget.ReadRows(Assert.IsType<Mock<IDataGateway>>(_reads).Object, dataSet, NullLogger.Instance, TestContext.Current.CancellationToken);
+        _rows = await EvaluationRunTarget.ReadRows(Assert.IsType<Mock<IDataGateway>>(_reads).Object, dataSet, NullLogger<EvaluationRunRecordSteps>.Instance, TestContext.Current.CancellationToken);
 
     [Then("the read fails and answers {int} with a reason that states {string}")]
     public void TheReadFails(int status, string reason)
     {
-        var rows = Assert.IsAssignableFrom<IGenericResult<IReadOnlyList<Dictionary<string, object>>>>(_rows);
+        var rows = Assert.IsAssignableFrom<Result<IReadOnlyList<Dictionary<string, object>>>>(_rows);
         Assert.True(rows.IsFailure);
-        var (answered, problem) = ResultHttpStatusMapper.Map(rows, new DefaultHttpContext());
+        var (answered, problem) = ResultHttpStatusMapper.Map(rows.WithoutValue(), new DefaultHttpContext());
         Assert.Equal(status, answered);
         Assert.Contains(reason, problem.Detail, StringComparison.Ordinal);
     }
@@ -193,9 +193,9 @@ internal sealed class EvaluationRunRecordSteps
     [Then("the read carries {int} rows")]
     public void TheReadCarries(int count)
     {
-        var rows = Assert.IsAssignableFrom<IGenericResult<IReadOnlyList<Dictionary<string, object>>>>(_rows);
+        var rows = Assert.IsAssignableFrom<Result<IReadOnlyList<Dictionary<string, object>>>>(_rows);
         Assert.True(rows.IsSuccess, rows.CurrentMessage);
-        Assert.Equal(count, Assert.IsAssignableFrom<IReadOnlyList<Dictionary<string, object>>>(rows.Value).Count);
+        Assert.Equal(count, Assert.IsAssignableFrom<IReadOnlyList<Dictionary<string, object>>>(rows.ShouldHaveSucceeded()).Count);
     }
 
     private EvaluationRunRecord Execution() =>

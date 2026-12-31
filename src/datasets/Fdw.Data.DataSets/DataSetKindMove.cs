@@ -28,11 +28,12 @@ public static class DataSetKindMove
     /// The moved configuration, or the refusal: <c>PartsLeftBehind</c> listing everything the kind has no place for, or
     /// <c>ImplementationInvalid</c> for a kind with no configuration here.
     /// </returns>
-    public static IGenericResult<IDataSetImplementationConfiguration> To(IDataSetImplementationConfiguration stored, string kind, ILogger logger)
+    [ReturnsResultCodes(20001, 20042, 91010)]
+    public static Result<IDataSetImplementationConfiguration> To(IDataSetImplementationConfiguration stored, string kind, ILogger logger)
     {
         // Every source is carried, so the rule judges only what the kind has no place for.
-        if (DataSetLeftoverRules.Validate([.. stored.Sources], stored, kind, logger) is { IsFailure: true } refused)
-            return refused.ToNewResult<IDataSetImplementationConfiguration>();
+        if (DataSetLeftoverRules.Validate([.. stored.Sources], stored, kind, logger) is { IsSuccess: false } refused)
+            return refused.PassUp<IDataSetImplementationConfiguration>();
 
         if (string.Equals(kind, SimpleDataSetConfiguration.ImplementationName, StringComparison.Ordinal))
             return Carried(stored, new SimpleDataSetConfiguration { Aggregates = [.. stored.AggregatesOrNone()] }, kind);
@@ -59,12 +60,12 @@ public static class DataSetKindMove
                 kind);
         }
 
-        return GenericResult<IDataSetImplementationConfiguration>.Failure(
-            DataSetsResultCodes.ImplementationInvalid, logger, ImplementationInvalidCode.Describe(stored.Name, kind));
+        return Failure.From(DataSetsResultCodes.ImplementationInvalid, logger, ImplementationInvalidCode.Describe(stored.Name, kind));
     }
 
     // Every member a data set of any kind carries, onto the target; the conversion to a Graph data set (FDW-6972) carries it the same way.
-    internal static IGenericResult<IDataSetImplementationConfiguration> Carried(
+    [ReturnsResultCodes]
+    internal static Result<IDataSetImplementationConfiguration> Carried(
         IDataSetImplementationConfiguration stored, IDataSetImplementationConfiguration target, string kind)
     {
         target.Id = stored.Id;
@@ -96,6 +97,6 @@ public static class DataSetKindMove
         target.ModifyDate = stored.ModifyDate;
         target.ModifyBy = stored.ModifyBy;
         target.ModifyOnBehalfOf = stored.ModifyOnBehalfOf;
-        return GenericResult<IDataSetImplementationConfiguration>.Success(target);
+        return Result<IDataSetImplementationConfiguration>.Succeeded(target);
     }
 }

@@ -19,6 +19,8 @@ namespace Fdw.Operations.Abstractions.Audit;
 [MustStayInline("The administrative audit: a change that cannot be recorded fails the action that made it, so the action waits for its record.")]
 [MustStayInline("An audit in the same unit of work: a change and its record are written in one unit of work (DataConfigurationRuleService), which commits both or neither.")]
 [MustStayInline("An audit that gates a write: the record of a write past an item's owner is kept before the write, and a write whose record cannot be kept is not made (DataStoreRecordedWriteAudit).")]
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IAdministrativeAudit
 {
     /// <summary>
@@ -27,7 +29,7 @@ public interface IAdministrativeAudit
     /// <param name="entry">What was changed.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Success when the change was recorded; otherwise the reason it was not.</returns>
-    Task<IGenericResult> Record(AdministrativeChangeEntry entry, CancellationToken cancellationToken = default);
+    Task<Result> Record(AdministrativeChangeEntry entry, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Records every entry of one change the caller has made, all or none, in one write (FDW-6372): a change of several members never
@@ -37,7 +39,7 @@ public interface IAdministrativeAudit
     /// <param name="entries">What was changed, one entry per member; at least one.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Success when every entry was recorded; otherwise the reason none was.</returns>
-    Task<IGenericResult> RecordAll(IReadOnlyList<AdministrativeChangeEntry> entries, CancellationToken cancellationToken = default);
+    Task<Result> RecordAll(IReadOnlyList<AdministrativeChangeEntry> entries, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Reads recorded changes, newest first, within the caller's tenant scope.
@@ -45,5 +47,5 @@ public interface IAdministrativeAudit
     /// <param name="filter">Which changes, and which page.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A page of records, or the reason they could not be read.</returns>
-    Task<IGenericResult<IPagedResponse<AdministrativeChangeRecord>>> Read(AdministrativeChangeFilter filter, CancellationToken cancellationToken = default);
+    Task<Result<IPagedResponse<AdministrativeChangeRecord>>> Read(AdministrativeChangeFilter filter, CancellationToken cancellationToken = default);
 }

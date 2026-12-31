@@ -72,7 +72,7 @@ public partial class HostTypes : ServiceTypeCollectionBase<
             foreach (var option in Options)
             {
                 var result = option.Register(builder, loggerFactory);
-                if (result.IsFailure)
+                if (!result.HasSucceeded(out var resultValue))
                 {
                     return result;
                 }
@@ -104,13 +104,13 @@ public partial class HostTypes : ServiceTypeCollectionBase<
             foreach (var option in Options.OrderBy(o => o is IHostPipelinePosition ? 0 : 1).ThenBy(o => (o as IHostPipelinePosition)?.PipelinePosition))
             {
                 var result = option.Initialize(host, loggerFactory);
-                if (result.IsFailure)
+                if (!result.HasSucceeded(out var resultValue))
                 {
                     return result;
                 }
             }
 
-            return GenericResult<IHost>.Success(host);
+            return Result<IHost>.Succeeded(host);
         });
     }
 
@@ -124,7 +124,9 @@ public partial class HostTypes : ServiceTypeCollectionBase<
     /// Read here, in the earliest domain, because the pipeline and run registrations that follow decide from it which background services the host runs:
     /// the operational store the host names and whether it takes up queued runs are the host's own setup, read on the server tier like its other rows.
     /// </remarks>
-    private static IGenericResult<IHostApplicationBuilder> RegisterPipelineRuns(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static Result<IHostApplicationBuilder> RegisterPipelineRuns(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory)
     {
         builder.Services.AddSingleton<IHostPipelineRunsConfigurationProvider, HostPipelineRunsConfigurationProvider>(sp =>
             new HostPipelineRunsConfigurationProvider(
@@ -142,13 +144,13 @@ public partial class HostTypes : ServiceTypeCollectionBase<
         builder.Services.TryAddSingleton<IPipelineRunsConfigurationProvider>(sp => sp.GetRequiredService<PipelineRunsConfigurationProvider>());
 
         var runs = HostPipelineRunsStart.ReadAtRegistration(builder, loggerFactory);
-        if (runs.IsFailure || runs.Value is not { } read)
+        if (!runs.HasSucceeded(out var runsValue) || runsValue is not { } read)
         {
-            return runs.ToNewResult<IHostApplicationBuilder>();
+            return runs.PassUp<IHostApplicationBuilder>();
         }
 
         builder.Services.AddSingleton<IHostPipelineRuns>(read);
         builder.Services.AddSingleton<IOperationalStores>(new HostOperationalStores(read));
-        return GenericResult<IHostApplicationBuilder>.Success(builder);
+        return Result<IHostApplicationBuilder>.Succeeded(builder);
     }
 }

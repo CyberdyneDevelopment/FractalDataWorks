@@ -27,7 +27,7 @@ public sealed class MessageClientType : ApiClientTypeBase<MessageApiClient>
         Configuration(builder =>
         {
             builder.Services.AddApiHttpClient(Name);
-                    return GenericResult<IHostApplicationBuilder>.Success(builder);
+                    return Result<IHostApplicationBuilder>.Succeeded(builder);
 });
 
         Registration((builder, loggerFactory) =>
@@ -37,7 +37,7 @@ public sealed class MessageClientType : ApiClientTypeBase<MessageApiClient>
                 var logger = sp.GetService<ILogger<MessageApiClient>>() ?? NullLogger<MessageApiClient>.Instance;
                 return new MessageApiClient(sp.GetRequiredService<IHttpClientFactory>().CreateClient(Name), logger);
             });
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
  }
 

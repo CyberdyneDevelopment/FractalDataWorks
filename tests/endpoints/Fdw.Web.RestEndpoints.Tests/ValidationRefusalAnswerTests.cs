@@ -13,7 +13,7 @@ using Xunit;
 namespace Fdw.Web.RestEndpoints.Tests;
 
 /// <summary>
-/// A request FluentValidation refused, turned into a result with <c>ToGenericResult</c>, is answered 400 with the failed rules as the
+/// A request FluentValidation refused, turned into a result with <c>ToResult</c>, is answered 400 with the failed rules as the
 /// reason (FDW-3539). It was a 500 UNKNOWN_ERROR, because the refusal's message code "VALIDATION" carried no number.
 /// </summary>
 public sealed class ValidationRefusalAnswerTests
@@ -29,7 +29,7 @@ public sealed class ValidationRefusalAnswerTests
     [Trait("Category", "Api")]
     public void ARefusedRequestIsA400ThatNamesEveryFailedRule()
     {
-        var (statusCode, response) = ResultHttpStatusMapper.Map(Refused().ToGenericResult(NullLogger.Instance), new DefaultHttpContext());
+        var (statusCode, response) = ResultHttpStatusMapper.Map(Refused().ToResult(NullLogger<ValidationRefusalAnswerTests>.Instance), new DefaultHttpContext());
 
         statusCode.ShouldBe(400);
         response.Title.ShouldBe("The request was invalid");
@@ -46,14 +46,14 @@ public sealed class ValidationRefusalAnswerTests
     [Trait("Category", "Api")]
     public void ARequestRefusedForTwoReasonsListsBothWithTheirCodes()
     {
-        var coded = ConfigurationValidatorLog.ConfigurationRejected(NullLogger.Instance, "ConnectionConfiguration", "Port: Port must be greater than 0");
+        var coded = ConfigurationValidatorLog<ValidationRefusalAnswerTests>.ConfigurationRejected(NullLogger<ValidationRefusalAnswerTests>.Instance, "ConnectionConfiguration", "Port: Port must be greater than 0");
         var refused = new ValidationResult(
         [
             new ValidationFailure("Name", "Name is required"),
             new ValidationFailure("Port", coded.Message) { ErrorCode = coded.Code, CustomState = coded },
         ]);
 
-        var (_, response) = ResultHttpStatusMapper.Map(refused.ToGenericResult(NullLogger.Instance), new DefaultHttpContext());
+        var (_, response) = ResultHttpStatusMapper.Map(refused.ToResult(NullLogger<ValidationRefusalAnswerTests>.Instance), new DefaultHttpContext());
 
         response.Extensions.ShouldContainKey("refusals", "a refusal of two messages written for the caller lists both");
         var refusals = response.Extensions["refusals"].ShouldBeAssignableTo<IReadOnlyList<IReadOnlyDictionary<string, string>>>().ShouldNotBeNull();
@@ -72,7 +72,7 @@ public sealed class ValidationRefusalAnswerTests
     {
         var one = new ValidationResult([new ValidationFailure("Name", "Name is required")]);
 
-        var (_, response) = ResultHttpStatusMapper.Map(one.ToGenericResult(NullLogger.Instance), new DefaultHttpContext());
+        var (_, response) = ResultHttpStatusMapper.Map(one.ToResult(NullLogger<ValidationRefusalAnswerTests>.Instance), new DefaultHttpContext());
 
         response.Extensions.ContainsKey("refusals").ShouldBeFalse();
     }
@@ -82,7 +82,7 @@ public sealed class ValidationRefusalAnswerTests
     [Trait("Category", "Api")]
     public void ARefusedRequestWithAValueIsA400TooNotA500()
     {
-        var result = Refused().ToGenericResult("value", NullLogger.Instance);
+        var result = Refused().ToResult("value", NullLogger<ValidationRefusalAnswerTests>.Instance);
 
         var (statusCode, response) = ResultHttpStatusMapper.Map(result, new DefaultHttpContext());
 

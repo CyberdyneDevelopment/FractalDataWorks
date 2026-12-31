@@ -15,10 +15,10 @@ public sealed class WaitEvaluationResolverTests
     [Trait("Category", "Etl")]
     public void AScheduleThatDoesNotInheritIsTheOwnerWhateverThePipelineStates()
     {
-        var owner = WaitEvaluationResolver.Owner(Layer("Server", "Own"), Layer("Pipeline:P", "Own"), Layer("Schedule:S", "None"), NullLogger.Instance);
+        var owner = WaitEvaluationResolver.Owner(Layer("Server", "Own"), Layer("Pipeline:P", "Own"), Layer("Schedule:S", "None"), NullLogger<WaitEvaluationResolverTests>.Instance);
 
-        owner.IsSuccess.ShouldBeTrue();
-        owner.Value!.Owner.ShouldBe("Schedule:S");
+        owner.HasSucceeded(out var ownerValue).ShouldBeTrue();
+        ownerValue!.Owner.ShouldBe("Schedule:S");
     }
 
     [Fact]
@@ -26,11 +26,11 @@ public sealed class WaitEvaluationResolverTests
     [Trait("Category", "Etl")]
     public void APipelineThatDoesNotInheritIsTheOwnerWhenTheScheduleInheritsOrThereIsNone()
     {
-        var withSchedule = WaitEvaluationResolver.Owner(Layer("Server", "Own"), Layer("Pipeline:P", "None"), Layer("Schedule:S", "Inherit"), NullLogger.Instance);
-        var without = WaitEvaluationResolver.Owner(Layer("Server", "Own"), Layer("Pipeline:P", "Own"), null, NullLogger.Instance);
+        var withSchedule = WaitEvaluationResolver.Owner(Layer("Server", "Own"), Layer("Pipeline:P", "None"), Layer("Schedule:S", "Inherit"), NullLogger<WaitEvaluationResolverTests>.Instance);
+        var without = WaitEvaluationResolver.Owner(Layer("Server", "Own"), Layer("Pipeline:P", "Own"), null, NullLogger<WaitEvaluationResolverTests>.Instance);
 
-        withSchedule.Value!.Owner.ShouldBe("Pipeline:P");
-        without.Value!.Owner.ShouldBe("Pipeline:P");
+        withSchedule.ShouldHaveSucceeded()!.Owner.ShouldBe("Pipeline:P");
+        without.ShouldHaveSucceeded()!.Owner.ShouldBe("Pipeline:P");
     }
 
     [Fact]
@@ -38,9 +38,9 @@ public sealed class WaitEvaluationResolverTests
     [Trait("Category", "Etl")]
     public void TheServerIsTheOwnerWhenEveryLevelBelowItInherits()
     {
-        var owner = WaitEvaluationResolver.Owner(Layer("Server", "Own"), Layer("Pipeline:P", "Inherit"), Layer("Schedule:S", "Inherit"), NullLogger.Instance);
+        var owner = WaitEvaluationResolver.Owner(Layer("Server", "Own"), Layer("Pipeline:P", "Inherit"), Layer("Schedule:S", "Inherit"), NullLogger<WaitEvaluationResolverTests>.Instance);
 
-        owner.Value!.Owner.ShouldBe("Server");
+        owner.ShouldHaveSucceeded()!.Owner.ShouldBe("Server");
     }
 
     [Fact]
@@ -48,7 +48,7 @@ public sealed class WaitEvaluationResolverTests
     [Trait("Category", "Etl")]
     public void AServerThatInheritsHasNoLevelAboveItAndFailsNamingTheMode()
     {
-        var owner = WaitEvaluationResolver.Owner(Layer("Server", "Inherit"), Layer("Pipeline:P", "Inherit"), null, NullLogger.Instance);
+        var owner = WaitEvaluationResolver.Owner(Layer("Server", "Inherit"), Layer("Pipeline:P", "Inherit"), null, NullLogger<WaitEvaluationResolverTests>.Instance);
 
         owner.IsFailure.ShouldBeTrue();
         owner.CurrentMessage.ShouldNotBeNull().ShouldContain("Inherit");

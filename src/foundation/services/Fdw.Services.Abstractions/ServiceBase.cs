@@ -78,15 +78,16 @@ public abstract class ServiceBase<TCommand, TConfiguration, TService> : IGeneric
     /// <param name="command">The command to execute (IGenericCommand).</param>
     /// <param name="cancellationToken">Cancellation token for the operation.</param>
     /// <returns>A result containing the typed execution outcome.</returns>
-    public async Task<IGenericResult<T>> Execute<T>(IGenericCommand command, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<T>> Execute<T>(IGenericCommand command, CancellationToken cancellationToken = default)
     {
         if (command is TCommand typedCommand)
         {
             return await Execute<T>(typedCommand, cancellationToken).ConfigureAwait(false);
         }
 
-        return GenericResult<T>.Failure(
-            ServiceBaseLogger.CommandTypeMismatch(Logger, typeof(TCommand).Name, command?.GetType().Name ?? LogPlaceholders.NullName));
+        return Failure.From(ServiceBaseLogger<TService>.CommandTypeMismatch(Logger, typeof(TCommand).Name, command?.GetType().Name ?? LogPlaceholders.NullName));
     }
 
     /// <summary>
@@ -96,15 +97,16 @@ public abstract class ServiceBase<TCommand, TConfiguration, TService> : IGeneric
     /// <param name="command">The command to execute (IGenericCommand).</param>
     /// <param name="cancellationToken">Cancellation token for the operation.</param>
     /// <returns>A result containing the execution outcome.</returns>
-    public async Task<IGenericResult> Execute(IGenericCommand command, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Execute(IGenericCommand command, CancellationToken cancellationToken = default)
     {
         if (command is TCommand typedCommand)
         {
             return await Execute(typedCommand, cancellationToken).ConfigureAwait(false);
         }
 
-        return GenericResult.Failure(
-            ServiceBaseLogger.CommandTypeMismatch(Logger, typeof(TCommand).Name, command?.GetType().Name ?? LogPlaceholders.NullName));
+        return Failure.From(ServiceBaseLogger<TService>.CommandTypeMismatch(Logger, typeof(TCommand).Name, command?.GetType().Name ?? LogPlaceholders.NullName));
     }
 
     /// <summary>
@@ -113,7 +115,9 @@ public abstract class ServiceBase<TCommand, TConfiguration, TService> : IGeneric
     /// <param name="command">The typed command to execute.</param>
     /// <param name="cancellationToken">Cancellation token for the operation.</param>
     /// <returns>A result containing the execution outcome.</returns>
-    public abstract Task<IGenericResult> Execute(TCommand command, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result> Execute(TCommand command, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Executes a typed command with generic return type and cancellation support.
@@ -122,12 +126,14 @@ public abstract class ServiceBase<TCommand, TConfiguration, TService> : IGeneric
     /// <param name="command">The typed command to execute.</param>
     /// <param name="cancellationToken">Cancellation token for the operation.</param>
     /// <returns>A result containing the typed execution outcome.</returns>
-    public abstract Task<IGenericResult<T>> Execute<T>(TCommand command, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<T>> Execute<T>(TCommand command, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Gets the logger for derived classes to use.
     /// </summary>
-    protected ILogger Logger => _logger;
+    protected ILogger<TService> Logger => _logger;
 
     /// <summary>
     /// Disposes the service and releases resources.

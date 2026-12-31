@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
 using Fdw.Results;
@@ -31,7 +32,7 @@ internal sealed class FlowStageEndSteps(FlowReportScenario scenario)
     };
 
     private IReadOnlyList<ClosedFlowStage>? _seen;
-    private IGenericResult? _ran;
+    private Result? _ran;
     private DateTimeOffset _levelEnded;
 
     [When("a tracked level runs the source {string} into the sink {string} in stage 1, and the component {string} in stage 2")]
@@ -44,17 +45,17 @@ internal sealed class FlowStageEndSteps(FlowReportScenario scenario)
     public Task ALevelRunsAFailingStage(string failing, string probe)
         => Run(
             new FlowExecutor(),
-            Level(new ScriptedComponent(failing, [], ["output"], (_, _) => Task.FromResult<IGenericResult>(GenericResult.Failure(new GenericMessage("no")))), $"{failing} sink", probe));
+            Level(new ScriptedComponent(failing, [], ["output"], (_, _) => Task.FromResult<Result>(Failure.From(new GenericMessage("no")))), $"{failing} sink", probe));
 
     [Then("the level succeeded")]
     public void TheLevelSucceeded()
     {
-        var ran = Assert.IsAssignableFrom<IGenericResult>(_ran);
+        var ran = Assert.IsAssignableFrom<Result>(_ran);
         Assert.True(ran.IsSuccess, ran.CurrentMessage);
     }
 
     [Then("the level failed")]
-    public void TheLevelFailed() => Assert.True(Assert.IsAssignableFrom<IGenericResult>(_ran).IsFailure);
+    public void TheLevelFailed() => Assert.True(Assert.IsAssignableFrom<Result>(_ran).IsFailure);
 
     [Then("when {string} ran, the record {string} was already completed")]
     public void TheRecordWasCompletedWhenTheProbeRan(string probe, string record)
@@ -127,7 +128,7 @@ internal sealed class FlowStageEndSteps(FlowReportScenario scenario)
         {
             await scenario.Writer.Flushed(token);
             _seen = [.. scenario.Closed];
-            return GenericResult.Success();
+            return Result.Succeeded();
         });
         return new FlowGraph(
             [first, sink, reader, probed],
@@ -139,7 +140,7 @@ internal sealed class FlowStageEndSteps(FlowReportScenario scenario)
     private async Task Run(IFlowExecutor executor, FlowGraph graph)
     {
         var context = new FlowStepContext(new FlowVariables(), executor, new FlowRunOptions { LinkCapacity = 2 }, null, null, scenario.Reporter, null);
-        _ran = await new FlowPipeline("run", [new FlowStageStep("flow", graph, scenario.Log)]).Run(context, TestContext.Current.CancellationToken);
+        _ran = await new FlowPipeline("run", [new FlowStageStep("flow", graph, scenario.Log.ForOwner<Etl.Graphs.Building.FlowBuildContext>())]).Run(context, TestContext.Current.CancellationToken);
         _levelEnded = DateTimeOffset.UtcNow;
         await scenario.Settled();
     }

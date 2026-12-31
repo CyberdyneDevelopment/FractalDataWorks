@@ -12,6 +12,14 @@ public static class CategoryRefusal
     /// <param name="reason">Why the category is refused.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The failure.</returns>
-    public static IGenericResult<TValue> Of<TValue>(string reason, ILogger logger) =>
-        GenericResult<TValue>.Failure(DataSetsResultCodes.ByName("CategoryInvalid"), logger, ResultDetails.Create("reason", reason));
+    [ReturnsResultCodes(20016)]
+    public static Result<TValue> Of<TValue>(string reason, ILogger logger) => Of(reason, logger);
+
+    /// <summary>A refusal that carries the reason, as the failure itself (FDW-8212): it converts to a <see cref="Result"/> and to any <see cref="Result{T}"/>.</summary>
+    /// <param name="reason">Why the category is refused.</param>
+    /// <param name="logger">The logger the refusal is written to.</param>
+    /// <returns>The failure.</returns>
+    [ReturnsResultCodes(20016)]
+    public static Failure Of(string reason, ILogger logger) =>
+        Failure.From(DataSetsResultCodes.ByName("CategoryInvalid"), logger, ResultDetails.Create("reason", reason));
 }

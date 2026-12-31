@@ -14,6 +14,8 @@ namespace Fdw.Services.Data.Abstractions;
 /// <c>configurationSchema.json</c>, so that <c>IConfigurationContainerLookup</c> and other
 /// consumers can read schema/table metadata without a separate lazy registration.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IConfigurationGateway : IDataGateway
 {
     /// <summary>Gets the configuration connection this gateway reads and writes.</summary>
@@ -63,7 +65,7 @@ public interface IConfigurationGateway : IDataGateway
     /// <param name="target">The DataStore/Path/Container address of the child table.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The execution result (success or structured failure).</returns>
-    Task<IGenericResult> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default);
+    Task<Result> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Executes a query and materializes the result rows as objects of <paramref name="rowType"/> against
@@ -77,5 +79,5 @@ public interface IConfigurationGateway : IDataGateway
     /// <param name="rowType">The CLR row type to materialize each result row as.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The materialized rows (as objects) or a structured failure.</returns>
-    Task<IGenericResult<IEnumerable<object>>> Execute(IDataCommand command, DataStoreTarget target, Type rowType, CancellationToken cancellationToken = default);
+    Task<Result<IEnumerable<object>>> Execute(IDataCommand command, DataStoreTarget target, Type rowType, CancellationToken cancellationToken = default);
 }

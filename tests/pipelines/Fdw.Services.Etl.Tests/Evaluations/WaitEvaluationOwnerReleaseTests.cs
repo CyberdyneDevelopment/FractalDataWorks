@@ -27,18 +27,18 @@ public sealed class WaitEvaluationOwnerReleaseTests
         var gateway = new Mock<IConfigurationGateway>();
         gateway.Setup(g => g.Execute<IEnumerable<WaitEvaluationLevelRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(_levelsUnreadable
-                ? GenericResult<IEnumerable<WaitEvaluationLevelRecord>>.Failure(new GenericMessage("the table is not there"))
-                : GenericResult<IEnumerable<WaitEvaluationLevelRecord>>.Success(_levels));
+                ? Failure.From(new GenericMessage("the table is not there"))
+                : Result<IEnumerable<WaitEvaluationLevelRecord>>.Succeeded(_levels));
         gateway.Setup(g => g.Execute<ConfigurationWriteResult>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IDataCommand command, DataStoreTarget target, CancellationToken _) =>
             {
                 _retired.Add((command, target.Container));
                 return _retireFails
-                    ? GenericResult<ConfigurationWriteResult>.Failure(new GenericMessage("the table is not there"))
-                    : GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], null));
+                    ? Failure.From(new GenericMessage("the table is not there"))
+                    : Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult([], null));
             });
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         return new WaitEvaluationOwnerRelease(gateways.Object);
     }
 

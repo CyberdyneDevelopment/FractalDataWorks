@@ -34,27 +34,29 @@ public sealed class DataSetWriterRuns : IDataSetWriterRuns
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<DataSetWriterRun>>>> ByDataSet(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyDictionary<string, IReadOnlyList<DataSetWriterRun>>>> ByDataSet(CancellationToken cancellationToken = default)
     {
         var written = await _writers.ByDataSet(cancellationToken).ConfigureAwait(false);
-        if (written.IsFailure || written.Value is null)
-            return written.ToNewResult<IReadOnlyDictionary<string, IReadOnlyList<DataSetWriterRun>>>();
+        if (!written.HasSucceeded(out var writtenValue) || writtenValue is null)
+            return written.PassUp<IReadOnlyDictionary<string, IReadOnlyList<DataSetWriterRun>>>();
 
-        var pipelines = written.Value.Values.SelectMany(list => list).Select(writer => writer.PipelineName).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var pipelines = writtenValue.Values.SelectMany(list => list).Select(writer => writer.PipelineName).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var latest = NoRuns;
         if (pipelines.Count > 0)
         {
             var read = await _runs.GetLatestRuns(pipelines, cancellationToken).ConfigureAwait(false);
-            if (read.IsFailure || read.Value is null)
-                return read.ToNewResult<IReadOnlyDictionary<string, IReadOnlyList<DataSetWriterRun>>>();
+            if (!read.HasSucceeded(out var readValue) || readValue is null)
+                return read.PassUp<IReadOnlyDictionary<string, IReadOnlyList<DataSetWriterRun>>>();
 
-            latest = read.Value;
+            latest = readValue;
         }
 
-        var runs = written.Value.ToDictionary(
+        var runs = writtenValue.ToDictionary(
             pair => pair.Key,
             pair => (IReadOnlyList<DataSetWriterRun>)[.. pair.Value.Select(writer => new DataSetWriterRun(writer.PipelineName, writer.IsEnabled, latest.TryGetValue(writer.PipelineName, out var run) ? run : null))],
             StringComparer.OrdinalIgnoreCase);
-        return GenericResult<IReadOnlyDictionary<string, IReadOnlyList<DataSetWriterRun>>>.Success(runs);
+        return Result<IReadOnlyDictionary<string, IReadOnlyList<DataSetWriterRun>>>.Succeeded(runs);
     }
 }

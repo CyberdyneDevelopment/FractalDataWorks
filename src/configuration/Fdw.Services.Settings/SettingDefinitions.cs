@@ -223,7 +223,7 @@ public static class SettingDefinitions
     /// How many hours a completed run of a pipeline that writes a data set counts as recent (FDW-4488). DataType: Int32. Must be positive.
     /// </summary>
     /// <remarks>
-    /// Required, with no number assumed: the status of a data set in a list fails (DATASETS-90003) when it resolves to nothing positive. A data set whose writers have
+    /// Required, with no number assumed: the status of a data set in a list fails (DATASETS-61009) when it resolves to nothing positive. A data set whose writers have
     /// completed a run inside the window is Current; one with writers and no completed run inside it is Idle. It resolves server, then tenant, so a tenant can set its own.
     /// </remarks>
     public const string DataSetStatusWindowHours = "DataSetStatusWindowHours";

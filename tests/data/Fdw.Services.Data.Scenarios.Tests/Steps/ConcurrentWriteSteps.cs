@@ -162,13 +162,13 @@ internal sealed class ConcurrentWriteSteps
         }
     }
 
-    [Then("no answer was 503 and none carried MSSQL-81000")]
+    [Then("no answer was 503 or 504 and none carried MSSQL-81000")]
     public void NoDeadlock()
     {
         var deadlocked = _writes.Answers
-            .Where(written => written.Answer.Status == 503 || written.Answer.Body.Contains("MSSQL-81000", StringComparison.Ordinal))
+            .Where(written => written.Answer.Status is 503 or 504 || written.Answer.Body.Contains("MSSQL-81000", StringComparison.Ordinal))
             .ToList();
-        Assert.True(deadlocked.Count == 0, $"{deadlocked.Count} of {_writes.Answers.Count} writes answered 503 or carried MSSQL-81000: {Describe(deadlocked)}");
+        Assert.True(deadlocked.Count == 0, $"{deadlocked.Count} of {_writes.Answers.Count} writes answered 503 or 504, or carried MSSQL-81000: {Describe(deadlocked)}");
     }
 
     [Then("every create answered 201 and every promotion answered 200")]
@@ -359,6 +359,7 @@ internal sealed class ConcurrentWriteSteps
             version = "1.0",
             owner = new { kind = "Workspace", id = owner.Id },
             fields = new[] { DataSetKindBodies.OrdersFieldBody() },
+            keyFields = new[] { DataSetKindBodies.OrdersKeyBody() },
             sources = new[] { DataSetKindBodies.Orders() },
         }),
         CancellationToken.None);

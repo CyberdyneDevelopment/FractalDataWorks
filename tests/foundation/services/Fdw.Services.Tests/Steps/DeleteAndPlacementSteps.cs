@@ -27,7 +27,7 @@ internal sealed class DeleteAndPlacementSteps
     // Typed by the base both providers share: a placed member (TestPlacedRootDomainProvider) and one that also states its link kinds (TestLinkedPlacedRootDomainProvider).
     private DomainConfigurationProviderBase<ITestRootImplementationConfiguration>? _domain;
     private OrderedPlacement? _noted;
-    private IGenericResult? _deleted;
+    private Result? _deleted;
 
     [Given("a stored member that needs no placement, on a host that registers no placement")]
     public void AVariationWithoutPlacement() => Stored(needs: false, registered: false);
@@ -54,7 +54,7 @@ internal sealed class DeleteAndPlacementSteps
     [Then("the delete succeeds and its unit commits")]
     public void TheDeleteSucceeds()
     {
-        _deleted.ShouldNotBeNull().IsSuccess.ShouldBeTrue(_deleted.CurrentMessage);
+        _deleted.ShouldNotBeNull().IsSuccess.ShouldBeTrue(_deleted?.CurrentMessage);
         _gateway.ShouldNotBeNull().Transaction.Committed.ShouldBeTrue();
     }
 
@@ -125,27 +125,33 @@ internal sealed class DeleteAndPlacementSteps
         // A kind whose links the placement refuses to take away, or none.
         public string? RefusedKind { get; init; }
 
-        public Task<IGenericResult> Place(PlacementRequest request, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult.Success());
+        public Task<Result> Place(PlacementRequest request, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+            => Task.FromResult(Result.Succeeded());
 
-        public Task<IGenericResult> Unplace(PlacementRequest request, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+        public Task<Result> Unplace(PlacementRequest request, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         {
             Unplaced.Add((request, gateway.Retires.Count));
             return Task.FromResult(string.Equals(request.Kind, RefusedKind, StringComparison.Ordinal)
-                ? GenericResult.Failure(new GenericMessage("the placement refuses this kind"))
-                : GenericResult.Success());
+                ? Failure.From(new GenericMessage("the placement refuses this kind"))
+                : Result.Succeeded());
         }
 
-        public Task<IGenericResult> Reown(PlacementRequest request, Guid workspaceId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult.Success());
+        public Task<Result<bool>> JudgeDefaultPlace(PlacementRequest request, CancellationToken cancellationToken = default)
+            => Task.FromResult(Result<bool>.Succeeded(true));
 
-        public Task<IGenericResult<Guid>> ResolvePlace(PlacementRequest request, string place, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult<Guid>.Success(Guid.Empty));
+        public Task<Result> Reown(PlacementRequest request, Guid workspaceId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+            => Task.FromResult(Result.Succeeded());
 
-        public Task<IGenericResult> PlaceIn(PlacementRequest request, Guid workspaceId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult.Success());
+        public Task<Result> Disown(PlacementRequest request, Guid workspaceId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+            => Task.FromResult(Result.Succeeded());
 
-        public Task<IGenericResult<Fdw.Data.Abstractions.IFilterNode>> InWorkspace(IReadOnlyList<string> kinds, string workspace, CancellationToken cancellationToken = default)
+        public Task<Result<Guid>> ResolvePlace(PlacementRequest request, string place, CancellationToken cancellationToken = default)
+            => Task.FromResult(Result<Guid>.Succeeded(Guid.Empty));
+
+        public Task<Result> PlaceIn(PlacementRequest request, Guid workspaceId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+            => Task.FromResult(Result.Succeeded());
+
+        public Task<Result<Fdw.Data.Abstractions.IFilterNode>> InWorkspace(IReadOnlyList<string> kinds, string workspace, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
     }
 }

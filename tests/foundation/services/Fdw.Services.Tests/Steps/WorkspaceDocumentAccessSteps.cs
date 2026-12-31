@@ -56,7 +56,7 @@ internal sealed class WorkspaceDocumentAccessSteps
     [Then("asking to read its documents is answered as an absent workspace")]
     public async Task ThenReadAbsent() => Absent(await Ask(write: false));
 
-    private static void Judge(string expected, IGenericResult asked)
+    private static void Judge(string expected, Result asked)
     {
         if (expected == "allowed")
         {
@@ -69,7 +69,7 @@ internal sealed class WorkspaceDocumentAccessSteps
         WorkspaceAccessRefusals.Hides(asked).ShouldBeFalse("the caller can view the workspace, so it is refused, not told the workspace is not there");
     }
 
-    private static void Absent(IGenericResult asked)
+    private static void Absent(Result asked)
     {
         asked.IsFailure.ShouldBeTrue("expected the workspace to be hidden");
         WorkspaceAccessRefusals.Hides(asked).ShouldBeTrue();
@@ -97,19 +97,19 @@ internal sealed class WorkspaceDocumentAccessSteps
 
         var roles = new Mock<IRoleConfigurationProvider>();
         roles.Setup(r => r.Get(It.IsAny<int>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IRoleImplementationConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<IRoleImplementationConfiguration>>.Succeeded([]));
         var dataSets = new Mock<IDataSetConfigurationProvider>();
         return new WorkspaceAccessPolicy(accessor.Object, roles.Object, dataSets.Object);
     }
 
-    private async Task<IGenericResult> Ask(bool write)
+    private async Task<Result> Ask(bool write)
     {
         var workspaces = new Mock<IWorkspaceConfigurationProvider>();
         workspaces.Setup(w => w.Get("Quakes", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(_workspace.ShouldNotBeNull()));
+            .ReturnsAsync(Result<IWorkspaceImplementationConfiguration>.Succeeded(_workspace.ShouldNotBeNull()));
         var cancellationToken = TestContext.Current.CancellationToken;
-        return write
+        return (write
             ? await WorkspaceDocumentAccess.ToAdd(workspaces.Object, Policy(), "Quakes", NullLogger.Instance, cancellationToken)
-            : await WorkspaceDocumentAccess.ToRead(workspaces.Object, Policy(), "Quakes", NullLogger.Instance, cancellationToken);
+            : await WorkspaceDocumentAccess.ToRead(workspaces.Object, Policy(), "Quakes", NullLogger.Instance, cancellationToken)).WithoutValue();
     }
 }

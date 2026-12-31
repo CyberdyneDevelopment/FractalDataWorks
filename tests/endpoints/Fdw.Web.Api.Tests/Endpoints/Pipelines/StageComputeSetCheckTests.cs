@@ -45,11 +45,11 @@ public sealed class StageComputeSetCheckTests
         var provider = new Mock<ITransformationConfigurationProvider>();
         provider
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ITransformationImplementationConfiguration>.Success(built));
+            .ReturnsAsync(Result<ITransformationImplementationConfiguration>.Succeeded(built));
         provider
             .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ITransformationImplementationConfiguration>.Success(built));
-        return new StageComputeCheck(provider.Object, NullLogger.Instance);
+            .ReturnsAsync(Result<ITransformationImplementationConfiguration>.Succeeded(built));
+        return new StageComputeCheck(provider.Object, NullLogger<StageChainLookup>.Instance);
     }
 
     private static PipelineCompute Stage() => new()

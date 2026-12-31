@@ -74,12 +74,27 @@ public sealed class WorkspaceOrganizationCheckTests
         var organizations = new Mock<IOrganizationConfigurationProvider>();
         organizations
             .Setup(provider => provider.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Failure(new GenericMessage("organizations unavailable")));
+            .ReturnsAsync(Failure.From(new GenericMessage("organizations unavailable")));
 
         var result = await Check(organizations.Object, Guid.NewGuid(), Tenant);
 
         result.IsFailure.ShouldBeTrue();
         result.Code.ShouldNotBeOfType<WorkspaceOrganizationInvalidCode>();
+    }
+
+    [Fact]
+    public async Task ACancelledReadPassesUpAsCancelledAndIsNotTheRefusal()
+    {
+        // FDW-6830: only a missing organization is refused; a cancelled read passes up whole.
+        var organizations = new Mock<IOrganizationConfigurationProvider>();
+        organizations
+            .Setup(provider => provider.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult<IOrganizationImplementationConfiguration>());
+
+        var result = await Check(organizations.Object, Guid.NewGuid(), Tenant);
+
+        result.IsFailure.ShouldBeFalse();
+        result.ResultCode().ShouldBe(CancelledResult.ResultCode);
     }
 
     [Fact]
@@ -93,7 +108,7 @@ public sealed class WorkspaceOrganizationCheckTests
         WorkspaceResponseMapper.ToDetail(workspace, ownership, WorkspaceItemAccess.None).OrganizationId.ShouldBe(organizationId);
     }
 
-    private static Task<IGenericResult> Check(IOrganizationConfigurationProvider organizations, Guid organizationId, Guid? tenantId)
+    private static Task<Result> Check(IOrganizationConfigurationProvider organizations, Guid organizationId, Guid? tenantId)
         => WorkspaceOrganizationCheck.Check(organizations, "Quakes", organizationId, tenantId, NullLogger.Instance, TestContext.Current.CancellationToken);
 
     private static IOrganizationConfigurationProvider Organizations(IOrganizationImplementationConfiguration? organization)
@@ -101,11 +116,11 @@ public sealed class WorkspaceOrganizationCheckTests
         var organizations = new Mock<IOrganizationConfigurationProvider>();
         organizations
             .Setup(provider => provider.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(organization!));
+            .ReturnsAsync(organization is null ? Result<IOrganizationImplementationConfiguration>.NoValue() : Result<IOrganizationImplementationConfiguration>.Succeeded(organization));
         return organizations.Object;
     }
 
     // The message names the organization that was asked about, which differs between the cases compared; the reason is what is left.
-    private static string Reason(IGenericResult result)
+    private static string Reason(Result result)
         => Regex.Replace(result.CurrentMessage ?? string.Empty, "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", "<id>", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 }

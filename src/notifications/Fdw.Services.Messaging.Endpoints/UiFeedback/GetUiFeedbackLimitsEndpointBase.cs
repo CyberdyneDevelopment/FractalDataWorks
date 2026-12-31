@@ -17,7 +17,7 @@ public abstract class GetUiFeedbackLimitsEndpointBase : EndpointWithoutRequest<U
     /// </summary>
     /// <param name="feedback">The UI comment service.</param>
     /// <param name="logger">The logger of the concrete endpoint.</param>
-    protected GetUiFeedbackLimitsEndpointBase(IUiFeedbackService feedback, ILogger logger)
+    protected GetUiFeedbackLimitsEndpointBase(IUiFeedbackService feedback, ILogger<GetUiFeedbackLimitsEndpointBase> logger)
     {
         Feedback = feedback;
         EndpointLogger = logger;
@@ -27,7 +27,7 @@ public abstract class GetUiFeedbackLimitsEndpointBase : EndpointWithoutRequest<U
     protected IUiFeedbackService Feedback { get; }
 
     /// <summary>Gets the logger of the concrete endpoint.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<GetUiFeedbackLimitsEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -52,7 +52,7 @@ public abstract class GetUiFeedbackLimitsEndpointBase : EndpointWithoutRequest<U
     /// <inheritdoc/>
     public override async Task HandleAsync(CancellationToken ct)
     {
-        MessagingEndpointLog.TraceUiFeedbackEndpoint(EndpointLogger, "limits");
+        MessagingEndpointLog<GetUiFeedbackLimitsEndpointBase>.TraceUiFeedbackEndpoint(EndpointLogger, "limits");
         await Send.OkAsync(UiFeedbackLimitsResponse.Of(Feedback.Limits), ct).ConfigureAwait(false);
     }
 }

@@ -32,8 +32,8 @@ public sealed class AegisInjectorTenantScopeTests
             {
                 sawSystem = accessor.Current?.IsSystemContext ?? false;
                 return sawSystem
-                    ? GenericResult<ISecretManager>.Success(new Mock<ISecretManager>().Object)
-                    : GenericResult<ISecretManager>.Failure(new GenericMessage("no such manager"));
+                    ? Result<ISecretManager>.Succeeded(new Mock<ISecretManager>().Object)
+                    : Failure.From(new GenericMessage("no such manager"));
             });
         var target = new Mock<IAegisInjectionTarget>(MockBehavior.Strict);
         var injector = new AegisInjector(provider.Object, target.Object, NullLogger<AegisInjector>.Instance);

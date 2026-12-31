@@ -18,7 +18,9 @@ public abstract class TableReferenceHandlerBase : TypeOptionBase<TableReferenceH
     }
 
     /// <inheritdoc/>
-    public abstract IGenericResult<SqlRowSet> Read(TableReference reference, SqlScope outer);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result<SqlRowSet> Read(TableReference reference, SqlScope outer);
 }
 
 /// <summary>The base of a handler of one parsed source type.</summary>
@@ -35,12 +37,16 @@ public abstract class TableReferenceHandlerBase<TReference> : TableReferenceHand
     }
 
     /// <inheritdoc/>
-    public sealed override IGenericResult<SqlRowSet> Read(TableReference reference, SqlScope outer)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public sealed override Result<SqlRowSet> Read(TableReference reference, SqlScope outer)
         => Handle((TReference)reference, outer);
 
     /// <summary>Reads a source of this handler's type.</summary>
     /// <param name="reference">The source.</param>
     /// <param name="outer">The scope it runs in.</param>
     /// <returns>The rows, or the refusal.</returns>
-    protected abstract IGenericResult<SqlRowSet> Handle(TReference reference, SqlScope outer);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected abstract Result<SqlRowSet> Handle(TReference reference, SqlScope outer);
 }

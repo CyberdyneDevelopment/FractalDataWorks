@@ -67,27 +67,31 @@ public sealed class AccessRequestService : IAccessRequestService
 
     // The tenants the caller reaches, the way every operations read takes them (IExecutionTenantScopes.ToReachRows). A caller with no signed-in person or no tenant is refused with a
     // coded failure: there is no tenant to answer for, and an answer without one would be every tenant's.
-    private async Task<IGenericResult<ExecutionTenantScope>> CallerScope(string operation, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<ExecutionTenantScope>> CallerScope(string operation, CancellationToken cancellationToken)
     {
         if (_authContext.Current is not { IsAuthenticated: true } context || context.ActiveTenantId is null)
-            return GenericResult<ExecutionTenantScope>.Failure(MessagingLog.AccessRequestCallerRequired(_logger, operation));
+            return Failure.From(MessagingLog<AccessRequestService>.AccessRequestCallerRequired(_logger, operation));
 
         return await _scopes.ToReachRows(context, cancellationToken).ConfigureAwait(false);
     }
 
     // The identifiers, among those asked, of the messages the caller reaches (and, when one tenant is asked for, that are in it). An access request has no tenant of its own: its tenant
     // is its message's, so this is the one place a request's tenant is read.
-    private async Task<IGenericResult<HashSet<Guid>>> MessagesReached(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<HashSet<Guid>>> MessagesReached(
         IReadOnlyCollection<Guid> messageIds, ExecutionTenantScope scope, Guid? tenantId, CancellationToken cancellationToken)
     {
         if (messageIds.Count == 0 || scope.ReachesNothing)
-            return GenericResult<HashSet<Guid>>.Success([]);
+            return Result<HashSet<Guid>>.Succeeded([]);
 
         var location = await ResolveLocation(cancellationToken).ConfigureAwait(false);
-        if (!location.IsSuccess)
-            return location.ToNewResult<HashSet<Guid>>();
+        if (!location.HasSucceeded(out var locationValue))
+            return location.PassUp<HashSet<Guid>>();
 
-        var builder = Query.From<MessagePayload>(location.Value.DataStoreName, location.Value.PathName, MessageContainer)
+        var builder = Query.From<MessagePayload>(locationValue.DataStoreName, locationValue.PathName, MessageContainer)
             .Where(m => m.Id).In(messageIds);
 
         if (tenantId is { } tenant)
@@ -97,86 +101,98 @@ public sealed class AccessRequestService : IAccessRequestService
             builder = builder.Where(reached.PropertyName, reached.Operator, reached.Value);
 
         var result = await Gateway.Execute<IEnumerable<MessagePayload>>(builder.Build(), cancellationToken).ConfigureAwait(false);
-        if (!result.IsSuccess)
+        if (result.IsCancelled) return result.PassUp<HashSet<Guid>>();
+
+        if (!result.HasSucceeded(out var resultValue) || resultValue is null)
         {
-            return result.Messages.Any()
-                ? result.ToNewResult<HashSet<Guid>>()
-                : GenericResult<HashSet<Guid>>.Failure(MessagingLog.AccessRequestFailed(_logger, "message-query", "Query command failed"));
+            return result.Messages.Count > 0
+                ? result.PassUp<HashSet<Guid>>()
+                : Failure.From(MessagingLog<AccessRequestService>.AccessRequestFailed(_logger, "message-query", "Query command failed"));
         }
 
-        return GenericResult<HashSet<Guid>>.Success([.. (result.Value ?? []).Select(m => m.Id)]);
+        return Result<HashSet<Guid>>.Succeeded([.. resultValue.Select(m => m.Id)]);
     }
 
     // The request, when its message is in a tenant the caller reaches; a request that does not exist, or is in a tenant the caller does not reach, answers the same not found.
-    private async Task<IGenericResult> RequestReached(Guid requestId, string operation, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> RequestReached(Guid requestId, string operation, CancellationToken cancellationToken)
     {
         var requestIdStr = requestId.ToString("D");
         var scope = await CallerScope(operation, cancellationToken).ConfigureAwait(false);
-        if (!scope.IsSuccess)
-            return scope;
+        if (!scope.HasSucceeded(out var scopeValue))
+            return scope.PassUp();
 
         var location = await ResolveLocation(cancellationToken).ConfigureAwait(false);
-        if (!location.IsSuccess)
-            return location;
+        if (!location.HasSucceeded(out var locationValue))
+            return location.PassUp();
 
-        var command = Query.From<AccessRequestPayload>(location.Value.DataStoreName, location.Value.PathName, AccessRequestContainer)
+        var command = Query.From<AccessRequestPayload>(locationValue.DataStoreName, locationValue.PathName, AccessRequestContainer)
             .Where(r => r.Id).Equal(requestId)
             .Build();
 
         var found = await Gateway.Execute<IEnumerable<AccessRequestPayload>>(command, cancellationToken).ConfigureAwait(false);
+        if (found.IsCancelled)
+            return found.WithoutValue();
+        if (found.IsNone)
+            return Failure.From(MessagingLog<AccessRequestService>.AccessRequestNotFound(_logger, requestIdStr));
+
         if (!found.IsSuccess)
         {
-            return found.Messages.Any()
-                ? (IGenericResult)found
-                : GenericResult.Failure(MessagingLog.AccessRequestFailed(_logger, requestIdStr, "Query command failed"));
+            return found.Messages.Count > 0
+                ? found.PassUp()
+                : Failure.From(MessagingLog<AccessRequestService>.AccessRequestFailed(_logger, requestIdStr, "Query command failed"));
         }
 
-        if (found.Value?.FirstOrDefault() is not { } request)
-            return GenericResult.Failure(MessagingLog.AccessRequestNotFound(_logger, requestIdStr));
+        if (found.IsCancelled) return found.WithoutValue();
+        if (!found.HasSucceeded(out var foundRows) || foundRows?.FirstOrDefault() is not { } request)
+            return Failure.From(MessagingLog<AccessRequestService>.AccessRequestNotFound(_logger, requestIdStr));
 
-        var reached = await MessagesReached([request.MessageId], scope.Value!, null, cancellationToken).ConfigureAwait(false);
-        if (!reached.IsSuccess)
-            return reached;
+        var reached = await MessagesReached([request.MessageId], scopeValue!, null, cancellationToken).ConfigureAwait(false);
+        if (!reached.HasSucceeded(out var reachedIds))
+            return reached.PassUp();
 
-        return reached.Value!.Contains(request.MessageId)
-            ? GenericResult.Success()
-            : GenericResult.Failure(MessagingLog.AccessRequestNotFound(_logger, requestIdStr));
+        return reachedIds!.Contains(request.MessageId)
+            ? Result.Succeeded()
+            : Failure.From(MessagingLog<AccessRequestService>.AccessRequestNotFound(_logger, requestIdStr));
     }
 
     /// <summary>Resolves the store and path this deployment keeps its messaging data in.</summary>
     /// <remarks>Same reasoning as <c>MessageService.ResolveLocation</c> — see there.</remarks>
-    private async Task<IGenericResult<(string DataStoreName, string PathName)>> ResolveLocation(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<(string DataStoreName, string PathName)>> ResolveLocation(
         CancellationToken cancellationToken)
     {
         // Record-only: dispatch uses the messaging data store and path, not the description; it needs no DescriptionLanguage (FDW-10803). The level and caller are unchanged.
         var messaging = await _messaging.Get(MessagingServiceName, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-        if (!messaging.IsSuccess)
-            return messaging.ToNewResult<(string, string)>();
+        if (!messaging.HasSucceeded(out var messagingValue))
+            return messaging.PassUp<(string, string)>();
 
         // Success with no value is its own state, not a failure to convert. Folding it into the
-        // branch above called ToNewResult on a SUCCESSFUL result, which throws "Cannot convert a
+        // branch above called PassUp on a SUCCESSFUL result, which throws "Cannot convert a
         // successful result without providing a value" -- so a missing Messaging row surfaced as a
         // complaint about result plumbing and said nothing about the row.
-        if (messaging.Value is null)
-            return GenericResult<(string, string)>.Failure(
-                MessagingLog.LocationNotConfigured(
+        if (messagingValue is null)
+            return Failure.From(MessagingLog<AccessRequestService>.LocationNotConfigured(
                     _logger, $"no Messaging row named '{MessagingServiceName}' exists"));
 
-        if (string.IsNullOrWhiteSpace(messaging.Value.DataStoreName) || string.IsNullOrWhiteSpace(messaging.Value.PathName))
+        if (string.IsNullOrWhiteSpace(messagingValue.DataStoreName) || string.IsNullOrWhiteSpace(messagingValue.PathName))
         {
-            return GenericResult<(string, string)>.Failure(
-                MessagingLog.LocationNotConfigured(_logger, "DataStoreName or PathName is unset on the Messaging row"));
+            return Failure.From(MessagingLog<AccessRequestService>.LocationNotConfigured(_logger, "DataStoreName or PathName is unset on the Messaging row"));
         }
 
-        return GenericResult<(string, string)>.Success((messaging.Value.DataStoreName, messaging.Value.PathName));
+        return Result<(string, string)>.Succeeded((messagingValue.DataStoreName, messagingValue.PathName));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<AccessRequestPayload>> RequestAccess(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<AccessRequestPayload>> RequestAccess(
         CreateAccessRequest request,
         CancellationToken cancellationToken = default)
     {
-        MessagingLog.TraceRequestAccessEntry(_logger);
+        MessagingLog<AccessRequestService>.TraceRequestAccessEntry(_logger);
 
         try
         {
@@ -196,17 +212,18 @@ public sealed class AccessRequestService : IAccessRequestService
             var messageResult = await _messageService.CreateMessage(messageRequest, cancellationToken)
                 .ConfigureAwait(false);
 
-            if (!messageResult.IsSuccess)
+            if (messageResult.IsCancelled) return messageResult.PassUp<AccessRequestPayload>();
+
+            if (!messageResult.HasSucceeded(out var message))
             {
-                return messageResult.Messages.Any()
-                    ? messageResult.ToNewResult<AccessRequestPayload>()
-                    : GenericResult<AccessRequestPayload>.Failure(
-                        MessagingLog.AccessRequestFailed(_logger, "new", "Failed to create associated message"));
+                return messageResult.Messages.Count > 0
+                    ? messageResult.PassUp<AccessRequestPayload>()
+                    : Failure.From(MessagingLog<AccessRequestService>.AccessRequestFailed(_logger, "new", "Failed to create associated message"));
             }
 
             var location = await ResolveLocation(cancellationToken).ConfigureAwait(false);
-            if (!location.IsSuccess)
-                return location.ToNewResult<AccessRequestPayload>();
+            if (!location.HasSucceeded(out var locationValue))
+                return location.PassUp<AccessRequestPayload>();
 
             var accessRequestId = Guid.NewGuid();
             var now = DateTime.UtcNow;
@@ -214,7 +231,7 @@ public sealed class AccessRequestService : IAccessRequestService
             var insertRecord = new AccessRequestInsertRecord
             {
                 Id = accessRequestId,
-                MessageId = messageResult.Value!.Id,
+                MessageId = message!.Id,
                 RequestedResource = request.RequestedResource,
                 RequestedPermission = request.RequestedPermission,
                 Justification = request.Justification,
@@ -223,20 +240,21 @@ public sealed class AccessRequestService : IAccessRequestService
             };
 
             var command = CmdBuilders.Insert.Into<AccessRequestInsertRecord>(AccessRequestContainer)
-                .DataStore(location.Value.DataStoreName).Path(location.Value.PathName)
+                .DataStore(locationValue.DataStoreName).Path(locationValue.PathName)
                 .Value(insertRecord);
 
             var insertResult = await Gateway.Execute<int>(command, cancellationToken).ConfigureAwait(false);
 
-            if (!insertResult.IsSuccess)
+            if (insertResult.IsCancelled) return insertResult.PassUp<AccessRequestPayload>();
+
+            if (!insertResult.HasSucceeded(out _))
             {
-                return insertResult.Messages.Any()
-                    ? insertResult.ToNewResult<AccessRequestPayload>()
-                    : GenericResult<AccessRequestPayload>.Failure(
-                        MessagingLog.AccessRequestFailed(_logger, "new", "Insert command failed"));
+                return insertResult.Messages.Count > 0
+                    ? insertResult.PassUp<AccessRequestPayload>()
+                    : Failure.From(MessagingLog<AccessRequestService>.AccessRequestFailed(_logger, "new", "Insert command failed"));
             }
 
-            MessagingLog.AccessRequestCreated(
+            MessagingLog<AccessRequestService>.AccessRequestCreated(
                 _logger,
                 request.RequestedResource,
                 request.RequestingUserId.ToString("D"));
@@ -244,7 +262,7 @@ public sealed class AccessRequestService : IAccessRequestService
             var dto = new AccessRequestPayload
             {
                 Id = accessRequestId,
-                MessageId = messageResult.Value!.Id,
+                MessageId = message!.Id,
                 RequestedResource = request.RequestedResource,
                 RequestedPermission = request.RequestedPermission,
                 Justification = request.Justification,
@@ -252,23 +270,24 @@ public sealed class AccessRequestService : IAccessRequestService
                 CreatedAt = now
             };
 
-            return GenericResult<AccessRequestPayload>.Success(dto);
+            return Result<AccessRequestPayload>.Succeeded(dto);
         }
         catch (Exception ex)
         {
-            return GenericResult<AccessRequestPayload>.Failure(
-                MessagingLog.AccessRequestFailed(_logger, "new", ex.Message));
+            return Failure.From(MessagingLog<AccessRequestService>.AccessRequestFailed(_logger, "new", ex.Message));
         }
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Approve(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Approve(
         Guid requestId,
         Guid reviewerUserId,
         string? notes,
         CancellationToken cancellationToken = default)
     {
-        MessagingLog.TraceApproveEntry(_logger);
+        MessagingLog<AccessRequestService>.TraceApproveEntry(_logger);
 
         try
         {
@@ -281,11 +300,11 @@ public sealed class AccessRequestService : IAccessRequestService
                 return reached;
 
             var location = await ResolveLocation(cancellationToken).ConfigureAwait(false);
-            if (!location.IsSuccess)
-                return (IGenericResult)location;
+            if (!location.HasSucceeded(out var locationValue))
+                return location.PassUp();
 
             var command = CmdBuilders.Update.In<AccessRequestReviewUpdate>(AccessRequestContainer)
-                .DataStore(location.Value.DataStoreName).Path(location.Value.PathName)
+                .DataStore(locationValue.DataStoreName).Path(locationValue.PathName)
                 .Where(nameof(AccessRequestPayload.Id), requestId)
                 .Value(new AccessRequestReviewUpdate
                 {
@@ -298,38 +317,39 @@ public sealed class AccessRequestService : IAccessRequestService
 
             var result = await Gateway.Execute<int>(command, cancellationToken).ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            if (result.IsCancelled) return result.WithoutValue();
+
+            if (!result.HasSucceeded(out var resultValue))
             {
-                return result.Messages.Any()
-                    ? (IGenericResult)result
-                    : GenericResult.Failure(
-                        MessagingLog.AccessRequestFailed(_logger, requestIdStr, "Update command failed"));
+                return result.Messages.Count > 0
+                    ? result.PassUp()
+                    : Failure.From(MessagingLog<AccessRequestService>.AccessRequestFailed(_logger, requestIdStr, "Update command failed"));
             }
 
-            if (result.Value == 0)
+            if (resultValue == 0)
             {
-                return GenericResult.Failure(
-                    MessagingLog.AccessRequestNotFound(_logger, requestIdStr));
+                return Failure.From(MessagingLog<AccessRequestService>.AccessRequestNotFound(_logger, requestIdStr));
             }
 
-            MessagingLog.AccessRequestApproved(_logger, requestIdStr, reviewerIdStr);
-            return GenericResult.Success();
+            MessagingLog<AccessRequestService>.AccessRequestApproved(_logger, requestIdStr, reviewerIdStr);
+            return Result.Succeeded();
         }
         catch (Exception ex)
         {
-            return GenericResult.Failure(
-                MessagingLog.AccessRequestFailed(_logger, requestId.ToString("D"), ex.Message));
+            return Failure.From(MessagingLog<AccessRequestService>.AccessRequestFailed(_logger, requestId.ToString("D"), ex.Message));
         }
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Deny(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Deny(
         Guid requestId,
         Guid reviewerUserId,
         string? notes,
         CancellationToken cancellationToken = default)
     {
-        MessagingLog.TraceDenyEntry(_logger);
+        MessagingLog<AccessRequestService>.TraceDenyEntry(_logger);
 
         try
         {
@@ -342,11 +362,11 @@ public sealed class AccessRequestService : IAccessRequestService
                 return reached;
 
             var location = await ResolveLocation(cancellationToken).ConfigureAwait(false);
-            if (!location.IsSuccess)
-                return (IGenericResult)location;
+            if (!location.HasSucceeded(out var locationValue))
+                return location.PassUp();
 
             var command = CmdBuilders.Update.In<AccessRequestReviewUpdate>(AccessRequestContainer)
-                .DataStore(location.Value.DataStoreName).Path(location.Value.PathName)
+                .DataStore(locationValue.DataStoreName).Path(locationValue.PathName)
                 .Where(nameof(AccessRequestPayload.Id), requestId)
                 .Value(new AccessRequestReviewUpdate
                 {
@@ -359,56 +379,57 @@ public sealed class AccessRequestService : IAccessRequestService
 
             var result = await Gateway.Execute<int>(command, cancellationToken).ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            if (result.IsCancelled) return result.WithoutValue();
+
+            if (!result.HasSucceeded(out var resultValue))
             {
-                return result.Messages.Any()
-                    ? (IGenericResult)result
-                    : GenericResult.Failure(
-                        MessagingLog.AccessRequestFailed(_logger, requestIdStr, "Update command failed"));
+                return result.Messages.Count > 0
+                    ? result.PassUp()
+                    : Failure.From(MessagingLog<AccessRequestService>.AccessRequestFailed(_logger, requestIdStr, "Update command failed"));
             }
 
-            if (result.Value == 0)
+            if (resultValue == 0)
             {
-                return GenericResult.Failure(
-                    MessagingLog.AccessRequestNotFound(_logger, requestIdStr));
+                return Failure.From(MessagingLog<AccessRequestService>.AccessRequestNotFound(_logger, requestIdStr));
             }
 
-            MessagingLog.AccessRequestDenied(_logger, requestIdStr, reviewerIdStr);
-            return GenericResult.Success();
+            MessagingLog<AccessRequestService>.AccessRequestDenied(_logger, requestIdStr, reviewerIdStr);
+            return Result.Succeeded();
         }
         catch (Exception ex)
         {
-            return GenericResult.Failure(
-                MessagingLog.AccessRequestFailed(_logger, requestId.ToString("D"), ex.Message));
+            return Failure.From(MessagingLog<AccessRequestService>.AccessRequestFailed(_logger, requestId.ToString("D"), ex.Message));
         }
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<AccessRequestPayload>>> GetPending(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<AccessRequestPayload>>> GetPending(
         Guid? tenantId,
         CancellationToken cancellationToken = default)
     {
-        MessagingLog.TraceGetPendingEntry(_logger);
+        MessagingLog<AccessRequestService>.TraceGetPendingEntry(_logger);
 
         try
         {
             // A request with no tenant named is refused, never answered for every tenant.
             if (tenantId is not { } tenant)
-                return GenericResult<IReadOnlyList<AccessRequestPayload>>.Failure(MessagingLog.AccessRequestCallerRequired(_logger, "list the pending requests of a tenant"));
+                return Failure.From(MessagingLog<AccessRequestService>.AccessRequestCallerRequired(_logger, "list the pending requests of a tenant"));
 
             var scope = await CallerScope("list the pending requests of a tenant", cancellationToken).ConfigureAwait(false);
-            if (!scope.IsSuccess)
-                return scope.ToNewResult<IReadOnlyList<AccessRequestPayload>>();
+            if (!scope.HasSucceeded(out var scopeValue))
+                return scope.PassUp<IReadOnlyList<AccessRequestPayload>>();
 
             // A tenant the caller does not reach has none to the caller, as a tenant with none.
-            if (!scope.Value!.Reaches(tenant))
-                return GenericResult<IReadOnlyList<AccessRequestPayload>>.Success([]);
+            if (!scopeValue!.Reaches(tenant))
+                return Result<IReadOnlyList<AccessRequestPayload>>.Succeeded([]);
 
             var location = await ResolveLocation(cancellationToken).ConfigureAwait(false);
-            if (!location.IsSuccess)
-                return location.ToNewResult<IReadOnlyList<AccessRequestPayload>>();
+            if (!location.HasSucceeded(out var locationValue))
+                return location.PassUp<IReadOnlyList<AccessRequestPayload>>();
 
-            var builder = Query.From<AccessRequestPayload>(location.Value.DataStoreName, location.Value.PathName, AccessRequestContainer)
+            var builder = Query.From<AccessRequestPayload>(locationValue.DataStoreName, locationValue.PathName, AccessRequestContainer)
                 .Where(r => r.Status).Equal("Pending");
 
             var command = builder.Build();
@@ -416,48 +437,49 @@ public sealed class AccessRequestService : IAccessRequestService
             var result = await Gateway.Execute<IEnumerable<AccessRequestPayload>>(command, cancellationToken)
                 .ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            if (result.IsCancelled) return result.PassUp<IReadOnlyList<AccessRequestPayload>>();
+
+            if (!result.HasSucceeded(out var resultValue))
             {
-                return result.Messages.Any()
-                    ? result.ToNewResult<IReadOnlyList<AccessRequestPayload>>()
-                    : GenericResult<IReadOnlyList<AccessRequestPayload>>.Failure(
-                        MessagingLog.AccessRequestFailed(_logger, "pending-query", "Query command failed"));
+                return result.Messages.Count > 0
+                    ? result.PassUp<IReadOnlyList<AccessRequestPayload>>()
+                    : Failure.From(MessagingLog<AccessRequestService>.AccessRequestFailed(_logger, "pending-query", "Query command failed"));
             }
 
-            var requests = result.Value?.ToList();
+            var requests = resultValue?.ToList();
             if (requests is null)
             {
-                return GenericResult<IReadOnlyList<AccessRequestPayload>>.Failure(
-                    MessagingLog.AccessRequestFailed(_logger, "query", "Query returned null value"));
+                return Failure.From(MessagingLog<AccessRequestService>.AccessRequestFailed(_logger, "query", "Query returned null value"));
             }
 
-            var reached = await MessagesReached([.. requests.Select(r => r.MessageId).Distinct()], scope.Value!, tenant, cancellationToken).ConfigureAwait(false);
-            if (!reached.IsSuccess)
-                return reached.ToNewResult<IReadOnlyList<AccessRequestPayload>>();
+            var reached = await MessagesReached([.. requests.Select(r => r.MessageId).Distinct()], scopeValue!, tenant, cancellationToken).ConfigureAwait(false);
+            if (!reached.HasSucceeded(out var reachedIds))
+                return reached.PassUp<IReadOnlyList<AccessRequestPayload>>();
 
-            return GenericResult<IReadOnlyList<AccessRequestPayload>>.Success([.. requests.Where(r => reached.Value!.Contains(r.MessageId))]);
+            return Result<IReadOnlyList<AccessRequestPayload>>.Succeeded([.. requests.Where(r => reachedIds!.Contains(r.MessageId))]);
         }
         catch (Exception ex)
         {
-            return GenericResult<IReadOnlyList<AccessRequestPayload>>.Failure(
-                MessagingLog.AccessRequestFailed(_logger, "pending-query", ex.Message));
+            return Failure.From(MessagingLog<AccessRequestService>.AccessRequestFailed(_logger, "pending-query", ex.Message));
         }
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<AccessRequestPayload>>> GetForUser(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<AccessRequestPayload>>> GetForUser(
         Guid userId,
         CancellationToken cancellationToken = default)
     {
-        MessagingLog.TraceGetForUserEntry(_logger);
+        MessagingLog<AccessRequestService>.TraceGetForUserEntry(_logger);
 
         try
         {
             var location = await ResolveLocation(cancellationToken).ConfigureAwait(false);
-            if (!location.IsSuccess)
-                return location.ToNewResult<IReadOnlyList<AccessRequestPayload>>();
+            if (!location.HasSucceeded(out var locationValue))
+                return location.PassUp<IReadOnlyList<AccessRequestPayload>>();
 
-            var messageCommand = Query.From<MessagePayload>(location.Value.DataStoreName, location.Value.PathName, MessageContainer)
+            var messageCommand = Query.From<MessagePayload>(locationValue.DataStoreName, locationValue.PathName, MessageContainer)
                 .Where(m => m.SenderUserId).Equal(userId)
                 .Where(m => m.MessageType).Equal("AccessRequest")
                 .Build();
@@ -465,45 +487,43 @@ public sealed class AccessRequestService : IAccessRequestService
             var messageResult = await Gateway.Execute<IEnumerable<MessagePayload>>(messageCommand, cancellationToken)
                 .ConfigureAwait(false);
 
-            if (!messageResult.IsSuccess)
+            if (!messageResult.HasSucceeded(out var message))
             {
-                return messageResult.ToNewResult<IReadOnlyList<AccessRequestPayload>>();
+                return messageResult.PassUp<IReadOnlyList<AccessRequestPayload>>();
             }
 
-            var messageIds = messageResult.Value?.Select(m => m.Id).ToList();
+            var messageIds = message?.Select(m => m.Id).ToList();
             if (messageIds is null || messageIds.Count == 0)
             {
-                return GenericResult<IReadOnlyList<AccessRequestPayload>>.Success(
-                    Array.Empty<AccessRequestPayload>());
+                return Result<IReadOnlyList<AccessRequestPayload>>.Succeeded(Array.Empty<AccessRequestPayload>());
             }
 
             var requests = new List<AccessRequestPayload>();
             foreach (var messageId in messageIds)
             {
-                var arCommand = Query.From<AccessRequestPayload>(location.Value.DataStoreName, location.Value.PathName, AccessRequestContainer)
+                var arCommand = Query.From<AccessRequestPayload>(locationValue.DataStoreName, locationValue.PathName, AccessRequestContainer)
                     .Where(r => r.MessageId).Equal(messageId)
                     .Build();
 
                 var arResult = await Gateway.Execute<IEnumerable<AccessRequestPayload>>(arCommand, cancellationToken)
                     .ConfigureAwait(false);
 
-                if (!arResult.IsSuccess)
+                if (!arResult.HasSucceeded(out var ar))
                 {
-                    return arResult.ToNewResult<IReadOnlyList<AccessRequestPayload>>();
+                    return arResult.PassUp<IReadOnlyList<AccessRequestPayload>>();
                 }
 
-                if (arResult.Value is not null)
+                if (ar is not null)
                 {
-                    requests.AddRange(arResult.Value);
+                    requests.AddRange(ar);
                 }
             }
 
-            return GenericResult<IReadOnlyList<AccessRequestPayload>>.Success(requests);
+            return Result<IReadOnlyList<AccessRequestPayload>>.Succeeded(requests);
         }
         catch (Exception ex)
         {
-            return GenericResult<IReadOnlyList<AccessRequestPayload>>.Failure(
-                MessagingLog.AccessRequestFailed(_logger, userId.ToString("D"), ex.Message));
+            return Failure.From(MessagingLog<AccessRequestService>.AccessRequestFailed(_logger, userId.ToString("D"), ex.Message));
         }
     }
 

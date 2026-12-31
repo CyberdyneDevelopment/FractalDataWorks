@@ -115,22 +115,41 @@ public sealed class ConfigurationGatewayEmptyReadTests
         var gateway = store.Gateway(MockConnectionType.OptionName, caller: null);
         var builds = 0;
 
-        async Task<IGenericResult<string>> Build()
+        async Task<Result<string>> Build()
         {
             builds++;
             var rows = await Read(gateway);
-            return GenericResult<string>.Success(string.Concat("rows:", rows.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            return Result<string>.Succeeded(string.Concat("rows:", rows.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         }
 
-        (await gateway.Derive("store", Build, _ => true, TestContext.Current.CancellationToken)).Value.ShouldBe("rows:0");
-        (await gateway.Derive("store", Build, _ => true, TestContext.Current.CancellationToken)).Value.ShouldBe("rows:0");
+        (await gateway.Derive("store", Build, _ => true, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBe("rows:0");
+        (await gateway.Derive("store", Build, _ => true, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBe("rows:0");
         builds.ShouldBe(1);
 
         await gateway.Execute(new InsertCommand<object>(new object()), TenantSettings, TestContext.Current.CancellationToken);
 
-        (await gateway.Derive("store", Build, _ => true, TestContext.Current.CancellationToken)).Value.ShouldBe("rows:1");
+        (await gateway.Derive("store", Build, _ => true, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBe("rows:1");
         builds.ShouldBe(2);
         store.Reads.ShouldBe(2);
+    }
+
+    // ask feefdc1b: a build passes through no connection, so the gateway itself answers its list None as an empty list, cache on or off.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AListBuiltFromNothingIsAnEmptyListAndASingleValueKeepsItsNone(bool cached)
+    {
+        var gateway = new CountingStore().Gateway(MockConnectionType.OptionName, caller: null, enableCache: cached);
+
+        var list = await gateway.Derive(
+            "list", () => Task.FromResult(Result<IReadOnlyList<string>>.NoValue()), _ => true, TestContext.Current.CancellationToken);
+        list.IsSuccess.ShouldBeTrue(list.CurrentMessage);
+        list.ShouldHaveSucceeded().ShouldBeEmpty();
+
+        (await gateway.Derive(
+            "single", () => Task.FromResult(Result<string>.NoValue()), _ => true, TestContext.Current.CancellationToken)).IsNone.ShouldBeTrue();
     }
 
     [Theory]
@@ -147,14 +166,14 @@ public sealed class ConfigurationGatewayEmptyReadTests
             keepsEmptyReads: keeps);
         var builds = 0;
 
-        async Task<IGenericResult<IReadOnlyList<Dictionary<string, object?>>>> Build()
+        async Task<Result<IReadOnlyList<Dictionary<string, object?>>>> Build()
         {
             builds++;
-            return GenericResult<IReadOnlyList<Dictionary<string, object?>>>.Success(await Read(gateway));
+            return Result<IReadOnlyList<Dictionary<string, object?>>>.Succeeded(await Read(gateway));
         }
 
-        (await gateway.Derive("members", Build, _ => true, TestContext.Current.CancellationToken)).Value.ShouldBeEmpty();
-        (await gateway.Derive("members", Build, _ => true, TestContext.Current.CancellationToken)).Value.ShouldBeEmpty();
+        (await gateway.Derive("members", Build, _ => true, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBeEmpty();
+        (await gateway.Derive("members", Build, _ => true, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBeEmpty();
 
         builds.ShouldBe(expected);
     }
@@ -168,14 +187,14 @@ public sealed class ConfigurationGatewayEmptyReadTests
         var gateway = store.Gateway(MockConnectionType.OptionName, caller: null, keepsEmptyReads: false);
         var builds = 0;
 
-        async Task<IGenericResult<IReadOnlyList<Dictionary<string, object?>>>> Build()
+        async Task<Result<IReadOnlyList<Dictionary<string, object?>>>> Build()
         {
             builds++;
-            return GenericResult<IReadOnlyList<Dictionary<string, object?>>>.Success(await Read(gateway));
+            return Result<IReadOnlyList<Dictionary<string, object?>>>.Succeeded(await Read(gateway));
         }
 
-        (await gateway.Derive("members", Build, _ => true, TestContext.Current.CancellationToken)).Value.ShouldHaveSingleItem();
-        (await gateway.Derive("members", Build, _ => true, TestContext.Current.CancellationToken)).Value.ShouldHaveSingleItem();
+        (await gateway.Derive("members", Build, _ => true, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldHaveSingleItem();
+        (await gateway.Derive("members", Build, _ => true, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldHaveSingleItem();
 
         builds.ShouldBe(1);
     }
@@ -188,14 +207,14 @@ public sealed class ConfigurationGatewayEmptyReadTests
         var gateway = store.Gateway(MockConnectionType.OptionName, caller: null);
         var builds = 0;
 
-        async Task<IGenericResult<IReadOnlyList<Dictionary<string, object?>>>> Build()
+        async Task<Result<IReadOnlyList<Dictionary<string, object?>>>> Build()
         {
             builds++;
-            return GenericResult<IReadOnlyList<Dictionary<string, object?>>>.Success(await Read(gateway));
+            return Result<IReadOnlyList<Dictionary<string, object?>>>.Succeeded(await Read(gateway));
         }
 
-        (await gateway.Derive("members", Build, _ => false, TestContext.Current.CancellationToken)).Value.ShouldBeEmpty();
-        (await gateway.Derive("members", Build, _ => false, TestContext.Current.CancellationToken)).Value.ShouldBeEmpty();
+        (await gateway.Derive("members", Build, _ => false, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBeEmpty();
+        (await gateway.Derive("members", Build, _ => false, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBeEmpty();
 
         builds.ShouldBe(2);
     }
@@ -247,10 +266,54 @@ public sealed class ConfigurationGatewayEmptyReadTests
             var read = await gateway.Execute(
                 new QueryCommand<Dictionary<string, object?>>(), TenantSettings, typeof(Dictionary<string, object?>), TestContext.Current.CancellationToken);
             read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-            read.Value!.ShouldBeEmpty();
+            read.ShouldHaveSucceeded().ShouldBeEmpty();
         }
 
         store.Reads.ShouldBe(reads);
+    }
+
+    // FDW-10131: the three reasons that shared DATA-71002 (502) each answer their own number.
+    [Fact]
+    [Trait("Priority", "P1")]
+    public async Task ATargetWithoutADataStoreIsAFaultOfTheCodeThatBuiltIt()
+    {
+        var gateway = new CountingStore().Gateway(MockConnectionType.OptionName, caller: null);
+        var target = new DataStoreTarget(string.Empty, "settings", "TenantSetting");
+
+        var written = await gateway.Execute(new InsertCommand<object>(new object()), target, TestContext.Current.CancellationToken);
+        var read = await gateway.Execute<IEnumerable<Dictionary<string, object?>>>(
+            new QueryCommand<Dictionary<string, object?>>(), target, TestContext.Current.CancellationToken);
+
+        written.FailureResultCode().ShouldBe(91995);
+        read.FailureResultCode().ShouldBe(91995);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    public async Task ATargetWhoseDataStoreIsNotInTheSchemaKeepsTheNumberOfThatMiss()
+    {
+        var target = new DataStoreTarget("Elsewhere", "settings", "TenantSetting");
+
+        var written = await new CountingStore().Gateway(MockConnectionType.OptionName, caller: null)
+            .Execute(new InsertCommand<object>(new object()), target, TestContext.Current.CancellationToken);
+
+        written.FailureResultCode().ShouldBe(31575);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    public async Task AReadThatJoinsAContainerTheSchemaDoesNotDeclareIsAConfigurationFailure()
+    {
+        var query = new QueryCommand<Dictionary<string, object?>>
+        {
+            Joins = [new JoinExpression { TargetContainerName = "Undeclared", JoinType = "Inner", JoinConditions = [("Id", "TenantSettingId")] }],
+        };
+
+        var read = await new CountingStore().Gateway(MockConnectionType.OptionName, caller: null)
+            .Execute(query, TenantSettings, typeof(Dictionary<string, object?>), TestContext.Current.CancellationToken);
+
+        read.FailureResultCode().ShouldBe(61963);
+        read.CurrentMessage.ShouldNotBeNull().ShouldContain("Undeclared");
     }
 
     private static async Task<List<Dictionary<string, object?>>> Read(ConfigurationGateway gateway)
@@ -264,8 +327,7 @@ public sealed class ConfigurationGatewayEmptyReadTests
         };
 
         var read = await gateway.Execute<IEnumerable<Dictionary<string, object?>>>(query, TenantSettings, TestContext.Current.CancellationToken);
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        return [.. read.Value!];
+        return [.. read.ShouldHaveSucceeded()];
     }
 
     private static IAuthenticationContext SignedIn()
@@ -288,21 +350,21 @@ public sealed class ConfigurationGatewayEmptyReadTests
                 .ReturnsAsync(() =>
                 {
                     Reads++;
-                    return GenericResult<IEnumerable<object>>.Success(Rows.ToList<object>());
+                    return Result<IEnumerable<object>>.Succeeded(Rows.ToList<object>());
                 });
             _connection
                 .Setup(c => c.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<IDataContainer>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() =>
                 {
                     Reads++;
-                    return GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(Rows.ToList());
+                    return Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(Rows.ToList());
                 });
             _connection
                 .Setup(c => c.Execute(It.IsAny<IDataCommand>(), It.IsAny<IDataContainer>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() =>
                 {
                     Rows.Add(new Dictionary<string, object?>(StringComparer.Ordinal) { ["Name"] = "written" });
-                    return GenericResult.Success();
+                    return Result.Succeeded();
                 });
         }
 
@@ -310,7 +372,7 @@ public sealed class ConfigurationGatewayEmptyReadTests
 
         public int Reads { get; private set; }
 
-        public ConfigurationGateway Gateway(string connectionKind, IAuthenticationContext? caller, bool keepsEmptyReads = true)
+        public ConfigurationGateway Gateway(string connectionKind, IAuthenticationContext? caller, bool keepsEmptyReads = true, bool enableCache = true)
         {
             var accessor = new Mock<IAuthenticationContextAccessor>();
             accessor.SetupGet(a => a.Current).Returns(caller);
@@ -326,18 +388,18 @@ public sealed class ConfigurationGatewayEmptyReadTests
                 schema,
                 NullLogger<ConfigurationGateway>.Instance,
                 new DataGatewayResultCache(new MemoryCache(new MemoryCacheOptions()), loggerFactory: null),
-                new MainDataGatewayConfiguration { IsEnabled = true, EnableCache = true },
+                new MainDataGatewayConfiguration { IsEnabled = true, EnableCache = enableCache },
                 accessor.Object,
                 publisher: null,
                 () => keepsEmptyReads,
                 builtTree: [Tree()]);
         }
 
-        public Task<IGenericResult<IGenericConnection>> Create(IConnectionImplementationConfiguration configuration, CancellationToken cancellationToken = default)
-            => Task.FromResult<IGenericResult<IGenericConnection>>(GenericResult<IGenericConnection>.Success(_connection.Object));
+        public Task<Result<IGenericConnection>> Create(IConnectionImplementationConfiguration configuration, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<IGenericConnection>>(Result<IGenericConnection>.Succeeded(_connection.Object));
 
-        public Task<IGenericResult<Fdw.Abstractions.IGenericService>> Create(IImplementationConfiguration configuration, CancellationToken cancellationToken = default)
-            => Task.FromResult<IGenericResult<Fdw.Abstractions.IGenericService>>(GenericResult<Fdw.Abstractions.IGenericService>.Success(_connection.Object));
+        public Task<Result<Fdw.Abstractions.IGenericService>> Create(IImplementationConfiguration configuration, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<Fdw.Abstractions.IGenericService>>(Result<Fdw.Abstractions.IGenericService>.Succeeded(_connection.Object));
 
         // The store as the schema declares it: the one path and the one table the reads and the write address.
         private static IDataStore Tree()
@@ -350,10 +412,10 @@ public sealed class ConfigurationGatewayEmptyReadTests
             container.SetupGet(c => c.Parent).Returns(path.Object);
             path.SetupGet(p => p.Name).Returns(TenantSettings.Path!);
             path.SetupGet(p => p.Containers).Returns([container.Object]);
-            path.Setup(p => p.Container(TenantSettings.Container)).Returns(GenericResult<IDataContainer>.Success(container.Object));
+            path.Setup(p => p.Container(TenantSettings.Container)).Returns(Result<IDataContainer>.Succeeded(container.Object));
             store.SetupGet(s => s.Name).Returns(Connection);
             store.SetupGet(s => s.Paths).Returns([path.Object]);
-            store.Setup(s => s.Path(TenantSettings.Path!)).Returns(GenericResult<IDataNodePath>.Success(path.Object));
+            store.Setup(s => s.Path(TenantSettings.Path!)).Returns(Result<IDataNodePath>.Succeeded(path.Object));
             return store.Object;
         }
     }

@@ -51,12 +51,12 @@ public sealed class DataSetPromotionMoverRefusalsTests
 
     private static string CodeOf(string name) => WorkspacesResultCodes.ByName(name).Code;
 
-    private static string[] CodesOf(System.Collections.Generic.IEnumerable<IGenericResult> refusals) => [.. refusals.SelectMany(refusal => refusal.Messages).Select(message => message.Code).OfType<string>()];
+    private static string[] CodesOf(System.Collections.Generic.IEnumerable<Result> refusals) => [.. refusals.SelectMany(refusal => refusal.Messages).Select(message => message.Code).OfType<string>()];
 
     [Fact]
     public void ADataSetStoredAsOwnedBySourceWhoseUpdateTheCallerMayDoMakesNoRefusal()
     {
-        var refusals = DataSetPromotionMover.Refusals(DataSetOwnedBy("Workspace", SourceId), Request, CallerWith(WriteOf(DataSetId)), NullLogger.Instance);
+        var refusals = DataSetPromotionMover.Refusals(DataSetOwnedBy("Workspace", SourceId), Request, CallerWith(WriteOf(DataSetId)), NullLogger<DataSetPromotionMover>.Instance);
 
         refusals.ShouldBeEmpty();
     }
@@ -67,7 +67,7 @@ public sealed class DataSetPromotionMoverRefusalsTests
     [InlineData("*:*")]
     public void ACallerHoldingTheTenantWideWriteTheUpdateRouteAsksMakesNoRefusal(string held)
     {
-        var refusals = DataSetPromotionMover.Refusals(DataSetOwnedBy("Workspace", SourceId), Request, CallerWith(held), NullLogger.Instance);
+        var refusals = DataSetPromotionMover.Refusals(DataSetOwnedBy("Workspace", SourceId), Request, CallerWith(held), NullLogger<DataSetPromotionMover>.Instance);
 
         refusals.ShouldBeEmpty();
     }
@@ -75,7 +75,7 @@ public sealed class DataSetPromotionMoverRefusalsTests
     [Fact]
     public void ACallerHoldingOnlyTheUpdateActionIsRefusedBecauseTheUpdateRouteAsksWrite()
     {
-        var refusals = DataSetPromotionMover.Refusals(DataSetOwnedBy("Workspace", SourceId), Request, CallerWith("datasets:update", $"datasets/{DataSetId:D}:update"), NullLogger.Instance);
+        var refusals = DataSetPromotionMover.Refusals(DataSetOwnedBy("Workspace", SourceId), Request, CallerWith("datasets:update", $"datasets/{DataSetId:D}:update"), NullLogger<DataSetPromotionMover>.Instance);
 
         CodesOf(refusals).ShouldBe(new[] { CodeOf("DataSetUpdateNotPermitted") });
     }
@@ -85,7 +85,7 @@ public sealed class DataSetPromotionMoverRefusalsTests
     [InlineData("Organization")]
     public void ADataSetStoredAsOwnedByAUserOrAnOrganizationIsRefusedOwnerNotReconciled(string ownerKind)
     {
-        var refusals = DataSetPromotionMover.Refusals(DataSetOwnedBy(ownerKind, SourceId), Request, CallerWith(WriteOf(DataSetId)), NullLogger.Instance);
+        var refusals = DataSetPromotionMover.Refusals(DataSetOwnedBy(ownerKind, SourceId), Request, CallerWith(WriteOf(DataSetId)), NullLogger<DataSetPromotionMover>.Instance);
 
         CodesOf(refusals).ShouldBe(new[] { CodeOf("PromotionOwnerNotReconciled") });
     }
@@ -93,7 +93,7 @@ public sealed class DataSetPromotionMoverRefusalsTests
     [Fact]
     public void ADataSetStoredAsOwnedByAnotherWorkspaceIsRefusedOwnerNotReconciled()
     {
-        var refusals = DataSetPromotionMover.Refusals(DataSetOwnedBy("Workspace", Guid.NewGuid()), Request, CallerWith(WriteOf(DataSetId)), NullLogger.Instance);
+        var refusals = DataSetPromotionMover.Refusals(DataSetOwnedBy("Workspace", Guid.NewGuid()), Request, CallerWith(WriteOf(DataSetId)), NullLogger<DataSetPromotionMover>.Instance);
 
         CodesOf(refusals).ShouldBe(new[] { CodeOf("PromotionOwnerNotReconciled") });
     }
@@ -101,7 +101,7 @@ public sealed class DataSetPromotionMoverRefusalsTests
     [Fact]
     public void ACallerWithoutTheUpdatePermissionOfTheDataSetIsRefusedDataSetUpdateNotPermitted()
     {
-        var refusals = DataSetPromotionMover.Refusals(DataSetOwnedBy("Workspace", SourceId), Request, CallerWith(WriteOf(Guid.NewGuid())), NullLogger.Instance);
+        var refusals = DataSetPromotionMover.Refusals(DataSetOwnedBy("Workspace", SourceId), Request, CallerWith(WriteOf(Guid.NewGuid())), NullLogger<DataSetPromotionMover>.Instance);
 
         CodesOf(refusals).ShouldBe(new[] { CodeOf("DataSetUpdateNotPermitted") });
     }
@@ -111,7 +111,7 @@ public sealed class DataSetPromotionMoverRefusalsTests
     {
         var accessor = new Mock<IAuthenticationContextAccessor>();
 
-        var refusals = DataSetPromotionMover.Refusals(DataSetOwnedBy("Workspace", SourceId), Request, accessor.Object, NullLogger.Instance);
+        var refusals = DataSetPromotionMover.Refusals(DataSetOwnedBy("Workspace", SourceId), Request, accessor.Object, NullLogger<DataSetPromotionMover>.Instance);
 
         CodesOf(refusals).ShouldBe(new[] { CodeOf("DataSetUpdateNotPermitted") });
     }
@@ -119,7 +119,7 @@ public sealed class DataSetPromotionMoverRefusalsTests
     [Fact]
     public void ADataSetNotStoredAsOwnedByTheSourceAndANotPermittedCallerAreBothRefused()
     {
-        var refusals = DataSetPromotionMover.Refusals(DataSetOwnedBy("Workspace", Guid.NewGuid()), Request, CallerWith(), NullLogger.Instance);
+        var refusals = DataSetPromotionMover.Refusals(DataSetOwnedBy("Workspace", Guid.NewGuid()), Request, CallerWith(), NullLogger<DataSetPromotionMover>.Instance);
 
         CodesOf(refusals).ShouldBe(new[] { CodeOf("PromotionOwnerNotReconciled"), CodeOf("DataSetUpdateNotPermitted") });
     }
@@ -132,7 +132,7 @@ public sealed class DataSetPromotionMoverRefusalsTests
         record.SetupGet(d => d.Name).Returns("Orders");
         record.SetupGet(d => d.Implementation).Returns("Simple");
 
-        var refusals = DataSetPromotionMover.Refusals(record.Object, Request, CallerWith(WriteOf(DataSetId)), NullLogger.Instance);
+        var refusals = DataSetPromotionMover.Refusals(record.Object, Request, CallerWith(WriteOf(DataSetId)), NullLogger<DataSetPromotionMover>.Instance);
 
         refusals.ShouldHaveSingleItem().IsFailure.ShouldBeTrue();
         refusals[0].Messages.ShouldHaveSingleItem().Message.ShouldContain("Orders");

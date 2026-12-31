@@ -18,13 +18,13 @@ public abstract class SetUserAudienceEndpointBase : Endpoint<SetUserAudienceRequ
 {
     private readonly IUserConfigurationProvider _users;
     private readonly ITenantProvider _tenants;
-    private readonly ILogger _logger;
+    private readonly ILogger<SetUserAudienceEndpointBase> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="SetUserAudienceEndpointBase"/> class.</summary>
     /// <param name="users">The users.</param>
     /// <param name="tenants">The tenants an audience may be.</param>
     /// <param name="logger">The logger.</param>
-    protected SetUserAudienceEndpointBase(IUserConfigurationProvider users, ITenantProvider tenants, ILogger logger)
+    protected SetUserAudienceEndpointBase(IUserConfigurationProvider users, ITenantProvider tenants, ILogger<SetUserAudienceEndpointBase> logger)
     {
         _users = users;
         _tenants = tenants;
@@ -56,7 +56,7 @@ public abstract class SetUserAudienceEndpointBase : Endpoint<SetUserAudienceRequ
     public override async Task HandleAsync(SetUserAudienceRequest req, CancellationToken ct)
     {
         var changed = await Change(req, ct).ConfigureAwait(false);
-        if (changed.IsFailure)
+        if (!changed.IsSuccess)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(changed, HttpContext)).ConfigureAwait(false);
             return;
@@ -65,26 +65,28 @@ public abstract class SetUserAudienceEndpointBase : Endpoint<SetUserAudienceRequ
         await Send.NoContentAsync(ct).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult> Change(SetUserAudienceRequest req, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Change(SetUserAudienceRequest req, CancellationToken ct)
     {
         var roles = Resolve<ISystemRoleConfiguration>();
         var admitted = UserAudienceChange.Admit(roles, Resolve<UserAudiencePolicy>(), User, req.IdOrName, _logger);
-        if (admitted.IsFailure)
+        if (!admitted.IsSuccess)
             return admitted;
 
         if (req.TenantId is not { } served || served == Guid.Empty)
-            return GenericResult.Failure(UserEndpointLog.UserAudienceTenantRequired(_logger));
+            return Failure.From(UserEndpointLog<SetUserAudienceEndpointBase>.UserAudienceTenantRequired(_logger));
 
         var permitted = await UserAudienceChange.Permitted(_users, roles, User, req.IdOrName, served, _logger, ct).ConfigureAwait(false);
-        if (permitted.IsFailure || permitted.Value is not { } user)
-            return permitted;
+        if (!permitted.HasSucceeded(out var permittedValue) || permittedValue is not { } user)
+            return permitted.PassUp();
 
         var tenant = await _tenants.Get(served, ct).ConfigureAwait(false);
-        if (tenant.IsFailure)
-            return tenant;
+        if (!tenant.HasSucceeded(out var tenantValue))
+            return tenant.PassUp();
 
-        if (tenant.Value is null)
-            return GenericResult.Failure(UserEndpointLog.UserAudienceTenantNotFound(_logger, served));
+        if (tenantValue is null)
+            return Failure.From(UserEndpointLog<SetUserAudienceEndpointBase>.UserAudienceTenantNotFound(_logger, served));
 
         return await UserAudienceChange.Apply(
             _users, Resolve<ITokenRevocationStore>(), Resolve<IAdministrativeAudit>(), roles, User, user.Id, req.IdOrName, served, _logger, ct)

@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\tooling\roslyn\Fdw.Workspace.Roslyn\Fdw.Workspace.Roslyn.csproj" />
+  </ItemGroup>
+
+  <!-- The fix's check that a set can be relied on, compiled into the tool by link: it is written once (FDW-5671). -->
+  <ItemGroup>
+    <Compile Include="..\..\src\foundation\analyzers\Fdw.CodeFixes\WorkspaceReadiness.cs" Link="Shared\WorkspaceReadiness.cs" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Why: Microsoft.Build.Locator refuses (MSBL001) any Microsoft.Build.* PackageReference that
+         lacks ExcludeAssets=runtime/PrivateAssets=all. Transitive pinning materializes exactly
+         such a reference for Microsoft.Build.Framework, so this project opts out, as the other
+         consumers of Fdw.Workspace.Roslyn do. -->
+    <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
+    <!-- This project runs Roslyn itself, so it reads what the SDK's compiler reads (FDW-10134) -->
+    <FdwRoslynVersion>$(FdwRoslynHostVersion)</FdwRoslynVersion>
+    <TargetFrameworks>$(FdwTargetFrameworks)</TargetFrameworks>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>preview</LangVersion>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Fdw.LogOwners</RootNamespace>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+</Project>

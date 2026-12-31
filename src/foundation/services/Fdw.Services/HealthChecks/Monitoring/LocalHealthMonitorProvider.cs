@@ -27,7 +27,9 @@ public sealed class LocalHealthMonitorProvider
     public LocalHealthMonitorProvider(ILocalHealthMonitorFactory factory) => _factory = factory;
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IHealthMonitorService>> Create(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Task<Result<IHealthMonitorService>> Create(
         IHealthMonitorImplementationConfiguration configuration,
         CancellationToken cancellationToken = default)
         => Task.FromResult(_factory.Create(configuration));

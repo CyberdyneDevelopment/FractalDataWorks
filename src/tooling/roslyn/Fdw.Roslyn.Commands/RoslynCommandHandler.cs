@@ -45,7 +45,9 @@ public sealed class RoslynCommandHandler : IRoslynCommandHandler
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<TResult>> Execute<TCommand, TResult>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<TResult>> Execute<TCommand, TResult>(
         TCommand command,
         CancellationToken cancellationToken = default)
         where TCommand : IRoslynCommand
@@ -53,24 +55,26 @@ public sealed class RoslynCommandHandler : IRoslynCommandHandler
     {
         if (command is null)
         {
-            return GenericResult<TResult>.Failure(
-                RoslynResultCodes.ByName("CommandCannotBeNull"), _logger);
+            return Failure.From(RoslynResultCodes.ByName("CommandCannotBeNull"), _logger);
         }
 
         var commandName = command.Name;
-        CommandHandlerLog.CommandExecuting(_logger, commandName);
+        CommandHandlerLog<RoslynCommandHandler>.CommandExecuting(_logger, commandName);
 
         // Get translator for command type
         var translatorResult = _translators.GetTranslator<TCommand, TResult>();
-        if (!translatorResult.IsSuccess)
+        if (translatorResult.IsFailure)
         {
-            return GenericResult<TResult>.Failure(
-                RoslynResultCodes.ByName("TranslatorNotFound"),
-                _logger,
-                ResultDetails.Create("Message", translatorResult.FailureReason().Message));
+            return translatorResult.Chain(RoslynResultCodes.ByName("TranslatorNotFound"),
+                _logger, ResultDetails.Create("Message", translatorResult.FailureReason().Message)).PassUp<TResult>();
         }
 
-        var translator = translatorResult.Value!;
+        if (!translatorResult.HasSucceeded(out var translatorResultValue))
+        {
+            return translatorResult.PassUp<TResult>();
+        }
+
+        var translator = translatorResultValue!;
 
         // Get current solution from workspace
         var solution = _workspace.CurrentSolution;
@@ -80,70 +84,73 @@ public sealed class RoslynCommandHandler : IRoslynCommandHandler
             // Execute stateless translator
             var result = await translator.Translate(command, solution, cancellationToken).ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            if (!result.HasSucceeded(out var resultValue))
             {
-                CommandHandlerLog.CommandFailed(_logger, commandName, result.Code?.Name, result.CurrentMessage);
+                CommandHandlerLog<RoslynCommandHandler>.CommandFailed(_logger, commandName, result.Code?.Name, result.CurrentMessage);
                 return result;
             }
 
             // If mutation, apply to workspace
-            if (result.Value!.IsMutation && result.Value.NewSolution is not null)
+            if (resultValue!.IsMutation && resultValue.NewSolution is not null)
             {
-                _workspace.UpdateSolution(result.Value.NewSolution);
-                RecordMutation(commandName, result.Value, ReasonOf(command));
-                CommandHandlerLog.WorkspaceUpdated(
-                    _logger, commandName, result.Value is MutationResult mutation ? mutation.ChangedFiles.Count : 0);
+                _workspace.UpdateSolution(resultValue.NewSolution);
+                RecordMutation(commandName, resultValue, ReasonOf(command));
+                CommandHandlerLog<RoslynCommandHandler>.WorkspaceUpdated(
+                    _logger, commandName, resultValue is MutationResult mutation ? mutation.ChangedFiles.Count : 0);
             }
 
-            CommandHandlerLog.CommandExecuted(_logger, commandName);
+            CommandHandlerLog<RoslynCommandHandler>.CommandExecuted(_logger, commandName);
             return result;
         }
-        catch (OperationCanceledException ex)
+        // A cancel of the caller's own token is returned as a cancel, not a failure (FDW-6066); the Roslyn workspace clients rethrow theirs so
+        // it becomes a result here. One the caller did not ask for is a failure of the command and falls to the catch below.
+        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
         {
-            CommandHandlerLog.CommandCancelled(_logger, ex, commandName);
-            return GenericResult<TResult>.Failure(
-                RoslynResultCodes.ByName("CommandExecutionCancelled"), _logger);
+            CommandHandlerLog<RoslynCommandHandler>.CommandCancelled(_logger, ex, commandName);
+            return Cancelled.From(RoslynResultCodes.ByName("CommandExecutionCancelled"), ResultDetails.Create("ErrorMessage", ex.Message)).ToResult<TResult>();
         }
 #pragma warning disable CA1031 // Do not catch general exception types - handler should not throw
         catch (Exception ex)
         {
             // The exception, with its stack, is written once here; the failure's own line carries the code (FDW-9187).
-            CommandHandlerLog.CommandException(_logger, ex, commandName, ex.Message);
-            return GenericResult<TResult>.Failure(
-                RoslynResultCodes.ByName("CommandExecutionFailed"),
-                _logger,
-                ResultDetails.Create().With("ErrorMessage", ex.Message));
+            CommandHandlerLog<RoslynCommandHandler>.CommandException(_logger, ex, commandName, ex.Message);
+            return Failure.From(RoslynResultCodes.ByName("CommandExecutionFailed"),
+                _logger, ResultDetails.Create().With("ErrorMessage", ex.Message));
         }
 #pragma warning restore CA1031
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IRoslynCommandResult>> Execute(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IRoslynCommandResult>> Execute(
         IRoslynCommand command,
         CancellationToken cancellationToken = default)
     {
         if (command is null)
         {
-            return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("CommandCannotBeNull"), _logger);
+            return Failure.From(RoslynResultCodes.ByName("CommandCannotBeNull"), _logger);
         }
 
         var commandName = command.Name;
         var commandType = command.GetType();
 
-        CommandHandlerLog.CommandExecuting(_logger, commandName);
+        CommandHandlerLog<RoslynCommandHandler>.CommandExecuting(_logger, commandName);
 
         // Get translator for command type
         var translatorResult = _translators.GetTranslator(commandType);
-        if (!translatorResult.IsSuccess)
+        if (translatorResult.IsFailure)
         {
-            return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("TranslatorNotFound"),
-                _logger,
-                ResultDetails.Create("Message", translatorResult.FailureReason().Message));
+            return translatorResult.Chain(RoslynResultCodes.ByName("TranslatorNotFound"),
+                _logger, ResultDetails.Create("Message", translatorResult.FailureReason().Message)).PassUp<IRoslynCommandResult>();
         }
 
-        var translator = translatorResult.Value!;
+        if (!translatorResult.HasSucceeded(out var translatorResultValue))
+        {
+            return translatorResult.PassUp<IRoslynCommandResult>();
+        }
+
+        var translator = translatorResultValue!;
 
         // Get current solution from workspace
         var solution = _workspace.CurrentSolution;
@@ -156,7 +163,11 @@ public sealed class RoslynCommandHandler : IRoslynCommandHandler
 
         // RestoreSnapshot needs its snapshot's Solution resolved from the workspace
         // by SnapshotId and stamped onto the command before the translator runs.
-        InjectSnapshotSolution(command);
+        var injected = InjectSnapshotSolution(command);
+        if (!injected.IsSuccess)
+        {
+            return injected.PassUp<IRoslynCommandResult>();
+        }
 
         // Ledger-aware commands (GetChangeLedger, WriteMigrationGuide) need the session's
         // change ledger, which the stateless translator cannot reach on its own.
@@ -167,19 +178,19 @@ public sealed class RoslynCommandHandler : IRoslynCommandHandler
             // Execute translator
             var result = await translator.Execute(command, solution, cancellationToken).ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            if (!result.HasSucceeded(out var resultValue))
             {
-                CommandHandlerLog.CommandFailed(_logger, commandName, result.Code?.Name, result.CurrentMessage);
+                CommandHandlerLog<RoslynCommandHandler>.CommandFailed(_logger, commandName, result.Code?.Name, result.CurrentMessage);
                 return result;
             }
 
             // If mutation, apply to workspace
-            if (result.Value!.IsMutation && result.Value.NewSolution is not null)
+            if (resultValue!.IsMutation && resultValue.NewSolution is not null)
             {
-                _workspace.UpdateSolution(result.Value.NewSolution);
-                RecordMutation(commandName, result.Value, ReasonOf(command));
-                CommandHandlerLog.WorkspaceUpdated(
-                    _logger, commandName, result.Value is MutationResult mutation ? mutation.ChangedFiles.Count : 0);
+                _workspace.UpdateSolution(resultValue.NewSolution);
+                RecordMutation(commandName, resultValue, ReasonOf(command));
+                CommandHandlerLog<RoslynCommandHandler>.WorkspaceUpdated(
+                    _logger, commandName, resultValue is MutationResult mutation ? mutation.ChangedFiles.Count : 0);
             }
 
 
@@ -189,7 +200,7 @@ public sealed class RoslynCommandHandler : IRoslynCommandHandler
             if (command is ILedgerClearingCommand)
             {
                 _ledger.Clear();
-                CommandHandlerLog.LedgerClearedByRequest(_logger);
+                CommandHandlerLog<RoslynCommandHandler>.LedgerClearedByRequest(_logger);
             }
 
             // A baseline is "compare against here from now on". The ledger is "what has been done".
@@ -198,15 +209,15 @@ public sealed class RoslynCommandHandler : IRoslynCommandHandler
             if (command is IBaselineSettingCommand)
             {
                 _workspace.SetBaseline(_workspace.CurrentSolution);
-                CommandHandlerLog.BaselineAdvanced(_logger);
+                CommandHandlerLog<RoslynCommandHandler>.BaselineAdvanced(_logger);
             }
 
             // The translator mints a placeholder id because it cannot reach the workspace; the real
             // store happens here, and the result the caller receives is rebuilt around the real id.
             if (command is ISnapshotCreatingCommand creating)
             {
-                CommandHandlerLog.CommandExecuted(_logger, commandName);
-                return StoreCreatedSnapshot(creating, result.Value);
+                CommandHandlerLog<RoslynCommandHandler>.CommandExecuted(_logger, commandName);
+                return StoreCreatedSnapshot(creating, resultValue);
             }
 
             if (command is IWorkspaceCommitCommand commit)
@@ -214,24 +225,23 @@ public sealed class RoslynCommandHandler : IRoslynCommandHandler
                 return await ApplyPendingWorkspaceChanges(commandName, commit, cancellationToken).ConfigureAwait(false);
             }
 
-            CommandHandlerLog.CommandExecuted(_logger, commandName);
+            CommandHandlerLog<RoslynCommandHandler>.CommandExecuted(_logger, commandName);
             return result;
         }
-        catch (OperationCanceledException ex)
+        // A cancel of the caller's own token is returned as a cancel, not a failure (FDW-6066); the Roslyn workspace clients rethrow theirs so
+        // it becomes a result here. One the caller did not ask for is a failure of the command and falls to the catch below.
+        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
         {
-            CommandHandlerLog.CommandCancelled(_logger, ex, commandName);
-            return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("CommandExecutionCancelled"), _logger);
+            CommandHandlerLog<RoslynCommandHandler>.CommandCancelled(_logger, ex, commandName);
+            return Cancelled.From(RoslynResultCodes.ByName("CommandExecutionCancelled"), ResultDetails.Create("ErrorMessage", ex.Message)).ToResult<IRoslynCommandResult>();
         }
 #pragma warning disable CA1031 // Do not catch general exception types - handler should not throw
         catch (Exception ex)
         {
             // The exception, with its stack, is written once here; the failure's own line carries the code (FDW-9187).
-            CommandHandlerLog.CommandException(_logger, ex, commandName, ex.Message);
-            return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("CommandExecutionFailed"),
-                _logger,
-                ResultDetails.Create().With("ErrorMessage", ex.Message));
+            CommandHandlerLog<RoslynCommandHandler>.CommandException(_logger, ex, commandName, ex.Message);
+            return Failure.From(RoslynResultCodes.ByName("CommandExecutionFailed"),
+                _logger, ResultDetails.Create().With("ErrorMessage", ex.Message));
         }
 #pragma warning restore CA1031
     }
@@ -245,7 +255,7 @@ public sealed class RoslynCommandHandler : IRoslynCommandHandler
         {
             var summary = string.IsNullOrWhiteSpace(reason) ? m.Summary : $"{m.Summary} — reason: {reason}";
             _ = _ledger.Record(commandName, summary, m.ChangedFiles, m.SymbolChanges, m.PathChanges);
-            CommandHandlerLog.MutationRecorded(_logger, commandName, !string.IsNullOrWhiteSpace(reason));
+            CommandHandlerLog<RoslynCommandHandler>.MutationRecorded(_logger, commandName, !string.IsNullOrWhiteSpace(reason));
         }
     }
 
@@ -276,14 +286,14 @@ public sealed class RoslynCommandHandler : IRoslynCommandHandler
     /// silently reverted callers to a placeholder id that resolves to no snapshot. Building the result
     /// the caller receives is the same shape the commit path already uses.
     /// </remarks>
-    private IGenericResult<IRoslynCommandResult> StoreCreatedSnapshot(
+    [ReturnsResultCodes(21013, 91001)]
+    private Result<IRoslynCommandResult> StoreCreatedSnapshot(
         ISnapshotCreatingCommand command,
         IRoslynCommandResult? resultValue)
     {
         if (string.IsNullOrWhiteSpace(command.SnapshotName))
         {
-            return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("SnapshotNameRequired"), _logger);
+            return Failure.From(RoslynResultCodes.ByName("SnapshotNameRequired"), _logger);
         }
 
         var realId = _workspace.CreateSnapshot(command.SnapshotName, command.SnapshotDescription);
@@ -292,13 +302,10 @@ public sealed class RoslynCommandHandler : IRoslynCommandHandler
         // only the id it could not know is replaced.
         if ((resultValue as MutationResult<SnapshotData>)?.Data is not { } placeholder)
         {
-            return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("CommandExecutionFailed"), _logger,
-                ResultDetails.Create("ErrorMessage", "the snapshot translator returned no snapshot data"));
+            return Failure.From(RoslynResultCodes.ByName("CommandExecutionFailed"), _logger, ResultDetails.Create("ErrorMessage", "the snapshot translator returned no snapshot data"));
         }
 
-        return GenericResult<IRoslynCommandResult>.Success(
-            new MutationResult<SnapshotData>(
+        return Result<IRoslynCommandResult>.Succeeded(new MutationResult<SnapshotData>(
                 $"Created snapshot '{command.SnapshotName}'",
                 _workspace.CurrentSolution,
                 new SnapshotData
@@ -312,50 +319,56 @@ public sealed class RoslynCommandHandler : IRoslynCommandHandler
                 }));
     }
 
-    private async Task<IGenericResult<IRoslynCommandResult>> ApplyPendingWorkspaceChanges(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IRoslynCommandResult>> ApplyPendingWorkspaceChanges(
         string commandName, IWorkspaceCommitCommand command, CancellationToken cancellationToken)
     {
         var deleteRemovedFiles = command.DeleteRemovedFiles;
 
         var pending = _workspace.GetChangesFromBaseline().Count;
-        CommandHandlerLog.ApplyingWorkspaceChanges(_logger, pending, deleteRemovedFiles);
+        CommandHandlerLog<RoslynCommandHandler>.ApplyingWorkspaceChanges(_logger, pending, deleteRemovedFiles);
 
         var applyResult = await _workspace.ApplyChanges(deleteRemovedFiles, cancellationToken).ConfigureAwait(false);
-        if (!applyResult.IsSuccess)
+        if (!applyResult.HasSucceeded(out var apply))
         {
-            CommandHandlerLog.CommandFailed(_logger, commandName, applyResult.Code?.Name, applyResult.CurrentMessage);
-            return applyResult.ToNewResult<IRoslynCommandResult>();
+            CommandHandlerLog<RoslynCommandHandler>.CommandFailed(_logger, commandName, applyResult.Code?.Name, applyResult.CurrentMessage);
+            return applyResult.PassUp<IRoslynCommandResult>();
         }
 
-        var written = applyResult.Value ?? [];
+        var written = apply ?? [];
 
         if (written.Count > 0)
         {
-            CommandHandlerLog.WorkspaceChangesWritten(_logger, written.Count);
+            CommandHandlerLog<RoslynCommandHandler>.WorkspaceChangesWritten(_logger, written.Count);
         }
         else if (pending == 0)
         {
-            CommandHandlerLog.NothingPendingToWrite(_logger);
+            CommandHandlerLog<RoslynCommandHandler>.NothingPendingToWrite(_logger);
         }
         else
         {
-            CommandHandlerLog.PendingChangesVanished(_logger, pending);
+            CommandHandlerLog<RoslynCommandHandler>.PendingChangesVanished(_logger, pending);
         }
 
-        CommandHandlerLog.CommandExecuted(_logger, commandName);
-        return GenericResult<IRoslynCommandResult>.Success(
-            new QueryResult<IReadOnlyList<string>>($"Wrote {written.Count} file(s) to disk", written));
+        CommandHandlerLog<RoslynCommandHandler>.CommandExecuted(_logger, commandName);
+        return Result<IRoslynCommandResult>.Succeeded(new QueryResult<IReadOnlyList<string>>($"Wrote {written.Count} file(s) to disk", written));
     }
 
-    private void InjectSnapshotSolution(IRoslynCommand command)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result InjectSnapshotSolution(IRoslynCommand command)
     {
-        if (command is not ISnapshotRestoringCommand restoring) return;
-        if (string.IsNullOrWhiteSpace(restoring.SnapshotId)) return;
+        // A command without a snapshot id is refused by its own translator.
+        if (command is not ISnapshotRestoringCommand restoring || string.IsNullOrWhiteSpace(restoring.SnapshotId)) return Result.Succeeded();
 
         var lookup = _workspace.RestoreSnapshot(restoring.SnapshotId);
-        if (lookup.IsSuccess && lookup.Value is not null)
+        if (!lookup.HasSucceeded(out var lookupValue))
         {
-            restoring.SnapshotSolution = lookup.Value;
+            return lookup.PassUp();
         }
+
+        restoring.SnapshotSolution = lookupValue;
+        return Result.Succeeded();
     }
 }

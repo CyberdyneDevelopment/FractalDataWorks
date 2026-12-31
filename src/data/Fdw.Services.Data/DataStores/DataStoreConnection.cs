@@ -19,33 +19,37 @@ namespace Fdw.Services.Data.DataStores;
 public static class DataStoreConnection
 {
     /// <summary>Gets the connection a data store is reached through.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="dataStore">The store's name, for the refusal.</param>
     /// <param name="connectionId">The connection id its row states, if any.</param>
     /// <param name="implementation">The store type its row states.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The connection id, or the refusal.</returns>
-    public static IGenericResult<Guid> Of(string dataStore, Guid? connectionId, string implementation, ILogger logger)
+    [ReturnsResultCodes(21451, 61022)]
+    public static Result<Guid> Of<TOwner>(string dataStore, Guid? connectionId, string implementation, ILogger<TOwner> logger)
     {
         if (connectionId is { } id && id != Guid.Empty)
-            return GenericResult<Guid>.Success(id);
+            return Result<Guid>.Succeeded(id);
 
         return DataStoreTypes.ByName(implementation).IsAbstract
-            ? GenericResult<Guid>.Failure(DataServiceResultCodes.ByName("DataStoreNotConnected"), logger, ResultDetails.Create("dataStore", dataStore))
-            : GenericResult<Guid>.Failure(DataGatewayLogger.DataStoreHasNoConnectionId(logger, dataStore));
+            ? Failure.From(DataServiceResultCodes.ByName("DataStoreNotConnected"), logger, ResultDetails.Create("dataStore", dataStore))
+            : Failure.From(DataGatewayLogger<TOwner>.DataStoreHasNoConnectionId(logger, dataStore));
     }
 
     /// <summary>Gets the connection a data store states, which an abstract store states none of: for a caller that shows a store rather than reaches it.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="dataStore">The store's name, for the refusal.</param>
     /// <param name="connectionId">The connection id its row states, if any.</param>
     /// <param name="implementation">The store type its row states.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The connection id; null for an abstract store that has none; a refusal for a store of any other type that has none.</returns>
-    public static IGenericResult<Guid?> Stated(string dataStore, Guid? connectionId, string implementation, ILogger logger)
+    [ReturnsResultCodes(21451, 61022, 91010)]
+    public static Result<Guid?> Stated<TOwner>(string dataStore, Guid? connectionId, string implementation, ILogger<TOwner> logger)
     {
         if (connectionId is null && DataStoreTypes.ByName(implementation).IsAbstract)
-            return GenericResult<Guid?>.Success(null);
+            return Result<Guid?>.NoValue();
 
         var reached = Of(dataStore, connectionId, implementation, logger);
-        return reached.IsFailure ? reached.ToNewResult<Guid?>() : GenericResult<Guid?>.Success(reached.Value);
+        return reached.HasSucceeded(out var reachedId) ? Result<Guid?>.Succeeded(reachedId) : reached.PassUp<Guid?>();
     }
 }

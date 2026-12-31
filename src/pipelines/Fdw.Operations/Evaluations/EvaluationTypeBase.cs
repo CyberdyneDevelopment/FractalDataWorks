@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.MessageLogging;
 using Fdw.Operations.Abstractions.Fields;
 using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Operations.Abstractions.Policies;
@@ -105,19 +106,26 @@ public abstract class EvaluationTypeBase<TSubject, TEvaluator, TFactory, TConfig
 
     /// <inheritdoc/>
     /// <remarks>Every kind <see cref="CanAttachAt"/> accepts, unless the type says otherwise.</remarks>
-    public virtual IGenericResult CheckAttach(IEvaluationConfiguration configuration, IEvaluationSubjectKind kind, ILogger logger) => GenericResult.Success();
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Result CheckAttach(IEvaluationConfiguration configuration, IEvaluationSubjectKind kind, ILogger logger) => Result.Succeeded();
 
     /// <inheritdoc/>
-    public virtual Task<IGenericResult> Check(IEvaluationConfiguration configuration, IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult.Success());
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result> Check(IEvaluationConfiguration configuration, IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default)
+        => Task.FromResult(Result.Succeeded());
 
     /// <inheritdoc/>
-    public IGenericResult<IEvaluationConfiguration> ReadConfiguration(string evaluation, JsonElement configuration, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<IEvaluationConfiguration> ReadConfiguration(string evaluation, JsonElement configuration, ILogger logger)
     {
         if (NewConfiguration() is not TConfiguration read)
         {
             return Refused(evaluation, ConfigurationMember, $"is not read: the type {Name} makes a configuration that is not a {typeof(TConfiguration).Name}", logger)
-                .ToNewResult<IEvaluationConfiguration>();
+                .PassUp<IEvaluationConfiguration>();
         }
 
         // Why none is an empty object: a type with no member of its own takes a request that states no configuration.
@@ -126,14 +134,14 @@ public abstract class EvaluationTypeBase<TSubject, TEvaluator, TFactory, TConfig
             : configuration.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null ? [] : null;
         if (stated is null)
         {
-            return Refused(evaluation, ConfigurationMember, "is not an object", logger).ToNewResult<IEvaluationConfiguration>();
+            return Refused(evaluation, ConfigurationMember, "is not an object", logger).PassUp<IEvaluationConfiguration>();
         }
 
         foreach (var member in stated)
         {
             if (!ConfigurationFields.Any(field => string.Equals(field.Name, member.Name, StringComparison.OrdinalIgnoreCase)))
             {
-                return Refused(evaluation, member.Name, $"is not one the type {Name} takes; it takes {Taken}", logger).ToNewResult<IEvaluationConfiguration>();
+                return Refused(evaluation, member.Name, $"is not one the type {Name} takes; it takes {Taken}", logger).PassUp<IEvaluationConfiguration>();
             }
         }
 
@@ -144,43 +152,46 @@ public abstract class EvaluationTypeBase<TSubject, TEvaluator, TFactory, TConfig
             {
                 if (field.IsRequired)
                 {
-                    return Refused(evaluation, field.Name, "is required and the request does not state it", logger).ToNewResult<IEvaluationConfiguration>();
+                    return Refused(evaluation, field.Name, "is required and the request does not state it", logger).PassUp<IEvaluationConfiguration>();
                 }
 
                 continue;
             }
 
             var member = ReadMember(read, field, value, evaluation, logger);
-            if (member.IsFailure)
+            if (!member.IsSuccess)
             {
-                return member.ToNewResult<IEvaluationConfiguration>();
+                return member.PassUp<IEvaluationConfiguration>();
             }
         }
 
-        return GenericResult<IEvaluationConfiguration>.Success(read);
+        return Result<IEvaluationConfiguration>.Succeeded(read);
     }
 
     /// <inheritdoc/>
-    public IGenericResult<JsonObject> WriteConfiguration(IEvaluationConfiguration configuration, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<JsonObject> WriteConfiguration(IEvaluationConfiguration configuration, ILogger logger)
     {
         if (configuration is not TConfiguration own)
         {
-            return Refused(configuration.Name, ConfigurationMember, $"is a {configuration.GetType().Name}, not a configuration of the type {Name}", logger).ToNewResult<JsonObject>();
+            return Refused(configuration.Name, ConfigurationMember, $"is a {configuration.GetType().Name}, not a configuration of the type {Name}", logger).PassUp<JsonObject>();
         }
 
         var written = new JsonObject();
         foreach (var field in ConfigurationFields)
         {
             var member = WriteMember(own, field, logger);
-            if (member.IsFailure)
+            if (!member.HasSucceeded(out var memberValue))
             {
-                return member.ToNewResult<JsonObject>();
+                return member.PassUp<JsonObject>();
             }
 
-            written[JsonNamingPolicy.CamelCase.ConvertName(field.Name)] = member.Value;
+            written[JsonNamingPolicy.CamelCase.ConvertName(field.Name)] = memberValue;
         }
 
-        return GenericResult<JsonObject>.Success(written);
+        return Result<JsonObject>.Succeeded(written);
     }
 
     /// <summary>
@@ -193,7 +204,10 @@ public abstract class EvaluationTypeBase<TSubject, TEvaluator, TFactory, TConfig
     /// <param name="evaluation">The evaluation's name, for the refusal.</param>
     /// <param name="logger">The logger a refusal is logged through.</param>
     /// <returns>Success, or the refusal of the member.</returns>
-    protected virtual IGenericResult ReadMember(TConfiguration configuration, EvaluationConfigurationField field, JsonElement value, string evaluation, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected virtual Result ReadMember(TConfiguration configuration, EvaluationConfigurationField field, JsonElement value, string evaluation, ILogger logger)
     {
         if (typeof(TConfiguration).GetProperty(field.Name) is not { CanWrite: true } property)
         {
@@ -208,7 +222,7 @@ public abstract class EvaluationTypeBase<TSubject, TEvaluator, TFactory, TConfig
         catch (JsonException ex)
         {
             // The exception's text can repeat the value the request stated: it goes to the server log, and the caller is told the member.
-            EvaluationLog.ConfigurationMemberNotBound(logger, evaluation, field.Name, ex.Message);
+            EvaluationLog<EvaluationTypeBase<TSubject, TEvaluator, TFactory, TConfiguration>>.ConfigurationMemberNotBound(logger.ForOwner<EvaluationTypeBase<TSubject, TEvaluator, TFactory, TConfiguration>>(), evaluation, field.Name, ex.Message);
             return Refused(evaluation, field.Name, $"is not a {field.ValueType.Name}", logger);
         }
 
@@ -218,18 +232,26 @@ public abstract class EvaluationTypeBase<TSubject, TEvaluator, TFactory, TConfig
         }
 
         property.SetValue(configuration, read);
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>Writes one member of the configuration: by default its property of the field's name, as JSON. A type whose member is a list of child rows overrides this for it.</summary>
     /// <param name="configuration">The configuration.</param>
     /// <param name="field">The member's declaration.</param>
     /// <param name="logger">The logger a refusal is logged through.</param>
-    /// <returns>The member's value; or a refusal when the configuration has no member of the field's name.</returns>
-    protected virtual IGenericResult<JsonNode?> WriteMember(TConfiguration configuration, EvaluationConfigurationField field, ILogger logger)
-        => typeof(TConfiguration).GetProperty(field.Name) is { } property
-            ? GenericResult<JsonNode?>.Success(JsonSerializer.SerializeToNode(property.GetValue(configuration), property.PropertyType, MemberJson))
-            : Refused(configuration.Name, field.Name, $"is declared by the type {Name} and its configuration has no member of that name", logger).ToNewResult<JsonNode?>();
+    /// <returns>The member's value; a None when it is written as JSON null; or a refusal when the configuration has no member of the field's name.</returns>
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected virtual Result<JsonNode?> WriteMember(TConfiguration configuration, EvaluationConfigurationField field, ILogger logger)
+    {
+        if (typeof(TConfiguration).GetProperty(field.Name) is not { } property)
+            return Refused(configuration.Name, field.Name, $"is declared by the type {Name} and its configuration has no member of that name", logger).PassUp<JsonNode?>();
+
+        return JsonSerializer.SerializeToNode(property.GetValue(configuration), property.PropertyType, MemberJson) is { } node
+            ? Result<JsonNode?>.Succeeded(node)
+            : Result<JsonNode?>.NoValue();
+    }
 
     /// <summary>Reads a member a request states as a list of texts, each one of the field's choices when it declares any: for a type that builds child rows from them.</summary>
     /// <param name="field">The member's declaration.</param>
@@ -237,18 +259,19 @@ public abstract class EvaluationTypeBase<TSubject, TEvaluator, TFactory, TConfig
     /// <param name="evaluation">The evaluation's name, for the refusal.</param>
     /// <param name="logger">The logger a refusal is logged through.</param>
     /// <returns>The texts in the order stated; or the refusal of the member.</returns>
-    protected IGenericResult<IReadOnlyList<string>> ReadTexts(EvaluationConfigurationField field, JsonElement value, string evaluation, ILogger logger)
+    [ReturnsResultCodes(20020, 91010)]
+    protected Result<IReadOnlyList<string>> ReadTexts(EvaluationConfigurationField field, JsonElement value, string evaluation, ILogger logger)
     {
         if (value.ValueKind != JsonValueKind.Array || value.EnumerateArray().Any(item => item.ValueKind != JsonValueKind.String))
         {
-            return Refused(evaluation, field.Name, "is not a list of texts", logger).ToNewResult<IReadOnlyList<string>>();
+            return Refused(evaluation, field.Name, "is not a list of texts", logger).PassUp<IReadOnlyList<string>>();
         }
 
         List<string> texts = [.. value.EnumerateArray().Select(item => item.GetString() ?? string.Empty)];
         var unknown = texts.Find(text => field.Choices.Count > 0 && !field.Choices.Contains(text, StringComparer.Ordinal));
         return unknown is null
-            ? GenericResult<IReadOnlyList<string>>.Success(texts)
-            : Refused(evaluation, field.Name, $"states '{unknown}', which is not one of {string.Join(", ", field.Choices)}", logger).ToNewResult<IReadOnlyList<string>>();
+            ? Result<IReadOnlyList<string>>.Succeeded(texts)
+            : Refused(evaluation, field.Name, $"states '{unknown}', which is not one of {string.Join(", ", field.Choices)}", logger).PassUp<IReadOnlyList<string>>();
     }
 
     /// <summary>The refusal of a member of a configuration the type cannot read (<c>EvaluationConfigurationInvalid</c>, OPERATIONS-20020).</summary>
@@ -257,8 +280,9 @@ public abstract class EvaluationTypeBase<TSubject, TEvaluator, TFactory, TConfig
     /// <param name="reason">What is wrong with it.</param>
     /// <param name="logger">The logger the refusal is logged through.</param>
     /// <returns>The refusal.</returns>
-    protected IGenericResult Refused(string evaluation, string member, string reason, ILogger logger) =>
-        GenericResult.Failure(
+    [ReturnsResultCodes(20020)]
+    protected Result Refused(string evaluation, string member, string reason, ILogger logger) =>
+        Failure.From(
             OperationsResultCodes.ByName("EvaluationConfigurationInvalid"),
             logger,
             ResultDetails.Create().With("Evaluation", evaluation).With("EvaluationType", Name).With("Member", member).With("Reason", reason));

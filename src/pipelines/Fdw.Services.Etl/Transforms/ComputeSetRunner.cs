@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions.Runtime;
 using Fdw.Services.Calculations.Abstractions.Sets;
@@ -22,7 +23,9 @@ internal static class ComputeSetRunner
     private const string DataSetSource = "DataSet";
     private const string ReplaceRoute = "Replace";
 
-    internal static async Task<IGenericResult<IEnumerable<IDictionary<string, object?>>>> Run(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<IEnumerable<IDictionary<string, object?>>>> Run(
         PipelineTransformConfiguration config,
         ICompiledCalculationSet set,
         IEnumerable<IDictionary<string, object?>> inputs,
@@ -31,30 +34,30 @@ internal static class ComputeSetRunner
     {
         var incoming = inputs.ToList();
         var scalars = Scalars(config, context);
-        if (scalars.IsFailure)
+        if (!scalars.HasSucceeded(out var scalarsValue))
         {
-            return scalars.ToNewResult<IEnumerable<IDictionary<string, object?>>>();
+            return scalars.PassUp<IEnumerable<IDictionary<string, object?>>>();
         }
 
         var tables = await Tables(config, incoming, context, cancellationToken).ConfigureAwait(false);
-        if (tables.IsFailure)
+        if (!tables.HasSucceeded(out var tablesValue))
         {
-            return tables.ToNewResult<IEnumerable<IDictionary<string, object?>>>();
+            return tables.PassUp<IEnumerable<IDictionary<string, object?>>>();
         }
 
         // Why the token is checked around the call and not inside it (FDW-7428): ICompiledCalculationSet.Evaluate is synchronous and its contract takes no token,
         // so the rows are checked as they are copied in and out, and once before and once after the call.
         cancellationToken.ThrowIfCancellationRequested();
-        var written = set.Evaluate(scalars.Value!, tables.Value!, RowHandler(config, context));
+        var written = set.Evaluate(scalarsValue!, tablesValue!, RowHandler(config, context));
         cancellationToken.ThrowIfCancellationRequested();
-        if (written.IsFailure)
+        if (!written.HasSucceeded(out var writtenValue))
         {
-            return written.ToNewResult<IEnumerable<IDictionary<string, object?>>>();
+            return written.PassUp<IEnumerable<IDictionary<string, object?>>>();
         }
 
-        var routed = Route(config, incoming, written.Value!.Tables, context, cancellationToken);
-        var rowsOut = written.Value.Tables.Values.Sum(rows => rows.Count);
-        ComputeSetLog.SetApplied(context.Logger, config.Name, incoming.Count, written.Value.Tables.Count, rowsOut);
+        var routed = Route(config, incoming, writtenValue!.Tables, context, cancellationToken);
+        var rowsOut = writtenValue.Tables.Values.Sum(rows => rows.Count);
+        ComputeSetLog<ComputeTransformType>.SetApplied(context.Logger.ForOwner<ComputeTransformType>(), config.Name, incoming.Count, writtenValue.Tables.Count, rowsOut);
         return routed;
     }
 
@@ -69,7 +72,7 @@ internal static class ComputeSetRunner
             }
 
             var record = new Dictionary<string, object?>(failure.Row, StringComparer.OrdinalIgnoreCase);
-            ComputeSetLog.RowDropped(context.Logger, config.Name, failure.Output, config.ComputeOnRowFailure!, failure.Reason);
+            ComputeSetLog<ComputeTransformType>.RowDropped(context.Logger.ForOwner<ComputeTransformType>(), config.Name, failure.Output, config.ComputeOnRowFailure!, failure.Reason);
             if (string.Equals(config.ComputeOnRowFailure, RowFailureActions.Reject, StringComparison.Ordinal))
             {
                 context.Reject(config.Name, failure.Reason, record);
@@ -82,24 +85,26 @@ internal static class ComputeSetRunner
             return true;
         };
 
-    private static IGenericResult<IReadOnlyDictionary<string, object?>> Scalars(PipelineTransformConfiguration config, ITransformContext context)
+    [ReturnsResultCodes(20632)]
+    private static Result<IReadOnlyDictionary<string, object?>> Scalars(PipelineTransformConfiguration config, ITransformContext context)
     {
         var values = new Dictionary<string, object?>(config.ComputeScalars.Count, StringComparer.Ordinal);
         foreach (var scalar in config.ComputeScalars)
         {
             if (!ComputeScalarValue.TryParse(scalar.ValueText, scalar.ValueType, out var value))
             {
-                return GenericResult<IReadOnlyDictionary<string, object?>>.Failure(
-                    ComputeSetLog.ScalarInvalid(context.Logger, config.Name, scalar.InputName, scalar.ValueText, scalar.ValueType));
+                return Failure.From(ComputeSetLog<ComputeTransformType>.ScalarInvalid(context.Logger.ForOwner<ComputeTransformType>(), config.Name, scalar.InputName, scalar.ValueText, scalar.ValueType));
             }
 
             values[scalar.InputName] = value;
         }
 
-        return GenericResult<IReadOnlyDictionary<string, object?>>.Success(values);
+        return Result<IReadOnlyDictionary<string, object?>>.Succeeded(values);
     }
 
-    private static async Task<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<IReadOnlyDictionary<string, object?>>>>> Tables(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<IReadOnlyDictionary<string, IReadOnlyList<IReadOnlyDictionary<string, object?>>>>> Tables(
         PipelineTransformConfiguration config,
         List<IDictionary<string, object?>> incoming,
         ITransformContext context,
@@ -109,18 +114,20 @@ internal static class ComputeSetRunner
         foreach (var bound in config.ComputeTables)
         {
             var rows = await RowsOf(config, bound, incoming, context, cancellationToken).ConfigureAwait(false);
-            if (rows.IsFailure)
+            if (!rows.HasSucceeded(out var rowsValue))
             {
-                return rows.ToNewResult<IReadOnlyDictionary<string, IReadOnlyList<IReadOnlyDictionary<string, object?>>>>();
+                return rows.PassUp<IReadOnlyDictionary<string, IReadOnlyList<IReadOnlyDictionary<string, object?>>>>();
             }
 
-            tables[bound.TableName] = rows.Value!;
+            tables[bound.TableName] = rowsValue!;
         }
 
-        return GenericResult<IReadOnlyDictionary<string, IReadOnlyList<IReadOnlyDictionary<string, object?>>>>.Success(tables);
+        return Result<IReadOnlyDictionary<string, IReadOnlyList<IReadOnlyDictionary<string, object?>>>>.Succeeded(tables);
     }
 
-    private static async Task<IGenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>> RowsOf(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<IReadOnlyList<IReadOnlyDictionary<string, object?>>>> RowsOf(
         PipelineTransformConfiguration config,
         PipelineTransformComputeTableConfiguration bound,
         List<IDictionary<string, object?>> incoming,
@@ -136,22 +143,23 @@ internal static class ComputeSetRunner
                 copied.Add(new Dictionary<string, object?>(row, StringComparer.Ordinal));
             }
 
-            return GenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Success(copied);
+            return Result<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Succeeded(copied);
         }
 
         if (string.Equals(bound.FromKind, DataSetSource, StringComparison.Ordinal))
         {
-            return await ComputeDataSetReader.ReadAll(context.DataGateway, config.Name, bound.TableName, bound.FromName!, context.Logger, cancellationToken).ConfigureAwait(false);
+            return await ComputeDataSetReader.ReadAll(context.DataGateway, config.Name, bound.TableName, bound.FromName!, context.Logger.ForOwner<ComputeTransformType>(), cancellationToken).ConfigureAwait(false);
         }
 
         return context.SharedState.TryGetValue(OutputKey(bound.FromName!), out var kept) && kept is List<IReadOnlyDictionary<string, object?>> rows
-            ? GenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Success(rows)
-            : GenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Failure(ComputeSetLog.NamedOutputMissing(context.Logger, config.Name, bound.FromName!, bound.TableName));
+            ? Result<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Succeeded(rows)
+            : Failure.From(ComputeSetLog<ComputeTransformType>.NamedOutputMissing(context.Logger.ForOwner<ComputeTransformType>(), config.Name, bound.FromName!, bound.TableName));
     }
 
     // The output routed to Replace becomes the stage's rows; the others are kept under their names, added to what an earlier
     // output of that name already holds. With no Replace route the rows that arrived carry on unchanged.
-    private static IGenericResult<IEnumerable<IDictionary<string, object?>>> Route(
+    [ReturnsResultCodes]
+    private static Result<IEnumerable<IDictionary<string, object?>>> Route(
         PipelineTransformConfiguration config,
         List<IDictionary<string, object?>> incoming,
         IReadOnlyDictionary<string, IReadOnlyList<IReadOnlyDictionary<string, object?>>> written,
@@ -185,7 +193,7 @@ internal static class ComputeSetRunner
             keptRows.AddRange(rows);
         }
 
-        return GenericResult<IEnumerable<IDictionary<string, object?>>>.Success(stageRows);
+        return Result<IEnumerable<IDictionary<string, object?>>>.Succeeded(stageRows);
     }
 
     private static string OutputKey(string name) => string.Concat("compute.output.", name);

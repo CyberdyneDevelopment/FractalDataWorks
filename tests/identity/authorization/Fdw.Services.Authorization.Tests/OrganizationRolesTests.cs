@@ -41,24 +41,23 @@ public sealed class OrganizationRolesTests
 
         public Rig()
         {
-            Scope.Setup(s => s.TenantOf(It.IsAny<string>(), Finance, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(Tenant));
-            Scope.Setup(s => s.TenantOf(It.IsAny<string>(), Legal, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Failure(Fail("not acting in Legal")));
-            GrantRule.Setup(g => g.CanDefine(It.IsAny<IReadOnlyList<string>>(), Tenant)).Returns(GenericResult.Success());
+            Scope.Setup(s => s.TenantOf(It.IsAny<string>(), Finance, It.IsAny<CancellationToken>())).ReturnsAsync(Result<Guid>.Succeeded(Tenant));
+            Scope.Setup(s => s.TenantOf(It.IsAny<string>(), Legal, It.IsAny<CancellationToken>())).ReturnsAsync(Failure.From(Fail("not acting in Legal")));
+            GrantRule.Setup(g => g.CanDefine(It.IsAny<IReadOnlyList<string>>(), Tenant)).Returns(Result.Succeeded());
             Roles.Setup(r => r.Get(ConfigurationLevels.Children, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => GenericResult<IReadOnlyList<IOrganizationRoleImplementationConfiguration>>.Success([.. Stored]));
+                .ReturnsAsync(() => Result<IReadOnlyList<IOrganizationRoleImplementationConfiguration>>.Succeeded([.. Stored]));
             // The list reads every role its search selects through the provider's one query (FDW-8147); the stand-in answers every stored role.
             Roles.Setup(r => r.Get(It.IsAny<DomainQuery>(), ConfigurationLevels.Children, ConfigurationReadOptions.Whole, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => GenericResult<ConfigurationPage<IOrganizationRoleImplementationConfiguration>>.Success(
-                    new ConfigurationPage<IOrganizationRoleImplementationConfiguration>(0, int.MaxValue - 1, false, _ => Stream([.. Stored]))));
+                .ReturnsAsync(() => Result<ConfigurationPage<IOrganizationRoleImplementationConfiguration>>.Succeeded(new ConfigurationPage<IOrganizationRoleImplementationConfiguration>(0, int.MaxValue - 1, false, _ => Stream([.. Stored]))));
             Roles.Setup(r => r.Save(It.IsAny<OrganizationRoleImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult.Success());
+                .ReturnsAsync(Result.Succeeded());
             Roles.Setup(r => r.Update(It.IsAny<OrganizationRoleImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult.Success());
-            Roles.Setup(r => r.Delete(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+                .ReturnsAsync(Result.Succeeded());
+            Roles.Setup(r => r.Delete(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
             Access.Setup(a => a.Members(Tenant, Finance, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Success([]));
+                .ReturnsAsync(Result<IReadOnlyList<TenantOrgAccessConfiguration>>.Succeeded([]));
             Access.Setup(a => a.Replace(It.IsAny<Guid>(), Tenant, Finance, It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult.Success());
+                .ReturnsAsync(Result.Succeeded());
         }
 
         public OrganizationRoles Service() =>
@@ -79,8 +78,7 @@ public sealed class OrganizationRolesTests
 
         public void HeldBy(string role, params Guid[] people) =>
             Access.Setup(a => a.Members(Tenant, Finance, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Success(
-                    [.. people.Select(p => new TenantOrgAccessConfiguration { UserId = p, TenantId = Tenant, OrgId = Finance, RoleName = role, PermissionName = "datasets:read" })]));
+                .ReturnsAsync(Result<IReadOnlyList<TenantOrgAccessConfiguration>>.Succeeded([.. people.Select(p => new TenantOrgAccessConfiguration { UserId = p, TenantId = Tenant, OrgId = Finance, RoleName = role, PermissionName = "datasets:read" })]));
     }
 
     [Fact]
@@ -92,8 +90,8 @@ public sealed class OrganizationRolesTests
 
         var result = await rig.Service().Define(Finance, "Contracts clerk", "Uploads contracts", ["datasets:write", "datasets:read", "DATASETS:READ"], TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Permissions.ShouldBe(["datasets:write", "datasets:read"]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Permissions.ShouldBe(["datasets:write", "datasets:read"]);
         rig.Roles.Verify(r => r.Save(
             It.Is<OrganizationRoleImplementationConfiguration>(c => c.OrganizationId == Finance && c.RoleName == "Contracts clerk" && !c.IsBuiltIn && c.Permissions.Count == 2),
             "OrganizationRole", "OrganizationRole", $"{Finance}:Contracts clerk", It.IsAny<CancellationToken>()), Times.Once);
@@ -131,7 +129,7 @@ public sealed class OrganizationRolesTests
     public async Task ACallerCannotPutIntoARolePermissionsTheyLack()
     {
         var rig = new Rig();
-        rig.GrantRule.Setup(g => g.CanDefine(It.IsAny<IReadOnlyList<string>>(), Tenant)).Returns(GenericResult.Failure(Fail("the caller does not hold datasets:delete")));
+        rig.GrantRule.Setup(g => g.CanDefine(It.IsAny<IReadOnlyList<string>>(), Tenant)).Returns(Failure.From(Fail("the caller does not hold datasets:delete")));
 
         var result = await rig.Service().Define(Finance, "Clerk", null, ["datasets:delete"], TestContext.Current.CancellationToken);
 
@@ -224,7 +222,7 @@ public sealed class OrganizationRolesTests
         rig.Has("Clerk", permissions: ["datasets:read"]);
         rig.HeldBy("Clerk", Jo);
         rig.Access.Setup(a => a.Replace(Jo, Tenant, Finance, "Clerk", It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(Fail("store down")));
+            .ReturnsAsync(Failure.From(Fail("store down")));
 
         var result = await rig.Service().Redefine(Finance, "Clerk", null, ["datasets:write"], TestContext.Current.CancellationToken);
 
@@ -289,8 +287,8 @@ public sealed class OrganizationRolesTests
 
         var result = await rig.Service().List(Finance, null, TestContext.Current.CancellationToken);
 
-        result.Value!.Select(r => r.Name).ShouldBe(["Clerk", "Member"]);
-        result.Value!.Single(r => r.Name == "Member").IsBuiltIn.ShouldBeTrue();
+        result.ShouldHaveSucceeded()!.Select(r => r.Name).ShouldBe(["Clerk", "Member"]);
+        result.ShouldHaveSucceeded()!.Single(r => r.Name == "Member").IsBuiltIn.ShouldBeTrue();
     }
 
     [Fact]
@@ -334,7 +332,7 @@ public sealed class OrganizationRolesTests
         var rig = new Rig();
         var cause = Fail("the description of role 'Clerk' is stored with a part missing");
         rig.Roles.Setup(r => r.Get(It.IsAny<DomainQuery>(), ConfigurationLevels.Children, ConfigurationReadOptions.Whole, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConfigurationPage<IOrganizationRoleImplementationConfiguration>>.Failure(cause));
+            .ReturnsAsync(Failure.From(cause));
 
         var result = await rig.Service().List(Finance, null, TestContext.Current.CancellationToken);
 
@@ -352,7 +350,7 @@ public sealed class OrganizationRolesTests
         var rig = new Rig();
         rig.Has("Clerk", permissions: ["datasets:read"]);
         var cause = Fail("the store refused the delete");
-        rig.Roles.Setup(r => r.Delete($"{Finance}:Clerk", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Failure(cause));
+        rig.Roles.Setup(r => r.Delete($"{Finance}:Clerk", It.IsAny<CancellationToken>())).ReturnsAsync(Failure.From(cause));
 
         var result = await rig.Service().Delete(Finance, "Clerk", TestContext.Current.CancellationToken);
 

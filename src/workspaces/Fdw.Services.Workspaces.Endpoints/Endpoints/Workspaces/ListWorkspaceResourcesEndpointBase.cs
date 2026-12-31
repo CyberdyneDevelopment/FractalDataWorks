@@ -54,31 +54,33 @@ public abstract class ListWorkspaceResourcesEndpointBase
         "Returns the resources attached to the workspace: kind, id, label, relationship, and when and by whom each was attached. Narrow by relationship and by kind.";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<List<WorkspaceHeldResourceDto>>> LoadItems(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<List<WorkspaceHeldResourceDto>>> LoadItems(
         ListWorkspaceResourcesRequest request, CancellationToken ct)
     {
-        WorkspaceResourceRoutesLog.ListingResources(Logger, request.Name, request.Relationship ?? string.Empty, request.ResourceType ?? string.Empty);
+        WorkspaceResourceRoutesLog<CrudListEndpointBase<ListWorkspaceResourcesRequest, WorkspaceHeldResourceDto>>.ListingResources(Logger, request.Name, request.Relationship ?? string.Empty, request.ResourceType ?? string.Empty);
 
         var filters = Filters(request);
-        if (filters.IsFailure) return filters.ToNewResult<List<WorkspaceHeldResourceDto>>();
+        if (!filters.HasSucceeded(out var filtersValue)) return filters.PassUp<List<WorkspaceHeldResourceDto>>();
 
         var workspace = await _workspaces.Get(request.Name, ct).ConfigureAwait(false);
-        if (workspace.IsFailure) return workspace.ToNewResult<List<WorkspaceHeldResourceDto>>();
-        if (workspace.Value is null) return Hidden(request.Name);
+        if (!workspace.HasSucceeded(out var workspaceValue)) return workspace.PassUp<List<WorkspaceHeldResourceDto>>();
+        if (workspaceValue is null) return Hidden(request.Name);
 
-        var permitted = await _access.ItemAccess(workspace.Value, ct).ConfigureAwait(false);
-        if (permitted.IsFailure || permitted.Value is not { } access)
+        var permitted = await _access.ItemAccess(workspaceValue, ct).ConfigureAwait(false);
+        if (!permitted.HasSucceeded(out var permittedValue) || permittedValue is not { } access)
         {
             // A hidden workspace answers as an absent one does here, holding nothing, so its name cannot be confirmed by probing; an undetermined decision is passed on.
             return WorkspaceAccessRefusals.Hides(permitted)
                 ? Hidden(request.Name)
-                : permitted.ToNewResult<List<WorkspaceHeldResourceDto>>();
+                : permitted.PassUp<List<WorkspaceHeldResourceDto>>();
         }
 
-        var rows = workspace.Value.Resources
+        var rows = workspaceValue.Resources
             .Where(r => access.On(r.ResourceType).MayView)
-            .Where(r => filters.Value.Relationship is null || string.Equals(r.Relationship, filters.Value.Relationship, StringComparison.OrdinalIgnoreCase))
-            .Where(r => filters.Value.ResourceType is null || string.Equals(r.ResourceType, filters.Value.ResourceType, StringComparison.OrdinalIgnoreCase))
+            .Where(r => filtersValue.Relationship is null || string.Equals(r.Relationship, filtersValue.Relationship, StringComparison.OrdinalIgnoreCase))
+            .Where(r => filtersValue.ResourceType is null || string.Equals(r.ResourceType, filtersValue.ResourceType, StringComparison.OrdinalIgnoreCase))
             .Select(r => new WorkspaceHeldResourceDto
             {
                 Id = r.Id,
@@ -91,18 +93,20 @@ public abstract class ListWorkspaceResourcesEndpointBase
             })
             .ToList();
 
-        WorkspaceResourceRoutesLog.ResourcesListed(Logger, request.Name, rows.Count);
-        return GenericResult<List<WorkspaceHeldResourceDto>>.Success(rows);
+        WorkspaceResourceRoutesLog<CrudListEndpointBase<ListWorkspaceResourcesRequest, WorkspaceHeldResourceDto>>.ResourcesListed(Logger, request.Name, rows.Count);
+        return Result<List<WorkspaceHeldResourceDto>>.Succeeded(rows);
     }
 
-    private IGenericResult<List<WorkspaceHeldResourceDto>> Hidden(string name)
+    [ReturnsResultCodes]
+    private Result<List<WorkspaceHeldResourceDto>> Hidden(string name)
     {
-        WorkspaceResourceRoutesLog.ResourcesHidden(Logger, name);
-        return GenericResult<List<WorkspaceHeldResourceDto>>.Success([]);
+        WorkspaceResourceRoutesLog<CrudListEndpointBase<ListWorkspaceResourcesRequest, WorkspaceHeldResourceDto>>.ResourcesHidden(Logger, name);
+        return Result<List<WorkspaceHeldResourceDto>>.Succeeded([]);
     }
 
     // Each filter the request states, as its collection names it; a stated value the collection does not know is refused with the values it does.
-    private IGenericResult<(string? Relationship, string? ResourceType)> Filters(ListWorkspaceResourcesRequest request)
+    [ReturnsResultCodes(20001, 20006)]
+    private Result<(string? Relationship, string? ResourceType)> Filters(ListWorkspaceResourcesRequest request)
     {
         string? relationship = null;
         if (request.Relationship is not null)
@@ -110,7 +114,7 @@ public abstract class ListWorkspaceResourcesEndpointBase
             var found = WorkspaceResourceRelationships.ByName(request.Relationship);
             if (ReferenceEquals(found, WorkspaceResourceRelationships.NotFound))
             {
-                return GenericResult<(string?, string?)>.Failure(
+                return Failure.From(
                     WorkspacesResultCodes.ByName("WorkspaceLifecycleValueInvalid"), Logger,
                     ResultDetails.Create("name", request.Name, "field", "relationship", "value", request.Relationship));
             }
@@ -124,7 +128,7 @@ public abstract class ListWorkspaceResourcesEndpointBase
             var kind = WorkspaceItemTypes.ByName(request.ResourceType);
             if (ReferenceEquals(kind, WorkspaceItemTypes.NotFound))
             {
-                return GenericResult<(string?, string?)>.Failure(
+                return Failure.From(
                     WorkspacesResultCodes.ByName("WorkspaceItemTypeUnknown"), Logger,
                     ResultDetails.Create(
                         "name", request.Name,
@@ -135,6 +139,6 @@ public abstract class ListWorkspaceResourcesEndpointBase
             resourceType = kind.Name;
         }
 
-        return GenericResult<(string?, string?)>.Success((relationship, resourceType));
+        return Result<(string?, string?)>.Succeeded((relationship, resourceType));
     }
 }

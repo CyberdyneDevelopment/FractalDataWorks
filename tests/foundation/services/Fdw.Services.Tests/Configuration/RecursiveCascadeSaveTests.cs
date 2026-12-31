@@ -58,7 +58,7 @@ public sealed class RecursiveCascadeSaveTests
         var result = await domain.Get("Root", TestContext.Current.CancellationToken);
 
         // Fail loud rather than hand back a domain row with no implementation behind it.
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -76,7 +76,7 @@ public sealed class RecursiveCascadeSaveTests
 
         // Two tenants' rows can carry one name; answering with the first back would act on one the caller did not
         // choose (FDW-1101). The refusal names both ids so the caller can address one.
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull();
         result.CurrentMessage.ShouldContain(first.Id.ToString("D"));
         result.CurrentMessage.ShouldContain(second.Id.ToString("D"));
@@ -521,7 +521,7 @@ public sealed class RecursiveCascadeSaveTests
         var domain = new TestGatedRootDomainProvider(GatewayProviderFor(gateway), events, admits: false);
         domain.Register("Default", ImplementationProvider(gateway));
         var unit = await domain.OpenUnit(TestContext.Current.CancellationToken);
-        await using var scope = unit.Value!;
+        await using var scope = unit.ShouldHaveSucceeded()!;
 
         var result = await domain.Save(new TestRootConfiguration(), "TestRoot", "Default", "Root", scope, TestContext.Current.CancellationToken);
 
@@ -693,7 +693,7 @@ public sealed class RecursiveCascadeSaveTests
         var domain = new TestPlacedRootDomainProvider(GatewayProviderFor(gateway), placement, _ => true);
         domain.Register("Default", ImplementationProvider(gateway));
 
-        IGenericResult result;
+        Result result;
         using (StatedPlacement.State("Team", "TestKind"))
         {
             result = await domain.Save(
@@ -726,7 +726,7 @@ public sealed class RecursiveCascadeSaveTests
         var domain = new TestPlacedRootDomainProvider(GatewayProviderFor(gateway), placement, _ => true);
         domain.Register("Default", ImplementationProvider(gateway));
 
-        IGenericResult result;
+        Result result;
         using (StatedPlacement.State("Team", "TestKind"))
         {
             result = await domain.Save(
@@ -751,7 +751,7 @@ public sealed class RecursiveCascadeSaveTests
         var domain = new TestPlacedRootDomainProvider(GatewayProviderFor(gateway), placement, _ => true);
         domain.Register("Default", ImplementationProvider(gateway));
 
-        IGenericResult result;
+        Result result;
         using (StatedPlacement.State("Team", "TestKind"))
         {
             result = await domain.Save(
@@ -775,7 +775,7 @@ public sealed class RecursiveCascadeSaveTests
         var domain = new TestPlacedRootDomainProvider(GatewayProviderFor(gateway), placement, _ => true);
         domain.Register("Default", ImplementationProvider(gateway));
 
-        IGenericResult result;
+        Result result;
         using (StatedPlacement.State("Team", "OtherKind"))
         {
             result = await domain.Save(
@@ -799,7 +799,7 @@ public sealed class RecursiveCascadeSaveTests
         var domain = new TestPlacedRootDomainProvider(GatewayProviderFor(gateway), placement, _ => false);
         domain.Register("Default", ImplementationProvider(gateway));
 
-        IGenericResult result;
+        Result result;
         using (StatedPlacement.State("Team", "TestKind"))
         {
             result = await domain.Save(
@@ -1422,10 +1422,10 @@ public sealed class RecursiveCascadeSaveTests
         /// <summary>Gets the sets it was handed: one entry for each call, with the Ids the records held when it was called.</summary>
         public List<List<Guid>> Filled { get; } = [];
 
-        public Task<IGenericResult> Read(IReadOnlyList<ITestRootImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)
+        public Task<Result> Read(IReadOnlyList<ITestRootImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)
         {
             Filled.Add([.. records.Select(record => record.Id)]);
-            return Task.FromResult(_fails ? GenericResult.Failure(new GenericMessage("fill refused")) : GenericResult.Success());
+            return Task.FromResult(_fails ? Failure.From(new GenericMessage("fill refused")) : Result.Succeeded());
         }
     }
 
@@ -1450,10 +1450,10 @@ public sealed class RecursiveCascadeSaveTests
         /// <summary>Gets each call it was handed: the member's Id and the names of the children, in the order read.</summary>
         public List<(Guid MemberId, List<string> Children)> Filled { get; } = [];
 
-        public Task<IGenericResult> ReadChildren<TChild>(Guid memberId, IReadOnlyList<TChild> children, CancellationToken cancellationToken = default)
+        public Task<Result> ReadChildren<TChild>(Guid memberId, IReadOnlyList<TChild> children, CancellationToken cancellationToken = default)
         {
             Filled.Add((memberId, [.. children.Select(child => child is TestOpConfiguration op ? op.Name : "?")]));
-            return Task.FromResult(_fails ? GenericResult.Failure(new GenericMessage("child fill refused")) : GenericResult.Success());
+            return Task.FromResult(_fails ? Failure.From(new GenericMessage("child fill refused")) : Result.Succeeded());
         }
     }
 
@@ -1542,10 +1542,10 @@ public sealed class RecursiveCascadeSaveTests
 
         public List<(Type ChildType, IReadOnlyCollection<Guid> ChildIds)> Removals { get; } = [];
 
-        public Task<IGenericResult> Removed(Type childType, IReadOnlyCollection<Guid> childIds, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+        public Task<Result> Removed(Type childType, IReadOnlyCollection<Guid> childIds, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         {
             Removals.Add((childType, childIds));
-            return Task.FromResult(_fails ? GenericResult.Failure(new GenericMessage("removal refused")) : GenericResult.Success());
+            return Task.FromResult(_fails ? Failure.From(new GenericMessage("removal refused")) : Result.Succeeded());
         }
     }
 
@@ -1571,11 +1571,11 @@ public sealed class RecursiveCascadeSaveTests
 
         public bool UnitSeenOpen { get; private set; }
 
-        public Task<IGenericResult> Written(ITestRootImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+        public Task<Result> Written(ITestRootImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         {
             Observed.Add(record);
             UnitSeenOpen = unit is not null;
-            return Task.FromResult(_fails ? GenericResult.Failure(new GenericMessage("observer refused")) : GenericResult.Success());
+            return Task.FromResult(_fails ? Failure.From(new GenericMessage("observer refused")) : Result.Succeeded());
         }
     }
 
@@ -1604,18 +1604,18 @@ public sealed class RecursiveCascadeSaveTests
 
         public List<ITestRootImplementationConfiguration> Observed { get; } = [];
 
-        public Task<IGenericResult> Prepare(ITestRootImplementationConfiguration record, CancellationToken cancellationToken = default)
+        public Task<Result> Prepare(ITestRootImplementationConfiguration record, CancellationToken cancellationToken = default)
         {
             _events.Add("prepare");
             Prepared.Add(record);
-            return Task.FromResult(_fails ? GenericResult.Failure(new GenericMessage("preparation refused")) : GenericResult.Success());
+            return Task.FromResult(_fails ? Failure.From(new GenericMessage("preparation refused")) : Result.Succeeded());
         }
 
-        public Task<IGenericResult> Written(ITestRootImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+        public Task<Result> Written(ITestRootImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         {
             _events.Add("written");
             Observed.Add(record);
-            return Task.FromResult<IGenericResult>(GenericResult.Success());
+            return Task.FromResult<Result>(Result.Succeeded());
         }
     }
 
@@ -1639,19 +1639,19 @@ public sealed class RecursiveCascadeSaveTests
             _admits = admits;
         }
 
-        public IGenericResult Admits(ITestRootImplementationConfiguration record)
+        public Result Admits(ITestRootImplementationConfiguration record)
         {
             _events.Add("gate");
-            return _admits ? GenericResult.Success() : GenericResult.Failure(new GenericMessage("gate refused"));
+            return _admits ? Result.Succeeded() : Failure.From(new GenericMessage("gate refused"));
         }
 
         // A unit the test opens, as a caller that writes several members into one would.
-        public Task<IGenericResult<ConfigurationWriteScope>> OpenUnit(CancellationToken cancellationToken) => BeginWriteScope(cancellationToken);
+        public Task<Result<ConfigurationWriteScope>> OpenUnit(CancellationToken cancellationToken) => BeginWriteScope(cancellationToken);
 
-        public IGenericResult AdmitsRemoval(Guid id, string name)
+        public Result AdmitsRemoval(Guid id, string name)
         {
             _events.Add($"gate-removal:{name}");
-            return _admits ? GenericResult.Success() : GenericResult.Failure(new GenericMessage("gate refused"));
+            return _admits ? Result.Succeeded() : Failure.From(new GenericMessage("gate refused"));
         }
     }
 
@@ -1672,10 +1672,10 @@ public sealed class RecursiveCascadeSaveTests
 
         public List<(Guid Id, string StoredName, string NewName)> Asked { get; } = [];
 
-        public Task<IGenericResult> AdmitsRename(Guid id, string storedName, string newName, CancellationToken cancellationToken = default)
+        public Task<Result> AdmitsRename(Guid id, string storedName, string newName, CancellationToken cancellationToken = default)
         {
             Asked.Add((id, storedName, newName));
-            return Task.FromResult(_admits ? GenericResult.Success() : GenericResult.Failure(new GenericMessage("the name stays")));
+            return Task.FromResult(_admits ? Result.Succeeded() : Failure.From(new GenericMessage("the name stays")));
         }
     }
 
@@ -1696,11 +1696,11 @@ public sealed class RecursiveCascadeSaveTests
 
         public List<string> Asked { get; } = [];
 
-        public Task<IGenericResult> AdmitsName(
+        public Task<Result> AdmitsName(
             ITestRootImplementationConfiguration record, string name, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         {
             Asked.Add(name);
-            return Task.FromResult(_admits ? GenericResult.Success() : GenericResult.Failure(new GenericMessage("the name is taken")));
+            return Task.FromResult(_admits ? Result.Succeeded() : Failure.From(new GenericMessage("the name is taken")));
         }
     }
 
@@ -1714,25 +1714,31 @@ public sealed class RecursiveCascadeSaveTests
 
         public bool UnplaceFails { get; init; }
 
-        public Task<IGenericResult> Place(PlacementRequest request, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+        public Task<Result> Place(PlacementRequest request, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         {
             Placed.Add(request);
-            return Task.FromResult(Fails ? GenericResult.Failure(new GenericMessage("placement refused")) : GenericResult.Success());
+            return Task.FromResult(Fails ? Failure.From(new GenericMessage("placement refused")) : Result.Succeeded());
         }
 
-        public Task<IGenericResult> Unplace(PlacementRequest request, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+        public Task<Result> Unplace(PlacementRequest request, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         {
             Unplaced.Add(request);
-            return Task.FromResult(UnplaceFails ? GenericResult.Failure(new GenericMessage("unplacement refused")) : GenericResult.Success());
+            return Task.FromResult(UnplaceFails ? Failure.From(new GenericMessage("unplacement refused")) : Result.Succeeded());
         }
 
         public List<(PlacementRequest Request, Guid WorkspaceId)> Reowned { get; } = [];
 
-        public Task<IGenericResult> Reown(PlacementRequest request, Guid workspaceId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+        public Task<Result<bool>> JudgeDefaultPlace(PlacementRequest request, CancellationToken cancellationToken = default)
+            => Task.FromResult(Result<bool>.Succeeded(true));
+
+        public Task<Result> Reown(PlacementRequest request, Guid workspaceId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         {
             Reowned.Add((request, workspaceId));
-            return Task.FromResult(GenericResult.Success());
+            return Task.FromResult(Result.Succeeded());
         }
+
+        public Task<Result> Disown(PlacementRequest request, Guid workspaceId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+            => Task.FromResult(Result.Succeeded());
 
         public static readonly Guid StatedWorkspaceId = Guid.Parse("00000000-0000-0000-0000-0000000000e1");
 
@@ -1743,26 +1749,26 @@ public sealed class RecursiveCascadeSaveTests
 
         public bool ResolveFails { get; init; }
 
-        public Task<IGenericResult<Guid>> ResolvePlace(PlacementRequest request, string place, CancellationToken cancellationToken = default)
+        public Task<Result<Guid>> ResolvePlace(PlacementRequest request, string place, CancellationToken cancellationToken = default)
         {
             Events?.Add("resolve");
             Resolved.Add((request, place));
             return Task.FromResult(ResolveFails
-                ? GenericResult<Guid>.Failure(new GenericMessage("stated place refused"))
-                : GenericResult<Guid>.Success(StatedWorkspaceId));
+                ? Failure.From(new GenericMessage("stated place refused"))
+                : Result<Guid>.Succeeded(StatedWorkspaceId));
         }
 
         public List<(PlacementRequest Request, Guid WorkspaceId)> PlacedIn { get; } = [];
 
         public bool PlaceInFails { get; init; }
 
-        public Task<IGenericResult> PlaceIn(PlacementRequest request, Guid workspaceId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+        public Task<Result> PlaceIn(PlacementRequest request, Guid workspaceId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         {
             PlacedIn.Add((request, workspaceId));
-            return Task.FromResult(PlaceInFails ? GenericResult.Failure(new GenericMessage("placing in the stated place failed")) : GenericResult.Success());
+            return Task.FromResult(PlaceInFails ? Failure.From(new GenericMessage("placing in the stated place failed")) : Result.Succeeded());
         }
 
-        public Task<IGenericResult<Fdw.Data.Abstractions.IFilterNode>> InWorkspace(IReadOnlyList<string> kinds, string workspace, CancellationToken cancellationToken = default)
+        public Task<Result<Fdw.Data.Abstractions.IFilterNode>> InWorkspace(IReadOnlyList<string> kinds, string workspace, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
     }
 
@@ -1845,13 +1851,13 @@ public sealed class RecursiveCascadeSaveTests
         /// <summary>The RowId the write of <paramref name="record"/> answered with.</summary>
         public int RowIdOf(object record) => _rowIds[record];
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, CancellationToken cancellationToken = default)
+        public Task<Result<T>> Execute<T>(IDataCommand command, CancellationToken cancellationToken = default)
             => Execute<T>(command, default(DataStoreTarget)!, cancellationToken);
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default)
+        public Task<Result<T>> Execute<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default)
             => Execute<T>(command, target, cancellationToken);
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+        public Task<Result<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
         {
             Issued.Add(command.GetType().Name);
 
@@ -1859,12 +1865,12 @@ public sealed class RecursiveCascadeSaveTests
             if (typeof(T) == typeof(int) && command.GetType().Name.StartsWith("UpdateCommand", StringComparison.Ordinal))
             {
                 Updates.Add(command);
-                return Task.FromResult(GenericResult<T>.Success((T)(object)1));
+                return Task.FromResult(Result<T>.Succeeded((T)(object)1));
             }
 
             // A read asks for a sequence: the stored member's domain row, as a record or as its column values, or nothing when the record is new.
             if (typeof(T).IsGenericType && typeof(T).GetGenericTypeDefinition() == typeof(IEnumerable<>))
-                return Task.FromResult(GenericResult<T>.Success((T)Stored(typeof(T).GetGenericArguments()[0], command)));
+                return Task.FromResult(Result<T>.Succeeded((T)Stored(typeof(T).GetGenericArguments()[0], command)));
 
             if (command is ConfigurationRetireCommand retire)
             {
@@ -1873,16 +1879,16 @@ public sealed class RecursiveCascadeSaveTests
                 {
                     Deleted.Add(id);
                     if (StoredRow is not null && id == StoredRow.Id)
-                        return Task.FromResult(GenericResult<T>.Success((T)(object)new ConfigurationWriteResult([StoredKeys()], null)));
+                        return Task.FromResult(Result<T>.Succeeded((T)(object)new ConfigurationWriteResult([StoredKeys()], null)));
                 }
 
                 return typeof(T) == typeof(ConfigurationWriteResult) && target is not null && RetiredRows.TryGetValue(target.Container, out var rows)
-                    ? Task.FromResult(GenericResult<T>.Success((T)(object)new ConfigurationWriteResult([.. rows], null)))
+                    ? Task.FromResult(Result<T>.Succeeded((T)(object)new ConfigurationWriteResult([.. rows], null)))
                     : Retired<T>();
             }
 
             if (RefuseImplementation && command is IConfigurationSaveCommand { InputData: TestRootConfiguration })
-                return Task.FromResult(GenericResult<T>.Failure(new GenericMessage("Cannot insert the value NULL into column 'TestRootDomainRowId'")));
+                return Task.FromResult<Result<T>>(Failure.From(new GenericMessage("Cannot insert the value NULL into column 'TestRootDomainRowId'")));
 
             // A save command exposes the saved POCO via IConfigurationSaveCommand.InputData.
             if (command is IConfigurationSaveCommand save && save.InputData is not null)
@@ -1921,10 +1927,10 @@ public sealed class RecursiveCascadeSaveTests
         // A write answers with the key values of the row it wrote, as the database's OUTPUT does.
         private int _rowId;
 
-        private Task<IGenericResult<T>> Wrote<T>(object? data)
+        private Task<Result<T>> Wrote<T>(object? data)
         {
             if (typeof(T) != typeof(ConfigurationWriteResult))
-                return Task.FromResult(GenericResult<T>.Success(default!));
+                return Task.FromResult(Result<T>.NoValue());
             var written = new Dictionary<string, object?>(StringComparer.Ordinal)
             {
                 ["RowId"] = ++_rowId,
@@ -1938,7 +1944,7 @@ public sealed class RecursiveCascadeSaveTests
                 retired = [.. replaced];
             if (data is TestOpConfiguration operation && ReplacedOperationRowId is { } rowId)
                 retired = [new Dictionary<string, object?>(StringComparer.Ordinal) { ["RowId"] = rowId, ["Id"] = operation.Id }];
-            return Task.FromResult(GenericResult<T>.Success((T)(object)new ConfigurationWriteResult(retired, written)));
+            return Task.FromResult(Result<T>.Succeeded((T)(object)new ConfigurationWriteResult(retired, written)));
         }
 
         internal static IDataStore TestRootStore()
@@ -1984,13 +1990,13 @@ public sealed class RecursiveCascadeSaveTests
             path.Setup(p => p.Containers).Returns(containers);
             path.Setup(p => p.Container(It.IsAny<string>())).Returns((string name) =>
                 containers.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.Ordinal)) is { } found
-                    ? GenericResult<IDataContainer>.Success(found)
-                    : GenericResult<IDataContainer>.Failure(new GenericMessage($"No container '{name}'")));
+                    ? Result<IDataContainer>.Succeeded(found)
+                    : Failure.From(new GenericMessage($"No container '{name}'")));
             foreach (var container in containers)
                 Mock.Get(container).Setup(c => c.Parent).Returns(path.Object);
             var store = new Mock<IDataStore>();
             store.Setup(s => s.Name).Returns("PlatformConfiguration");
-            store.Setup(s => s.Path(It.IsAny<string>())).Returns(GenericResult<IDataNodePath>.Success(path.Object));
+            store.Setup(s => s.Path(It.IsAny<string>())).Returns(Result<IDataNodePath>.Succeeded(path.Object));
             store.Setup(s => s.Paths).Returns([path.Object]);
             return store.Object;
         }
@@ -2000,7 +2006,7 @@ public sealed class RecursiveCascadeSaveTests
             var container = new Mock<IDataContainer>();
             container.Setup(c => c.Name).Returns(name);
             container.Setup(c => c.Keys).Returns(keys);
-            container.Setup(c => c.ReferencingKeys).Returns(GenericResult<IReadOnlyList<ReferencingKeyBinding>>.Success(referencing));
+            container.Setup(c => c.ReferencingKeys).Returns(Result<IReadOnlyList<ReferencingKeyBinding>>.Succeeded(referencing));
             return container.Object;
         }
 
@@ -2035,43 +2041,41 @@ public sealed class RecursiveCascadeSaveTests
             return key.Object;
         }
 
-        private static Task<IGenericResult<T>> Retired<T>()
-            => Task.FromResult(GenericResult<T>.Success(typeof(T) == typeof(ConfigurationWriteResult)
-                ? (T)(object)new ConfigurationWriteResult([], null)
-                : default!));
+        private static Task<Result<T>> Retired<T>()
+            => Task.FromResult((typeof(T) == typeof(ConfigurationWriteResult) ? Result<T>.Succeeded((T)(object)new ConfigurationWriteResult([], null)) : Result<T>.NoValue()));
 
-        public Task<IGenericResult> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+        public Task<Result> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
         {
             // The cascade routes child saves through the non-generic Execute — record them too.
             if (command is IConfigurationSaveCommand save && save.InputData is not null)
                 SavedConfigs.Add(save.InputData);
-            return Task.FromResult<IGenericResult>(GenericResult.Success());
+            return Task.FromResult<Result>(Result.Succeeded());
         }
 
-        public Task<IGenericResult<IEnumerable<object>>> Execute(IDataCommand command, DataStoreTarget target, Type rowType, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult<IEnumerable<object>>.Success(Array.Empty<object>()));
+        public Task<Result<IEnumerable<object>>> Execute(IDataCommand command, DataStoreTarget target, Type rowType, CancellationToken cancellationToken = default)
+            => Task.FromResult(Result<IEnumerable<object>>.Succeeded(Array.Empty<object>()));
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult<T>.Failure(new GenericMessage("DataSet routing not supported in RecordingGateway test double")));
+        public Task<Result<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<T>>(Failure.From(new GenericMessage("DataSet routing not supported in RecordingGateway test double")));
 
-        public Task<IGenericResult<Fdw.Data.RowSources.Abstractions.IRecordSource<Fdw.Data.RowSources.Abstractions.DataRecord>>> OpenRecordSource(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+        public Task<Result<Fdw.Data.RowSources.Abstractions.IRecordSource<Fdw.Data.RowSources.Abstractions.DataRecord>>> OpenRecordSource(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
             => throw new System.NotImplementedException();
 
 
-        public Task<IGenericResult<Fdw.Data.RowSources.Abstractions.IRecordSource<Fdw.Data.RowSources.Abstractions.DataRecord>>> OpenRecordSource(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
+        public Task<Result<Fdw.Data.RowSources.Abstractions.IRecordSource<Fdw.Data.RowSources.Abstractions.DataRecord>>> OpenRecordSource(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
             => throw new System.NotImplementedException();
 
         /// <summary>When set, every unit this gateway opens is noted here as <c>begin</c>, so a test can order it against what a provider does around it.</summary>
         public List<string>? Events { get; init; }
 
-        public Task<IGenericResult<IDataGatewayTransaction>> BeginTransaction(string connectionName, CancellationToken cancellationToken = default)
+        public Task<Result<IDataGatewayTransaction>> BeginTransaction(string connectionName, CancellationToken cancellationToken = default)
         {
             Events?.Add("begin");
-            return Task.FromResult(GenericResult<IDataGatewayTransaction>.Success(Transaction));
+            return Task.FromResult(Result<IDataGatewayTransaction>.Succeeded(Transaction));
         }
 
-        public Task<IGenericResult<T>> Execute<T>(IVectorizedDataCommand<T> command, DataStoreTarget target, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult<T>.Failure(new GenericMessage("Vectorized commands not supported in RecordingGateway test double")));
+        public Task<Result<T>> Execute<T>(IVectorizedDataCommand<T> command, DataStoreTarget target, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<T>>(Failure.From(new GenericMessage("Vectorized commands not supported in RecordingGateway test double")));
 
         // Held so a test can assert whether the unit was committed or abandoned.
         public RecordingTransaction Transaction => _transaction ??= new RecordingTransaction(this);
@@ -2086,10 +2090,10 @@ public sealed class RecursiveCascadeSaveTests
 
         bool IPlatformService.IsAvailable => true;
 
-        Task<IGenericResult<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
+        Task<Result<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
             => throw new NotSupportedException("This fixture routes by target, never by a bare command.");
 
-        Task<IGenericResult> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
+        Task<Result> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
             => throw new NotSupportedException("This fixture routes by target, never by a bare command.");
     }
 
@@ -2133,44 +2137,44 @@ public sealed class RecursiveCascadeSaveTests
         /// <inheritdoc/>
         public Guid? ActiveTenant => null;
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, CancellationToken cancellationToken = default)
+        public Task<Result<T>> Execute<T>(IDataCommand command, CancellationToken cancellationToken = default)
             => Execute<T>(command, default(DataStoreTarget)!, cancellationToken);
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default)
+        public Task<Result<T>> Execute<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default)
             => Execute<T>(command, target, cancellationToken);
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+        public Task<Result<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
         {
             if (typeof(T) == typeof(IEnumerable<DomainConfiguration>))
-                return Task.FromResult(GenericResult<T>.Success((T)(object)_rows.Where(row => Selects(command, row)).ToList()));
+                return Task.FromResult(Result<T>.Succeeded((T)(object)_rows.Where(row => Selects(command, row)).ToList()));
 
             if (typeof(T).IsGenericType && typeof(T).GetGenericTypeDefinition() == typeof(IEnumerable<>))
-                return Task.FromResult(GenericResult<T>.Success((T)(object)Array.CreateInstance(typeof(T).GetGenericArguments()[0], 0)));
+                return Task.FromResult(Result<T>.Succeeded((T)(object)Array.CreateInstance(typeof(T).GetGenericArguments()[0], 0)));
 
-            return Task.FromResult(GenericResult<T>.Success(default!));
+            return Task.FromResult(Result<T>.NoValue());
         }
 
-        public Task<IGenericResult> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
-            => Task.FromResult<IGenericResult>(GenericResult.Success());
+        public Task<Result> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result>(Result.Succeeded());
 
-        public Task<IGenericResult<IEnumerable<object>>> Execute(IDataCommand command, DataStoreTarget target, Type rowType, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult<IEnumerable<object>>.Success(Array.Empty<object>()));
+        public Task<Result<IEnumerable<object>>> Execute(IDataCommand command, DataStoreTarget target, Type rowType, CancellationToken cancellationToken = default)
+            => Task.FromResult(Result<IEnumerable<object>>.Succeeded(Array.Empty<object>()));
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult<T>.Failure(new GenericMessage("DataSet routing not supported in HeaderReturningGateway test double")));
+        public Task<Result<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<T>>(Failure.From(new GenericMessage("DataSet routing not supported in HeaderReturningGateway test double")));
 
-        public Task<IGenericResult<Fdw.Data.RowSources.Abstractions.IRecordSource<Fdw.Data.RowSources.Abstractions.DataRecord>>> OpenRecordSource(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+        public Task<Result<Fdw.Data.RowSources.Abstractions.IRecordSource<Fdw.Data.RowSources.Abstractions.DataRecord>>> OpenRecordSource(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
             => throw new System.NotImplementedException();
 
 
-        public Task<IGenericResult<Fdw.Data.RowSources.Abstractions.IRecordSource<Fdw.Data.RowSources.Abstractions.DataRecord>>> OpenRecordSource(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
+        public Task<Result<Fdw.Data.RowSources.Abstractions.IRecordSource<Fdw.Data.RowSources.Abstractions.DataRecord>>> OpenRecordSource(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
             => throw new System.NotImplementedException();
 
-        public Task<IGenericResult<IDataGatewayTransaction>> BeginTransaction(string connectionName, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult<IDataGatewayTransaction>.Success(Transaction));
+        public Task<Result<IDataGatewayTransaction>> BeginTransaction(string connectionName, CancellationToken cancellationToken = default)
+            => Task.FromResult(Result<IDataGatewayTransaction>.Succeeded(Transaction));
 
-        public Task<IGenericResult<T>> Execute<T>(IVectorizedDataCommand<T> command, DataStoreTarget target, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult<T>.Failure(new GenericMessage("Vectorized commands not supported in HeaderReturningGateway test double")));
+        public Task<Result<T>> Execute<T>(IVectorizedDataCommand<T> command, DataStoreTarget target, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<T>>(Failure.From(new GenericMessage("Vectorized commands not supported in HeaderReturningGateway test double")));
 
         // Held so a test can assert whether the unit was committed or abandoned.
         public RecordingTransaction Transaction => _transaction ??= new RecordingTransaction(this);
@@ -2185,10 +2189,10 @@ public sealed class RecursiveCascadeSaveTests
 
         bool IPlatformService.IsAvailable => true;
 
-        Task<IGenericResult<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
+        Task<Result<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
             => throw new NotSupportedException("This fixture routes by target, never by a bare command.");
 
-        Task<IGenericResult> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
+        Task<Result> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
             => throw new NotSupportedException("This fixture routes by target, never by a bare command.");
     }
 
@@ -2203,9 +2207,9 @@ public sealed class RecursiveCascadeSaveTests
 
         public int KeyChunkSize => 1000;
 
-        public IGenericResult<IConfigurationGateway> Get(string connectionName)
-            => GenericResult<IConfigurationGateway>.Success(_gateway);
+        public Result<IConfigurationGateway> Get(string connectionName)
+            => Result<IConfigurationGateway>.Succeeded(_gateway);
 
-        public IGenericResult Register(IConfigurationGateway gateway) => GenericResult.Success();
+        public Result Register(IConfigurationGateway gateway) => Result.Succeeded();
     }
 }

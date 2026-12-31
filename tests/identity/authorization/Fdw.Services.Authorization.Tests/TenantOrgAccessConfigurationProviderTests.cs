@@ -32,7 +32,7 @@ public class TenantOrgAccessConfigurationProviderTests
         var gatewayProvider = new Mock<IConfigurationGatewayProvider>();
         gatewayProvider
             .Setup(p => p.Get(It.IsAny<string>()))
-            .Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+            .Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
 
         return new TenantOrgAccessConfigurationProvider(
             gatewayProvider.Object,
@@ -53,7 +53,7 @@ public class TenantOrgAccessConfigurationProviderTests
 
         gateway.Setup(g => g.Execute<IEnumerable<TenantOrgAccessConfiguration>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<TenantOrgAccessConfiguration>>.Success([
+            .ReturnsAsync(Result<IEnumerable<TenantOrgAccessConfiguration>>.Succeeded([
                 new TenantOrgAccessConfiguration { UserId = userId, TenantId = tenantId, OrgId = orgId, RoleName = "Operator" },
                 new TenantOrgAccessConfiguration { UserId = userId, TenantId = tenantId, OrgId = orgId, PermissionName = "data:read" }
             ]));
@@ -62,11 +62,11 @@ public class TenantOrgAccessConfigurationProviderTests
 
         var result = await provider.Get(userId, tenantId, orgId, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Count.ShouldBe(2);
-        result.Value[0].RoleName.ShouldBe("Operator");
-        result.Value[1].PermissionName.ShouldBe("data:read");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Count.ShouldBe(2);
+        resultValue[0].RoleName.ShouldBe("Operator");
+        resultValue[1].PermissionName.ShouldBe("data:read");
     }
 
     [Fact]
@@ -78,15 +78,15 @@ public class TenantOrgAccessConfigurationProviderTests
 
         gateway.Setup(g => g.Execute<IEnumerable<TenantOrgAccessConfiguration>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<TenantOrgAccessConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IEnumerable<TenantOrgAccessConfiguration>>.Succeeded([]));
 
         var provider = MakeProvider(gateway);
 
         var result = await provider.Get(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Count.ShouldBe(0);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Count.ShouldBe(0);
     }
 
     [Fact]
@@ -98,13 +98,13 @@ public class TenantOrgAccessConfigurationProviderTests
 
         gateway.Setup(g => g.Execute<IEnumerable<TenantOrgAccessConfiguration>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<TenantOrgAccessConfiguration>>.Failure(new GenericMessage("DB offline")));
+            .ReturnsAsync(Failure.From(new GenericMessage("DB offline")));
 
         var provider = MakeProvider(gateway);
 
         var result = await provider.Get(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     // ── Get(userId) — the membership question ─────────────────────────────────
@@ -121,7 +121,7 @@ public class TenantOrgAccessConfigurationProviderTests
 
         gateway.Setup(g => g.Execute<IEnumerable<TenantOrgAccessConfiguration>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<TenantOrgAccessConfiguration>>.Success([
+            .ReturnsAsync(Result<IEnumerable<TenantOrgAccessConfiguration>>.Succeeded([
                 new TenantOrgAccessConfiguration { UserId = userId, TenantId = afc, OrgId = Guid.NewGuid(), RoleName = "Operator" },
                 new TenantOrgAccessConfiguration { UserId = userId, TenantId = nfc, OrgId = Guid.NewGuid(), RoleName = "Viewer" }
             ]));
@@ -134,10 +134,10 @@ public class TenantOrgAccessConfigurationProviderTests
         // overload. A by-user read that collapsed to the active tenant would still return rows
         // and still look successful, while meaning "one membership" — the failure this endpoint
         // exists to avoid reporting.
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Count.ShouldBe(2);
-        result.Value.Select(g => g.TenantId).ShouldBe(new[] { afc, nfc }, ignoreOrder: true);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Count.ShouldBe(2);
+        resultValue.Select(g => g.TenantId).ShouldBe(new[] { afc, nfc }, ignoreOrder: true);
     }
 
     [Fact]
@@ -149,16 +149,16 @@ public class TenantOrgAccessConfigurationProviderTests
 
         gateway.Setup(g => g.Execute<IEnumerable<TenantOrgAccessConfiguration>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<TenantOrgAccessConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IEnumerable<TenantOrgAccessConfiguration>>.Succeeded([]));
 
         var provider = MakeProvider(gateway);
 
         var result = await provider.Get(Guid.NewGuid(), TestContext.Current.CancellationToken);
 
         // Belonging to nothing is a real answer, not an error.
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Count.ShouldBe(0);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Count.ShouldBe(0);
     }
 
     [Fact]
@@ -170,13 +170,13 @@ public class TenantOrgAccessConfigurationProviderTests
 
         gateway.Setup(g => g.Execute<IEnumerable<TenantOrgAccessConfiguration>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<TenantOrgAccessConfiguration>>.Failure(new GenericMessage("DB offline")));
+            .ReturnsAsync(Failure.From(new GenericMessage("DB offline")));
 
         var provider = MakeProvider(gateway);
 
         var result = await provider.Get(Guid.NewGuid(), TestContext.Current.CancellationToken);
 
         // Must not degrade to an empty membership list — "we could not look" is not "belongs to nothing".
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 }

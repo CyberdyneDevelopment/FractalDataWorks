@@ -37,7 +37,7 @@ public sealed class NonSuccessStatusMappingTests
 
         var result = await sut.Post<TestModel, TestModel>("api/items", new TestModel(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull();
         result.Code!.Name.ShouldBe(expectedCodeName);
     }
@@ -54,7 +54,7 @@ public sealed class NonSuccessStatusMappingTests
 
         var result = await sut.Get<TestModel>("api/items/missing", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull();
         result.Code!.Name.ShouldBe("UpstreamResourceNotFound");
     }

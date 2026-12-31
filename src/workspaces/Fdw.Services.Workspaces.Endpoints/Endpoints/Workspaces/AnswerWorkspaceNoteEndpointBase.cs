@@ -68,68 +68,75 @@ public abstract class AnswerWorkspaceNoteEndpointBase : CrudUpdateEndpointBase<A
     protected override string GetResourceIdentifier(AnswerWorkspaceNoteRequest request) => request.Id.ToString();
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<WorkspaceNoteResponse?>> FindForUpdate(AnswerWorkspaceNoteRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<WorkspaceNoteResponse?>> FindForUpdate(AnswerWorkspaceNoteRequest request, CancellationToken ct)
     {
         var workspace = await _workspaces.Get(request.Name, ct).ConfigureAwait(false);
-        if (workspace.IsFailure) return workspace.ToNewResult<WorkspaceNoteResponse?>();
-        if (workspace.Value is null) return GenericResult<WorkspaceNoteResponse?>.Success(null);
+        if (!workspace.HasSucceeded(out var workspaceValue)) return workspace.PassUp<WorkspaceNoteResponse?>();
+        if (workspaceValue is null) return Result<WorkspaceNoteResponse?>.NoValue();
 
-        var viewed = await _access.MayView(workspace.Value, ct).ConfigureAwait(false);
+        var viewed = await _access.MayView(workspaceValue, ct).ConfigureAwait(false);
+        if (viewed.IsCancelled) return viewed.PassUp<WorkspaceNoteResponse?>();
         if (viewed.IsFailure)
         {
             // Hidden answers as absent; an undetermined decision is passed on.
             return WorkspaceAccessRefusals.Hides(viewed)
-                ? GenericResult<WorkspaceNoteResponse?>.Success(null)
-                : viewed.ToNewResult<WorkspaceNoteResponse?>();
+                ? Result<WorkspaceNoteResponse?>.NoValue()
+                : viewed.PassUp<WorkspaceNoteResponse?>();
         }
 
         // The note is read by its id, so a request for a note that is not there, is another workspace's or is not the caller's to answer costs one read and not a
         // read of every note in the store. Only this workspace's own current note counts: a note of another workspace is the same answer as none.
         var read = await _notes.Get(request.Id, ct).ConfigureAwait(false);
-        if (read.IsFailure) return read.ToNewResult<WorkspaceNoteResponse?>();
+        if (!read.HasSucceeded(out var readValue)) return read.PassUp<WorkspaceNoteResponse?>();
 
-        if (read.Value is not { IsCurrent: true, IsDeleted: false } note || note.WorkspaceId != workspace.Value.Id)
-            return GenericResult<WorkspaceNoteResponse?>.Success(null);
+        if (readValue is not { IsCurrent: true, IsDeleted: false } note || note.WorkspaceId != workspaceValue.Id)
+            return Result<WorkspaceNoteResponse?>.NoValue();
 
-        var permitted = await MayAnswer(request, workspace.Value, note, ct).ConfigureAwait(false);
-        if (permitted.IsFailure) return permitted.ToNewResult<WorkspaceNoteResponse?>();
+        var permitted = await MayAnswer(request, workspaceValue, note, ct).ConfigureAwait(false);
+        if (!permitted.IsSuccess) return permitted.PassUp<WorkspaceNoteResponse?>();
 
         // The replies the response shows are the notes that answer this one, and the provider has no read by parent or by workspace, so the whole store is read here
         // and filtered, once, after the caller is known to be permitted.
         var notes = await _notes.Get(ct).ConfigureAwait(false);
-        if (notes.IsFailure) return notes.ToNewResult<WorkspaceNoteResponse?>();
+        if (!notes.HasSucceeded(out var notesValue)) return notes.PassUp<WorkspaceNoteResponse?>();
 
-        if (notes.Value is null)
+        if (notesValue is null)
         {
-            return GenericResult<WorkspaceNoteResponse?>.Failure(
+            return Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue"), Logger,
                 ResultDetails.Create("name", request.Name));
         }
 
-        _current = [.. notes.Value.Where(n => n.WorkspaceId == workspace.Value.Id && n.IsCurrent && !n.IsDeleted)];
+        _current = [.. notesValue.Where(n => n.WorkspaceId == workspaceValue.Id && n.IsCurrent && !n.IsDeleted)];
         _note = note;
 
-        var projected = await _projector.One(workspace.Value.Name, _current, note, ct).ConfigureAwait(false);
-        return projected.IsFailure
-            ? projected.ToNewResult<WorkspaceNoteResponse?>()
-            : GenericResult<WorkspaceNoteResponse?>.Success(projected.Value);
+        var projected = await _projector.One(workspaceValue.Name, _current, note, ct).ConfigureAwait(false);
+        if (!projected.HasSucceeded(out var projectedValue)) return projected.PassUp<WorkspaceNoteResponse?>();
+
+        return projectedValue is { } found
+            ? Result<WorkspaceNoteResponse?>.Succeeded(found)
+            : Result<WorkspaceNoteResponse?>.NoValue();
     }
 
     /// <inheritdoc />
-    protected override Task<IGenericResult> ValidateUpdate(AnswerWorkspaceNoteRequest request, WorkspaceNoteResponse existing, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result> ValidateUpdate(AnswerWorkspaceNoteRequest request, WorkspaceNoteResponse existing, CancellationToken ct)
     {
         if (request.Answered is null)
         {
-            return Task.FromResult<IGenericResult>(GenericResult.Failure(
+            return Task.FromResult<Result>(Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceNoteAnswerNotStated"), Logger,
                 ResultDetails.Create("name", request.Name)));
         }
 
         var kind = WorkspaceNoteRules.Kind(request.Name, existing.NoteKind, Logger);
-        if (kind.IsFailure) return Task.FromResult<IGenericResult>(kind);
-        if (kind.Value is not { } noteKind)
+        if (!kind.HasSucceeded(out var kindValue)) return Task.FromResult(kind.PassUp());
+        if (kindValue is not { } noteKind)
         {
-            return Task.FromResult<IGenericResult>(GenericResult.Failure(
+            return Task.FromResult<Result>(Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue"), Logger, ResultDetails.Create("name", request.Name)));
         }
 
@@ -137,19 +144,21 @@ public abstract class AnswerWorkspaceNoteEndpointBase : CrudUpdateEndpointBase<A
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<WorkspaceNoteResponse>> Update(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<WorkspaceNoteResponse>> Update(
         AnswerWorkspaceNoteRequest request, WorkspaceNoteResponse existing, CancellationToken ct)
     {
         if (_note is not { } note)
         {
-            return GenericResult<WorkspaceNoteResponse>.Failure(
+            return Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceChildNotFound"), Logger,
                 ResultDetails.Create("name", request.Name, "kind", "note", "id", request.Id));
         }
 
         if (_authContext.Current is not { } caller || !Guid.TryParse(caller.UserId, out var userId))
         {
-            return GenericResult<WorkspaceNoteResponse>.Failure(
+            return Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceOwnerUnresolved"), Logger,
                 ResultDetails.Create("name", request.Name, "reason", "the user who answers could not be resolved"));
         }
@@ -164,9 +173,9 @@ public abstract class AnswerWorkspaceNoteEndpointBase : CrudUpdateEndpointBase<A
         // seen by every other request as the state of a write that may still be refused.
         var moved = Moved(note, answered, userId);
         var saved = await _notes.Update(moved, "Note", moved.Implementation, moved.Name, ct).ConfigureAwait(false);
-        if (saved.IsFailure) return saved.ToNewResult<WorkspaceNoteResponse>();
+        if (!saved.IsSuccess) return saved.PassUp<WorkspaceNoteResponse>();
 
-        WorkspaceNoteLog.NoteAnswerChanged(Logger, request.Name, note.Id, answered, userId);
+        WorkspaceNoteLog<CrudUpdateEndpointBase<AnswerWorkspaceNoteRequest, WorkspaceNoteResponse>>.NoteAnswerChanged(Logger, request.Name, note.Id, answered, userId);
         return await _projector.One(existing.WorkspaceName, _current, moved, ct).ConfigureAwait(false);
     }
 
@@ -202,15 +211,17 @@ public abstract class AnswerWorkspaceNoteEndpointBase : CrudUpdateEndpointBase<A
 
     // The workspace's writer, or the note's author (who may view it, as this is only asked of a caller who does). A refusal that is only "not a writer"
     // falls back to authorship; an undetermined decision is passed up.
-    private async Task<IGenericResult> MayAnswer(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> MayAnswer(
         AnswerWorkspaceNoteRequest request, IWorkspaceImplementationConfiguration workspace, INoteImplementationConfiguration note, CancellationToken ct)
     {
         var writes = await _access.MayWrite(workspace, ct).ConfigureAwait(false);
-        if (writes.IsSuccess || WorkspaceAccessRefusals.IsUndetermined(writes)) return writes;
+        if (writes.IsSuccess || writes.IsCancelled || WorkspaceAccessRefusals.IsUndetermined(writes)) return writes;
 
         return _authContext.Current is { } caller && Guid.TryParse(caller.UserId, out var userId) && userId == note.AuthorUserId
-            ? GenericResult.Success()
-            : GenericResult.Failure(
+            ? Result.Succeeded()
+            : Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceNoteAnswerNotPermitted"), Logger,
                 ResultDetails.Create("name", request.Name, "noteId", request.Id));
     }

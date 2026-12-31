@@ -43,18 +43,18 @@ public sealed class GrantedRunPersonTests
     public GrantedRunPersonTests()
     {
         _roles.Setup(r => r.Get(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyCollection<string>>.Success(["datasets:read", "pipelines:execute"]));
+            .ReturnsAsync(Result<IReadOnlyCollection<string>>.Succeeded(["datasets:read", "pipelines:execute"]));
         _eligibility
             .Setup(e => e.MayBeIssued(It.IsAny<Principal>(), _access.Object, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<Decision>.Success(new Decision { Permitted = true, Reason = "the account is active" }));
+            .ReturnsAsync(Result<Decision>.Succeeded(new Decision { Permitted = true, Reason = "the account is active" }));
         _permissions.Setup(p => p.Get(Person.ToString(), Tenant, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<EffectiveAuthorization>.Success(new EffectiveAuthorization(["datasets:read", "pipelines:execute"], ["Analyst"], null)));
-        _tenants.Setup(t => t.Get(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IEnumerable<ITenant>>.Success([]));
+            .ReturnsAsync(Result<EffectiveAuthorization>.Succeeded(new EffectiveAuthorization(["datasets:read", "pipelines:execute"], ["Analyst"], null)));
+        _tenants.Setup(t => t.Get(It.IsAny<CancellationToken>())).ReturnsAsync(Result<IEnumerable<ITenant>>.Succeeded([]));
         GrantIs(new RunGrant { Id = Grant, PersonId = Person, ExpiresAt = Now.AddDays(1), Permissions = ["datasets:read", "pipelines:execute"] });
     }
 
     private void GrantIs(RunGrant grant) =>
-        _grants.Setup(g => g.Read(Grant, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<RunGrant>.Success(grant));
+        _grants.Setup(g => g.Read(Grant, It.IsAny<CancellationToken>())).ReturnsAsync(Result<RunGrant>.Succeeded(grant));
 
     private GrantedRunPerson Sut()
     {
@@ -77,7 +77,7 @@ public sealed class GrantedRunPersonTests
         var result = await Sut().Judge(Start(), TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldBe(Person);
+        result.ShouldHaveSucceeded().ShouldBe(Person);
     }
 
     [Fact]
@@ -126,7 +126,7 @@ public sealed class GrantedRunPersonTests
     {
         _eligibility
             .Setup(e => e.MayBeIssued(It.IsAny<Principal>(), _access.Object, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<Decision>.Success(new Decision { Permitted = false, Reason = "the account is disabled" }));
+            .ReturnsAsync(Result<Decision>.Succeeded(new Decision { Permitted = false, Reason = "the account is disabled" }));
 
         var result = await Sut().Judge(Start(), TestContext.Current.CancellationToken);
 
@@ -139,7 +139,7 @@ public sealed class GrantedRunPersonTests
     public async Task AGrantThatCannotBeReadRefusesTheStartAndNeverRunsAsNobody()
     {
         _grants.Setup(g => g.Read(Grant, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<RunGrant>.Failure(new GenericMessage("the store is down")));
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, "the store is down", "STORE-71000")));
 
         var result = await Sut().Judge(Start(), TestContext.Current.CancellationToken);
 

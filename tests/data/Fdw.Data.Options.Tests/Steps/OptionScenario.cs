@@ -19,25 +19,25 @@ internal sealed class OptionScenario
 
     public SelectListOutcome? Outcome { get; private set; }
 
-    public List<IGenericResult> Results { get; } = [];
+    public List<Result> Results { get; } = [];
 
-    public IGenericResult? Last => Results.LastOrDefault();
+    public Result? Last => Results.LastOrDefault();
 
     public FilterExpression Filter { get; set; } = new();
 
     public IReadOnlyList<string> RulePath { get; set; } = [];
 
-    public IGenericResult<IRuleKind>? Resolved { get; set; }
+    public Result<IRuleKind>? Resolved { get; set; }
 
     public DataOptionContext? Row { get; set; }
 
     public IReadOnlyList<string> Listed { get; set; } = [];
 
     /// <summary>Keeps a result of applying a row, and when it succeeded, the select list outcome and the list it holds.</summary>
-    public void Record(IGenericResult<DataOptionOutcome> result)
+    public void Record(Result<DataOptionOutcome> result)
     {
-        Results.Add(result);
-        if (result.IsSuccess && result.Value is SelectListOutcome outcome)
+        Results.Add(result.WithoutValue());
+        if (result.HasSucceeded(out var resultValue) && resultValue is SelectListOutcome outcome)
         {
             Outcome = outcome;
             Current = outcome.Values;

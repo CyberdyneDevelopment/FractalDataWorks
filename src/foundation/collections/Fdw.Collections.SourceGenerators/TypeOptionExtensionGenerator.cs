@@ -8,7 +8,6 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using Fdw.Collections.SourceGenerators.Shared;
-using Fdw.Conventions;
 
 namespace Fdw.Collections.SourceGenerators;
 
@@ -336,7 +335,8 @@ public class TypeOptionExtensionGenerator : IIncrementalGenerator
             .ToImmutableArray();
     }
 
-    [ConventionOverride(MaxCyclomaticComplexity = 16)]  // Exhaustive type mapping for C# literal formatting
+    // Why no ConventionOverride: this project sets FDW_MaxMethodLines and FDW_MaxCyclomaticComplexity for all of its methods (its csproj), and the
+    // generator cannot reference Fdw.Abstractions, which declares the attribute and uses this generator itself (FDW-8476). Exhaustive type mapping for C# literal formatting.
     private static string FormatDefaultValue(IParameterSymbol parameter)
     {
         if (!parameter.HasExplicitDefaultValue)

@@ -27,8 +27,8 @@ public sealed class OidcRedirectAddressSourceTests
     private const string CallbackPath = "/api/v1/auth/oidc/callback";
     private const string BothOrigins = Live + ", " + Staging;
 
-    private static IGenericResult<OidcRedirectAddress> Read(string? source, string? redirectUri, string? origins)
-        => OidcRedirectAddressSources.Read("Authentik", source, redirectUri, origins, NullLogger.Instance);
+    private static Result<OidcRedirectAddress> Read(string? source, string? redirectUri, string? origins)
+        => OidcRedirectAddressSources.Read("Authentik", source, redirectUri, origins, NullLogger<OidcRedirectAddressSources>.Instance);
 
     private static OidcRedirectStepConfiguration Authority(OidcRedirectAddress address) => new()
     {
@@ -59,7 +59,7 @@ public sealed class OidcRedirectAddressSourceTests
         return context;
     }
 
-    private static IGenericResult<Uri> Resolve(OidcRedirectStepConfiguration authority, HttpContext? context)
+    private static Result<Uri> Resolve(OidcRedirectStepConfiguration authority, HttpContext? context)
     {
         var accessor = new Mock<IHttpContextAccessor>();
         accessor.SetupGet(a => a.HttpContext).Returns(context);
@@ -67,16 +67,16 @@ public sealed class OidcRedirectAddressSourceTests
     }
 
     private static OidcRedirectStepConfiguration RequestHostAuthority()
-        => Authority(Read("RequestHost", CallbackPath, BothOrigins).Value.ShouldNotBeNull());
+        => Authority(Read("RequestHost", CallbackPath, BothOrigins).ShouldHaveSucceeded().ShouldNotBeNull());
 
     // The row an A/B host keeps in its one shared database: RedirectUri stays the absolute address a build from
     // before FDW-5730 reads (RST OidcAuthorityReader.cs:102, Uri.TryCreate(row.RedirectUri, UriKind.Absolute)).
     private const string SharedRowRedirectUri = Live + CallbackPath;
 
     private static OidcRedirectStepConfiguration SharedRowAuthority()
-        => Authority(Read("RequestHost", SharedRowRedirectUri, BothOrigins).Value.ShouldNotBeNull());
+        => Authority(Read("RequestHost", SharedRowRedirectUri, BothOrigins).ShouldHaveSucceeded().ShouldNotBeNull());
 
-    private static void ShouldFailWith<T>(IGenericResult<T> result, string code)
+    private static void ShouldFailWith<T>(Result<T> result, string code)
     {
         result.IsFailure.ShouldBeTrue();
         result.Messages[0].Code.ShouldBe(code);
@@ -87,14 +87,14 @@ public sealed class OidcRedirectAddressSourceTests
     [Trait("Category", "Security")]
     public void ASignInOnTheStagingHostnameReturnsToStaging()
         => Resolve(RequestHostAuthority(), Request("https", "app-staging.preview.example.test"))
-            .Value.ShouldBe(new Uri(Staging + CallbackPath));
+            .ShouldHaveSucceeded().ShouldBe(new Uri(Staging + CallbackPath));
 
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Security")]
     public void ASignInOnThePublicHostnameReturnsToLive()
         => Resolve(RequestHostAuthority(), Request("https", "app.example.test"))
-            .Value.ShouldBe(new Uri(Live + CallbackPath));
+            .ShouldHaveSucceeded().ShouldBe(new Uri(Live + CallbackPath));
 
     [Fact]
     [Trait("Priority", "P1")]
@@ -119,7 +119,7 @@ public sealed class OidcRedirectAddressSourceTests
     [Trait("Category", "Security")]
     public void TheHostIsComparedWithoutRegardToCase()
         => Resolve(RequestHostAuthority(), Request("https", "APP.Example.TEST"))
-            .Value.ShouldBe(new Uri(Live + CallbackPath));
+            .ShouldHaveSucceeded().ShouldBe(new Uri(Live + CallbackPath));
 
     [Fact]
     [Trait("Priority", "P1")]
@@ -137,7 +137,7 @@ public sealed class OidcRedirectAddressSourceTests
 
         await middleware.Invoke(context);
 
-        Resolve(RequestHostAuthority(), context).Value.ShouldBe(new Uri(Staging + CallbackPath));
+        Resolve(RequestHostAuthority(), context).ShouldHaveSucceeded().ShouldBe(new Uri(Staging + CallbackPath));
     }
 
     [Fact]
@@ -145,9 +145,9 @@ public sealed class OidcRedirectAddressSourceTests
     [Trait("Category", "Security")]
     public void AFixedAddressIsTheRowsWhateverTheHost()
     {
-        var authority = Authority(Read("FixedAddress", Live + CallbackPath, null).Value.ShouldNotBeNull());
+        var authority = Authority(Read("FixedAddress", Live + CallbackPath, null).ShouldHaveSucceeded().ShouldNotBeNull());
 
-        Resolve(authority, Request("https", "app-staging.preview.example.test")).Value.ShouldBe(new Uri(Live + CallbackPath));
+        Resolve(authority, Request("https", "app-staging.preview.example.test")).ShouldHaveSucceeded().ShouldBe(new Uri(Live + CallbackPath));
     }
 
     [Fact]
@@ -184,14 +184,14 @@ public sealed class OidcRedirectAddressSourceTests
     [Trait("Category", "Security")]
     public void ASharedRowWithAnAbsoluteRedirectUriReturnsAStagingSignInToStaging()
         => Resolve(SharedRowAuthority(), Request("https", "app-staging.preview.example.test"))
-            .Value.ShouldBe(new Uri(Staging + CallbackPath));
+            .ShouldHaveSucceeded().ShouldBe(new Uri(Staging + CallbackPath));
 
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Security")]
     public void ASharedRowWithAnAbsoluteRedirectUriReturnsALiveSignInToLive()
         => Resolve(SharedRowAuthority(), Request("https", "app.example.test"))
-            .Value.ShouldBe(new Uri(Live + CallbackPath));
+            .ShouldHaveSucceeded().ShouldBe(new Uri(Live + CallbackPath));
 
     [Fact]
     [Trait("Priority", "P1")]
@@ -211,7 +211,7 @@ public sealed class OidcRedirectAddressSourceTests
     public void TheStoredOriginIsNotUsedOnlyItsPath()
         // The shared row stores the LIVE address; a staging request still gets the staging origin with the stored path.
         => Resolve(SharedRowAuthority(), Request("https", "app-staging.preview.example.test"))
-            .Value!.GetLeftPart(UriPartial.Authority).ShouldBe(Staging);
+            .ShouldHaveSucceeded()!.GetLeftPart(UriPartial.Authority).ShouldBe(Staging);
 
     [Fact]
     [Trait("Priority", "P1")]

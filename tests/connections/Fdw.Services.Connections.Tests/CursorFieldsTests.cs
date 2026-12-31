@@ -19,29 +19,29 @@ public sealed class CursorFieldsTests
     [Fact]
     public void AReadOfOneContainerGetsTheContainersFields()
     {
-        var fields = CursorFields.Of(Query([], null), Orders(), NullLogger.Instance);
+        var fields = CursorFields.Of(Query([], null), Orders(), NullLogger<CursorFieldsTests>.Instance);
 
-        fields.IsSuccess.ShouldBeTrue(fields.CurrentMessage);
-        fields.Value.ShouldNotBeNull().Select(field => field.Name).ShouldBe(["Id", "Total"]);
+        fields.HasSucceeded(out var fieldsValue).ShouldBeTrue(fields.CurrentMessage);
+        fieldsValue.ShouldNotBeNull().Select(field => field.Name).ShouldBe(["Id", "Total"]);
     }
 
     [Fact]
     public void ACommandThatIsNoQueryGetsTheContainersFields()
     {
-        var fields = CursorFields.Of(new Mock<IDataCommand>().Object, Orders(), NullLogger.Instance);
+        var fields = CursorFields.Of(new Mock<IDataCommand>().Object, Orders(), NullLogger<CursorFieldsTests>.Instance);
 
-        fields.IsSuccess.ShouldBeTrue(fields.CurrentMessage);
-        fields.Value.ShouldNotBeNull().Select(field => field.Name).ShouldBe(["Id", "Total"]);
+        fields.HasSucceeded(out var fieldsValue).ShouldBeTrue(fields.CurrentMessage);
+        fieldsValue.ShouldNotBeNull().Select(field => field.Name).ShouldBe(["Id", "Total"]);
     }
 
     [Fact]
     public void AJoinedQueryGetsItsProjectedColumnsUnderTheirAliasesInOrder()
     {
         var fields = CursorFields.Of(
-            Query([Join()], [Column("Id", "Id"), Column("Total", "Total"), Column("Id", "r_Id"), Column("Amount", "r_Amount")]), Orders(), NullLogger.Instance);
+            Query([Join()], [Column("Id", "Id"), Column("Total", "Total"), Column("Id", "r_Id"), Column("Amount", "r_Amount")]), Orders(), NullLogger<CursorFieldsTests>.Instance);
 
-        fields.IsSuccess.ShouldBeTrue(fields.CurrentMessage);
-        var read = fields.Value.ShouldNotBeNull();
+        fields.HasSucceeded(out var fieldsValue).ShouldBeTrue(fields.CurrentMessage);
+        var read = fieldsValue.ShouldNotBeNull();
         read.Select(field => field.Name).ShouldBe(["Id", "Total", "r_Id", "r_Amount"]);
         read.Select(field => field.Ordinal).ShouldBe([0, 1, 2, 3]);
     }
@@ -49,7 +49,7 @@ public sealed class CursorFieldsTests
     [Fact]
     public void AJoinedQueryWithAColumnWithoutAnAliasIsRefusedSayingWhichColumn()
     {
-        var fields = CursorFields.Of(Query([Join()], [Column("Id", "Id"), Column("Amount", null)]), Orders(), NullLogger.Instance);
+        var fields = CursorFields.Of(Query([Join()], [Column("Id", "Id"), Column("Amount", null)]), Orders(), NullLogger<CursorFieldsTests>.Instance);
 
         fields.IsFailure.ShouldBeTrue();
         fields.CurrentMessage.ShouldNotBeNull().ShouldContain("Amount");
@@ -58,7 +58,7 @@ public sealed class CursorFieldsTests
     [Fact]
     public void AJoinedQueryThatStatesNoProjectionIsRefused()
     {
-        var fields = CursorFields.Of(Query([Join()], null), Orders(), NullLogger.Instance);
+        var fields = CursorFields.Of(Query([Join()], null), Orders(), NullLogger<CursorFieldsTests>.Instance);
 
         fields.IsFailure.ShouldBeTrue();
         fields.CurrentMessage.ShouldNotBeNull().ShouldContain("orders");

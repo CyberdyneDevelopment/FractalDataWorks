@@ -22,6 +22,8 @@ namespace Fdw.Services.Authentication.Abstractions.Execution;
 /// already-redeemed code fail identically, so a caller cannot learn that a code was ever real.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IAuthorizationCodeStore
 {
     /// <summary>Stores <paramref name="token"/> and returns the single-use code that redeems it.</summary>
@@ -29,10 +31,10 @@ public interface IAuthorizationCodeStore
     /// <param name="token">The token the flow issued.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A cryptographically random, single-use, short-lived code.</returns>
-    Task<IGenericResult<string>> Issue(string flowName, IssuedToken token, CancellationToken cancellationToken = default);
+    Task<Result<string>> Issue(string flowName, IssuedToken token, CancellationToken cancellationToken = default);
 
     /// <summary>Redeems <paramref name="code"/>, returning its token and issuing flow exactly once.</summary>
     /// <param name="code">The code handed to the browser by the callback.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    Task<IGenericResult<RedeemedCode>> Redeem(string code, CancellationToken cancellationToken = default);
+    Task<Result<RedeemedCode>> Redeem(string code, CancellationToken cancellationToken = default);
 }

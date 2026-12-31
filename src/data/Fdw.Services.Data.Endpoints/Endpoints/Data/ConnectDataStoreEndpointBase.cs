@@ -56,47 +56,52 @@ public abstract class ConnectDataStoreEndpointBase : CrudUpdateEndpointBase<Conn
     protected override string GetResourceIdentifier(ConnectDataStoreRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<DataStoreDetailResponse?>> FindForUpdate(ConnectDataStoreRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<DataStoreDetailResponse?>> FindForUpdate(ConnectDataStoreRequest request, CancellationToken ct)
     {
         var found = await PermittedDataStore.Find(_dataStoreProvider, request.Name, ct).ConfigureAwait(false);
-        if (found.IsFailure) return found.ToNewResult<DataStoreDetailResponse?>();
+        if (found.IsFailure || found.IsCancelled) return found.PassUp<DataStoreDetailResponse?>();
 
-        return GenericResult<DataStoreDetailResponse?>.Success(
-            found.Value is { } store ? DataStoreDetailMapping.Of(store, DataStoreDetailMapping.Path) : null);
+        return found.HasSucceeded(out var store) && store is { } present
+            ? Result<DataStoreDetailResponse?>.Succeeded(DataStoreDetailMapping.Of(present, DataStoreDetailMapping.Path))
+            : Result<DataStoreDetailResponse?>.NoValue();
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<DataStoreDetailResponse>> Update(ConnectDataStoreRequest request, DataStoreDetailResponse existing, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<DataStoreDetailResponse>> Update(ConnectDataStoreRequest request, DataStoreDetailResponse existing, CancellationToken ct)
     {
         var found = await PermittedDataStore.Find(_dataStoreProvider, request.Name, ct).ConfigureAwait(false);
-        if (found.IsFailure) return found.ToNewResult<DataStoreDetailResponse>();
-        if (found.Value is not { } store)
-            return GenericResult<DataStoreDetailResponse>.Failure(DataStoreEndpointLog.DataStoreNotFound(Logger, request.Name));
+        if (found.IsFailure || found.IsCancelled) return found.PassUp<DataStoreDetailResponse>();
+        if (!found.HasSucceeded(out var storeValue) || storeValue is not { } store)
+            return Failure.From(DataStoreEndpointLog<CrudUpdateEndpointBase<ConnectDataStoreRequest, DataStoreDetailResponse>>.DataStoreNotFound(Logger, request.Name));
 
         var stated = DataStoreConnection.Stated(store.Name, store.ConnectionId, store.Implementation, Logger);
-        if (stated.IsFailure) return stated.ToNewResult<DataStoreDetailResponse>();
-        if (stated.Value is not null)
+        if (stated.IsFailure || stated.IsCancelled) return stated.PassUp<DataStoreDetailResponse>();
+        if (stated.HasSucceeded(out var statedId) && statedId is not null)
         {
-            return GenericResult<DataStoreDetailResponse>.Failure(
+            return Failure.From(
                 DataServiceResultCodes.ByName("DataStoreAlreadyConnected"), Logger, ResultDetails.Create("dataStore", store.Name));
         }
 
         var connection = await _connectionProvider.Get(request.ConnectionName, ct).ConfigureAwait(false);
-        if (connection.IsFailure) return connection.ToNewResult<DataStoreDetailResponse>();
-        if (connection.Value is not { } reached)
-            return GenericResult<DataStoreDetailResponse>.Failure(DataStoreEndpointLog.ConnectionNotFound(Logger, request.ConnectionName, request.Name));
+        if (connection.IsFailure || connection.IsCancelled) return connection.PassUp<DataStoreDetailResponse>();
+        if (!connection.HasSucceeded(out var connectionValue) || connectionValue is not { } reached)
+            return Failure.From(DataStoreEndpointLog<CrudUpdateEndpointBase<ConnectDataStoreRequest, DataStoreDetailResponse>>.ConnectionNotFound(Logger, request.ConnectionName, request.Name));
 
         var storeType = DataStoreTypeSelection.Select(store.Name, request.StoreType, reached.Implementation, Logger);
-        if (storeType.IsFailure) return storeType.ToNewResult<DataStoreDetailResponse>();
+        if (!storeType.HasSucceeded(out var storeTypeValue)) return storeType.PassUp<DataStoreDetailResponse>();
 
         store.ConnectionId = reached.Id;
-        store.Implementation = storeType.Value!;
+        store.Implementation = storeTypeValue!;
         var saved = await Resolve<IDataStoreWrites>().UpdateStore(store, ct).ConfigureAwait(false);
-        if (saved.IsFailure) return saved.ToNewResult<DataStoreDetailResponse>();
+        if (!saved.IsSuccess) return saved.PassUp<DataStoreDetailResponse>();
 
-        DataStoreEndpointLog.DataStoreConnected(Logger, store.Name, reached.Name, store.Implementation);
+        DataStoreEndpointLog<CrudUpdateEndpointBase<ConnectDataStoreRequest, DataStoreDetailResponse>>.DataStoreConnected(Logger, store.Name, reached.Name, store.Implementation);
         var detail = DataStoreDetailMapping.Of(store, DataStoreDetailMapping.Path);
         detail.ConnectionName = reached.Name;
-        return GenericResult<DataStoreDetailResponse>.Success(detail);
+        return Result<DataStoreDetailResponse>.Succeeded(detail);
     }
 }

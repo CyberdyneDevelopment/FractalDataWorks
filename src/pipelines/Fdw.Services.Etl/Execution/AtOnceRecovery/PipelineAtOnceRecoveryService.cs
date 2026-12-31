@@ -27,8 +27,8 @@ internal sealed class PipelineAtOnceRecoveryService : BackgroundService
     private readonly IServiceScopeFactory _scopes;
     private readonly PipelineRunClaimSettingsHolder _settings;
     private readonly ISlotRole _role;
-    private readonly ILogger _logger;
-    private Task<IGenericResult>? _firstSweep;
+    private readonly ILogger<PipelineAtOnceRecoveryService> _logger;
+    private Task<Result>? _firstSweep;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineAtOnceRecoveryService"/> class.</summary>
     /// <param name="recovery">Judges the lapsed claims.</param>
@@ -52,11 +52,11 @@ internal sealed class PipelineAtOnceRecoveryService : BackgroundService
     /// <exception cref="PipelineStartRefusedException">The first sweep failed; its message was logged where it was made.</exception>
     public override async Task StartAsync(CancellationToken cancellationToken)
     {
-        PipelineRunRecoveryLog.StartWorkAsked(_logger, nameof(PipelineAtOnceRecoveryService));
+        PipelineRunRecoveryLog<PipelineAtOnceRecoveryService>.StartWorkAsked(_logger, nameof(PipelineAtOnceRecoveryService));
         var swept = await FirstSweep(cancellationToken).ConfigureAwait(false);
-        if (swept.IsFailure)
+        if (!swept.IsSuccess)
         {
-            throw new PipelineStartRefusedException(nameof(PipelineAtOnceRecoveryService), swept.Messages);
+            throw new PipelineStartRefusedException(nameof(PipelineAtOnceRecoveryService), swept);
         }
 
         await base.StartAsync(cancellationToken).ConfigureAwait(false);
@@ -83,14 +83,19 @@ internal sealed class PipelineAtOnceRecoveryService : BackgroundService
     }
 
     // The first sweep is made once, by whichever of StartAsync (before the host listens) and this service's loop asks first, and the other uses its result (FDW-8827, FDW-9078).
-    private Task<IGenericResult> FirstSweep(CancellationToken cancellationToken) => _firstSweep ??= SweepAndSettle(true, cancellationToken);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result> FirstSweep(CancellationToken cancellationToken) => _firstSweep ??= SweepAndSettle(true, cancellationToken);
 
     // A sweep that failed: at the host's start it is the host's refusal to start, and later it is asked for again at the next interval.
-    private IGenericMessage Failed(bool atStart, string? reason) => atStart ? PipelineAtOnceRecoveryLog.FirstSweepFailed(_logger, reason) : PipelineAtOnceRecoveryLog.SweepFailed(_logger, reason);
+    [ReturnsResultCodes(60885, 60890)]
+    private IGenericMessage Failed(bool atStart, string? reason) => atStart ? PipelineAtOnceRecoveryLog<PipelineAtOnceRecoveryService>.FirstSweepFailed(_logger, reason) : PipelineAtOnceRecoveryLog<PipelineAtOnceRecoveryService>.SweepFailed(_logger, reason);
 
     // Why nothing that goes wrong ends the loop (FDW-6986): a sweep that failed is named and asked for again at the next interval, and a host's background service that throws would stop the host.
     // The failure is given to the caller as well, which only the host's start acts on (FDW-8827).
-    private async Task<IGenericResult> SweepAndSettle(bool atStart, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> SweepAndSettle(bool atStart, CancellationToken cancellationToken)
     {
         try
         {
@@ -99,7 +104,7 @@ internal sealed class PipelineAtOnceRecoveryService : BackgroundService
             // answered wait in memory and are settled once it is live (a copy that restarts first forgets them: the recovery's known limit).
             if (!MaySweep())
             {
-                return GenericResult.Success();
+                return Result.Succeeded();
             }
 
             var swept = await Sweep(atStart, cancellationToken).ConfigureAwait(false);
@@ -108,7 +113,7 @@ internal sealed class PipelineAtOnceRecoveryService : BackgroundService
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return GenericResult.Failure(Failed(atStart, ex.Message));
+            return Failure.From(Failed(atStart, ex.Message));
         }
     }
 
@@ -117,15 +122,16 @@ internal sealed class PipelineAtOnceRecoveryService : BackgroundService
     private bool MaySweep()
     {
         var mayRun = _role.BackgroundWorkMayRun();
-        if (mayRun.IsFailure)
+        if (!mayRun.HasSucceeded(out var mayRunValue))
         {
-            SlotRoleLog.PassSkippedRoleUnknown(_logger, nameof(PipelineAtOnceRecoveryService));
+            // A pass has no caller; the slot role has logged why it could not be read.
+            mayRun.LogAndEnd(_ => SlotRoleLog<PipelineAtOnceRecoveryService>.PassSkippedRoleUnknown(_logger, nameof(PipelineAtOnceRecoveryService)));
             return false;
         }
 
-        if (mayRun.Value is not true)
+        if (mayRunValue is not true)
         {
-            SlotRoleLog.PassSkippedStandby(_logger, nameof(PipelineAtOnceRecoveryService));
+            SlotRoleLog<PipelineAtOnceRecoveryService>.PassSkippedStandby(_logger, nameof(PipelineAtOnceRecoveryService));
             return false;
         }
 
@@ -133,7 +139,9 @@ internal sealed class PipelineAtOnceRecoveryService : BackgroundService
     }
 
     // A renewal of no run: it renews nothing, deletes the rows whose lease has passed and answers them, and the claim service gives them to the recovery.
-    private async Task<IGenericResult> Sweep(bool atStart, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Sweep(bool atStart, CancellationToken cancellationToken)
     {
         var scope = _scopes.CreateAsyncScope();
         await using (scope.ConfigureAwait(false))
@@ -142,12 +150,17 @@ internal sealed class PipelineAtOnceRecoveryService : BackgroundService
             using var system = new SystemAuthenticationContextScope(scope.ServiceProvider.GetRequiredService<IAuthenticationContextAccessor>());
             var swept = await scope.ServiceProvider.GetRequiredService<IPipelineRunClaimService>().Renew(
                 [], scope.ServiceProvider.GetRequiredService<IHostEnvironment>().ApplicationName, scope.ServiceProvider.GetRequiredService<ISlotRole>().SlotName, cancellationToken).ConfigureAwait(false);
-            if (swept.IsFailure)
+            if (swept.IsCancelled)
             {
-                return GenericResult.Failure([Failed(atStart, swept.CurrentMessage), .. swept.Messages]);
+                return swept.WithoutValue();
             }
 
-            return GenericResult.Success();
+            if (swept.IsFailure)
+            {
+                return Failure.Combine([Failure.From(Failed(atStart, swept.CurrentMessage)), swept.PassUp()]);
+            }
+
+            return Result.Succeeded();
         }
     }
 }

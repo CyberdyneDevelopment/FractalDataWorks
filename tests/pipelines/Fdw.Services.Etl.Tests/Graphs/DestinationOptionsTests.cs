@@ -41,7 +41,7 @@ public sealed class DestinationOptionsTests
     }
 
     private static string[] Paths(PipelineComponentConfiguration component) =>
-        [.. DestinationOptions.Problems(component, NullLogger.Instance).Select(problem => string.Join('/', problem.Path))];
+        [.. DestinationOptions.Problems(component, NullLogger<DestinationOptionsTests>.Instance).Select(problem => string.Join('/', problem.Path))];
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -235,10 +235,10 @@ public sealed class DestinationOptionsTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
-    public void AColumnValueSourceIsRefusedBecauseTheRowsComeFromTheFlowNotFromADataSetOfTheLoad()
+    public void AColumnValueSourceIsRefusedAsAKindThatIsNotOffered()
     {
         var destination = Upsert();
-        destination.ValueSources.Add(new PipelineComponentValueSourceConfiguration { ColumnName = "Origin", SourceKind = "Column", SourceField = "Region" });
+        destination.ValueSources.Add(new PipelineComponentValueSourceConfiguration { ColumnName = "Origin", SourceKind = "Column" });
 
         Paths(destination).ShouldBe(["components/load/settings/valueSources"]);
     }

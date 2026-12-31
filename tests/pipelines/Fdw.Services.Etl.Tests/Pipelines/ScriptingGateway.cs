@@ -38,10 +38,10 @@ internal sealed class ScriptingGateway
             .Returns((IScriptedDataCommand<IReadOnlyList<IDictionary<string, object?>>> command, string store, CancellationToken token) =>
             {
                 Commands.Add((store, command));
-                return Task.FromResult<IGenericResult<IReadOnlyList<IDictionary<string, object?>>>>(
+                return Task.FromResult<Result<IReadOnlyList<IDictionary<string, object?>>>>(
                     fails
-                        ? GenericResult<IReadOnlyList<IDictionary<string, object?>>>.Failure(refusal)
-                        : GenericResult<IReadOnlyList<IDictionary<string, object?>>>.Success(rows));
+                        ? Failure.From(refusal)
+                        : Result<IReadOnlyList<IDictionary<string, object?>>>.Succeeded(rows));
             });
         gateway
             .Setup(g => g.Execute<IRecordSource<DataRecord>>(
@@ -50,27 +50,26 @@ internal sealed class ScriptingGateway
             {
                 Commands.Add((store, command));
                 if (fails)
-                    return Task.FromResult<IGenericResult<IRecordSource<DataRecord>>>(GenericResult<IRecordSource<DataRecord>>.Failure(refusal));
+                    return Task.FromResult<Result<IRecordSource<DataRecord>>>(Failure.From(refusal));
 
                 // Why a source over the rows when none was given: the test states rows, and the read holds to the limit the command states.
-                return Task.FromResult<IGenericResult<IRecordSource<DataRecord>>>(GenericResult<IRecordSource<DataRecord>>.Success(
-                    stream is not null ? stream : new StreamedScript(rows, ((IScriptStreamCommand)command).Take)));
+                return Task.FromResult<Result<IRecordSource<DataRecord>>>(Result<IRecordSource<DataRecord>>.Succeeded(stream is not null ? stream : new StreamedScript(rows, ((IScriptStreamCommand)command).Take)));
             });
         gateway
             .Setup(g => g.Execute<int>(It.IsAny<IScriptedDataCommand<int>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Returns((IScriptedDataCommand<int> command, string store, CancellationToken token) =>
             {
                 Commands.Add((store, command));
-                return Task.FromResult<IGenericResult<int>>(
-                    fails ? GenericResult<int>.Failure(refusal) : GenericResult<int>.Success(affected));
+                return Task.FromResult<Result<int>>(
+                    fails ? Failure.From(refusal) : Result<int>.Succeeded(affected));
             });
         gateway
             .Setup(g => g.Execute(It.IsAny<IMaintenanceCommand>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Returns((IMaintenanceCommand command, string store, CancellationToken token) =>
             {
                 Maintained.Add((store, command));
-                return Task.FromResult<IGenericResult<MaintenanceOutcome>>(
-                    Outcomes.TryDequeue(out var outcome) ? GenericResult<MaintenanceOutcome>.Success(outcome) : GenericResult<MaintenanceOutcome>.Failure(refusal));
+                return Task.FromResult<Result<MaintenanceOutcome>>(
+                    Outcomes.TryDequeue(out var outcome) ? Result<MaintenanceOutcome>.Succeeded(outcome) : Failure.From(refusal));
             });
         Gateway = gateway.Object;
     }

@@ -37,34 +37,38 @@ public abstract class UpdateAppEndpointBase : CrudUpdateEndpointBase<UpdateAppRe
     protected override string GetResourceIdentifier(UpdateAppRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<AppResponse?>> FindForUpdate(UpdateAppRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<AppResponse?>> FindForUpdate(UpdateAppRequest request, CancellationToken ct)
     {
         var found = await _apps.Get(request.Name, ct).ConfigureAwait(false);
-        return found.IsFailure
-            ? found.ToNewResult<AppResponse?>()
-            : GenericResult<AppResponse?>.Success(found.Value is null ? null : AppMapper.ToResponse(found.Value));
+        return found.HasSucceeded(out var foundValue) && foundValue is not null
+            ? Result<AppResponse?>.Succeeded(AppMapper.ToResponse(foundValue))
+            : found.PassUp<AppResponse?>();
     }
 
     /// <inheritdoc />
     /// <remarks>The route can hold the app's slug, so the write is given the name on the record: the name it is given becomes the app's.</remarks>
-    protected override async Task<IGenericResult<AppResponse>> Update(UpdateAppRequest request, AppResponse existing, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<AppResponse>> Update(UpdateAppRequest request, AppResponse existing, CancellationToken ct)
     {
         var current = (await _apps.Get(existing.Id, ct).ConfigureAwait(false))
-            .WhenAbsent(() => GenericResult<IAppImplementationConfiguration>.Failure(AppEndpointLog.AppNotFound(Logger, existing.Name)));
-        if (current.IsFailure)
-            return current.ToNewResult<AppResponse>();
+            .WhenAbsent(() => Failure.From(AppEndpointLog<CrudUpdateEndpointBase<UpdateAppRequest, AppResponse>>.AppNotFound(Logger, existing.Name)));
+        if (!current.HasSucceeded(out var currentValue))
+            return current.PassUp<AppResponse>();
 
-        var app = current.Value!;
+        var app = currentValue!;
         app.Slug = request.Slug ?? app.Slug;
         app.DisplayName = request.DisplayName ?? app.DisplayName;
         if (request.Services is { } services)
             app.Services = AppMapper.ToServices(services);
 
         var updated = await _apps.Update(app, AppConfigurationDomain.Name, app.Implementation, app.Name, ct).ConfigureAwait(false);
-        if (updated.IsFailure)
-            return updated.ToNewResult<AppResponse>();
+        if (!updated.IsSuccess)
+            return updated.PassUp<AppResponse>();
 
-        AppEndpointLog.AppChanged(Logger, app.Name);
-        return GenericResult<AppResponse>.Success(AppMapper.ToResponse(app));
+        AppEndpointLog<CrudUpdateEndpointBase<UpdateAppRequest, AppResponse>>.AppChanged(Logger, app.Name);
+        return Result<AppResponse>.Succeeded(AppMapper.ToResponse(app));
     }
 }

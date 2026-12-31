@@ -27,10 +27,10 @@ public sealed class PostgreSqlQueryClaimTests
     [Trait("Category", "Concurrency")]
     public async Task AClaimLocksItsRowsForUpdate()
     {
-        var translated = await _sut.Translate(Query(claims: true), Container().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var translated = await _sut.Translate(Query(claims: true), Container().Object, NullLogger<PostgreSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
         translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
-        translated.Value!.CommandText.ShouldEndWith(" FOR UPDATE");
+        translated.ShouldHaveSucceeded().CommandText.ShouldEndWith(" FOR UPDATE");
     }
 
     [Fact]
@@ -38,10 +38,10 @@ public sealed class PostgreSqlQueryClaimTests
     [Trait("Category", "Concurrency")]
     public async Task AQueryThatClaimsNothingLocksNothing()
     {
-        var translated = await _sut.Translate(Query(claims: false), Container().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var translated = await _sut.Translate(Query(claims: false), Container().Object, NullLogger<PostgreSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
         translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
-        translated.Value!.CommandText.ShouldNotContain("FOR UPDATE");
+        translated.ShouldHaveSucceeded().CommandText.ShouldNotContain("FOR UPDATE");
     }
 
     [Fact]
@@ -56,7 +56,7 @@ public sealed class PostgreSqlQueryClaimTests
             ClaimsRows = true,
         };
 
-        var translated = await _sut.Translate(paged, Container().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var translated = await _sut.Translate(paged, Container().Object, NullLogger<PostgreSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
         translated.IsFailure.ShouldBeTrue();
         translated.Messages.Select(message => message.Code).ShouldContain("DATAABSTRACTIONS-62041");
@@ -75,14 +75,14 @@ public sealed class PostgreSqlQueryClaimTests
         IField[] fields = [idField.Object];
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields);
 
         var container = new Mock<IDataContainer>();
         container.Setup(c => c.Name).Returns("data_set");
         container.As<IStorageContainer>().Setup(c => c.Name).Returns("data_set");
         container.As<IStorageContainer>().Setup(c => c.Path).Returns(new PostgreSqlDatabasePath(string.Empty, "data", "data_set"));
         container.Setup(c => c.Schema).Returns(schema.Object);
-        container.Setup(c => c.ReferencingKeys).Returns(GenericResult<IReadOnlyList<ReferencingKeyBinding>>.Success([]));
+        container.Setup(c => c.ReferencingKeys).Returns(Result<IReadOnlyList<ReferencingKeyBinding>>.Succeeded([]));
         container.Setup(c => c.Keys).Returns(new List<IContainerKey>());
         return container;
     }

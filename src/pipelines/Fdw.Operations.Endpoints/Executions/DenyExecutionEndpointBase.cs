@@ -13,7 +13,7 @@ public abstract class DenyExecutionEndpointBase : DecideExecutionEndpointBase
     /// <summary>Initializes a new instance of the <see cref="DenyExecutionEndpointBase"/> class.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="tracker">Reads and moves the executions.</param>
-    protected DenyExecutionEndpointBase(ILogger logger, IExecutionTracker tracker)
+    protected DenyExecutionEndpointBase(ILogger<DenyExecutionEndpointBase> logger, IExecutionTracker tracker)
         : base(logger, tracker)
     {
     }

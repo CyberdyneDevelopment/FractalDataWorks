@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Configuration;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions;
 using Fdw.Services.Etl.Abstractions.OptionTypes;
@@ -52,19 +53,21 @@ public sealed class AggregateTransformType : TransformTypeBase
     public override IReadOnlyList<StageMember> Members => OwnedMembers;
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IDictionary<string, object?>>> Transform(
+    [ReturnsResultCodes(91015)]
+    public override Task<Result<IDictionary<string, object?>>> Transform(
         IDictionary<string, object?> input,
         IGenericConfiguration configuration,
         ITransformContext context,
         CancellationToken cancellationToken = default)
     {
         var name = configuration is PipelineTransformConfiguration { Name: { } named } ? named : Name;
-        return Task.FromResult(GenericResult<IDictionary<string, object?>>.Failure(
-            EtlLog.TransformRequiresBatchExecution(context.Logger, name)));
+        return Task.FromResult<Result<IDictionary<string, object?>>>(Failure.From(EtlLog<AggregateTransformType>.TransformRequiresBatchExecution(context.Logger.ForOwner<AggregateTransformType>(), name)));
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IEnumerable<IDictionary<string, object?>>>> TransformBatch(
+    [ReturnsResultCodes(61003)]
+    [ReturnsResultCodeRange(61006, 61007)]
+    public override Task<Result<IEnumerable<IDictionary<string, object?>>>> TransformBatch(
         IEnumerable<IDictionary<string, object?>> inputs,
         IGenericConfiguration configuration,
         ITransformContext context,
@@ -72,14 +75,12 @@ public sealed class AggregateTransformType : TransformTypeBase
     {
         if (configuration is not PipelineTransformConfiguration config)
         {
-            return Task.FromResult(GenericResult<IEnumerable<IDictionary<string, object?>>>.Failure(
-                EtlLog.WrongConfigurationType(context.Logger, "Aggregate", configuration.GetType().Name)));
+            return Task.FromResult<Result<IEnumerable<IDictionary<string, object?>>>>(Failure.From(EtlLog<AggregateTransformType>.WrongConfigurationType(context.Logger.ForOwner<AggregateTransformType>(), "Aggregate", configuration.GetType().Name)));
         }
 
         if (config.GroupByFields.Count == 0 || config.Aggregations.Count == 0)
         {
-            return Task.FromResult(GenericResult<IEnumerable<IDictionary<string, object?>>>.Failure(
-                EtlLog.AggregateParamsMissing(context.Logger, config.Name)));
+            return Task.FromResult<Result<IEnumerable<IDictionary<string, object?>>>>(Failure.From(EtlLog<AggregateTransformType>.AggregateParamsMissing(context.Logger.ForOwner<AggregateTransformType>(), config.Name)));
         }
 
         var inputList = inputs.ToList();
@@ -113,8 +114,7 @@ public sealed class AggregateTransformType : TransformTypeBase
                 var function = AggregateFunctions.ByName(agg.AggregateFunction);
                 if (function == AggregateFunctions.NotFound)
                 {
-                    return Task.FromResult(GenericResult<IEnumerable<IDictionary<string, object?>>>.Failure(
-                        EtlLog.UnknownAggregateFunction(context.Logger, agg.AggregateFunction, config.Name)));
+                    return Task.FromResult<Result<IEnumerable<IDictionary<string, object?>>>>(Failure.From(EtlLog<AggregateTransformType>.UnknownAggregateFunction(context.Logger.ForOwner<AggregateTransformType>(), agg.AggregateFunction, config.Name)));
                 }
 
                 var values = groupRecords
@@ -128,29 +128,31 @@ public sealed class AggregateTransformType : TransformTypeBase
             results.Add(result);
         }
 
-        EtlLog.AggregateGrouped(context.Logger, config.Name, inputList.Count, results.Count, string.Join(",", groupByFields));
+        EtlLog<AggregateTransformType>.AggregateGrouped(context.Logger.ForOwner<AggregateTransformType>(), config.Name, inputList.Count, results.Count, string.Join(",", groupByFields));
 
-        return Task.FromResult(GenericResult<IEnumerable<IDictionary<string, object?>>>.Success(results));
+        return Task.FromResult(Result<IEnumerable<IDictionary<string, object?>>>.Succeeded(results));
     }
 
     /// <inheritdoc />
-    public override IGenericResult MapSpecToConfiguration(ITransformOperationSpec spec, IGenericConfiguration target, ILogger logger)
+    [ReturnsResultCodes(61003)]
+    [ReturnsResultCodeRange(61006, 61007)]
+    public override Result MapSpecToConfiguration(ITransformOperationSpec spec, IGenericConfiguration target, ILogger logger)
     {
         if (target is not PipelineTransformConfiguration config)
         {
-            return GenericResult.Failure(EtlLog.WrongConfigurationType(logger, spec.Name, target.GetType().Name));
+            return Failure.From(EtlLog<AggregateTransformType>.WrongConfigurationType(logger.ForOwner<AggregateTransformType>(), spec.Name, target.GetType().Name));
         }
 
         if (spec.GroupByFields.Count == 0 || spec.Aggregations.Count == 0)
         {
-            return GenericResult.Failure(EtlLog.AggregateParamsMissing(logger, spec.Name));
+            return Failure.From(EtlLog<AggregateTransformType>.AggregateParamsMissing(logger.ForOwner<AggregateTransformType>(), spec.Name));
         }
 
         foreach (var agg in spec.Aggregations)
         {
             if (AggregateFunctions.ByName(agg.Function) == AggregateFunctions.NotFound)
             {
-                return GenericResult.Failure(EtlLog.UnknownAggregateFunction(logger, agg.Function, spec.Name));
+                return Failure.From(EtlLog<AggregateTransformType>.UnknownAggregateFunction(logger.ForOwner<AggregateTransformType>(), agg.Function, spec.Name));
             }
         }
 
@@ -174,7 +176,7 @@ public sealed class AggregateTransformType : TransformTypeBase
             })
             .ToList();
 
-        EtlLog.TransformSpecMapped(logger, spec.Name, spec.OperationType);
-        return GenericResult.Success();
+        EtlLog<AggregateTransformType>.TransformSpecMapped(logger.ForOwner<AggregateTransformType>(), spec.Name, spec.OperationType);
+        return Result.Succeeded();
     }
 }

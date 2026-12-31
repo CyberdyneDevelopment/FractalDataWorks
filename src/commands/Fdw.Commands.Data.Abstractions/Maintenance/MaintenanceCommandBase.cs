@@ -2,6 +2,7 @@ using System;
 using Fdw.Commands.Data.Abstractions.Logging;
 using Fdw.Messages;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Results;
 
 namespace Fdw.Commands.Data.Abstractions;
 
@@ -24,7 +25,7 @@ public abstract class MaintenanceCommandBase : IMaintenanceCommand
         CommandType = commandType;
         Timeout = timeout;
 
-        MaintenanceCommandBaseLog.CommandCreated(NullLogger<MaintenanceCommandBase>.Instance, CommandId, CommandType);
+        MaintenanceCommandBaseLog<MaintenanceCommandBase>.CommandCreated(NullLogger<MaintenanceCommandBase>.Instance, CommandId, CommandType);
     }
 
     /// <inheritdoc />
@@ -43,6 +44,9 @@ public abstract class MaintenanceCommandBase : IMaintenanceCommand
     public MaintenanceTimeout? Timeout { get; }
 
     /// <inheritdoc />
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
     public virtual IGenericMessage? FirstProblem()
     {
         if (Timeout is null)
@@ -62,6 +66,7 @@ public abstract class MaintenanceCommandBase : IMaintenanceCommand
     /// <param name="maintained">The table or procedure.</param>
     /// <param name="kind">The word for it in the message: <c>table</c> or <c>procedure</c>.</param>
     /// <returns>The problem, or null when both are given.</returns>
+    [ReturnsResultCodes(21009)]
     protected static IGenericMessage? ObjectProblem(MaintainedObject maintained, string kind)
         => string.IsNullOrWhiteSpace(maintained.Path) || string.IsNullOrWhiteSpace(maintained.Name)
             ? Problem($"the {kind} '{maintained.Path}.{maintained.Name}' has no path or no name")
@@ -70,6 +75,7 @@ public abstract class MaintenanceCommandBase : IMaintenanceCommand
     /// <summary>Answers <paramref name="reason"/> as the command's problem message.</summary>
     /// <param name="reason">What is wrong with the command, in words.</param>
     /// <returns>The message.</returns>
+    [ReturnsResultCodes(21009)]
     protected static IGenericMessage Problem(string reason)
-        => MaintenanceCommandBaseLog.CommandUnsound(NullLogger.Instance, reason);
+        => MaintenanceCommandBaseLog<MaintenanceCommandBase>.CommandUnsound(NullLogger<MaintenanceCommandBase>.Instance, reason);
 }

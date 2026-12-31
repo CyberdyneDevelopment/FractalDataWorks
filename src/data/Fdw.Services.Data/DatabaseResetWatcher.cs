@@ -38,7 +38,7 @@ public sealed class DatabaseResetWatcher : BackgroundService
 {
     private readonly IDatabaseGenerationCatalog _catalog;
     private readonly ICacheInvalidator? _invalidator;
-    private readonly Func<CancellationToken, Task<IGenericResult<TimeSpan>>>? _intervalRead;
+    private readonly Func<CancellationToken, Task<Result<TimeSpan>>>? _intervalRead;
     private TimeSpan? _interval;
     private readonly ILogger<DatabaseResetWatcher> _logger;
 
@@ -72,7 +72,7 @@ public sealed class DatabaseResetWatcher : BackgroundService
         IDatabaseGenerationCatalog catalog,
         ICacheInvalidator invalidator,
         ILogger<DatabaseResetWatcher> logger,
-        Func<CancellationToken, Task<IGenericResult<TimeSpan>>> intervalRead)
+        Func<CancellationToken, Task<Result<TimeSpan>>> intervalRead)
     {
         _catalog = catalog;
         _invalidator = invalidator;
@@ -100,7 +100,7 @@ public sealed class DatabaseResetWatcher : BackgroundService
 
         if (services.GetService<IEffectiveSettingsProvider>() is not { } settings)
         {
-            DatabaseResetWatcherLog.NoIntervalSource(logger, SettingDefinitions.ResetWatchIntervalSeconds);
+            DatabaseResetWatcherLog<DatabaseResetWatcher>.NoIntervalSource(logger, SettingDefinitions.ResetWatchIntervalSeconds);
             return new DatabaseResetWatcher(catalog, invalidator, null, logger);
         }
 
@@ -119,7 +119,7 @@ public sealed class DatabaseResetWatcher : BackgroundService
         if (_intervalRead is { } read)
         {
             var interval = await read(cancellationToken).ConfigureAwait(false);
-            _interval = interval.IsSuccess ? interval.Value : throw new InvalidOperationException(string.Concat(interval.CurrentMessage));
+            _interval = interval.HasSucceeded(out var intervalValue) ? intervalValue : throw new InvalidOperationException(string.Concat(interval.CurrentMessage), new UnsuccessfulResultException(interval.PassUp()));
         }
 
         await base.StartAsync(cancellationToken).ConfigureAwait(false);
@@ -151,14 +151,14 @@ public sealed class DatabaseResetWatcher : BackgroundService
     {
         if (_invalidator is null)
         {
-            DatabaseResetWatcherLog.NoCache(_logger);
+            DatabaseResetWatcherLog<DatabaseResetWatcher>.NoCache(_logger);
             return;
         }
 
         if (_interval is not { } interval)
             return;
 
-        DatabaseResetWatcherLog.Started(_logger, interval);
+        DatabaseResetWatcherLog<DatabaseResetWatcher>.Started(_logger, interval);
         using var timer = new PeriodicTimer(interval);
         try
         {
@@ -169,12 +169,14 @@ public sealed class DatabaseResetWatcher : BackgroundService
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
-            DatabaseResetWatcherLog.Stopped(_logger);
+            DatabaseResetWatcherLog<DatabaseResetWatcher>.Stopped(_logger);
         }
     }
 
     // The answer of one gateway; a throw is logged and returned as an unreachable database, so one gateway cannot stop the look at the others.
-    private async Task<IGenericResult<DatabaseGenerationReading>> Ask(IDatabaseGenerationSource source, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<DatabaseGenerationReading>> Ask(IDatabaseGenerationSource source, CancellationToken cancellationToken)
     {
         try
         {
@@ -182,27 +184,27 @@ public sealed class DatabaseResetWatcher : BackgroundService
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return GenericResult<DatabaseGenerationReading>.Failure(
-                DatabaseResetWatcherLog.AskFailed(_logger, ex, source.ConnectionName));
+            return Failure.From(DatabaseResetWatcherLog<DatabaseResetWatcher>.AskFailed(_logger, ex, source.ConnectionName));
         }
     }
 
     // Compares what a database reports now with what it reported last, records it, and says whether the cache has to be emptied.
-    private bool Judge(string connection, IGenericResult<DatabaseGenerationReading> reading)
+    private bool Judge(string connection, Result<DatabaseGenerationReading> reading)
     {
-        if (reading.IsSuccess && reading.Value is { Tells: false })
+        var reached = reading.HasSucceeded(out var read);
+        if (reached && read is { Tells: false })
         {
             if (_cannotTell.Add(connection))
-                DatabaseResetWatcherLog.CannotTell(_logger, connection);
+                DatabaseResetWatcherLog<DatabaseResetWatcher>.CannotTell(_logger, connection);
 
             return false;
         }
 
-        var now = reading.IsSuccess && reading.Value is { } told ? Seen.At(told.Generation) : Seen.Unreachable;
+        var now = reached && read is { } told ? Seen.At(told.Generation) : Seen.Unreachable;
         if (!_seen.TryGetValue(connection, out var before))
         {
             _seen[connection] = now;
-            DatabaseResetWatcherLog.FirstLook(_logger, connection, now.Reachable ? now.Generation : "not reachable");
+            DatabaseResetWatcherLog<DatabaseResetWatcher>.FirstLook(_logger, connection, now.Reachable ? now.Generation : "not reachable");
             return false;
         }
 
@@ -211,11 +213,11 @@ public sealed class DatabaseResetWatcher : BackgroundService
             return false;
 
         if (!now.Reachable)
-            DatabaseResetWatcherLog.Unreachable(_logger, connection, reading.NoValueReason().Message);
+            DatabaseResetWatcherLog<DatabaseResetWatcher>.Unreachable(_logger, connection, reading.NoValueReason().Message);
         else if (!before.Reachable)
-            DatabaseResetWatcherLog.Reachable(_logger, connection, now.Generation);
+            DatabaseResetWatcherLog<DatabaseResetWatcher>.Reachable(_logger, connection, now.Generation);
         else
-            DatabaseResetWatcherLog.Reset(_logger, connection, before.Generation, now.Generation);
+            DatabaseResetWatcherLog<DatabaseResetWatcher>.Reset(_logger, connection, before.Generation, now.Generation);
 
         return true;
     }

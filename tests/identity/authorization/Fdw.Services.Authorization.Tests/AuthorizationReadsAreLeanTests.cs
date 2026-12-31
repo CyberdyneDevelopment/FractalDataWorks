@@ -34,8 +34,7 @@ public sealed class AuthorizationReadsAreLeanTests
     {
         var roles = new Mock<IRoleConfigurationProvider>(MockBehavior.Strict);
         roles.Setup(r => r.Get(ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IRoleImplementationConfiguration>>.Success(
-                [new RoleImplementationConfiguration { Id = RoleId, Name = "ServicePipelineRunner", IsTenantScoped = false, TenantId = TenantId }]));
+            .ReturnsAsync(Result<IReadOnlyList<IRoleImplementationConfiguration>>.Succeeded([new RoleImplementationConfiguration { Id = RoleId, Name = "ServicePipelineRunner", IsTenantScoped = false, TenantId = TenantId }]));
         return roles;
     }
 
@@ -43,8 +42,7 @@ public sealed class AuthorizationReadsAreLeanTests
     {
         var permissions = new Mock<IPermissionConfigurationProvider>(MockBehavior.Strict);
         permissions.Setup(p => p.Get(ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IPermissionImplementationConfiguration>>.Success(
-                [new PermissionImplementationConfiguration { Id = PermissionId, Name = PermissionName }]));
+            .ReturnsAsync(Result<IReadOnlyList<IPermissionImplementationConfiguration>>.Succeeded([new PermissionImplementationConfiguration { Id = PermissionId, Name = PermissionName }]));
         return permissions;
     }
 
@@ -52,8 +50,7 @@ public sealed class AuthorizationReadsAreLeanTests
     {
         var grants = new Mock<IRolePermissionConfigurationProvider>(MockBehavior.Strict);
         grants.Setup(g => g.Get(ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IRolePermissionImplementationConfiguration>>.Success(
-                [new RolePermissionImplementationConfiguration { RoleId = RoleId, PermissionId = PermissionId, TenantId = TenantId }]));
+            .ReturnsAsync(Result<IReadOnlyList<IRolePermissionImplementationConfiguration>>.Succeeded([new RolePermissionImplementationConfiguration { RoleId = RoleId, PermissionId = PermissionId, TenantId = TenantId }]));
         return grants;
     }
 
@@ -65,8 +62,8 @@ public sealed class AuthorizationReadsAreLeanTests
 
         var result = await roleGrants.Get(["ServicePipelineRunner"], TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage?.ToString());
-        result.Value!.ShouldBe([PermissionName]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage?.ToString());
+        resultValue!.ShouldBe([PermissionName]);
     }
 
     [Fact]
@@ -77,8 +74,8 @@ public sealed class AuthorizationReadsAreLeanTests
 
         var result = await holders.Get(PermissionName, TenantId, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage?.ToString());
-        result.Value!.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage?.ToString());
+        resultValue!.ShouldBeEmpty();
     }
 
     [Fact]
@@ -87,20 +84,20 @@ public sealed class AuthorizationReadsAreLeanTests
     {
         var access = new Mock<TenantOrgAccessConfigurationProvider>(Mock.Of<IConfigurationGatewayProvider>(), NullLogger<TenantOrgAccessConfigurationProvider>.Instance);
         access.Setup(a => a.Members(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<TenantOrgAccessConfiguration>>.Succeeded([]));
         var holders = Holders(Permissions().Object, access.Object);
 
         var result = await holders.GetInOrganization(PermissionName, TenantId, Guid.NewGuid(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage?.ToString());
-        result.Value!.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage?.ToString());
+        resultValue!.ShouldBeEmpty();
     }
 
     private static PermissionHolders Holders(IPermissionConfigurationProvider permissions, TenantOrgAccessConfigurationProvider? access = null)
     {
         var userRoles = new Mock<IUserRoleConfigurationProvider>(MockBehavior.Strict);
         userRoles.Setup(u => u.Find(It.IsAny<Func<UserRoleImplementationConfiguration, bool>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<UserRoleImplementationConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<UserRoleImplementationConfiguration>>.Succeeded([]));
 
         return new PermissionHolders(
             Roles().Object,

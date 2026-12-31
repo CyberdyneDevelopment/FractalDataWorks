@@ -21,7 +21,7 @@ public abstract class ListDataOptionRulesEndpointBase : DataOptionRuleServiceEnd
     /// <param name="logger">The logger of the concrete endpoint.</param>
     /// <param name="rules">The rule service.</param>
     /// <param name="names">The names directory.</param>
-    protected ListDataOptionRulesEndpointBase(ILogger? logger, IDataConfigurationRules rules, IDataConfigurationRuleNames names)
+    protected ListDataOptionRulesEndpointBase(ILogger<ListDataOptionRulesEndpointBase>? logger, IDataConfigurationRules rules, IDataConfigurationRuleNames names)
         : base(logger)
     {
         _rules = rules;
@@ -32,11 +32,13 @@ public abstract class ListDataOptionRulesEndpointBase : DataOptionRuleServiceEnd
     protected override string RouteName => "ListDataOptionRules";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<PaginatedResponse<DataOptionRulePayload>>> Run(ListDataOptionRulesRequest request, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<PaginatedResponse<DataOptionRulePayload>>> Run(ListDataOptionRulesRequest request, CancellationToken cancellationToken)
     {
         var window = await Window(request.Page, request.PageSize, cancellationToken).ConfigureAwait(false);
-        if (!window.IsSuccess || window.Value is null)
-            return window.ToNewResult<PaginatedResponse<DataOptionRulePayload>>();
+        if (!window.HasSucceeded(out var windowValue) || windowValue is null)
+            return window.PassUp<PaginatedResponse<DataOptionRulePayload>>();
 
         var page = await _rules.List(
             new DataConfigurationRulesQuery
@@ -46,17 +48,17 @@ public abstract class ListDataOptionRulesEndpointBase : DataOptionRuleServiceEnd
                 Removed = request.Removed,
                 OwnerKind = request.OwnerKind,
                 OwnerId = request.OwnerId,
-                Skip = window.Value.Skip,
-                Take = window.Value.Take,
+                Skip = windowValue.Skip,
+                Take = windowValue.Take,
             },
             cancellationToken).ConfigureAwait(false);
-        if (!page.IsSuccess || page.Value is null)
-            return page.ToNewResult<PaginatedResponse<DataOptionRulePayload>>();
+        if (!page.HasSucceeded(out var pageValue) || pageValue is null)
+            return page.PassUp<PaginatedResponse<DataOptionRulePayload>>();
 
-        var payloads = await DataOptionRuleMapping.Payloads(page.Value.Items, _names, cancellationToken).ConfigureAwait(false);
-        return payloads.IsSuccess && payloads.Value is { } items
-            ? GenericResult<PaginatedResponse<DataOptionRulePayload>>.Success(PaginatedResponse<DataOptionRulePayload>.Create(items, window.Value.Page, window.Value.Take, page.Value.TotalCount))
-            : payloads.ToNewResult<PaginatedResponse<DataOptionRulePayload>>();
+        var payloads = await DataOptionRuleMapping.Payloads(pageValue.Items, _names, cancellationToken).ConfigureAwait(false);
+        return payloads.HasSucceeded(out var payloadsValue) && payloadsValue is { } items
+            ? Result<PaginatedResponse<DataOptionRulePayload>>.Succeeded(PaginatedResponse<DataOptionRulePayload>.Create(items, windowValue.Page, windowValue.Take, pageValue.TotalCount))
+            : payloads.PassUp<PaginatedResponse<DataOptionRulePayload>>();
     }
 
     /// <inheritdoc />

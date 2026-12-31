@@ -14,11 +14,13 @@ namespace Fdw.UI.Abstractions.Canvas;
 /// (<see cref="RenderModeOptions.IRenderMode.AllowsEditing"/> is true). It is null in view-only canvases.
 /// </para>
 /// <para>
-/// All operations return <see cref="IGenericResult"/> so failures surface through the standard
+/// All operations return <see cref="Result"/> so failures surface through the standard
 /// FDW result chain rather than exceptions. No UI-framework callback or ASP.NET types appear here —
 /// the canvas contract layer is render-agnostic.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ICanvasEditContext
 {
     /// <summary>
@@ -30,7 +32,7 @@ public interface ICanvasEditContext
     /// <param name="y">The Y coordinate of the node's initial position in canvas space.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result containing the new node's identifier on success.</returns>
-    Task<IGenericResult<string>> AddNode(
+    Task<Result<string>> AddNode(
         ICanvasNodeType nodeType,
         string label,
         double x,
@@ -47,7 +49,7 @@ public interface ICanvasEditContext
     /// <param name="targetPortId">The optional target port identifier. Null connects at the node level.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result containing the new edge's identifier on success.</returns>
-    Task<IGenericResult<string>> Connect(
+    Task<Result<string>> Connect(
         string sourceNodeId,
         string targetNodeId,
         ICanvasEdgeType edgeType,
@@ -63,7 +65,7 @@ public interface ICanvasEditContext
     /// <param name="y">The new Y coordinate.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result indicating success or failure.</returns>
-    Task<IGenericResult> MoveNode(
+    Task<Result> MoveNode(
         string nodeId,
         double x,
         double y,
@@ -75,7 +77,7 @@ public interface ICanvasEditContext
     /// <param name="nodeId">The identifier of the node to delete.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result indicating success or failure.</returns>
-    Task<IGenericResult> DeleteNode(
+    Task<Result> DeleteNode(
         string nodeId,
         CancellationToken cancellationToken = default);
 
@@ -85,7 +87,7 @@ public interface ICanvasEditContext
     /// <param name="edgeId">The identifier of the edge to delete.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result indicating success or failure.</returns>
-    Task<IGenericResult> DeleteEdge(
+    Task<Result> DeleteEdge(
         string edgeId,
         CancellationToken cancellationToken = default);
 
@@ -100,7 +102,7 @@ public interface ICanvasEditContext
     /// This method is render-agnostic — no UI-framework or ASP.NET types are referenced here.
     /// The caller is responsible for triggering any downstream re-render.
     /// </remarks>
-    Task<IGenericResult> UpdateNodeMetadata(
+    Task<Result> UpdateNodeMetadata(
         string nodeId,
         IReadOnlyDictionary<string, string> metadata,
         CancellationToken cancellationToken = default);

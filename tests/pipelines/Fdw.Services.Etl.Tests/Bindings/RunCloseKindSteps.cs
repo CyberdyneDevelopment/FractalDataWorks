@@ -19,7 +19,7 @@ namespace Fdw.Services.Etl.Tests.Bindings;
 internal sealed class RunCloseKindSteps
 {
     private IPipelineRunOutcome? _kind;
-    private IGenericResult<IEtlPipeline>? _read;
+    private Result<IEtlPipeline>? _read;
     private string? _closesWith;
 
     private IPipelineRunOutcome Kind() => Assert.IsAssignableFrom<IPipelineRunOutcome>(_kind);
@@ -61,21 +61,21 @@ internal sealed class RunCloseKindSteps
             PipelineRunOutcomes.All().Where(option => option.IsCounted).Select(option => option.Name).OrderBy(kind => kind, StringComparer.Ordinal));
 
     [Given("the read of the run's pipeline found no pipeline")]
-    public void TheReadFoundNoPipeline() => _read = GenericResult<IEtlPipeline>.Success(null!);
+    public void TheReadFoundNoPipeline() => _read = Result<IEtlPipeline>.NoValue();
 
     [Given("the read of the run's pipeline failed with a coded message")]
     public void TheReadFailed() =>
-        _read = GenericResult<IEtlPipeline>.Failure(RunEvaluationLog.ReportFailed(NullLogger.Instance, "Orders", "the configuration store could not be reached"));
+        _read = Failure.From(RunEvaluationLog<RunCloseKindSteps>.ReportFailed(NullLogger<RunCloseKindSteps>.Instance, "Orders", "the configuration store could not be reached"));
 
     [When("the code the run closes with is taken")]
-    public void TheCodeIsTaken() => _closesWith = PipelineRequestProcessor.CodeOfPipelineNotRead(Assert.IsAssignableFrom<IGenericResult<IEtlPipeline>>(_read));
+    public void TheCodeIsTaken() => _closesWith = PipelineRequestProcessor.CodeOfPipelineNotRead(Assert.IsAssignableFrom<Result<IEtlPipeline>>(_read));
 
     [Then("the run closes with the code {string}")]
     public void TheRunClosesWith(string code) => Assert.Equal(code, _closesWith);
 
     [Then("the run closes with the code of that message")]
     public void TheRunClosesWithThatCode() =>
-        Assert.Equal(Assert.IsType<FailureMessage>(Assert.IsAssignableFrom<IGenericResult<IEtlPipeline>>(_read).FirstFailureMessage()).Code, _closesWith);
+        Assert.Equal(Assert.IsType<FailureMessage>(Assert.IsAssignableFrom<Result<IEtlPipeline>>(_read).FirstFailureMessage()).Code, _closesWith);
 
     [Then("the run does not close with the code {string}")]
     public void TheRunDoesNotCloseWith(string code) => Assert.NotEqual(code, _closesWith);

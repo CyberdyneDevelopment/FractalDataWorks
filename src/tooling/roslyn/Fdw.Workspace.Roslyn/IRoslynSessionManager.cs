@@ -55,7 +55,9 @@ public interface IRoslynSessionManager : IDisposable
     /// <param name="setAsActive">If true, sets this session as active.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The created session info, or a failure result.</returns>
-    Task<IGenericResult<SessionInfo>> CreateSession(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<SessionInfo>> CreateSession(
         string solutionPath,
         string description,
         string? conversationId = null,
@@ -75,7 +77,9 @@ public interface IRoslynSessionManager : IDisposable
     /// <param name="setAsActive">If true, sets this session as active.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The created session info, or a failure result.</returns>
-    Task<IGenericResult<SessionInfo>> CreateSession(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<SessionInfo>> CreateSession(
         string solutionPath,
         string description,
         IReadOnlyList<string> excludePatterns,
@@ -90,7 +94,9 @@ public interface IRoslynSessionManager : IDisposable
     /// <param name="setAsActive">If true, sets this session as active.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The resumed session info, or a failure result.</returns>
-    Task<IGenericResult<SessionInfo>> ResumeSession(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<SessionInfo>> ResumeSession(
         Guid sessionId,
         bool setAsActive = true,
         CancellationToken cancellationToken = default);
@@ -101,7 +107,9 @@ public interface IRoslynSessionManager : IDisposable
     /// <param name="sessionId">The session ID to save.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>True if successful, or a failure result.</returns>
-    Task<IGenericResult<bool>> SaveSession(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<bool>> SaveSession(
         Guid sessionId,
         CancellationToken cancellationToken = default);
 
@@ -112,7 +120,9 @@ public interface IRoslynSessionManager : IDisposable
     /// <param name="save">If true, saves before closing.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>True if successful, or a failure result.</returns>
-    Task<IGenericResult<bool>> CloseSession(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<bool>> CloseSession(
         Guid sessionId,
         bool save = false,
         CancellationToken cancellationToken = default);
@@ -122,7 +132,9 @@ public interface IRoslynSessionManager : IDisposable
     /// </summary>
     /// <param name="sessionId">The session ID.</param>
     /// <returns>The workspace, or a failure result.</returns>
-    IGenericResult<IRoslynWorkspace> GetSessionWorkspaceSync(Guid sessionId);
+    [ReturnsResultCodeRange(20000, 49999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result<IRoslynWorkspace> GetSessionWorkspaceSync(Guid sessionId);
 
     /// <summary>
     /// Gets the workspace for a session, waking it if necessary.
@@ -149,7 +161,9 @@ public interface IRoslynSessionManager : IDisposable
     /// <param name="conversationId">New conversation ID (null to keep existing).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Updated session info, or a failure result.</returns>
-    Task<IGenericResult<SessionInfo>> UpdateSessionMetadata(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<SessionInfo>> UpdateSessionMetadata(
         Guid sessionId,
         string? description = null,
         string? conversationId = null,
@@ -175,7 +189,9 @@ public interface IRoslynSessionManager : IDisposable
     /// <param name="sessionId">The session ID to delete.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>True if successful, or a failure result.</returns>
-    Task<IGenericResult<bool>> DeletePersistedSession(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<bool>> DeletePersistedSession(
         Guid sessionId,
         CancellationToken cancellationToken = default);
 

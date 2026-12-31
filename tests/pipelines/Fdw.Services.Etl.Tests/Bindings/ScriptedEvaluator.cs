@@ -17,9 +17,9 @@ namespace Fdw.Services.Etl.Tests.Bindings;
 /// </summary>
 internal sealed class ScriptedEvaluator : IEvaluations<ComponentRun>
 {
-    public Task<IGenericResult<IReadOnlyCollection<Guid>>> AttachedAmong(
+    public Task<Result<IReadOnlyCollection<Guid>>> AttachedAmong(
         IEvaluationSubjectKind attachedAt, IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default) =>
-        Task.FromResult<IGenericResult<IReadOnlyCollection<Guid>>>(GenericResult<IReadOnlyCollection<Guid>>.Success(subjectIds));
+        Task.FromResult<Result<IReadOnlyCollection<Guid>>>(Result<IReadOnlyCollection<Guid>>.Succeeded(subjectIds));
 
     private readonly object _gate = new();
     private readonly TaskCompletionSource _never = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -43,7 +43,7 @@ internal sealed class ScriptedEvaluator : IEvaluations<ComponentRun>
     /// <summary>A report that is never answered ends when its token is cancelled.</summary>
     public bool StopsWhenCancelled { get; set; }
 
-    public Task<IGenericResult<EvaluationReport>> Judge(ComponentRun subject, CancellationToken cancellationToken = default)
+    public Task<Result<EvaluationReport>> Judge(ComponentRun subject, CancellationToken cancellationToken = default)
     {
         var values = ComponentIoEvaluator.Reported(subject);
         lock (_gate)
@@ -58,37 +58,37 @@ internal sealed class ScriptedEvaluator : IEvaluations<ComponentRun>
 
         if (Unreadable)
         {
-            return Task.FromResult(GenericResult<EvaluationReport>.Failure(RunEvaluationLog.ReportFailed(NullLogger.Instance, subject.Name, "the evaluations cannot be read")));
+            return Task.FromResult<Result<EvaluationReport>>(Failure.From(RunEvaluationLog<ScriptedEvaluator>.ReportFailed(NullLogger<ScriptedEvaluator>.Instance, subject.Name, "the evaluations cannot be read")));
         }
 
         var onCode = UnmetOnCode is { } wanted && string.Equals(wanted.Subject, subject.Name, StringComparison.Ordinal)
             && values.TryGetValue(ComponentIoEvaluator.ResultCode, out var code) && string.Equals(code as string, wanted.Code, StringComparison.Ordinal);
         IReadOnlyList<EvaluationFired> fired = onCode || string.Equals(Unmet, subject.Name, StringComparison.Ordinal)
-            ? [new EvaluationFired("watch", 1, Guid.Parse("55555555-5555-4555-8555-555555555555"), "page-the-team", "Alert", "the rule matched", GenericResult.Success())]
+            ? [new EvaluationFired("watch", 1, Guid.Parse("55555555-5555-4555-8555-555555555555"), "page-the-team", "Alert", "the rule matched", Result.Succeeded())]
             : [];
         IReadOnlyList<EvaluationUnjudged> unjudged = Unjudged is { } notJudged && string.Equals(notJudged.Subject, subject.Name, StringComparison.Ordinal)
             ? [new EvaluationUnjudged("history", NotJudgedReasons.ByName("HistoryTooShort"), notJudged.Detail)]
             : [];
-        return Task.FromResult(GenericResult<EvaluationReport>.Success(new EvaluationReport(fired.Count + unjudged.Count, fired, [], unjudged)));
+        return Task.FromResult(Result<EvaluationReport>.Succeeded(new EvaluationReport(fired.Count + unjudged.Count, fired, [], unjudged)));
     }
 
-    private async Task<IGenericResult<EvaluationReport>> Unanswered(CancellationToken cancellationToken)
+    private async Task<Result<EvaluationReport>> Unanswered(CancellationToken cancellationToken)
     {
         await (StopsWhenCancelled ? _never.Task.WaitAsync(cancellationToken) : _never.Task).ConfigureAwait(false);
-        return GenericResult<EvaluationReport>.Success(new EvaluationReport(0, [], []));
+        return Result<EvaluationReport>.Succeeded(new EvaluationReport(0, [], []));
     }
 
-    public Task<IGenericResult<EvaluationReport>> Judge(ComponentRun subject, IReadOnlyList<Evaluation<ComponentRun>> evaluations, CancellationToken cancellationToken = default) =>
+    public Task<Result<EvaluationReport>> Judge(ComponentRun subject, IReadOnlyList<Evaluation<ComponentRun>> evaluations, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("Evaluating a run never judges a held set of evaluations.");
 
-    public Task<IGenericResult<IReadOnlyList<Evaluation<ComponentRun>>>> Attached(
+    public Task<Result<IReadOnlyList<Evaluation<ComponentRun>>>> Attached(
         ComponentRun subject, IEvaluationSubjectKind attachedAt, Guid attachedTo, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("Evaluating a run never reads the evaluations attached elsewhere.");
 
-    public Task<IGenericResult<IReadOnlyList<EvaluationMatch>>> Holds(ComponentRun subject, CancellationToken cancellationToken = default) =>
+    public Task<Result<IReadOnlyList<EvaluationMatch>>> Holds(ComponentRun subject, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("Evaluating a run never asks which rules hold at admission.");
 
-    public Task<IGenericResult<IReadOnlyList<EvaluationMatch>>> Holds(
+    public Task<Result<IReadOnlyList<EvaluationMatch>>> Holds(
         ComponentRun subject, IReadOnlyList<Evaluation<ComponentRun>> evaluations, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("Evaluating a run never asks which rules hold at admission.");
 }

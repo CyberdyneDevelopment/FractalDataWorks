@@ -24,10 +24,10 @@ internal static class PipelineDescriptionDoubles
         reader
             .Setup(r => r.Fill("Pipeline", "Text", It.IsAny<IReadOnlyList<IPipelineImplementationConfiguration>>(),
                 It.IsAny<Func<IPipelineImplementationConfiguration, Guid>>(), It.IsAny<Action<IPipelineImplementationConfiguration, string>>(), It.IsAny<System.Threading.CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         reader
             .Setup(r => r.ReadOwnedBy("PipelineParameter", "Text", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<System.Threading.CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Success(new Dictionary<Guid, DescriptionEntry>()));
+            .ReturnsAsync(Result<IReadOnlyDictionary<Guid, DescriptionEntry>>.Succeeded(new Dictionary<Guid, DescriptionEntry>()));
         return reader.Object;
     }
 }

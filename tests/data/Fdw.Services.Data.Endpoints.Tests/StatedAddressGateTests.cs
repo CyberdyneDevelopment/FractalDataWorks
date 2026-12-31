@@ -34,7 +34,7 @@ public sealed class StatedAddressGateTests
         var connection = new MockConnectionConfiguration { Id = ConnectionId, Name = "Scores", Implementation = implementation ?? string.Empty, Root = root };
         var provider = new Mock<IConnectionConfigurationProvider>(MockBehavior.Strict);
         provider.Setup(p => p.Get(ConnectionId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(connection));
+            .ReturnsAsync(Result<IConnectionImplementationConfiguration>.Succeeded(connection));
         return provider.Object;
     }
 
@@ -45,19 +45,19 @@ public sealed class StatedAddressGateTests
         var policy = new Mock<IOutboundAddressPolicy>(MockBehavior.Strict);
         policy.Setup(p => p.Check(It.IsAny<Uri>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Uri address, CancellationToken _) => Array.IndexOf(listed, address.Host) >= 0
-                ? GenericResult.Success()
-                : GenericResult.Failure(ServicesResultCodes.ByName("OutboundAddressNotAllowed"), ResultDetails.Create("address", address.ToString())));
+                ? Result.Succeeded()
+                : Failure.From(ServicesResultCodes.ByName("OutboundAddressNotAllowed"), ResultDetails.Create("address", address.ToString())));
         policy.Setup(p => p.CheckBound(It.IsAny<Uri>(), It.IsAny<Uri>()))
             .Returns((Uri own, Uri requested) => own.Authority == requested.Authority
-                ? GenericResult.Success()
-                : GenericResult.Failure(ServicesResultCodes.ByName("RequestLeavesConnectionAddress"), ResultDetails.Create("address", requested.ToString())));
+                ? Result.Succeeded()
+                : Failure.From(ServicesResultCodes.ByName("RequestLeavesConnectionAddress"), ResultDetails.Create("address", requested.ToString())));
         return policy.Object;
     }
 
-    private static Task<IGenericResult> Admit(IConnectionConfigurationProvider connections, Guid? connectionId, params string?[] stated)
+    private static Task<Result> Admit(IConnectionConfigurationProvider connections, Guid? connectionId, params string?[] stated)
     {
         var policy = Policy();
-        return StatedAddressGate.Admit(connections, connectionId, "Scores", stated, () => policy, NullLogger.Instance, TestContext.Current.CancellationToken);
+        return StatedAddressGate.Admit(connections, connectionId, "Scores", stated, () => policy, NullLogger<StatedAddressGateTests>.Instance, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -116,15 +116,15 @@ public sealed class StatedAddressGateTests
     {
         var store = Mock.Of<IDataStoreImplementationConfiguration>(s => s.Id == StoreId && s.Name == "Scores" && s.ConnectionId == ConnectionId);
         var stores = new Mock<IDataStoreConfigurationProvider>(MockBehavior.Strict);
-        stores.Setup(s => s.Get("Scores", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(store));
+        stores.Setup(s => s.Get("Scores", It.IsAny<CancellationToken>())).ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(store));
         var policy = Policy();
 
         var other = await StatedAddressGate.AdmitSources(
             stores.Object, () => Connections("ProbeAddressed", Own), [new CreateDataSetSourceRequest { SourceName = "A", DataStoreName = "Scores", HttpEndpoint = OtherListed }],
-            () => policy, NullLogger.Instance, TestContext.Current.CancellationToken);
+            () => policy, NullLogger<StatedAddressGateTests>.Instance, TestContext.Current.CancellationToken);
         var same = await StatedAddressGate.AdmitSources(
             stores.Object, () => Connections("ProbeAddressed", Own), [new CreateDataSetSourceRequest { SourceName = "A", DataStoreName = "Scores", HttpEndpoint = Own + "teams" }],
-            () => policy, NullLogger.Instance, TestContext.Current.CancellationToken);
+            () => policy, NullLogger<StatedAddressGateTests>.Instance, TestContext.Current.CancellationToken);
 
         other.Code.ShouldBeSameAs(ServicesResultCodes.ByName("RequestLeavesConnectionAddress"));
         same.IsSuccess.ShouldBeTrue();
@@ -139,7 +139,7 @@ public sealed class StatedAddressGateTests
         var result = await StatedAddressGate.AdmitSources(
             stores.Object, () => throw new InvalidOperationException("not asked"),
             [new CreateDataSetSourceRequest { SourceName = "A", DataStoreName = "Scores", ContainerName = "Teams", PathValue = "nfl" }],
-            () => throw new InvalidOperationException("not asked"), NullLogger.Instance, TestContext.Current.CancellationToken);
+            () => throw new InvalidOperationException("not asked"), NullLogger<StatedAddressGateTests>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         stores.VerifyNoOtherCalls();

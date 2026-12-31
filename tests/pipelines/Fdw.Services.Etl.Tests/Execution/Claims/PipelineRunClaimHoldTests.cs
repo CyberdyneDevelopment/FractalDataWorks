@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Messages;
 using Fdw.Results;
+using Fdw.Results.Testing;
 using Fdw.Services.Etl.Abstractions.OptionTypes;
 using Fdw.Services.Etl.Execution.Claims;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -36,25 +37,25 @@ public sealed class PipelineRunClaimHoldTests
     /// <summary>A service that answers what the test queued, and counts what it was asked.</summary>
     private sealed class ScriptedClaims : IPipelineRunClaimService
     {
-        private readonly Queue<IGenericResult<PipelineRunClaimOutcome>> _claims = new();
-        public Func<IGenericResult<PipelineRunRenewed>> OnRenew { get; set; } = () => GenericResult<PipelineRunRenewed>.Success(new PipelineRunRenewed([new PipelineRunRenewal(Execution, true)], []));
+        private readonly Queue<Result<PipelineRunClaimOutcome>> _claims = new();
+        public Func<Result<PipelineRunRenewed>> OnRenew { get; set; } = () => Result<PipelineRunRenewed>.Succeeded(new PipelineRunRenewed([new PipelineRunRenewal(Execution, true)], []));
         public int ClaimCalls { get; private set; }
         public int RenewCalls { get; private set; }
         public int ReleaseCalls { get; private set; }
         public SemaphoreSlim Renewed { get; } = new(0);
 
         public void Answer(string state) =>
-            _claims.Enqueue(GenericResult<PipelineRunClaimOutcome>.Success(new PipelineRunClaimOutcome(Execution, PipelineRunClaimStates.ByName(state), state == "Waiting" ? 1 : 0, [])));
+            _claims.Enqueue(Result<PipelineRunClaimOutcome>.Succeeded(new PipelineRunClaimOutcome(Execution, PipelineRunClaimStates.ByName(state), state == "Waiting" ? 1 : 0, [])));
 
-        public void AnswerFailure() => _claims.Enqueue(GenericResult<PipelineRunClaimOutcome>.Failure(new GenericMessage("the claim procedure failed")));
+        public void AnswerFailure() => _claims.Enqueue(Failure.From(new GenericMessage("the claim procedure failed")));
 
-        public Task<IGenericResult<PipelineRunClaimOutcome>> Claim(PipelineRunClaimRequest request, CancellationToken cancellationToken = default)
+        public Task<Result<PipelineRunClaimOutcome>> Claim(PipelineRunClaimRequest request, CancellationToken cancellationToken = default)
         {
             ClaimCalls++;
             return Task.FromResult(_claims.Dequeue());
         }
 
-        public Task<IGenericResult<PipelineRunRenewed>> Renew(IReadOnlyList<Guid> executionIds, string executingHost, string? executingSlot, CancellationToken cancellationToken = default)
+        public Task<Result<PipelineRunRenewed>> Renew(IReadOnlyList<Guid> executionIds, string executingHost, string? executingSlot, CancellationToken cancellationToken = default)
         {
             RenewCalls++;
             var answer = OnRenew();
@@ -62,10 +63,10 @@ public sealed class PipelineRunClaimHoldTests
             return Task.FromResult(answer);
         }
 
-        public Task<IGenericResult<PipelineRunReleased>> Release(Guid executionId, CancellationToken cancellationToken = default)
+        public Task<Result<PipelineRunReleased>> Release(Guid executionId, CancellationToken cancellationToken = default)
         {
             ReleaseCalls++;
-            return Task.FromResult<IGenericResult<PipelineRunReleased>>(GenericResult<PipelineRunReleased>.Success(new PipelineRunReleased([], [])));
+            return Task.FromResult<Result<PipelineRunReleased>>(Result<PipelineRunReleased>.Succeeded(new PipelineRunReleased([], [])));
         }
     }
 
@@ -91,8 +92,8 @@ public sealed class PipelineRunClaimHoldTests
 
     private static PipelineRunClaimKey Write() => new(ClaimKeyTypes.ByName("WriteKey"), "c1/etl/Orders", null);
 
-    private static Task<IGenericResult<PipelineRunClaimHold>> Acquire(ScriptedClaims claims, PipelineRunClaimRequest request, Ticks ticks, ManualTimeProvider? clock = null, CancellationToken cancellationToken = default) =>
-        PipelineRunClaimHold.Acquire(claims, request, Settings, clock ?? new ManualTimeProvider(), ticks.Wait, NullLogger.Instance, cancellationToken);
+    private static Task<Result<PipelineRunClaimHold>> Acquire(ScriptedClaims claims, PipelineRunClaimRequest request, Ticks ticks, ManualTimeProvider? clock = null, CancellationToken cancellationToken = default) =>
+        PipelineRunClaimHold.Acquire(claims, request, Settings, clock ?? new ManualTimeProvider(), ticks.Wait, NullLogger<PipelineRunClaimHoldTests>.Instance, cancellationToken);
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -104,8 +105,8 @@ public sealed class PipelineRunClaimHoldTests
         using var ticks = new Ticks();
 
         var acquired = await Acquire(claims, Request(), ticks, cancellationToken: TestContext.Current.CancellationToken);
-        acquired.IsSuccess.ShouldBeTrue(acquired.CurrentMessage);
-        await acquired.Value.ShouldNotBeNull().DisposeAsync();
+        acquired.HasSucceeded(out var acquiredValue).ShouldBeTrue(acquired.CurrentMessage);
+        await acquiredValue.ShouldNotBeNull().DisposeAsync();
 
         claims.RenewCalls.ShouldBe(0);
         claims.ReleaseCalls.ShouldBe(0);
@@ -122,7 +123,7 @@ public sealed class PipelineRunClaimHoldTests
         using var ticks = new Ticks();
 
         var acquired = await Acquire(claims, Request(Write()), ticks, cancellationToken: TestContext.Current.CancellationToken);
-        var hold = acquired.Value.ShouldNotBeNull();
+        var hold = acquired.ShouldHaveSucceeded().ShouldNotBeNull();
         ticks.Pass();
         (await claims.Renewed.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)).ShouldBeTrue();
         await hold.DisposeAsync();
@@ -147,7 +148,7 @@ public sealed class PipelineRunClaimHoldTests
         ticks.Pass();
 
         var acquired = await Acquire(claims, Request(Write()), ticks, cancellationToken: TestContext.Current.CancellationToken);
-        await acquired.Value.ShouldNotBeNull().DisposeAsync();
+        await acquired.ShouldHaveSucceeded().ShouldNotBeNull().DisposeAsync();
 
         acquired.IsSuccess.ShouldBeTrue(acquired.CurrentMessage);
         claims.ClaimCalls.ShouldBe(3);
@@ -193,18 +194,18 @@ public sealed class PipelineRunClaimHoldTests
     [Trait("Category", "DataIntegrity")]
     public async Task ARenewalThatSaysTheRunHoldsNoRowFencesTheRunWithTheLeaseCode()
     {
-        var claims = new ScriptedClaims { OnRenew = () => GenericResult<PipelineRunRenewed>.Success(new PipelineRunRenewed([new PipelineRunRenewal(Execution, false)], [])) };
+        var claims = new ScriptedClaims { OnRenew = () => Result<PipelineRunRenewed>.Succeeded(new PipelineRunRenewed([new PipelineRunRenewal(Execution, false)], [])) };
         claims.Answer("Claimed");
         using var ticks = new Ticks();
 
         var acquired = await Acquire(claims, Request(Write()), ticks, cancellationToken: TestContext.Current.CancellationToken);
-        var hold = acquired.Value.ShouldNotBeNull();
-        hold.Check(NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        var hold = acquired.ShouldHaveSucceeded().ShouldNotBeNull();
+        hold.Check(NullLogger<PipelineRunClaimFence>.Instance).IsSuccess.ShouldBeTrue();
         ticks.Pass();
         (await claims.Renewed.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)).ShouldBeTrue();
         await hold.DisposeAsync();
 
-        hold.Check(NullLogger.Instance).Messages.Select(message => message.Code).ShouldContain("PIPELINERUNCLAIM-60868");
+        hold.Check(NullLogger<PipelineRunClaimFence>.Instance).Messages.Select(message => message.Code).ShouldContain("PIPELINERUNCLAIM-60868");
     }
 
     [Fact]
@@ -212,20 +213,20 @@ public sealed class PipelineRunClaimHoldTests
     [Trait("Category", "DataIntegrity")]
     public async Task ALeasePastItsDurationWithNoRenewalFencesTheRunAndARenewalThatFailedDoesNotEndTheHold()
     {
-        var claims = new ScriptedClaims { OnRenew = () => GenericResult<PipelineRunRenewed>.Failure(new GenericMessage("the renewal procedure failed")) };
+        var claims = new ScriptedClaims { OnRenew = () => Failure.From(new GenericMessage("the renewal procedure failed")) };
         claims.Answer("Claimed");
         using var ticks = new Ticks();
         var clock = new ManualTimeProvider();
 
         var acquired = await Acquire(claims, Request(Write()), ticks, clock, TestContext.Current.CancellationToken);
-        var hold = acquired.Value.ShouldNotBeNull();
+        var hold = acquired.ShouldHaveSucceeded().ShouldNotBeNull();
         ticks.Pass();
         (await claims.Renewed.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)).ShouldBeTrue();
-        hold.Check(NullLogger.Instance).IsSuccess.ShouldBeTrue("a failed renewal alone does not end the hold: the lease still holds");
+        hold.Check(NullLogger<PipelineRunClaimFence>.Instance).IsSuccess.ShouldBeTrue("a failed renewal alone does not end the hold: the lease still holds");
         clock.Advance(TimeSpan.FromSeconds(61));
         await hold.DisposeAsync();
 
-        hold.Check(NullLogger.Instance).Messages.Select(message => message.Code).ShouldContain("PIPELINERUNCLAIM-60868");
+        hold.Check(NullLogger<PipelineRunClaimFence>.Instance).Messages.Select(message => message.Code).ShouldContain("PIPELINERUNCLAIM-60868");
     }
 
     // FDW-6939: a run that waits for a pipeline it started hands its claim back while it waits (the same moment it hands its scheduler place back), and takes it again, in the order rule,
@@ -242,7 +243,7 @@ public sealed class PipelineRunClaimHoldTests
         using var ticks = new Ticks();
 
         var acquired = await Acquire(claims, Request(Write()), ticks, cancellationToken: TestContext.Current.CancellationToken);
-        var hold = acquired.Value.ShouldNotBeNull();
+        var hold = acquired.ShouldHaveSucceeded().ShouldNotBeNull();
 
         var yielded = await hold.Yield(TestContext.Current.CancellationToken);
         claims.ReleaseCalls.ShouldBe(1);
@@ -251,7 +252,7 @@ public sealed class PipelineRunClaimHoldTests
         ticks.Pass();
         await yielded.DisposeAsync();
         claims.ClaimCalls.ShouldBe(3);
-        hold.Check(NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        hold.Check(NullLogger<PipelineRunClaimFence>.Instance).IsSuccess.ShouldBeTrue();
 
         await hold.DisposeAsync();
         claims.ReleaseCalls.ShouldBe(2);
@@ -267,7 +268,7 @@ public sealed class PipelineRunClaimHoldTests
 
         using var ticks = new Ticks();
         var acquired = await Acquire(claims, Request(), ticks, cancellationToken: TestContext.Current.CancellationToken);
-        var yielded = await acquired.Value.ShouldNotBeNull().Yield(TestContext.Current.CancellationToken);
+        var yielded = await acquired.ShouldHaveSucceeded().ShouldNotBeNull().Yield(TestContext.Current.CancellationToken);
         await yielded.DisposeAsync();
 
         claims.ReleaseCalls.ShouldBe(0);
@@ -287,7 +288,7 @@ public sealed class PipelineRunClaimHoldTests
         claims.Answer("Claimed");
         using var ticks = new Ticks();
         var acquired = await Acquire(claims, Request(Write()), ticks, cancellationToken: TestContext.Current.CancellationToken);
-        var hold = acquired.Value.ShouldNotBeNull();
+        var hold = acquired.ShouldHaveSucceeded().ShouldNotBeNull();
 
         PipelineRunClaimHold.Current = hold;
         var yielded = await PipelineRunClaimHold.YieldCurrent(TestContext.Current.CancellationToken);
@@ -311,13 +312,13 @@ public sealed class PipelineRunClaimHoldTests
         using var ticks = new Ticks();
 
         var acquired = await Acquire(claims, Request(Write()), ticks, cancellationToken: TestContext.Current.CancellationToken);
-        var hold = acquired.Value.ShouldNotBeNull();
+        var hold = acquired.ShouldHaveSucceeded().ShouldNotBeNull();
         var yielded = await hold.Yield(cancel.Token);
         await cancel.CancelAsync();
 
         await Should.ThrowAsync<OperationCanceledException>(async () => await yielded.DisposeAsync());
 
         claims.ReleaseCalls.ShouldBe(2);
-        hold.Check(NullLogger.Instance).Messages.Select(message => message.Code).ShouldContain("PIPELINERUNCLAIM-60868");
+        hold.Check(NullLogger<PipelineRunClaimFence>.Instance).Messages.Select(message => message.Code).ShouldContain("PIPELINERUNCLAIM-60868");
     }
 }

@@ -18,13 +18,15 @@ public static class AuthenticationRefusals
 
     /// <summary>Records the refusal a scheme made on this request.</summary>
     /// <param name="requestItems">The request's items (<c>HttpContext.Items</c>).</param>
-    /// <param name="refusal">The failed result, with the message that says what was refused.</param>
-    public static void Record(IDictionary<object, object?> requestItems, IGenericResult refusal)
+    /// <param name="refusal">The failure, with the message that says what was refused; a cancel is no refusal and is never recorded.</param>
+    public static void Record(IDictionary<object, object?> requestItems, Failure refusal)
         => requestItems[ItemKey] = refusal;
 
     /// <summary>Gets the refusal a scheme recorded on this request.</summary>
     /// <param name="requestItems">The request's items (<c>HttpContext.Items</c>).</param>
-    /// <returns>The recorded failed result; null when no scheme refused this request.</returns>
-    public static IGenericResult? Recorded(IDictionary<object, object?> requestItems)
-        => requestItems.TryGetValue(ItemKey, out var refusal) ? refusal as IGenericResult : null;
+    /// <returns>The recorded failure; null when no scheme refused this request.</returns>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Failure? Recorded(IDictionary<object, object?> requestItems)
+        => requestItems.TryGetValue(ItemKey, out var refusal) ? refusal as Failure : null;
 }

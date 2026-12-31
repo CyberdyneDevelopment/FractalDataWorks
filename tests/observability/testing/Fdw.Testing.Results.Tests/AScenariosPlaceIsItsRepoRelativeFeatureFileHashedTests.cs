@@ -20,10 +20,10 @@ public sealed class AScenariosPlaceIsItsRepoRelativeFeatureFileHashedTests
     [Fact]
     public void APathAlreadyRepoRelativeIsKeptAsWrittenAndHashedAsTechComHashedIt()
     {
-        var path = ScenarioPlaces.FeaturePath("Features/Add.feature", RepositoryRoot, NullLogger.Instance);
+        var path = ScenarioPlaces.FeaturePath("Features/Add.feature", RepositoryRoot, NullLogger<AScenariosPlaceIsItsRepoRelativeFeatureFileHashedTests>.Instance);
 
         path.IsSuccess.ShouldBeTrue(Said(path));
-        path.Value.ShouldBe("Features/Add.feature");
+        path.ShouldHaveSucceeded().ShouldBe("Features/Add.feature");
 
         // TechCom's key before the move: the place joined by line feeds, an ordinal of none written as nothing.
         ScenarioPlaces.Key("Features/Add.feature", "Add <a>", 1, 2).ShouldBe(Sha("Features/Add.feature\nAdd <a>\n1\n2"));
@@ -42,10 +42,10 @@ public sealed class AScenariosPlaceIsItsRepoRelativeFeatureFileHashedTests
     [InlineData("file:///builds/fdw/public/tests/X/Features/My%20Add.feature", "", "/builds/fdw/", "public/tests/X/Features/My Add.feature")]
     public void EachFormARunnerWritesBecomesTheSameRepoRelativePath(string uri, string relativeTo, string? checkoutRoot, string expected)
     {
-        var path = ScenarioPlaces.FeaturePath(uri, new FeaturePathRoots { RelativeTo = relativeTo, CheckoutRoot = checkoutRoot }, NullLogger.Instance);
+        var path = ScenarioPlaces.FeaturePath(uri, new FeaturePathRoots { RelativeTo = relativeTo, CheckoutRoot = checkoutRoot }, NullLogger<AScenariosPlaceIsItsRepoRelativeFeatureFileHashedTests>.Instance);
 
         path.IsSuccess.ShouldBeTrue(Said(path));
-        path.Value.ShouldBe(expected);
+        path.ShouldHaveSucceeded().ShouldBe(expected);
     }
 
     [Theory]
@@ -59,7 +59,7 @@ public sealed class AScenariosPlaceIsItsRepoRelativeFeatureFileHashedTests
     [InlineData("classpath:features/Add.feature", null)]
     public void APathWithNoPlaceInTheRepositoryRefusesStatingIt(string uri, string? checkoutRoot)
     {
-        var path = ScenarioPlaces.FeaturePath(uri, new FeaturePathRoots { RelativeTo = string.Empty, CheckoutRoot = checkoutRoot }, NullLogger.Instance);
+        var path = ScenarioPlaces.FeaturePath(uri, new FeaturePathRoots { RelativeTo = string.Empty, CheckoutRoot = checkoutRoot }, NullLogger<AScenariosPlaceIsItsRepoRelativeFeatureFileHashedTests>.Instance);
 
         path.IsFailure.ShouldBeTrue();
         Said(path).ShouldContain(uri);
@@ -103,7 +103,7 @@ public sealed class AScenariosPlaceIsItsRepoRelativeFeatureFileHashedTests
             Scenarios = [Scenario("Features/Add.feature"), Scenario("./Features/Add.feature")],
         };
 
-        var placed = ScenarioPlaces.Place(reading, "cucumber-messages", RepositoryRoot, NullLogger.Instance);
+        var placed = ScenarioPlaces.Place(reading, "cucumber-messages", RepositoryRoot, NullLogger<AScenariosPlaceIsItsRepoRelativeFeatureFileHashedTests>.Instance);
 
         placed.IsFailure.ShouldBeTrue();
         Said(placed).ShouldContain("same place");
@@ -114,9 +114,9 @@ public sealed class AScenariosPlaceIsItsRepoRelativeFeatureFileHashedTests
         var read = new CucumberMessagesResultFormat().Read(content, NullLogger.Instance);
         read.IsSuccess.ShouldBeTrue(Said(read));
 
-        var placed = ScenarioPlaces.Place(read.Value!, "cucumber-messages", roots, NullLogger.Instance);
+        var placed = ScenarioPlaces.Place(read.ShouldHaveSucceeded(), "cucumber-messages", roots, NullLogger<AScenariosPlaceIsItsRepoRelativeFeatureFileHashedTests>.Instance);
         placed.IsSuccess.ShouldBeTrue(Said(placed));
-        return placed.Value!;
+        return placed.ShouldHaveSucceeded();
     }
 
     private static ScenarioReading Scenario(string featureUri) => new()
@@ -131,5 +131,5 @@ public sealed class AScenariosPlaceIsItsRepoRelativeFeatureFileHashedTests
 
     private static string Sha(string place) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(place)));
 
-    private static string Said<T>(IGenericResult<T> result) => string.Join(" | ", result.Messages.Select(m => m.Message));
+    private static string Said<T>(Result<T> result) => string.Join(" | ", result.Messages.Select(m => m.Message));
 }

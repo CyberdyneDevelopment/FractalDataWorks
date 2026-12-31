@@ -76,7 +76,10 @@ public abstract class RestProtocolBase : HttpProtocolBase
 
     /// <inheritdoc/>
     [ExcludeFromCodeCoverage(Justification = "Orchestrating method - tested via integration tests")]
-    public override async Task<IGenericResult<HttpRequestMessage>> Translate(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override async Task<Result<HttpRequestMessage>> Translate(
         IDataCommand command,
         IStorageContainer container,
         HttpProtocolContext context,
@@ -86,17 +89,17 @@ public abstract class RestProtocolBase : HttpProtocolBase
         {
             // The container travels on the context, so the paging it states for itself is the paging its request is written in (FDW-5562).
             context = context with { Container = container };
-            if (Refused(command, container, context.LoggerFactory.CreateLogger<RestProtocolBase>()) is { } refused)
-                return refused;
+            if (Refused(command, container, context.LoggerFactory.CreateLogger<RestProtocolBase>()) is { IsSuccess: false } refused)
+                return refused.PassUp<HttpRequestMessage>();
 
             var method = GetHttpMethod(command, container, context);
             var pathResult = GetRequestPath(command, container, context);
-            if (!pathResult.IsSuccess)
+            if (!pathResult.HasSucceeded(out var pathResultValue))
             {
-                return pathResult.ToNewResult<HttpRequestMessage>();
+                return pathResult.PassUp<HttpRequestMessage>();
             }
 
-            var path = pathResult.Value!;
+            var path = pathResultValue!;
             HttpPagingWindow? window = null;
 
             // Build query string for GET requests
@@ -105,18 +108,16 @@ public abstract class RestProtocolBase : HttpProtocolBase
                 if (queryCommand.Filter?.Root is { } filterRoot
                     && FirstUnsupportedNode(filterRoot) is { } unsupported)
                 {
-                    return GenericResult<HttpRequestMessage>.Failure(
-                        HttpResultCodes.ByName("UnsupportedFilterOperator"), context.LoggerFactory.CreateLogger<RestProtocolBase>(),
-                        UnsupportedNodeDetails(unsupported));
+                    return Failure.From(HttpResultCodes.ByName("UnsupportedFilterOperator"), context.LoggerFactory.CreateLogger<RestProtocolBase>(), UnsupportedNodeDetails(unsupported));
                 }
 
                 var addressed = WithQueryString(path, queryCommand, context);
-                if (addressed.IsFailure)
+                if (!addressed.HasSucceeded(out var addressedValue))
                 {
-                    return addressed.ToNewResult<HttpRequestMessage>();
+                    return addressed.PassUp<HttpRequestMessage>();
                 }
 
-                (path, window) = addressed.Value;
+                (path, window) = addressedValue;
             }
 
             var request = new HttpRequestMessage(method, path);
@@ -126,30 +127,30 @@ public abstract class RestProtocolBase : HttpProtocolBase
             if (method != HttpMethod.Get)
             {
                 var bodyResult = await BuildRequestBodyContent(command, container, context, cancellationToken).ConfigureAwait(false);
-                if (!bodyResult.IsSuccess)
+                if (!bodyResult.HasSucceeded(out var body))
                 {
-                    return bodyResult.ToNewResult<HttpRequestMessage>();
+                    return bodyResult.PassUp<HttpRequestMessage>();
                 }
-                request.Content = bodyResult.Value;
+                request.Content = body;
             }
 
             // Configure headers
             ConfigureRequestHeaders(request, command, container, context);
             ConfigureAuthenticationHeaders(request, context);
 
-            return GenericResult<HttpRequestMessage>.Success(request);
+            return Result<HttpRequestMessage>.Succeeded(request);
         }
         catch (Exception ex)
         {
-            return GenericResult<HttpRequestMessage>.Failure(
-                HttpResultCodes.ByName("RestRequestBuildFailed"), context.LoggerFactory.CreateLogger<RestProtocolBase>(),
-                ResultDetails.Create().With("ErrorMessage", ex.Message));
+            return Failure.From(HttpResultCodes.ByName("RestRequestBuildFailed"), context.LoggerFactory.CreateLogger<RestProtocolBase>(), ResultDetails.Create().With("ErrorMessage", ex.Message));
         }
     }
 
     /// <inheritdoc/>
     [ExcludeFromCodeCoverage(Justification = "Orchestrating method - tested via integration tests")]
-    public override async Task<IGenericResult<object?>> ProcessResponse(
+    [ReturnsResultCodeRange(20000, 119999)]
+    [ReturnsResultCodeRange(130000, 159999)]
+    public override async Task<Result<object?>> ProcessResponse(
         HttpResponseMessage response,
         IStorageContainer container,
         Type resultType,
@@ -162,9 +163,7 @@ public abstract class RestProtocolBase : HttpProtocolBase
         if (!response.IsSuccessStatusCode)
         {
             var errorContent = ParseErrorResponse(response, content, context);
-            return GenericResult<object?>.Failure(
-                HttpResultCodes.ByName("HttpErrorResponse"), context.LoggerFactory.CreateLogger<RestProtocolBase>(),
-                ResultDetails.Create()
+            return Failure.From(HttpResultCodes.ByName("HttpErrorResponse"), context.LoggerFactory.CreateLogger<RestProtocolBase>(), ResultDetails.Create()
                     .With("StatusCode", (int)response.StatusCode)
                     .With("ReasonPhrase", response.ReasonPhrase ?? HttpPlaceholders.NoReasonPhrase)
                     .With("ErrorContent", errorContent));
@@ -172,7 +171,7 @@ public abstract class RestProtocolBase : HttpProtocolBase
 
         if (string.IsNullOrWhiteSpace(content))
         {
-            return GenericResult<object?>.Success(null);
+            return Result<object?>.NoValue();
         }
 
         if (HasRowReaderForFormat(container))
@@ -203,7 +202,10 @@ public abstract class RestProtocolBase : HttpProtocolBase
     /// <param name="command">The query command.</param>
     /// <param name="context">The protocol context.</param>
     /// <returns>The complete query string (without leading ?), or the refusal of a window the connection's paging style cannot ask for.</returns>
-    protected virtual IGenericResult<string> BuildFullQueryString(IQueryCommand command, HttpProtocolContext context)
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected virtual Result<string> BuildFullQueryString(IQueryCommand command, HttpProtocolContext context)
     {
         var parts = new List<string>();
 
@@ -216,14 +218,14 @@ public abstract class RestProtocolBase : HttpProtocolBase
 
         // Add pagination parameters
         var pagingPart = BuildPaginationQueryString(command, context);
-        if (pagingPart.IsFailure)
+        if (!pagingPart.HasSucceeded(out var pagingPartValue))
         {
             return pagingPart;
         }
 
-        if (!string.IsNullOrEmpty(pagingPart.Value))
+        if (!string.IsNullOrEmpty(pagingPartValue))
         {
-            parts.Add(pagingPart.Value);
+            parts.Add(pagingPartValue);
         }
 
         // Add ordering parameters
@@ -240,7 +242,7 @@ public abstract class RestProtocolBase : HttpProtocolBase
             parts.Add(fieldsPart);
         }
 
-        return GenericResult<string>.Success(string.Join("&", parts));
+        return Result<string>.Succeeded(string.Join("&", parts));
     }
 
     /// <summary>
@@ -289,17 +291,17 @@ public abstract class RestProtocolBase : HttpProtocolBase
     /// </remarks>
     protected virtual bool SupportsNestedGroups => true;
 
-    // The refusal of a command no REST request can carry, before one is built; null when it can be sent.
-    private IGenericResult<HttpRequestMessage>? Refused(IDataCommand command, IStorageContainer container, ILogger logger)
+    // The refusal of a command no REST request can carry, before one is built; a success when it can be sent.
+    [ReturnsResultCodes(21014, 21022, 64001)]
+    private Result Refused(IDataCommand command, IStorageContainer container, ILogger logger)
     {
-        if (RefuseUnlistedCommandType(command, logger) is { } unlisted)
+        if (RefuseUnlistedCommandType(command, logger) is { IsSuccess: false } unlisted)
             return unlisted;
 
         // A request reads one resource: a gathered join or a condition on related rows would be sent as though it were not stated (FDW-8143).
         if (ReadsBeyondOneResource(command) is { } other)
         {
-            return GenericResult<HttpRequestMessage>.Failure(
-                HttpResultCodes.ByName("UnsupportedRelatedRead"), logger, ResultDetails.Create("Protocol", Name, "Container", other));
+            return Failure.From(HttpResultCodes.ByName("UnsupportedRelatedRead"), logger, ResultDetails.Create("Protocol", Name, "Container", other));
         }
 
         // The filter goes in the address of a GET and nowhere else, so a write that has one would reach the whole resource (FDW-10328).
@@ -434,64 +436,73 @@ public abstract class RestProtocolBase : HttpProtocolBase
     /// <param name="command">The query command with paging.</param>
     /// <param name="context">The protocol context, carrying the connection's configuration.</param>
     /// <returns>The pagination query string portion, empty for none, or the refusal.</returns>
-    protected virtual IGenericResult<string> BuildPaginationQueryString(IQueryCommand command, HttpProtocolContext context)
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected virtual Result<string> BuildPaginationQueryString(IQueryCommand command, HttpProtocolContext context)
     {
         var window = PagingWindowOf(command, context);
-        if (window.IsFailure)
+        if (!window.HasSucceeded(out var windowValue))
         {
-            return window.ToNewResult<string>();
+            return window.PassUp<string>();
         }
 
-        return GenericResult<string>.Success(window.Value is null
+        return Result<string>.Succeeded(windowValue is null
             ? string.Empty
-            : string.Join("&", window.Value.Parameters.Select(parameter => parameter.Name + "=" + Uri.EscapeDataString(parameter.Value))));
+            : string.Join("&", windowValue.Parameters.Select(parameter => parameter.Name + "=" + Uri.EscapeDataString(parameter.Value))));
     }
 
     /// <summary>The window a query's paging names, as the connection's paging style asks for it; null when the protocol writes none.</summary>
     /// <param name="command">The query command.</param>
     /// <param name="context">The protocol context.</param>
     /// <returns>The window, null for none, or the refusal.</returns>
-    private static IGenericResult<HttpPagingWindow?> PagingWindowOf(IQueryCommand command, HttpProtocolContext context)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<HttpPagingWindow?> PagingWindowOf(IQueryCommand command, HttpProtocolContext context)
     {
         if (command.Paging is not { } paging || context.PagedByReader)
         {
-            return GenericResult<HttpPagingWindow?>.Success(null);
+            return Result<HttpPagingWindow?>.NoValue();
         }
 
         var logger = context.LoggerFactory.CreateLogger<RestProtocolBase>();
         // The factory builds every context from the connection's own configuration; one that is not an HTTP connection's states no style.
         if (context.Configuration is not HttpConnectionConfigurationBase connection)
         {
-            return GenericResult<HttpPagingWindow?>.Failure(HttpPagingLog.PagingStyleNotStated(logger, context.Configuration.GetType().Name));
+            return Failure.From(HttpPagingLog<RestProtocolBase>.PagingStyleNotStated(logger, context.Configuration.GetType().Name));
         }
 
         // The container's own paging laid over the connection's (FDW-5562), in the one place that is done.
         var resolved = HttpPaging.ResolveFor(connection, context.Container, logger);
-        if (resolved.IsFailure || resolved.Value is null)
-            return resolved.ToNewResult<HttpPagingWindow?>();
+        if (!resolved.HasSucceeded(out var resolvedValue) || resolvedValue is null)
+            return resolved.PassUp<HttpPagingWindow?>();
 
-        var window = resolved.Value.Style.Window(resolved.Value.Settings, paging.Skip, paging.Take);
-        return window.IsFailure ? window.ToNewResult<HttpPagingWindow?>() : GenericResult<HttpPagingWindow?>.Success(window.Value);
+        var window = resolvedValue.Style.Window(resolvedValue.Settings, paging.Skip, paging.Take);
+        return !window.HasSucceeded(out var windowValue) ? window.PassUp<HttpPagingWindow?>() : windowValue is null ? Result<HttpPagingWindow?>.NoValue() : Result<HttpPagingWindow?>.Succeeded(windowValue);
     }
 
     // A GET's address with its query string, and the window its paging names (null for none), carried on the request to its response.
-    private IGenericResult<(string Path, HttpPagingWindow? Window)> WithQueryString(string path, IQueryCommand command, HttpProtocolContext context)
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<(string Path, HttpPagingWindow? Window)> WithQueryString(string path, IQueryCommand command, HttpProtocolContext context)
     {
         var window = PagingWindowOf(command, context);
-        if (window.IsFailure)
+        if (!window.HasSucceeded(out var windowValue))
         {
-            return window.ToNewResult<(string, HttpPagingWindow?)>();
+            return window.PassUp<(string, HttpPagingWindow?)>();
         }
 
         var queryString = BuildFullQueryString(command, context);
-        if (queryString.IsFailure)
+        if (!queryString.HasSucceeded(out var queryStringValue))
         {
-            return queryString.ToNewResult<(string, HttpPagingWindow?)>();
+            return queryString.PassUp<(string, HttpPagingWindow?)>();
         }
 
-        return GenericResult<(string, HttpPagingWindow?)>.Success(string.IsNullOrEmpty(queryString.Value)
-            ? (path, window.Value)
-            : ($"{path}{(path.Contains('?', StringComparison.Ordinal) ? "&" : "?")}{queryString.Value}", window.Value));
+        return Result<(string, HttpPagingWindow?)>.Succeeded(string.IsNullOrEmpty(queryStringValue)
+            ? (path, windowValue)
+            : ($"{path}{(path.Contains('?', StringComparison.Ordinal) ? "&" : "?")}{queryStringValue}", windowValue));
     }
 
     // The window the request a response answers carried; null when it carried none.
@@ -499,9 +510,11 @@ public abstract class RestProtocolBase : HttpProtocolBase
         => response.RequestMessage is { } sent && sent.Options.TryGetValue(PagingWindowKey, out var window) ? window : null;
 
     // Cuts a response's rows to its query's window: the rows the remote could not be asked to skip, and any beyond the rows asked for.
-    private static IGenericResult<object?> Windowed(IGenericResult<object?> extracted, HttpPagingWindow? window)
+    [ReturnsResultCodes]
+    [ReturnsCodesOfArgument(nameof(extracted))]
+    private static Result<object?> Windowed(Result<object?> extracted, HttpPagingWindow? window)
     {
-        if (window is null || extracted.IsFailure || extracted.Value is not List<Dictionary<string, object?>> rows)
+        if (window is null || !extracted.HasSucceeded(out var extractedValue) || extractedValue is not List<Dictionary<string, object?>> rows)
         {
             return extracted;
         }
@@ -512,7 +525,7 @@ public abstract class RestProtocolBase : HttpProtocolBase
             kept = kept.Take(take);
         }
 
-        return GenericResult<object?>.Success(kept.ToList());
+        return Result<object?>.Succeeded(kept.ToList());
     }
 
     /// <summary>
@@ -569,7 +582,10 @@ public abstract class RestProtocolBase : HttpProtocolBase
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The HTTP content for the request body.</returns>
     [ExcludeFromCodeCoverage(Justification = "Exception path requires unserializable types")]
-    protected virtual Task<IGenericResult<HttpContent?>> BuildRequestBodyContent(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected virtual Task<Result<HttpContent?>> BuildRequestBodyContent(
         IDataCommand command,
         IStorageContainer container,
         HttpProtocolContext context,
@@ -577,20 +593,18 @@ public abstract class RestProtocolBase : HttpProtocolBase
     {
         if (command is not IDataCommandWithInput commandWithInput || commandWithInput.InputData is null)
         {
-            return Task.FromResult(GenericResult<HttpContent?>.Success(null));
+            return Task.FromResult(Result<HttpContent?>.NoValue());
         }
 
         try
         {
             var json = JsonSerializer.Serialize(RequestInput(command, commandWithInput), DefaultJsonOptions);
             var content = new StringContent(json, Encoding.UTF8, DefaultContentType);
-            return Task.FromResult(GenericResult<HttpContent?>.Success((HttpContent?)content));
+            return Task.FromResult(((HttpContent?)content) is { } found ? Result<HttpContent?>.Succeeded(found) : Result<HttpContent?>.NoValue());
         }
         catch (Exception ex)
         {
-            return Task.FromResult(GenericResult<HttpContent?>.Failure(
-                HttpResultCodes.ByName("RestSerializationFailed"), context.LoggerFactory.CreateLogger<RestProtocolBase>(),
-                ResultDetails.Create().With("ErrorMessage", ex.Message)));
+            return Task.FromResult<Result<HttpContent?>>(Failure.From(HttpResultCodes.ByName("RestSerializationFailed"), context.LoggerFactory.CreateLogger<RestProtocolBase>(), ResultDetails.Create().With("ErrorMessage", ex.Message)));
         }
     }
 
@@ -769,7 +783,10 @@ public abstract class RestProtocolBase : HttpProtocolBase
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The extracted result.</returns>
     [ExcludeFromCodeCoverage(Justification = "Exception path requires malformed JSON that passes wrapper extraction")]
-    protected virtual Task<IGenericResult<object?>> ExtractResultFromResponse(
+    [ReturnsResultCodeRange(20000, 59999)]
+    [ReturnsResultCodeRange(70000, 119999)]
+    [ReturnsResultCodeRange(130000, 159999)]
+    protected virtual Task<Result<object?>> ExtractResultFromResponse(
         string content,
         Type resultType,
         RestPaginationInfo? paginationInfo,
@@ -781,20 +798,18 @@ public abstract class RestProtocolBase : HttpProtocolBase
             // Handle string result type
             if (resultType == typeof(string))
             {
-                return Task.FromResult(GenericResult<object?>.Success(content));
+                return Task.FromResult(Result<object?>.Succeeded(content));
             }
 
             // Try to extract data from common wrapper formats
             var dataContent = ExtractDataFromWrapper(content);
 
             var result = JsonSerializer.Deserialize(dataContent, resultType, DefaultJsonOptions);
-            return Task.FromResult(GenericResult<object?>.Success(result));
+            return Task.FromResult(result is null ? Result<object?>.NoValue() : Result<object?>.Succeeded(result));
         }
         catch (Exception ex)
         {
-            return Task.FromResult(GenericResult<object?>.Failure(
-                HttpResultCodes.ByName("RestDeserializationFailed"), context.LoggerFactory.CreateLogger<RestProtocolBase>(),
-                ResultDetails.Create().With("ErrorMessage", ex.Message)));
+            return Task.FromResult<Result<object?>>(Failure.From(HttpResultCodes.ByName("RestDeserializationFailed"), context.LoggerFactory.CreateLogger<RestProtocolBase>(), ResultDetails.Create().With("ErrorMessage", ex.Message)));
         }
     }
 
@@ -894,7 +909,10 @@ public abstract class RestProtocolBase : HttpProtocolBase
     /// all; the row reader keeps a nested value as its raw JSON text. Why not MapFromDictionary: it casts
     /// without converting, and a JSON number arrives as a long, so an int property would fail.
     /// </remarks>
-    private IGenericResult<object?> MaterializeRecords(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<object?> MaterializeRecords(
         string content,
         IStorageContainer container,
         IPocoMapper mapper,
@@ -902,29 +920,27 @@ public abstract class RestProtocolBase : HttpProtocolBase
         HttpPagingWindow? window)
     {
         if (container is not IDataContainer declared)
-            return GenericResult<object?>.Failure(
-                HttpResultCodes.ByName("ResponseRowExtractionFailed"), context.LoggerFactory.CreateLogger<RestProtocolBase>(),
-                ResultDetails.Create().With("ErrorMessage",
+            return Failure.From(HttpResultCodes.ByName("ResponseRowExtractionFailed"), context.LoggerFactory.CreateLogger<RestProtocolBase>(), ResultDetails.Create().With("ErrorMessage",
                     $"'{container.Name}' is not a data container, and records of '{mapper.TargetType.Name}' are checked against a data container's declared fields."));
 
         var extracted = Windowed(ExtractRowsFromContent(content, container, context.LoggerFactory.CreateLogger<RestProtocolBase>()), window);
-        if (!extracted.IsSuccess || extracted.Value is not IReadOnlyList<IReadOnlyDictionary<string, object?>> rows)
+        if (!extracted.HasSucceeded(out var extractedValue) || extractedValue is not IReadOnlyList<IReadOnlyDictionary<string, object?>> rows)
             return extracted;
 
         var logger = context.LoggerFactory.CreateLogger<RestProtocolBase>();
         var valid = RecordRowValidator.Validate(rows, declared, logger);
         if (!valid.IsSuccess)
-            return valid.ToNewResult<object?>();
+            return valid.PassUp<object?>();
 
         var records = RecordRowMaterializer.MaterializeByType(rows, mapper.TargetType, container, logger);
-        if (!records.IsSuccess)
-            return records.ToNewResult<object?>();
+        if (!records.HasSucceeded(out var recordsValue))
+            return records.PassUp<object?>();
 
         var list = mapper.CreateList();
-        foreach (var record in records.Value!)
+        foreach (var record in recordsValue!)
             list.Add(record);
 
-        return GenericResult<object?>.Success(list);
+        return Result<object?>.Succeeded(list);
     }
 
     /// <inheritdoc />
@@ -932,7 +948,10 @@ public abstract class RestProtocolBase : HttpProtocolBase
         => FormatRowReaders.Has(container);
 
     /// <inheritdoc />
-    protected override IGenericResult<IRowSourceReader?> TryCreateRowReader(IStorageContainer container, Stream content)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected override Result<IRowSourceReader?> TryCreateRowReader(IStorageContainer container, Stream content)
         => FormatRowReaders.Create(container, content);
 
     #endregion

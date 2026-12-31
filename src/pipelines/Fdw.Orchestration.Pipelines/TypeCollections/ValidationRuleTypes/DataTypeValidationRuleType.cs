@@ -34,7 +34,8 @@ public sealed class DataTypeValidationRuleType : ValidationRuleTypeBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<ValidationRuleResult>> Validate(
+    [ReturnsResultCodes(21000)]
+    public override Task<Result<ValidationRuleResult>> Validate(
         IReadOnlyDictionary<string, object?> record,
         IReadOnlyList<string> fields,
         IReadOnlyDictionary<string, object?> parameters,
@@ -45,8 +46,8 @@ public sealed class DataTypeValidationRuleType : ValidationRuleTypeBase
 
         if (!parameters.TryGetValue("DataType", out var dataTypeObj) || dataTypeObj is not string dataType)
         {
-            return Task.FromResult<IGenericResult<ValidationRuleResult>>(
-                GenericResult<ValidationRuleResult>.Failure(PipelineResultCodes.ByName("DataTypeParameterRequired"), logger));
+            return Task.FromResult<Result<ValidationRuleResult>>(
+                Failure.From(PipelineResultCodes.ByName("DataTypeParameterRequired"), logger));
         }
 
         foreach (var field in fields)
@@ -63,13 +64,12 @@ public sealed class DataTypeValidationRuleType : ValidationRuleTypeBase
 
         if (errors.Count > 0)
         {
-            return Task.FromResult<IGenericResult<ValidationRuleResult>>(
-                GenericResult<ValidationRuleResult>.Success(
-                    ValidationRuleResult.Failure("DataType validation failed", errors)));
+            return Task.FromResult<Result<ValidationRuleResult>>(
+                Result<ValidationRuleResult>.Succeeded(ValidationRuleResult.Failure("DataType validation failed", errors)));
         }
 
-        return Task.FromResult<IGenericResult<ValidationRuleResult>>(
-            GenericResult<ValidationRuleResult>.Success(ValidationRuleResult.Success()));
+        return Task.FromResult<Result<ValidationRuleResult>>(
+            Result<ValidationRuleResult>.Succeeded(ValidationRuleResult.Success()));
     }
 
     private static bool ValidateDataType(object value, string dataType)

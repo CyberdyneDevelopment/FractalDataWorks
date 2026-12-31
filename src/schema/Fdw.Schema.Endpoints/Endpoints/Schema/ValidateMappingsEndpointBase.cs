@@ -70,13 +70,13 @@ public abstract class ValidateMappingsEndpointBase : Endpoint<ValidateMappingsRe
         // validating against an empty field list would pass or fail mappings for a reason that has
         // nothing to do with them.
         var dataSetResult = await _dataSetProvider.Get(req.Name, ct).ConfigureAwait(false);
-        if (!dataSetResult.IsSuccess)
+        if (!dataSetResult.HasSucceeded(out var dataSetResultValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(dataSetResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (dataSetResult.Value is not { } dataSet)
+        if (dataSetResultValue is not { } dataSet)
         {
             errors.Add(new MappingValidationError
             {

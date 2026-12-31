@@ -120,8 +120,8 @@ public sealed class DefaultOrchestrationServiceType : PipelineServiceTypeBase
             services.TryAddSingleton<ProjectExecutionQueue>();
 
             var queue = Fdw.Services.Etl.PipelineExecutionRegistration.RegisterPipelineExecutionQueue(services, loggerFactory);
-            if (queue.IsFailure)
-                return queue.ToNewResult<IHostApplicationBuilder>();
+            if (!queue.IsSuccess)
+                return queue.PassUp<IHostApplicationBuilder>();
 
             services.TryAddSingleton<IExecutionCompletionSignaler, ExecutionCompletionSignaler>();
             // The node records of an orchestration run (FDW-9639): a writer of the run (BufferScopes.Run), drained by the orchestrator before it tells anyone the
@@ -130,8 +130,8 @@ public sealed class DefaultOrchestrationServiceType : PipelineServiceTypeBase
             var nodeRecords = BufferedWriterDefaults.Resolve(
                 this, nameof(IOrchestrationNodeRecords), FullQueueRules.Wait, NodeRecordQueueCapacity, NodeRecordDrainSeconds,
                 (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<DefaultOrchestrationServiceType>());
-            if (nodeRecords.IsFailure || nodeRecords.Value is not { } nodeRecordOptions)
-                return nodeRecords.ToNewResult<IHostApplicationBuilder>();
+            if (!nodeRecords.HasSucceeded(out var nodeRecordsValue) || nodeRecordsValue is not { } nodeRecordOptions)
+                return nodeRecords.PassUp<IHostApplicationBuilder>();
             if (!services.Any(descriptor => descriptor.ServiceType == typeof(IOrchestrationNodeRecords)))
             {
                 BufferedOrchestrationNodeRecords.Register(services, BufferScopes.Run, nodeRecordOptions, provider => new OrchestrationNodeRecords(
@@ -144,7 +144,7 @@ public sealed class DefaultOrchestrationServiceType : PipelineServiceTypeBase
             // Execution status reader.
             services.TryAddScoped<IProjectExecutionStatusReader, ProjectExecutionStatusReader>();
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
         Initialization((host, loggerFactory) =>
@@ -161,7 +161,7 @@ public sealed class DefaultOrchestrationServiceType : PipelineServiceTypeBase
             using var scope = services.CreateScope();
             _ = scope.ServiceProvider.GetRequiredService<IProjectExecutionStatusReader>();
 
-            return GenericResult<IHost>.Success(host);
+            return Result<IHost>.Succeeded(host);
         });
     }
 

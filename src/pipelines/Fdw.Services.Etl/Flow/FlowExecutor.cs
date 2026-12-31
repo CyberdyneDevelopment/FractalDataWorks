@@ -1,3 +1,4 @@
+using Fdw.Abstractions;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -36,12 +37,14 @@ public sealed class FlowExecutor : IFlowExecutor
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<FlowRunReport>> Run(FlowGraph graph, FlowRunOptions options, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<FlowRunReport>> Run(FlowGraph graph, FlowRunOptions options, CancellationToken cancellationToken = default)
     {
         var outcome = await Execute(graph, options, cancellationToken).ConfigureAwait(false);
-        return outcome.Result.IsFailure || outcome.Report is not { } report
-            ? outcome.Result.ToNewResult<FlowRunReport>()
-            : GenericResult<FlowRunReport>.Success(report);
+        return !outcome.Result.IsSuccess || outcome.Report is not { } report
+            ? outcome.Result.PassUp<FlowRunReport>()
+            : Result<FlowRunReport>.Succeeded(report);
     }
 
     /// <inheritdoc />
@@ -49,11 +52,11 @@ public sealed class FlowExecutor : IFlowExecutor
     {
         if (options.LinkCapacity < 1)
         {
-            return new FlowRunOutcome(GenericResult.Failure(FlowLog.CapacityInvalid(_logger, options.LinkCapacity)), null);
+            return new FlowRunOutcome(Failure.From(FlowLog<FlowExecutor>.CapacityInvalid(_logger, options.LinkCapacity)), null);
         }
 
         var valid = FlowGraphValidator.Validate(graph, _logger);
-        if (valid.IsFailure)
+        if (!valid.IsSuccess)
         {
             return new FlowRunOutcome(valid, null);
         }
@@ -93,7 +96,7 @@ public sealed class FlowExecutor : IFlowExecutor
                 component,
                 options,
                 stop,
-                WaitFor(graph, component, finished),
+                WaitFor(graph, component, finished, cancellationToken),
                 finished[component.Name],
                 graph.RankOf(component.Name),
                 new ComponentStages(gates[graph.RankOf(component.Name)], ends),
@@ -127,19 +130,28 @@ public sealed class FlowExecutor : IFlowExecutor
         var report = run.ReportOf(elapsed, components, caller.IsCancellationRequested);
         if (caller.IsCancellationRequested)
         {
-            return new FlowRunOutcome(GenericResult.Failure(FlowLog.RunCancelled(_logger)), report);
+            return new FlowRunOutcome(Cancelled.From(FlowLog<FlowExecutor>.RunCancelled(_logger)), report);
         }
 
-        if (run.Failure is { } failure)
+        // Why a run a component cancelled ends cancelled (FDW-6067): the component's cancel stopped it and no component failed, so the outcome is that cancel,
+        // with the run's own line last, and the report names no failed component, as for the caller's cancel above.
+        var stopped = run.Failure;
+        if (stopped.IsCancelled)
         {
-            return new FlowRunOutcome(failure, report);
+            return new FlowRunOutcome(stopped.Caused(FlowLog<FlowExecutor>.RunCancelled(_logger)), report);
         }
 
-        FlowLog.RunFinished(_logger, report.Links.Count, report.Links.Sum(l => l.Rows), (long)elapsed.TotalMilliseconds);
-        return new FlowRunOutcome(GenericResult.Success(), report);
+        if (!stopped.IsSuccess)
+        {
+            return new FlowRunOutcome(stopped, report);
+        }
+
+        FlowLog<FlowExecutor>.RunFinished(_logger, report.Links.Count, report.Links.Sum(l => l.Rows), (long)elapsed.TotalMilliseconds);
+        return new FlowRunOutcome(Result.Succeeded(), report);
     }
 
     // One component, one task. Whatever happens it closes its outputs and releases what it left unread, so no neighbour waits on it.
+    [RunsToCompletion("Closes the component's outputs and records its end however the run ended")]
     private async Task<FlowComponentReport> RunComponent(
         FlowRun run, IFlowComponent component, FlowRunOptions options, CancellationTokenSource stop, Task before, TaskCompletionSource done, int stage, ComponentStages stages,
         IFlowLiveGraph? live)
@@ -147,14 +159,14 @@ public sealed class FlowExecutor : IFlowExecutor
         var ports = run.PortsOf(component.Name);
         var started = DateTimeOffset.UtcNow;
         var succeeded = false;
-        IGenericResult? failure = null;
+        var failure = Result.Succeeded();
         try
         {
             // Why the token is read after each wait (FDW-10590): a wait on a task that is already complete ends without a look at the token, so a component that
             // gets here after the run was stopped would open its stage and run.
             await before.WaitAsync(stop.Token).ConfigureAwait(false);
             stop.Token.ThrowIfCancellationRequested();
-            await stages.Started.Enter().WaitAsync(stop.Token).ConfigureAwait(false);
+            await stages.Started.Enter(stop.Token).ConfigureAwait(false);
             stop.Token.ThrowIfCancellationRequested();
 
             started = DateTimeOffset.UtcNow;
@@ -163,22 +175,32 @@ public sealed class FlowExecutor : IFlowExecutor
             // ended above, so a second token on the Task.Run would only cancel the start of a delegate that is about to be started.
             var result = await Task.Run(() => component.Run(ports, stop.Token), CancellationToken.None).ConfigureAwait(false);
             succeeded = result.IsSuccess;
-            if (result.IsFailure)
+
+            // Why a component's cancel stops the run too (FDW-6067): a cancel answers IsFailure false, and a run that went on after one would end as if every
+            // component succeeded. The cancel is recorded whole, so Outcome ends the run cancelled; FlowFailures.Caused would turn it into a failure.
+            if (!result.IsSuccess)
             {
                 // Why only before the run is stopped: a component that fails once another has stopped the run failed because of the stop, not because of what it called.
-                failure = stop.IsCancellationRequested ? null : result;
-                Stop(run, stop, component.Name, FlowFailures.Caused(FlowLog.ComponentFailed(_logger, component.Name, FlowFailures.ReasonOf(result)), result));
+                failure = stop.IsCancellationRequested ? Result.Succeeded() : result;
+                if (result.IsFailure)
+                {
+                    FlowLog<FlowExecutor>.ComponentFailedWith(_logger, component.Name, FlowFailures.CodeOf(result));
+                }
+
+                Stop(run, stop, component.Name, result.IsFailure
+                    ? FlowFailures.Caused(FlowLog<FlowExecutor>.ComponentFailed(_logger, component.Name, FlowFailures.ReasonOf(result)), result)
+                    : result);
             }
         }
         catch (OperationCanceledException ex) when (stop.IsCancellationRequested)
         {
             // Another component failed or the caller cancelled; this component's own outcome is not a failure.
-            FlowLog.ComponentCancelled(_logger, ex, component.Name);
+            FlowLog<FlowExecutor>.ComponentCancelled(_logger, ex, component.Name);
         }
         catch (Exception ex)
         {
             var threw = Threw(component.Name, ex);
-            failure = stop.IsCancellationRequested ? null : threw;
+            failure = stop.IsCancellationRequested ? Result.Succeeded() : threw;
             Stop(run, stop, component.Name, threw);
         }
         finally
@@ -208,7 +230,7 @@ public sealed class FlowExecutor : IFlowExecutor
     }
 
     // Tells whatever counts the rows of the run that a component has finished, with as much as it takes: its outcome, its run time, or the counts alone.
-    private static void Tell(IFlowRunProgress? progress, IFlowComponent component, IReadOnlyList<FlowLinkCount> counts, TimeSpan took, IGenericResult? failure)
+    private static void Tell(IFlowRunProgress? progress, IFlowComponent component, IReadOnlyList<FlowLinkCount> counts, TimeSpan took, Result failure)
     {
         if (progress is IFlowRunOutcomeProgress told)
         {
@@ -226,7 +248,7 @@ public sealed class FlowExecutor : IFlowExecutor
 
     // Why Task.CompletedTask when nothing is stated: a component with no stage and no completion line waits for nothing. A component in a stage waits for every
     // component of a lower stage and every component with none to finish (FDW-2040), and any component waits for the components its completion lines name (FDW-3640).
-    private static Task WaitFor(FlowGraph graph, IFlowComponent component, Dictionary<string, TaskCompletionSource> finished)
+    private static Task WaitFor(FlowGraph graph, IFlowComponent component, Dictionary<string, TaskCompletionSource> finished, CancellationToken cancellationToken)
     {
         var waits = new List<Task>();
         var rank = graph.RankOf(component.Name);
@@ -249,7 +271,7 @@ public sealed class FlowExecutor : IFlowExecutor
             }
         }
 
-        return waits.Count == 0 ? Task.CompletedTask : Task.WhenAll(waits);
+        return waits.Count == 0 ? Task.CompletedTask : Task.WhenAll(waits).WaitAsync(cancellationToken);
     }
 
     private async Task Release(FlowPorts ports, string component, CancellationToken stop)
@@ -259,25 +281,35 @@ public sealed class FlowExecutor : IFlowExecutor
             var discarded = await ports.DrainInputs(stop).ConfigureAwait(false);
             foreach (var input in discarded)
             {
-                FlowLog.InputNotConsumed(_logger, component, input.Key, input.Value);
+                FlowLog<FlowExecutor>.InputNotConsumed(_logger, component, input.Key, input.Value);
             }
         }
         catch (OperationCanceledException ex)
         {
             // The run is being stopped; the channels are abandoned with it.
-            FlowLog.ReleaseCancelled(_logger, ex, component);
+            FlowLog<FlowExecutor>.ReleaseCancelled(_logger, ex, component);
         }
     }
 
-    // A component that throws ends the run with the exception's message. A mapping refusal carries the failed result of the mapping, so its cause stays first (FDW-4197);
-    // any other exception has no result and is the flow's own event.
-    private IGenericResult Threw(string component, Exception ex)
+    // A component that throws ends the run with the type of the exception and not its message, which can quote what the run was given. A mapping refusal is the flow's own sentence, so the run
+    // keeps it, with the failed result of the mapping first when it carries one (FDW-4197).
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result Threw(string component, Exception ex)
     {
-        var threw = FlowLog.ComponentThrew(_logger, component, ex.GetType().Name, ex.Message);
-        return ex is FlowMappingRefusedException { Failure: { } failure } ? FlowFailures.Caused(threw, failure) : GenericResult.Failure(threw);
+        var type = ex.GetType().Name;
+        var threw = FlowLog<FlowExecutor>.ComponentThrew(_logger, component, type);
+        FlowLog<FlowExecutor>.ComponentThrewAt(_logger, component, type, ex.StackTrace ?? string.Empty);
+        var said = FlowLog<FlowExecutor>.ComponentThrewSaying(_logger, component, type, ex.Message);
+        if (ex is not FlowMappingRefusedException refused)
+        {
+            return Failure.From(threw);
+        }
+
+        return refused.Failure.IsSuccess ? Failure.From(said) : FlowFailures.Caused(said, refused.Failure);
     }
 
-    private static void Stop(FlowRun run, CancellationTokenSource stop, string component, IGenericResult failure)
+    private static void Stop(FlowRun run, CancellationTokenSource stop, string component, Result failure)
     {
         run.Fail(component, failure);
         stop.Cancel();
@@ -298,11 +330,11 @@ public sealed class FlowExecutor : IFlowExecutor
             _start = start;
         }
 
-        public Task Enter()
+        public Task Enter(CancellationToken cancellationToken = default)
         {
             lock (_lock)
             {
-                return _started ??= _start();
+                return (_started ??= _start()).WaitAsync(cancellationToken);
             }
         }
     }

@@ -31,6 +31,7 @@ public sealed class RealTimeHubBaseTests
         {
             Context = HubFixtures.Context("conn-1").Object,
             Groups = groups.Object,
+            CanJoinOverride = _ => true,
         };
 
         await hub.Subscribe("execution:abc");
@@ -250,6 +251,7 @@ public sealed class RealTimeHubBaseTests
         {
             Context = HubFixtures.Context("conn-1").Object,
             Groups = groups.Object,
+            CanJoinOverride = _ => true,
         };
 
         await Should.NotThrowAsync(() => hub.Subscribe("execution:abc"));

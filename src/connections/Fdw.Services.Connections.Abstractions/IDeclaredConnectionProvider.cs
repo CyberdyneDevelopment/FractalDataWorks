@@ -14,6 +14,8 @@ namespace Fdw.Services.Connections.Abstractions;
 /// that needs one by name -- the credential vault over AuthDb -- resolves it here. A name the host does not declare
 /// is a refusal with the reason, never a lookup elsewhere.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IDeclaredConnectionProvider
 {
     /// <summary>Gets the configurations of the connections the host declares.</summary>
@@ -23,5 +25,5 @@ public interface IDeclaredConnectionProvider
     /// <param name="connectionName">The connection's name in <c>configurationSchema.json</c>.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The connection, or the failure that says why it could not be built.</returns>
-    Task<IGenericResult<IDataConnection>> Get(string connectionName, CancellationToken cancellationToken = default);
+    Task<Result<IDataConnection>> Get(string connectionName, CancellationToken cancellationToken = default);
 }

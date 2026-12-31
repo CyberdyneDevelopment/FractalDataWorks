@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Results;
 using Microsoft.Extensions.DependencyInjection;
@@ -29,10 +30,12 @@ public static class ServiceRequirements
     /// <param name="requirements">The declared requirements.</param>
     /// <param name="owner">The name of the collection the requirements belong to, used as the logger category.</param>
     /// <returns>The host, or a failure carrying one message for each service that is not registered.</returns>
-    public static IGenericResult<IHost> Check(IHost host, ILoggerFactory? loggerFactory, IEnumerable<ServiceRequirement> requirements, string owner)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Result<IHost> Check(IHost host, ILoggerFactory? loggerFactory, IEnumerable<ServiceRequirement> requirements, string owner)
     {
         var isService = host.Services.GetRequiredService<IServiceProviderIsService>();
-        var logger = loggerFactory?.CreateLogger(owner) ?? NullLogger.Instance;
+        var logger = loggerFactory?.CreateLogger(owner).ForOwner<ServiceRequirement>() ?? NullLogger<ServiceRequirement>.Instance;
         var seen = new HashSet<Type>();
         var missing = new List<IGenericMessage>();
         foreach (var requirement in requirements)
@@ -42,7 +45,7 @@ public static class ServiceRequirements
         }
 
         return missing.Count == 0
-            ? GenericResult<IHost>.Success(host)
-            : GenericResult<IHost>.Failure(missing);
+            ? Result<IHost>.Succeeded(host)
+            : Failure.From(missing);
     }
 }

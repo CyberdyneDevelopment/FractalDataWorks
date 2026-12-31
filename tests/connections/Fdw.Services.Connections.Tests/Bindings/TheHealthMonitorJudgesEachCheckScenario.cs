@@ -47,10 +47,10 @@ internal sealed class TheHealthMonitorJudgesEachCheckScenario
     {
         _health
             .Setup(h => h.RecordHealthCheck(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<int?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         _evaluations
             .Setup(e => e.Judge(It.IsAny<ConnectionCheck>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<EvaluationReport>.Success(new EvaluationReport(1, [], [])));
+            .ReturnsAsync(Result<EvaluationReport>.Succeeded(new EvaluationReport(1, [], [])));
     }
 
     /// <summary>Gets every check the evaluations were asked to judge, in the order asked.</summary>
@@ -85,7 +85,7 @@ internal sealed class TheHealthMonitorJudgesEachCheckScenario
     /// <param name="name">The connection's name.</param>
     /// <param name="tenant">The tenant's name in the scenario.</param>
     /// <param name="probe">The probe's answer: success, or the reason it did not connect.</param>
-    public void Probed(string name, string tenant, IGenericResult probe)
+    public void Probed(string name, string tenant, Result probe)
     {
         var id = Connection(name, tenant);
         var probing = new Mock<IGenericConnection>();
@@ -103,13 +103,13 @@ internal sealed class TheHealthMonitorJudgesEachCheckScenario
     /// <param name="name">The connection.</param>
     public void TenantUnreadable(string name) =>
         _owners.Setup(o => o.TenantOf(_ids[name], It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<Guid>.Failure(new GenericMessage("the row of the connection could not be read in this scenario")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the row of the connection could not be read in this scenario")));
 
     /// <summary>The evaluations refuse to judge the checks of a connection.</summary>
     /// <param name="name">The connection.</param>
     public void RefuseToJudge(string name) =>
         _evaluations.Setup(e => e.Judge(It.Is<ConnectionCheck>(c => string.Equals(c.Name, name, StringComparison.Ordinal)), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<EvaluationReport>.Failure(new GenericMessage("the evaluations could not be read in this scenario")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the evaluations could not be read in this scenario")));
 
     /// <summary>Runs the monitor until its role has been asked a third time, which is after the start and the first scan have ended.</summary>
     /// <param name="role">The copy's role.</param>
@@ -119,16 +119,16 @@ internal sealed class TheHealthMonitorJudgesEachCheckScenario
         var configurations = new Mock<IConnectionConfigurationProvider>();
         configurations
             .Setup(p => p.Get(ConfigurationLevels.RecordOnly, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>.Success([.. _connections]));
+            .ReturnsAsync(Result<IReadOnlyList<IConnectionImplementationConfiguration>>.Succeeded([.. _connections]));
         var built = new Mock<IAdministeredConnectionProvider>();
         foreach (var (id, connection) in _probing)
         {
-            built.Setup(p => p.Get(id, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IGenericConnection>.Success(connection));
+            built.Setup(p => p.Get(id, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IGenericConnection>.Succeeded(connection));
         }
 
         foreach (var (id, reason) in _notBuilt)
         {
-            built.Setup(p => p.Get(id, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IGenericConnection>.Failure(reason));
+            built.Setup(p => p.Get(id, It.IsAny<CancellationToken>())).ReturnsAsync(Failure.From(reason));
         }
 
         var services = new ServiceCollection();
@@ -169,7 +169,7 @@ internal sealed class TheHealthMonitorJudgesEachCheckScenario
         connection.SetupGet(c => c.HealthCheckOnStartup).Returns(true);
         connection.SetupGet(c => c.HealthCheckIntervalSeconds).Returns((int?)null);
         _connections.Add(connection.Object);
-        _owners.Setup(o => o.TenantOf(id, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(_tenants[tenant]));
+        _owners.Setup(o => o.TenantOf(id, It.IsAny<CancellationToken>())).ReturnsAsync(Result<Guid>.Succeeded(_tenants[tenant]));
         return id;
     }
 

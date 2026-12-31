@@ -32,27 +32,25 @@ public sealed class ApplyNamingConventionsTranslator : RoslynCommandTranslatorBa
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<MutationResult<NamingConventionsData>>> Translate(
+    [ReturnsResultCodes(31001, 91003, 91009)]
+    public override async Task<Result<MutationResult<NamingConventionsData>>> Translate(
         ApplyNamingConventionsCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        ApplyNamingConventionsTranslatorLog.Checking(Logger, command.FilePath, command.UseAsyncSuffix);
+        ApplyNamingConventionsTranslatorLog<RoslynCommandTranslatorBase>.Checking(Logger, command.FilePath, command.UseAsyncSuffix);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            return GenericResult<MutationResult<NamingConventionsData>>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
-                Logger,
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"), Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            return GenericResult<MutationResult<NamingConventionsData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -60,8 +58,7 @@ public sealed class ApplyNamingConventionsTranslator : RoslynCommandTranslatorBa
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            return GenericResult<MutationResult<NamingConventionsData>>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var violations = new List<NamingViolation>();
@@ -166,10 +163,9 @@ public sealed class ApplyNamingConventionsTranslator : RoslynCommandTranslatorBa
             Violations = violations
         };
 
-        ApplyNamingConventionsTranslatorLog.Checked(Logger, command.FilePath, violations.Count);
+        ApplyNamingConventionsTranslatorLog<RoslynCommandTranslatorBase>.Checked(Logger, command.FilePath, violations.Count);
 
-        return GenericResult<MutationResult<NamingConventionsData>>.Success(
-            new MutationResult<NamingConventionsData>(
+        return Result<MutationResult<NamingConventionsData>>.Succeeded(new MutationResult<NamingConventionsData>(
                 $"Found {violations.Count} naming convention violations",
                 currentSolution,
                 fileChanges,

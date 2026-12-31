@@ -25,7 +25,7 @@ public sealed class PipelineFailureReporter
     private readonly IExecutionTracker _tracker;
     private readonly IEvaluations<PipelineRun> _evaluations;
     private readonly TimeProvider _time;
-    private readonly ILogger _logger;
+    private readonly ILogger<PipelineFailureReporter> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineFailureReporter"/> class.</summary>
     /// <param name="pipelines">Reads the pipeline, to leave a disabled one unreported.</param>
@@ -54,61 +54,72 @@ public sealed class PipelineFailureReporter
     /// <param name="scheduleName">The schedule whose fire started the run; none for a run no schedule started.</param>
     /// <param name="cancellationToken">Cancels the report.</param>
     /// <returns>Success when the evaluations were judged, whatever fired; a failure that has been logged when they could not be, or when a consequence failed.</returns>
-    public async Task<IGenericResult> Report(Guid pipelineId, string pipelineName, Guid executionId, Guid? tenantId, string? scheduleName, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Report(Guid pipelineId, string pipelineName, Guid executionId, Guid? tenantId, string? scheduleName, CancellationToken cancellationToken = default)
     {
         var read = await _pipelines.Read(pipelineId, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
+        if (read.IsCancelled)
         {
-            return GenericResult.Failure(PipelineFailureRuleLog.NotRead(_logger, pipelineName, read.FailureReason().Message));
+            return read.WithoutValue();
         }
 
-        if (read.Value is not { IsEnabled: true } graph)
+        if (read.IsFailure)
         {
-            return GenericResult.Success();
+            return read.Caused(PipelineFailureRuleLog<PipelineFailureReporter>.NotRead(_logger, pipelineName, read.FailureReason().Message)).PassUp();
+        }
+
+        if (!read.HasSucceeded(out var readValue) || readValue is not { IsEnabled: true } graph)
+        {
+            return Result.Succeeded();
         }
 
         if (tenantId is not { } tenant)
         {
-            return GenericResult.Failure(PipelineFailureRuleLog.NoTenant(_logger, pipelineName));
+            return Failure.From(PipelineFailureRuleLog<PipelineFailureReporter>.NoTenant(_logger, pipelineName));
         }
 
         var subject = await RunOf(pipelineName, graph.Id, tenant, executionId, scheduleName, cancellationToken).ConfigureAwait(false);
-        if (subject.IsFailure || subject.Value is null)
+        if (subject.IsCancelled) return subject.WithoutValue();
+        if (!subject.HasSucceeded(out var subjectValue) || subjectValue is null)
         {
-            return GenericResult.Failure(PipelineFailureRuleLog.NotJudged(_logger, pipelineName, subject.NoValueReason().Message));
+            return subject.Caused(PipelineFailureRuleLog<PipelineFailureReporter>.NotJudged(_logger, pipelineName, subject.NoValueReason().Message)).PassUp();
         }
 
-        var judged = await _evaluations.Judge(subject.Value, cancellationToken).ConfigureAwait(false);
-        if (judged.IsFailure || judged.Value is null)
+        var judged = await _evaluations.Judge(subjectValue, cancellationToken).ConfigureAwait(false);
+        if (judged.IsCancelled) return judged.WithoutValue();
+        if (!judged.HasSucceeded(out var judgedValue) || judgedValue is null)
         {
-            return GenericResult.Failure(PipelineFailureRuleLog.NotJudged(_logger, pipelineName, judged.NoValueReason().Message));
+            return judged.Caused(PipelineFailureRuleLog<PipelineFailureReporter>.NotJudged(_logger, pipelineName, judged.NoValueReason().Message)).PassUp();
         }
 
-        LogFailedConsequences(judged.Value.Fired, pipelineName);
-        var failed = judged.Value.Fired.Where(consequence => consequence.Result.IsFailure).ToList();
-        return failed.Count == 0 ? GenericResult.Success() : failed[0].Result;
+        LogFailedConsequences(judgedValue.Fired, pipelineName);
+        var failed = judgedValue.Fired.Where(consequence => consequence.Result.IsFailure).ToList();
+        return failed.Count == 0 ? Result.Succeeded() : failed[0].Result;
     }
 
     // The run as the subject of the pipeline's evaluations: its record says how and when it ended, and its stages' events what it moved. A figure its records do not hold is
     // absent, never a stand-in: no record of the run states the rows it transformed, so that fact is always absent here.
-    private async Task<IGenericResult<PipelineRun>> RunOf(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<PipelineRun>> RunOf(
         string pipelineName, Guid pipelineId, Guid tenant, Guid executionId, string? scheduleName, CancellationToken cancellationToken)
     {
         var item = await _tracker.GetItem(executionId, cancellationToken).ConfigureAwait(false);
-        if (item.IsFailure || item.Value is null)
+        if (!item.HasSucceeded(out var itemValue) || itemValue is null)
         {
-            return item.ToNewResult<PipelineRun>();
+            return item.PassUp<PipelineRun>();
         }
 
         var tracking = await RunTrackingReader.Read(_tracker, executionId, cancellationToken).ConfigureAwait(false);
-        if (tracking.IsFailure || tracking.Value is null)
+        if (!tracking.HasSucceeded(out var trackingValue) || trackingValue is null)
         {
-            return tracking.ToNewResult<PipelineRun>();
+            return tracking.PassUp<PipelineRun>();
         }
 
-        var run = item.Value;
-        var figures = tracking.Value;
-        return GenericResult<PipelineRun>.Success(new PipelineRun(
+        var run = itemValue;
+        var figures = trackingValue;
+        return Result<PipelineRun>.Succeeded(new PipelineRun(
             pipelineId, pipelineName, tenant, executionId, _time.GetUtcNow(),
             run.State.Name, run.CreatedAt, run.StartedAt, run.CompletedAt,
             figures.RunTimeMs is { } ms ? TimeSpan.FromMilliseconds(ms) : null,
@@ -123,7 +134,7 @@ public sealed class PipelineFailureReporter
         {
             if (consequence.Result.IsFailure)
             {
-                _ = PipelineFailureRuleLog.ConsequenceFailed(_logger, consequence.EvaluationName, consequence.RuleNumber, pipelineName, consequence.PolicyId, consequence.Result.FailureReason().Message);
+                _ = PipelineFailureRuleLog<PipelineFailureReporter>.ConsequenceFailed(_logger, consequence.EvaluationName, consequence.RuleNumber, pipelineName, consequence.PolicyId, consequence.Result.FailureReason().Message);
             }
         }
     }

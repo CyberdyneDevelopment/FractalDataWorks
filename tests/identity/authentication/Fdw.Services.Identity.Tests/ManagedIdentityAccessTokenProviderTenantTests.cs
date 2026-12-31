@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Identity;
 using Fdw.Services.Identity.Abstractions;
@@ -36,13 +37,19 @@ public sealed class ManagedIdentityAccessTokenProviderTenantTests
             .Returns(() =>
             {
                 Interlocked.Increment(ref held.Acquisitions);
-                return Task.FromResult(GenericResult<IssuedIdentityToken>.Success(
+                return Task.FromResult(Result<IssuedIdentityToken>.Succeeded(
                     new IssuedIdentityToken(issues, "Bearer", "https://login.example.dev", Audience, DateTimeOffset.UtcNow.AddMinutes(10))));
             });
         var identities = new Mock<IIdentityServiceProvider>();
         identities.Setup(i => i.Get(Shared, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IIdentityService>.Success(service.Object));
+            .ReturnsAsync(Result<IIdentityService>.Succeeded(service.Object));
         return (new ManagedIdentityAccessTokenProvider(identities.Object, cache, Shared, new IdentityTokenRequest(Audience)), held);
+    }
+
+    private static string? TokenOf(Result<string> obtained)
+    {
+        obtained.HasSucceeded(out var token).ShouldBeTrue(obtained.CurrentMessage);
+        return token;
     }
 
     private static IdentityTokenCache Cache() => new(NullLogger<IdentityTokenCache>.Instance, TimeSpan.FromSeconds(60));
@@ -61,10 +68,10 @@ public sealed class ManagedIdentityAccessTokenProviderTenantTests
         var secondOfA = await a.GetAccessToken(TestContext.Current.CancellationToken);
         var secondOfB = await b.GetAccessToken(TestContext.Current.CancellationToken);
 
-        firstOfA.ShouldBe("token-of-a");
-        firstOfB.ShouldBe("token-of-b");
-        secondOfA.ShouldBe("token-of-a");
-        secondOfB.ShouldBe("token-of-b");
+        TokenOf(firstOfA).ShouldBe("token-of-a");
+        TokenOf(firstOfB).ShouldBe("token-of-b");
+        TokenOf(secondOfA).ShouldBe("token-of-a");
+        TokenOf(secondOfB).ShouldBe("token-of-b");
         heldA.Acquisitions.ShouldBe(1);
         heldB.Acquisitions.ShouldBe(1);
     }
@@ -91,13 +98,52 @@ public sealed class ManagedIdentityAccessTokenProviderTenantTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Security")]
-    public async Task AnIdentityWithoutAnIdGetsNoToken()
+    public async Task AnIdentityWithoutAnIdIsAFailure()
     {
         var (provider, held) = ProviderFor(Cache(), Guid.Empty, "token-of-nobody");
 
         var token = await provider.GetAccessToken(TestContext.Current.CancellationToken);
 
-        token.ShouldBeNull();
+        token.IsFailure.ShouldBeTrue();
         held.Acquisitions.ShouldBe(0);
+    }
+
+    // FDW-10743: the reason there is no token reaches the caller.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AnIdentityThatIsNotThereOrCannotBeReadIsAFailure()
+    {
+        var missing = await Answering(Result<IIdentityService>.NoValue()).GetAccessToken(TestContext.Current.CancellationToken);
+        var unreadable = await Answering(Failure.From(new GenericMessage(MessageSeverity.Error, "the store is down", "TEST-71001")))
+            .GetAccessToken(TestContext.Current.CancellationToken);
+
+        missing.IsFailure.ShouldBeTrue();
+        missing.CurrentMessage.ShouldNotBeNull().ShouldContain(Shared);
+        unreadable.IsFailure.ShouldBeTrue();
+        unreadable.FirstFailureMessage().ShouldNotBeNull().Code.ShouldBe("TEST-71001");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task ATokenThatIsRefusedIsTheProvidersFailure()
+    {
+        var service = new Mock<IIdentityService>();
+        service.Setup(s => s.IdentityId).Returns(IdentityOfA);
+        service.Setup(s => s.Acquire(It.IsAny<IdentityTokenRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, "the credential was rejected", "TEST-41001")));
+
+        var token = await Answering(Result<IIdentityService>.Succeeded(service.Object)).GetAccessToken(TestContext.Current.CancellationToken);
+
+        token.IsFailure.ShouldBeTrue();
+        token.FirstFailureMessage().ShouldNotBeNull().Code.ShouldBe("TEST-41001");
+    }
+
+    private static ManagedIdentityAccessTokenProvider Answering(Result<IIdentityService> identity)
+    {
+        var identities = new Mock<IIdentityServiceProvider>();
+        identities.Setup(i => i.Get(Shared, It.IsAny<CancellationToken>())).ReturnsAsync(identity);
+        return new ManagedIdentityAccessTokenProvider(identities.Object, Cache(), Shared, new IdentityTokenRequest(Audience));
     }
 }

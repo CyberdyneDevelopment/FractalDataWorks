@@ -77,7 +77,7 @@ public sealed class IdentityRoutesTenantReachTests
             .ReturnsAsync((DomainQuery query, CancellationToken token) =>
             {
                 var kept = Held.Where(held => query.Filter?.Root is not { } root || Keeps(root, held.Row, held.Tenant)).Select(held => held.Row).ToList();
-                return GenericResult<ConfigurationPage<DomainConfiguration>>.Success(
+                return Result<ConfigurationPage<DomainConfiguration>>.Succeeded(
                     new ConfigurationPage<DomainConfiguration>(query.Skip, query.Take, false, _ => kept.ToAsyncEnumerable()));
             });
         return provider;
@@ -89,7 +89,7 @@ public sealed class IdentityRoutesTenantReachTests
             context.Response.Body = body;
             var scopes = new Mock<IExecutionTenantScopes>();
             scopes.Setup(s => s.ToReachRows(It.IsAny<IAuthenticationContext?>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<ExecutionTenantScope>.Success(reach));
+                .ReturnsAsync(Result<ExecutionTenantScope>.Succeeded(reach));
             var accessor = new Mock<IAuthenticationContextAccessor>();
             context.AddTestServices(services =>
             {
@@ -111,15 +111,15 @@ public sealed class IdentityRoutesTenantReachTests
     {
         protected override IIdentityServiceConfigurationProvider Identities { get; } = provider;
 
-        public Task<IGenericResult<ConfigurationPage<DomainConfiguration>>> Page(CancellationToken ct)
+        public Task<Result<ConfigurationPage<DomainConfiguration>>> Page(CancellationToken ct)
             => LoadPage(new PaginatedListRequest { Skip = 0, Take = 50 }, ct);
     }
 
-    private sealed class QueryRoute(IIdentityServiceConfigurationProvider provider) : QueryIdentitiesEndpointBase(NullLogger.Instance, provider)
+    private sealed class QueryRoute(IIdentityServiceConfigurationProvider provider) : QueryIdentitiesEndpointBase(NullLogger<QueryIdentitiesEndpointBase>.Instance, provider)
     {
         protected override IReadOnlyList<QueryableField> QueryableFields => [];
 
-        public Task<IGenericResult<IFilterExpression?>> Scope(CancellationToken ct) => ScopeFilterForCaller(ct);
+        public Task<Result<IFilterExpression?>> Scope(CancellationToken ct) => ScopeFilterForCaller(ct);
     }
 
     private sealed class CreateRoute(IIdentityServiceConfigurationProvider provider)
@@ -131,7 +131,7 @@ public sealed class IdentityRoutesTenantReachTests
 
         protected override IdentityDetailResponse MapToDetail(ClientCredentialsConfiguration typedBody) => new() { Id = typedBody.Id, Name = typedBody.Name };
 
-        public Task<IGenericResult<bool>> Exists(string name, CancellationToken ct) => CheckExists(new CreateIdentityRequest { Name = name }, ct);
+        public Task<Result<bool>> Exists(string name, CancellationToken ct) => CheckExists(new CreateIdentityRequest { Name = name }, ct);
     }
 
     private sealed class VerifyRoute(IIdentityServiceProvider identities) : VerifyIdentityEndpointBase
@@ -149,7 +149,7 @@ public sealed class IdentityRoutesTenantReachTests
 
         var page = await route.Page(TestContext.Current.CancellationToken);
 
-        (await Named(page.Value!)).ShouldBe([$"{Shared}/{OwnedByA:N}"]);
+        (await Named(page.ShouldHaveSucceeded()!)).ShouldBe([$"{Shared}/{OwnedByA:N}"]);
     }
 
     [Fact]
@@ -162,7 +162,7 @@ public sealed class IdentityRoutesTenantReachTests
 
         var page = await route.Page(TestContext.Current.CancellationToken);
 
-        (await Named(page.Value!)).Count.ShouldBe(3);
+        (await Named(page.ShouldHaveSucceeded()!)).Count.ShouldBe(3);
     }
 
     [Fact]
@@ -175,7 +175,7 @@ public sealed class IdentityRoutesTenantReachTests
 
         var scope = await route.Scope(TestContext.Current.CancellationToken);
 
-        var term = scope.Value.ShouldBeOfType<FilterExpression>().Root.ShouldBeOfType<FilterCondition>();
+        var term = scope.ShouldHaveSucceeded().ShouldBeOfType<FilterExpression>().Root.ShouldBeOfType<FilterCondition>();
         term.PropertyName.ShouldBe("TenantId");
         term.Value.ShouldBe(TenantA);
     }
@@ -191,8 +191,8 @@ public sealed class IdentityRoutesTenantReachTests
         var other = await route.Exists(OnlyB, TestContext.Current.CancellationToken);
         var own = await route.Exists(Shared, TestContext.Current.CancellationToken);
 
-        other.Value.ShouldBeFalse();
-        own.Value.ShouldBeTrue();
+        other.ShouldHaveSucceeded().ShouldBeFalse();
+        own.ShouldHaveSucceeded().ShouldBeTrue();
     }
 
     [Fact]
@@ -229,8 +229,8 @@ public sealed class IdentityRoutesTenantReachTests
         var service = new Mock<IIdentityService>();
         service.Setup(s => s.ServiceType).Returns("ClientCredentials");
         service.Setup(s => s.Acquire(It.IsAny<IdentityTokenRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IssuedIdentityToken>.Failure(new Fdw.Messages.GenericMessage(Fdw.Messages.MessageSeverity.Error, "the provider refused")));
-        identities.Setup(i => i.Get(OwnedByA, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IIdentityService>.Success(service.Object));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage(Fdw.Messages.MessageSeverity.Error, "the provider refused")));
+        identities.Setup(i => i.Get(OwnedByA, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IIdentityService>.Succeeded(service.Object));
         using var body = new MemoryStream();
         var route = Factory.Create<VerifyRoute>(Services(ActingIn(TenantA), Provider(), body), identities.Object);
 
@@ -239,6 +239,25 @@ public sealed class IdentityRoutesTenantReachTests
         route.HttpContext.Response.StatusCode.ShouldBe(200);
         identities.Verify(i => i.Get(OwnedByA, It.IsAny<CancellationToken>()), Times.Once);
         identities.Verify(i => i.Get(OwnedByB, It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // FDW-10742: an identity that cannot be read answers the read's own status, and one that is not there still answers 404.
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    [InlineData("TEST-71001", 502)]
+    [InlineData("TEST-31001", 404)]
+    public async Task VerifyAnswersTheStatusOfTheFailureThatStoppedIt(string code, int status)
+    {
+        var identities = new Mock<IIdentityServiceProvider>();
+        identities.Setup(i => i.Get(OwnedByA, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage(Fdw.Messages.MessageSeverity.Error, "the read stopped", code)));
+        using var body = new MemoryStream();
+        var route = Factory.Create<VerifyRoute>(Services(ActingIn(TenantA), Provider(), body), identities.Object);
+
+        await route.HandleAsync(new VerifyIdentityRequest { Name = Shared, Audience = Audience }, TestContext.Current.CancellationToken);
+
+        route.HttpContext.Response.StatusCode.ShouldBe(status);
     }
 
     [Fact]

@@ -21,10 +21,10 @@ public abstract class GetSchedulesProxyEndpointBase : EndpointWithoutRequest<IRe
     /// <summary>
     /// Gets the logger instance.
     /// </summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<GetSchedulesProxyEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="GetSchedulesProxyEndpointBase"/> class.</summary>
-    protected GetSchedulesProxyEndpointBase(ILogger logger, IScheduleClient client)
+    protected GetSchedulesProxyEndpointBase(ILogger<GetSchedulesProxyEndpointBase> logger, IScheduleClient client)
     {
         EndpointLogger = logger;
         _client = client;
@@ -52,20 +52,26 @@ public abstract class GetSchedulesProxyEndpointBase : EndpointWithoutRequest<IRe
     public override async Task HandleAsync(CancellationToken ct)
     {
         
-        ScheduleProxyEndpointLog.ProxyRequest(EndpointLogger, "GET", "Scheduler", "schedules");
+        ScheduleProxyEndpointLog<GetSchedulesProxyEndpointBase>.ProxyRequest(EndpointLogger, "GET", "Scheduler", "schedules");
 
         // ?tag= is forwarded as sent, so the scheduler host that holds the tags answers it; it is never dropped here (FDW-3816).
         var result = await _client.List(HttpContext.Request.Query["tag"].Where(value => !string.IsNullOrWhiteSpace(value)).Select(value => value!).ToList(), ct).ConfigureAwait(false);
 
-        if (!result.IsSuccess)
+        if (result.IsCancelled)
         {
-            var errorMessage = result.FailureReason().Message;
-            ScheduleProxyEndpointLog.ProxyFailed(EndpointLogger, "Scheduler", errorMessage);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(ScheduleProxyEndpointLog.GetSchedulesProxyFailedToProxyRequestTo(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        ScheduleProxyEndpointLog.ProxyResponse(EndpointLogger, "Scheduler", 200);
-        await Send.OkAsync(result.Value!, ct).ConfigureAwait(false);
+        if (!result.HasSucceeded(out var resultValue))
+        {
+            var errorMessage = result.FailureReason().Message;
+            ScheduleProxyEndpointLog<GetSchedulesProxyEndpointBase>.ProxyFailed(EndpointLogger, "Scheduler", errorMessage);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(result.Caused(ScheduleProxyEndpointLog<GetSchedulesProxyEndpointBase>.GetSchedulesProxyFailedToProxyRequestTo(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        ScheduleProxyEndpointLog<GetSchedulesProxyEndpointBase>.ProxyResponse(EndpointLogger, "Scheduler", 200);
+        await Send.OkAsync(resultValue!, ct).ConfigureAwait(false);
     }
 }

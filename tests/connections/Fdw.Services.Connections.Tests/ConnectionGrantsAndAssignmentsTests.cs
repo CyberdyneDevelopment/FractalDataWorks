@@ -42,43 +42,43 @@ public sealed class ConnectionGrantsAndAssignmentsTests
 
         public Rig()
         {
-            Scope.Setup(s => s.TenantOf(It.IsAny<string>(), Finance, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(Rayburn));
+            Scope.Setup(s => s.TenantOf(It.IsAny<string>(), Finance, It.IsAny<CancellationToken>())).ReturnsAsync(Result<Guid>.Succeeded(Rayburn));
             Grants.Setup(g => g.Get(It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => GenericResult<IReadOnlyList<IConnectionGrantImplementationConfiguration>>.Success([.. Granted]));
+                .ReturnsAsync(() => Result<IReadOnlyList<IConnectionGrantImplementationConfiguration>>.Succeeded([.. Granted]));
             Grants.Setup(g => g.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
                 .Returns((Guid id, CancellationToken _) => Task.FromResult(Granted.FirstOrDefault(grant => grant.Id == id) is { } found
-                    ? GenericResult<IConnectionGrantImplementationConfiguration>.Success(found)
-                    : GenericResult<IConnectionGrantImplementationConfiguration>.Success(null!)));
+                    ? Result<IConnectionGrantImplementationConfiguration>.Succeeded(found)
+                    : Result<IConnectionGrantImplementationConfiguration>.NoValue()));
             Grants.Setup(g => g.Save(It.IsAny<ConnectionGrantImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .Callback((ConnectionGrantImplementationConfiguration saved, string _, string _, string _, CancellationToken _) =>
                 {
                     saved.Id = GrantId;
                     Granted.Add(saved);
                 })
-                .ReturnsAsync(GenericResult.Success());
-            Grants.Setup(g => g.Delete(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+                .ReturnsAsync(Result.Succeeded());
+            Grants.Setup(g => g.Delete(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
             Assignments.Setup(a => a.Get(It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => GenericResult<IReadOnlyList<IConnectionAssignmentImplementationConfiguration>>.Success([.. Assigned]));
+                .ReturnsAsync(() => Result<IReadOnlyList<IConnectionAssignmentImplementationConfiguration>>.Succeeded([.. Assigned]));
             Assignments.Setup(a => a.Find(It.IsAny<Func<ConnectionAssignmentImplementationConfiguration, bool>>(), It.IsAny<CancellationToken>()))
                 .Returns((Func<ConnectionAssignmentImplementationConfiguration, bool> predicate, CancellationToken _) =>
-                    Task.FromResult(GenericResult<IReadOnlyList<ConnectionAssignmentImplementationConfiguration>>.Success([.. Assigned.Where(predicate)])));
+                    Task.FromResult(Result<IReadOnlyList<ConnectionAssignmentImplementationConfiguration>>.Succeeded([.. Assigned.Where(predicate)])));
             Assignments.Setup(a => a.Save(It.IsAny<ConnectionAssignmentImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult.Success());
+                .ReturnsAsync(Result.Succeeded());
             Assignments.Setup(a => a.Supersede(It.IsAny<ConnectionAssignmentImplementationConfiguration>(), It.IsAny<ConnectionAssignmentImplementationConfiguration>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult.Success());
-            Assignments.Setup(a => a.Delete(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-            Connections.Setup(c => c.Get("rayburn-files", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IGenericConnection>.Success(Mock.Of<IDocumentConnection>()));
-            Connections.Setup(c => c.Get("elsewhere", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IGenericConnection>.Failure(Fail("no such connection")));
+                .ReturnsAsync(Result.Succeeded());
+            Assignments.Setup(a => a.Delete(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
+            Connections.Setup(c => c.Get("rayburn-files", It.IsAny<CancellationToken>())).ReturnsAsync(Result<IGenericConnection>.Succeeded(Mock.Of<IDocumentConnection>()));
+            Connections.Setup(c => c.Get("elsewhere", It.IsAny<CancellationToken>())).ReturnsAsync((Result<IGenericConnection>)Failure.From(Fail("no such connection")));
 
             // A DocumentRecord connection that writes revisions atomically, and one that does not (FDW-3673).
             var records = new Mock<IDocumentRecordConnection>();
             records.Setup(c => c.RecordCapabilities).Returns([DocumentRecordCapabilities.ByName("AtomicRevisionWrites")]);
-            Connections.Setup(c => c.Get("rayburn-records", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IGenericConnection>.Success(records.Object));
+            Connections.Setup(c => c.Get("rayburn-records", It.IsAny<CancellationToken>())).ReturnsAsync(Result<IGenericConnection>.Succeeded(records.Object));
             var unsafeRecords = new Mock<IDocumentRecordConnection>();
             unsafeRecords.Setup(c => c.RecordCapabilities).Returns([]);
-            Connections.Setup(c => c.Get("loose-records", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IGenericConnection>.Success(unsafeRecords.Object));
-            Tenants.Setup(t => t.Get(Rayburn, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(Mock.Of<ITenant>()));
-            Tenants.Setup(t => t.Get(Acme, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Failure(Fail("no such tenant")));
+            Connections.Setup(c => c.Get("loose-records", It.IsAny<CancellationToken>())).ReturnsAsync(Result<IGenericConnection>.Succeeded(unsafeRecords.Object));
+            Tenants.Setup(t => t.Get(Rayburn, It.IsAny<CancellationToken>())).ReturnsAsync(Result<ITenant>.Succeeded(Mock.Of<ITenant>()));
+            Tenants.Setup(t => t.Get(Acme, It.IsAny<CancellationToken>())).ReturnsAsync((Result<ITenant>)Failure.From(Fail("no such tenant")));
         }
 
         public ConnectionGrants GrantsService() =>
@@ -116,9 +116,9 @@ public sealed class ConnectionGrantsAndAssignmentsTests
         var result = await rig.GrantsService().Grant(Rayburn, "rayburn-files", "Documents", "rayburn", true, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
-        result.Value!.FolderPath.ShouldBe("rayburn");
-        result.Value.MayRegisterOwn.ShouldBeTrue();
-        result.Value.Id.ShouldBe(GrantId);
+        result.ShouldHaveSucceeded().FolderPath.ShouldBe("rayburn");
+        result.ShouldHaveSucceeded().MayRegisterOwn.ShouldBeTrue();
+        result.ShouldHaveSucceeded().Id.ShouldBe(GrantId);
         rig.Grants.Verify(g => g.Save(
             It.Is<ConnectionGrantImplementationConfiguration>(c => c.GranteeTenantId == Rayburn && c.Purpose == "Documents" && c.FolderPath == "rayburn"),
             "ConnectionGrant", "ConnectionGrant", $"{Rayburn}:Documents:rayburn-files", It.IsAny<CancellationToken>()), Times.Once);
@@ -215,9 +215,9 @@ public sealed class ConnectionGrantsAndAssignmentsTests
         var result = await rig.AssignmentsService().Assign(Finance, "Documents", GrantId, "finance", TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
-        result.Value!.ConnectionName.ShouldBe("rayburn-files");
-        result.Value.FolderPath.ShouldBe("rayburn");
-        result.Value.BaseFolder.ShouldBe("finance");
+        result.ShouldHaveSucceeded().ConnectionName.ShouldBe("rayburn-files");
+        result.ShouldHaveSucceeded().FolderPath.ShouldBe("rayburn");
+        result.ShouldHaveSucceeded().BaseFolder.ShouldBe("finance");
         rig.Assignments.Verify(a => a.Save(
             It.Is<ConnectionAssignmentImplementationConfiguration>(c => c.OrganizationId == Finance && c.GrantId == GrantId && c.BaseFolder == "finance"),
             "ConnectionAssignment", "ConnectionAssignment", It.Is<string>(name => name.StartsWith($"{Finance}:Documents:", StringComparison.Ordinal)), It.IsAny<CancellationToken>()), Times.Once);
@@ -258,7 +258,7 @@ public sealed class ConnectionGrantsAndAssignmentsTests
     {
         var rig = new Rig().GrantHeld(Rayburn, "Images");
         var legal = new Guid("44444444-0000-0000-0000-000000000002");
-        rig.Scope.Setup(s => s.TenantOf(It.IsAny<string>(), legal, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Failure(Fail("not acting in Legal")));
+        rig.Scope.Setup(s => s.TenantOf(It.IsAny<string>(), legal, It.IsAny<CancellationToken>())).ReturnsAsync((Result<Guid>)Failure.From(Fail("not acting in Legal")));
 
         var purpose = await rig.AssignmentsService().Assign(Finance, "Documents", GrantId, null, TestContext.Current.CancellationToken);
         var unknown = await rig.AssignmentsService().Assign(Finance, "Images", Guid.NewGuid(), null, TestContext.Current.CancellationToken);
@@ -304,7 +304,7 @@ public sealed class ConnectionGrantsAndAssignmentsTests
         var result = await rig.AssignmentsService().Assign(Finance, "Documents", GrantId, "finance", TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
-        result.Value!.BaseFolder.ShouldBe("finance");
+        result.ShouldHaveSucceeded().BaseFolder.ShouldBe("finance");
         rig.NothingAssigned();
     }
 
@@ -322,7 +322,7 @@ public sealed class ConnectionGrantsAndAssignmentsTests
         var listed = await rig.AssignmentsService().List(Finance, TestContext.Current.CancellationToken);
         await rig.AssignmentsService().Assign(Finance, "Documents", GrantId, "finance", TestContext.Current.CancellationToken);
 
-        listed.Value.ShouldNotBeNull().ShouldBeEmpty();
+        listed.ShouldHaveSucceeded().ShouldNotBeNull().ShouldBeEmpty();
         rig.Assignments.Verify(a => a.Save(
             It.Is<ConnectionAssignmentImplementationConfiguration>(c => c.SupersededAt == null),
             "ConnectionAssignment", "ConnectionAssignment", It.Is<string>(name => name.StartsWith($"{Finance}:Documents:", StringComparison.Ordinal)), It.IsAny<CancellationToken>()), Times.Once);
@@ -341,12 +341,47 @@ public sealed class ConnectionGrantsAndAssignmentsTests
         var missing = await rig.AssignmentsService().Unassign(Finance, "Documents", TestContext.Current.CancellationToken);
 
         removed.IsSuccess.ShouldBeTrue();
-        removed.Value!.BaseFolder.ShouldBe("finance");
+        removed.ShouldHaveSucceeded().BaseFolder.ShouldBe("finance");
         missing.IsSuccess.ShouldBeFalse();
         rig.Assignments.Verify(a => a.Save(
             It.Is<ConnectionAssignmentImplementationConfiguration>(c => c.BaseFolder == "finance" && c.SupersededAt != null),
             "ConnectionAssignment", "ConnectionAssignment", $"{Finance}:Documents", It.IsAny<CancellationToken>()), Times.Once);
         rig.Assignments.Verify(a => a.Delete(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // FDW-10708: a grant that cannot be read is not one that is gone.
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Security")]
+    public async Task AGrantThatCannotBeReadFailsTheListAndIsInTheMessagesOfATakeAway()
+    {
+        var rig = new Rig();
+        rig.Assigned.Add(new ConnectionAssignmentImplementationConfiguration { Name = $"{Finance}:Documents", OrganizationId = Finance, Purpose = "Documents", GrantId = GrantId, BaseFolder = "finance" });
+        rig.Grants.Setup(g => g.Get(GrantId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Result<IConnectionGrantImplementationConfiguration>)Failure.From(Fail("the grants cannot be read")));
+
+        var listed = await rig.AssignmentsService().List(Finance, TestContext.Current.CancellationToken);
+        var removed = await rig.AssignmentsService().Unassign(Finance, "Documents", TestContext.Current.CancellationToken);
+
+        listed.IsFailure.ShouldBeTrue();
+        listed.Messages.Select(message => message.Message).ShouldContain("the grants cannot be read");
+        removed.ShouldHaveSucceeded().ConnectionName.ShouldBeNull();
+        removed.Messages.Select(message => message.Message).ShouldContain("the grants cannot be read");
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Security")]
+    public async Task AnAssignmentWhoseGrantIsGoneIsListedWithoutItsConnection()
+    {
+        var rig = new Rig();
+        rig.Assigned.Add(new ConnectionAssignmentImplementationConfiguration { Name = $"{Finance}:Documents", OrganizationId = Finance, Purpose = "Documents", GrantId = GrantId, BaseFolder = "finance" });
+
+        var listed = await rig.AssignmentsService().List(Finance, TestContext.Current.CancellationToken);
+
+        var view = listed.ShouldHaveSucceeded().ShouldHaveSingleItem();
+        view.ConnectionName.ShouldBeNull();
+        view.BaseFolder.ShouldBe("finance");
     }
 
     [Fact]
@@ -373,7 +408,7 @@ public sealed class ConnectionGrantsAndAssignmentsTests
     {
         var rig = new Rig();
         var legal = new Guid("44444444-0000-0000-0000-000000000002");
-        rig.Scope.Setup(s => s.TenantOf(It.IsAny<string>(), legal, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Failure(Fail("refused for Legal")));
+        rig.Scope.Setup(s => s.TenantOf(It.IsAny<string>(), legal, It.IsAny<CancellationToken>())).ReturnsAsync((Result<Guid>)Failure.From(Fail("refused for Legal")));
         var service = rig.AssignmentsService();
 
         await service.Assign(legal, "Images", GrantId, null, TestContext.Current.CancellationToken);

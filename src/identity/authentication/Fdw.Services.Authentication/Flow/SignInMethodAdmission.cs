@@ -53,84 +53,111 @@ public sealed class SignInMethodAdmission : ISignInMethodAdmission
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<bool>> MayUse(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<bool>> MayUse(
         Guid userId, string authenticationMethod, CancellationToken cancellationToken = default)
     {
         var proving = await Proving(authenticationMethod, cancellationToken).ConfigureAwait(false);
-        if (proving.IsFailure)
-            return proving.ToNewResult<bool>();
+        if (!proving.HasSucceeded(out var provingValue))
+            return proving.PassUp<bool>();
 
         // Resolved only when a gated flow needs it: an open flow answers without a permission read.
-        if (proving.Value!.Count == 0 || proving.Value.Exists(f => f.RequiredPermissions.Count == 0))
-            return GenericResult<bool>.Success(Decide(proving.Value, new HashSet<string>(StringComparer.OrdinalIgnoreCase), authenticationMethod, userId.ToString()));
+        if (provingValue!.Count == 0 || provingValue.Exists(f => f.RequiredPermissions.Count == 0))
+            return Result<bool>.Succeeded(Decide(provingValue, new HashSet<string>(StringComparer.OrdinalIgnoreCase), authenticationMethod, userId.ToString()));
 
         var held = await Held(userId, cancellationToken).ConfigureAwait(false);
-        if (held.IsFailure)
-            return held.ToNewResult<bool>();
+        if (!held.HasSucceeded(out var heldValue))
+            return held.PassUp<bool>();
 
-        return GenericResult<bool>.Success(Decide(proving.Value, held.Value!, authenticationMethod, userId.ToString()));
+        return Result<bool>.Succeeded(Decide(provingValue, heldValue!, authenticationMethod, userId.ToString()));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<bool>> MayUse(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<bool>> MayUse(
         IReadOnlyCollection<string> heldPermissions, string authenticationMethod, CancellationToken cancellationToken = default)
     {
         var proving = await Proving(authenticationMethod, cancellationToken).ConfigureAwait(false);
-        if (proving.IsFailure)
-            return proving.ToNewResult<bool>();
+        if (!proving.HasSucceeded(out var provingValue))
+            return proving.PassUp<bool>();
 
-        return GenericResult<bool>.Success(Decide(
-            proving.Value!, new HashSet<string>(heldPermissions, StringComparer.OrdinalIgnoreCase),
+        return Result<bool>.Succeeded(Decide(
+            provingValue!, new HashSet<string>(heldPermissions, StringComparer.OrdinalIgnoreCase),
             authenticationMethod, "an account not yet created"));
     }
 
     // The enabled flows whose steps prove the method.
-    private async Task<IGenericResult<List<AuthenticationFlow>>> Proving(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<List<AuthenticationFlow>>> Proving(
         string authenticationMethod, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(authenticationMethod))
-            return GenericResult<List<AuthenticationFlow>>.Failure(SignInAdmissionLog.MethodMissing(_logger));
+            return Failure.From(SignInAdmissionLog<SignInMethodAdmission>.MethodMissing(_logger));
 
         var flows = await _flows.Get(cancellationToken).ConfigureAwait(false);
-        if (flows.IsFailure)
-            return flows.ToNewResult<List<AuthenticationFlow>>();
+        if (!flows.HasSucceeded(out var flowsValue) || flowsValue is null)
+            return flows.PassUp<List<AuthenticationFlow>>();
 
         // A flow whose federated authority cannot be read does not prove the method, and says why; that reason decides only when no other flow proves it. A password flow must
         // not be refused because an unrelated flow's authority is not declared.
         var proving = new List<AuthenticationFlow>();
-        IGenericResult<bool>? unreadable = null;
-        foreach (var flow in flows.Value ?? [])
+        var unreadable = new UnreadableAuthorities();
+        foreach (var flow in flowsValue)
         {
             var proves = await Proves(flow, authenticationMethod, cancellationToken).ConfigureAwait(false);
-            if (proves.IsFailure)
-                unreadable ??= proves;
-            else if (proves.Value)
+            if (proves.IsCancelled)
+                return proves.PassUp<List<AuthenticationFlow>>();
+
+            if (!proves.HasSucceeded(out var provesValue))
+            {
+                unreadable.Add(proves.WithoutValue());
+            }
+            else if (provesValue)
                 proving.Add(flow);
         }
 
-        return proving.Count == 0 && unreadable is not null
-            ? unreadable.ToNewResult<List<AuthenticationFlow>>()
-            : GenericResult<List<AuthenticationFlow>>.Success(proving);
+        if (proving.Count == 0)
+        {
+            var no = unreadable.No();
+            return no.IsSuccess ? Result<List<AuthenticationFlow>>.Succeeded(proving) : no.PassUp<List<AuthenticationFlow>>();
+        }
+
+        unreadable.End(reason => SignInAdmissionLog<SignInMethodAdmission>.AuthorityNotRead(_logger, authenticationMethod, reason.Message));
+        return Result<List<AuthenticationFlow>>.Succeeded(proving);
     }
 
     // A step proves what it declares and, when it relays an authority, what the authority its settings in this flow name permits (FDW-4697).
-    private async Task<IGenericResult<bool>> Proves(AuthenticationFlow flow, string authenticationMethod, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<bool>> Proves(AuthenticationFlow flow, string authenticationMethod, CancellationToken cancellationToken)
     {
-        IGenericResult<IReadOnlyList<string>>? unreadable = null;
+        // What the flow answers when no step proves the method: no, or the authorities that could not be read.
+        var unreadable = new UnreadableAuthorities();
         foreach (var entry in flow.Steps)
         {
             if (_step(entry.Name) is not { } step)
                 continue;
 
             var methods = await StepMethods.Of(step, entry.Configuration, cancellationToken).ConfigureAwait(false);
-            if (methods.IsFailure)
-                unreadable ??= methods;
-            else if (methods.Value!.Contains(authenticationMethod, StringComparer.Ordinal))
-                return GenericResult<bool>.Success(true);
+            if (methods.IsCancelled)
+                return methods.PassUp<bool>();
+
+            if (!methods.HasSucceeded(out var methodsValue))
+            {
+                unreadable.Add(methods.WithoutValue());
+            }
+            else if (methodsValue is not null && methodsValue.Contains(authenticationMethod, StringComparer.Ordinal))
+            {
+                unreadable.End(reason => SignInAdmissionLog<SignInMethodAdmission>.AuthorityNotRead(_logger, authenticationMethod, reason.Message));
+                return Result<bool>.Succeeded(true);
+            }
         }
 
         // Another step of the flow proves the method before an unreadable authority is held against it.
-        return unreadable is null ? GenericResult<bool>.Success(false) : unreadable.ToNewResult<bool>();
+        return unreadable.No();
     }
 
     // One flow proving the method admits the principal: an open one admits everyone, a gated one those
@@ -139,46 +166,47 @@ public sealed class SignInMethodAdmission : ISignInMethodAdmission
     {
         if (proving.Count == 0)
         {
-            SignInAdmissionLog.NoFlowProvesMethod(_logger, authenticationMethod);
+            SignInAdmissionLog<SignInMethodAdmission>.NoFlowProvesMethod(_logger, authenticationMethod);
             return false;
         }
 
         if (proving.Find(f => f.RequiredPermissions.Count == 0) is { } open)
         {
-            SignInAdmissionLog.AdmittedByOpenFlow(_logger, who, authenticationMethod, open.Name);
+            SignInAdmissionLog<SignInMethodAdmission>.AdmittedByOpenFlow(_logger, who, authenticationMethod, open.Name);
             return true;
         }
 
         if (proving.Find(f => f.RequiredPermissions.All(held.Contains)) is { } admitting)
         {
-            SignInAdmissionLog.AdmittedByGatedFlow(_logger, who, authenticationMethod, admitting.Name);
+            SignInAdmissionLog<SignInMethodAdmission>.AdmittedByGatedFlow(_logger, who, authenticationMethod, admitting.Name);
             return true;
         }
 
-        SignInAdmissionLog.NotAdmitted(_logger, who, authenticationMethod,
+        SignInAdmissionLog<SignInMethodAdmission>.NotAdmitted(_logger, who, authenticationMethod,
             string.Join(", ", proving.Select(f => f.Name + " [" + string.Join(", ", f.RequiredPermissions) + "]")));
         return false;
     }
 
-    private async Task<IGenericResult<HashSet<string>>> Held(Guid userId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<HashSet<string>>> Held(Guid userId, CancellationToken cancellationToken)
     {
         // The caller is acting on somebody else's account, whose roles live in a tenant the caller
         // may not see; this read is the platform's own authentication question, as at sign-in.
         using var systemScope = new SystemAuthenticationContextScope(_authContextAccessor);
 
         var tenant = await _tenants.TenantFor(userId, cancellationToken).ConfigureAwait(false);
-        if (tenant.IsFailure)
-            return tenant.ToNewResult<HashSet<string>>();
+        if (!tenant.HasSucceeded(out var tenantValue))
+            return tenant.PassUp<HashSet<string>>();
 
         var resolved = await _permissions
-            .Get(userId.ToString(), tenant.Value, orgId: null, cancellationToken)
+            .Get(userId.ToString(), tenantValue, orgId: null, cancellationToken)
             .ConfigureAwait(false);
-        if (resolved.IsFailure)
-            return resolved.ToNewResult<HashSet<string>>();
-        if (resolved.Value is not { } authorization)
-            return GenericResult<HashSet<string>>.Failure(SignInAdmissionLog.PermissionsUnresolved(_logger, userId));
+        if (!resolved.HasSucceeded(out var resolvedValue))
+            return resolved.PassUp<HashSet<string>>();
+        if (resolvedValue is not { } authorization)
+            return Failure.From(SignInAdmissionLog<SignInMethodAdmission>.PermissionsUnresolved(_logger, userId));
 
-        return GenericResult<HashSet<string>>.Success(
-            new HashSet<string>(authorization.Permissions, StringComparer.OrdinalIgnoreCase));
+        return Result<HashSet<string>>.Succeeded(new HashSet<string>(authorization.Permissions, StringComparer.OrdinalIgnoreCase));
     }
 }

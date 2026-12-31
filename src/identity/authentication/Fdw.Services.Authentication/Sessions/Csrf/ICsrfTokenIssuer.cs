@@ -18,6 +18,7 @@ namespace Fdw.Services.Authentication.Sessions.Csrf;
 /// <c>SessionCookieDelivery.IssueCsrfToken</c> checks for this capability rather than assuming every
 /// protection issues the same way.
 /// </remarks>
+[ReturnsResultCodeRange(60000, 99999)]
 public interface ICsrfTokenIssuer
 {
     /// <summary>Issues a token for the current request and returns the value to hand the caller.</summary>
@@ -25,5 +26,5 @@ public interface ICsrfTokenIssuer
     /// <param name="sessionId">The session the token is issued for, for logging only.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The token value, or a failure naming what went wrong.</returns>
-    IGenericResult<string> IssueToken(HttpContext context, Guid sessionId, ILogger logger);
+    Result<string> IssueToken(HttpContext context, Guid sessionId, ILogger logger);
 }

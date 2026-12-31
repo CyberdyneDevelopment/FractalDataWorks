@@ -9,9 +9,10 @@ namespace Fdw.Data.DataStores.SqlServer.Logging;
 /// <summary>
 /// Static logger class for SqlServerSchemaImporter operations using MessageLogging infrastructure.
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [ExcludeFromCodeCoverage]
 [MessageLoggingTypeCode("SQLSERVER")]
-public static partial class SqlServerSchemaImporterLogger
+public static partial class SqlServerSchemaImporterLogger<T>
 {
     /// <summary>
     /// Logs when SQL Server schema import starts.
@@ -25,7 +26,7 @@ public static partial class SqlServerSchemaImporterLogger
         Level = LogLevel.Information,
         Message = "Starting SQL Server schema import from server: {server}, database: {database}")]
     public static partial IGenericMessage ImportStarted(
-        ILogger logger,
+        ILogger<T> logger,
         string server,
         string database);
 
@@ -41,7 +42,7 @@ public static partial class SqlServerSchemaImporterLogger
         Level = LogLevel.Information,
         Message = "Completed SQL Server schema import for database '{database}': {objectCount} objects imported")]
     public static partial IGenericMessage ImportCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         string database,
         int objectCount);
 
@@ -56,7 +57,7 @@ public static partial class SqlServerSchemaImporterLogger
         Level = LogLevel.Error,
         Message = "SQL Server schema import failed")]
     public static partial IGenericMessage ImportFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception);
 
     /// <summary>
@@ -72,7 +73,7 @@ public static partial class SqlServerSchemaImporterLogger
         Level = LogLevel.Warning,
         Message = "Skipping table {schema}.{table}: {reason}")]
     public static partial IGenericMessage TableSkipped(
-        ILogger logger,
+        ILogger<T> logger,
         string schema,
         string table,
         string? reason);
@@ -90,7 +91,7 @@ public static partial class SqlServerSchemaImporterLogger
         Level = LogLevel.Error,
         Message = "Error processing table {schema}.{table}")]
     public static partial IGenericMessage TableError(
-        ILogger logger,
+        ILogger<T> logger,
         string schema,
         string table,
         Exception exception);
@@ -107,7 +108,7 @@ public static partial class SqlServerSchemaImporterLogger
         Level = LogLevel.Warning,
         Message = "{message}: {reason}")]
     public static partial IGenericMessage Warning(
-        ILogger logger,
+        ILogger<T> logger,
         string message,
         string? reason);
 
@@ -122,6 +123,6 @@ public static partial class SqlServerSchemaImporterLogger
         Level = LogLevel.Warning,
         Message = "Extended properties query failed — extended property descriptions will be unavailable")]
     public static partial IGenericMessage ExtendedPropertiesFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception);
 }

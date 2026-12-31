@@ -16,17 +16,17 @@ namespace Fdw.Services.Etl.Tests.Graphs;
 /// </summary>
 public sealed class GraphActionComponentTests
 {
-    private static async Task<(FlowRunTally Tally, FlowVariables Variables, Fdw.Results.IGenericResult Ran)> Run(
+    private static async Task<(FlowRunTally Tally, FlowVariables Variables, Fdw.Results.Result Ran)> Run(
         GraphPipelineConfiguration graph, List<string> events)
     {
         var gateway = new PagedSourceGateway(PagedSourceGateway.Rows(5), events);
         var built = GraphFlowBuilder.Build(graph, Context(graph, gateway));
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
-        var variables = GraphVariables.Declare(graph, null, NullLogger.Instance);
-        variables.IsSuccess.ShouldBeTrue(variables.CurrentMessage);
+        built.HasSucceeded(out var builtValue).ShouldBeTrue(built.CurrentMessage);
+        var variables = GraphVariables.Declare(graph, null, NullLogger<GraphActionComponentTests>.Instance);
+        variables.HasSucceeded(out var variablesValue).ShouldBeTrue(variables.CurrentMessage);
         var tally = new FlowRunTally(new FlowExecutor());
-        var ran = await built.Value!.Run(StepContext(variables.Value!, tally), TestContext.Current.CancellationToken);
-        return (tally, variables.Value!, ran);
+        var ran = await builtValue!.Run(StepContext(variablesValue!, tally), TestContext.Current.CancellationToken);
+        return (tally, variablesValue!, ran);
     }
 
     [Fact]
@@ -112,7 +112,7 @@ public sealed class GraphActionComponentTests
         var graph = Steps(SourceFlow("flow"));
         graph.Variables.Add(new PipelineVariableConfiguration { Name = "N", DataType = "Int32", ValueText = "many" });
 
-        var declared = GraphVariables.Declare(graph, null, NullLogger.Instance);
+        var declared = GraphVariables.Declare(graph, null, NullLogger<GraphActionComponentTests>.Instance);
 
         declared.IsFailure.ShouldBeTrue();
         declared.CurrentMessage.ShouldNotBeNull().ShouldContain("N");
@@ -145,6 +145,6 @@ public sealed class GraphActionComponentTests
 
         var built = GraphFlowBuilder.Build(graph, Context(graph, new PagedSourceGateway([], [])));
 
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
+        built.HasSucceeded(out _).ShouldBeTrue(built.CurrentMessage);
     }
 }

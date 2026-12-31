@@ -78,7 +78,7 @@ public sealed class ScheduleDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("Schedule", "Text", Nightly, "nightly", text, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var written = await Schedules().Written(
             new ScheduleImplementationConfiguration { Id = Nightly, Name = "nightly", Description = text }, null!, TestContext.Current.CancellationToken);
@@ -93,7 +93,7 @@ public sealed class ScheduleDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("Schedule", "Text", Nightly, "nightly", "Nightly", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         var written = await Schedules().Written(
             new ScheduleImplementationConfiguration { Id = Nightly, Name = "nightly", Description = "Nightly" }, null!, TestContext.Current.CancellationToken);
@@ -108,8 +108,8 @@ public sealed class ScheduleDescriptionsTests
     {
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
-        _writer.Setup(w => w.Describe("Schedule", "Text", Nightly, "nightly", "Nightly", It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(GenericResult.Success());
-        _writer.Setup(w => w.DeleteAbout("Schedule", Nightly, It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(GenericResult.Success());
+        _writer.Setup(w => w.Describe("Schedule", "Text", Nightly, "nightly", "Nightly", It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(Result.Succeeded());
+        _writer.Setup(w => w.DeleteAbout("Schedule", Nightly, It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(Result.Succeeded());
 
         await Schedules().Written(new ScheduleImplementationConfiguration { Id = Nightly, Name = "nightly", Description = "Nightly" }, null!, cancelled.Token);
         await Schedules().RemoveReferences(Nightly, null!, cancelled.Token);
@@ -121,7 +121,7 @@ public sealed class ScheduleDescriptionsTests
     [Trait("Priority", "P0")]
     public async Task DeletingAScheduleRemovesItsDescriptionsInEveryLanguage()
     {
-        _writer.Setup(w => w.DeleteAbout("Schedule", Nightly, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _writer.Setup(w => w.DeleteAbout("Schedule", Nightly, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
         (await Schedules().RemoveReferences(Nightly, null!, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
 

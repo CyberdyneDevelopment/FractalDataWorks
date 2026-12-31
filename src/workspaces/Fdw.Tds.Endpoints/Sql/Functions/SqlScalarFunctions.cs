@@ -29,13 +29,15 @@ public abstract partial class SqlScalarFunctions : TypeCollectionBase<SqlScalarF
     /// <param name="call">The call as parsed.</param>
     /// <param name="scope">What it is evaluated against.</param>
     /// <returns>The value (null for NULL), or the refusal.</returns>
-    public static IGenericResult<object?> Call(FunctionCall call, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<object?> Call(FunctionCall call, SqlScope scope)
     {
         var name = call.FunctionName.Value;
 
         // An aggregate a grouped query already computed answers its own value here.
         if (scope.Aggregates.TryGetValue(call, out var aggregated))
-            return GenericResult<object?>.Success(aggregated);
+            return aggregated is null ? Result<object?>.NoValue() : Result<object?>.Succeeded(aggregated);
 
         if (call.CallTarget is not null || call.OverClause is not null || SqlAggregates.IsAggregate(name))
             return SqlRefusal.Refuse<object?>(SqlServerErrors.NotSupported(SqlText.Of(call), call.StartLine), scope.Context.Logger);

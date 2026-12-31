@@ -30,10 +30,10 @@ public class WorkspacePermissionsTests
     {
         var permissions = new Mock<IPermissionConfigurationProvider>();
         permissions.Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPermissionImplementationConfiguration>.Success(null!));
+            .ReturnsAsync(Result<IPermissionImplementationConfiguration>.NoValue());
         var saved = new List<PermissionImplementationConfiguration>();
         permissions.Setup(p => p.Save(Capture.In(saved), "Permission", "Permission", It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var result = await Service(permissions).Create(SalesId, "sales", TestContext.Current.CancellationToken);
 
@@ -52,10 +52,10 @@ public class WorkspacePermissionsTests
         // creation, and so the founding of every tenant and organization.
         var permissions = new Mock<IPermissionConfigurationProvider>();
         permissions.Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPermissionImplementationConfiguration>.Success(null!));
+            .ReturnsAsync(Result<IPermissionImplementationConfiguration>.NoValue());
         var saved = new List<PermissionImplementationConfiguration>();
         permissions.Setup(p => p.Save(Capture.In(saved), "Permission", "Permission", It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         await Service(permissions).Create(SalesId, "sales", TestContext.Current.CancellationToken);
 
@@ -72,7 +72,7 @@ public class WorkspacePermissionsTests
     {
         var permissions = new Mock<IPermissionConfigurationProvider>();
         permissions.Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPermissionImplementationConfiguration>.Success(Permission("workspaces/0197a3c4-5b6d-7e8f-9a0b-1c2d3e4f5a6b:view")));
+            .ReturnsAsync(Result<IPermissionImplementationConfiguration>.Succeeded(Permission("workspaces/0197a3c4-5b6d-7e8f-9a0b-1c2d3e4f5a6b:view")));
 
         (await Service(permissions).Create(SalesId, "sales", TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
 
@@ -85,10 +85,10 @@ public class WorkspacePermissionsTests
     {
         var permissions = new Mock<IPermissionConfigurationProvider>();
         permissions.Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPermissionImplementationConfiguration>.Success(null!));
+            .ReturnsAsync(Result<IPermissionImplementationConfiguration>.NoValue());
         permissions.Setup(p => p.Save(It.IsAny<PermissionImplementationConfiguration>(), It.IsAny<string>(),
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue")));
+            .ReturnsAsync(Failure.From(WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue")));
 
         (await Service(permissions).Create(SalesId, "sales", TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
 
@@ -103,25 +103,24 @@ public class WorkspacePermissionsTests
         var query = Permission("workspaces/0197a3c4-5b6d-7e8f-9a0b-1c2d3e4f5a6b:query");
         var permissions = new Mock<IPermissionConfigurationProvider>();
         permissions.Setup(p => p.Get("workspaces/0197a3c4-5b6d-7e8f-9a0b-1c2d3e4f5a6b:view", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPermissionImplementationConfiguration>.Success(view));
+            .ReturnsAsync(Result<IPermissionImplementationConfiguration>.Succeeded(view));
         permissions.Setup(p => p.Get("workspaces/0197a3c4-5b6d-7e8f-9a0b-1c2d3e4f5a6b:query", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPermissionImplementationConfiguration>.Success(query));
+            .ReturnsAsync(Result<IPermissionImplementationConfiguration>.Succeeded(query));
 
         var order = new List<string>();
         permissions.Setup(p => p.Delete(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .Callback((Guid id, CancellationToken _) => order.Add($"permission:{id}"))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var grantOfView = Grant(view.Id);
         var grantOfSomethingElse = Grant(Guid.NewGuid());
         var grants = new Mock<IRolePermissionConfigurationProvider>();
         grants.Setup(g => g.Find(It.IsAny<Func<RolePermissionImplementationConfiguration, bool>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Func<RolePermissionImplementationConfiguration, bool> keep, CancellationToken _) =>
-                GenericResult<IReadOnlyList<RolePermissionImplementationConfiguration>>.Success(
-                    [.. new[] { grantOfView, grantOfSomethingElse }.Where(keep)]));
+                Result<IReadOnlyList<RolePermissionImplementationConfiguration>>.Succeeded([.. new[] { grantOfView, grantOfSomethingElse }.Where(keep)]));
         grants.Setup(g => g.Delete(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .Callback((Guid id, CancellationToken _) => order.Add($"grant:{id}"))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var result = await new WorkspacePermissions(permissions.Object, grants.Object).Remove(SalesId, TestContext.Current.CancellationToken);
 
@@ -134,7 +133,7 @@ public class WorkspacePermissionsTests
     {
         var permissions = new Mock<IPermissionConfigurationProvider>();
         permissions.Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPermissionImplementationConfiguration>.Success(null!));
+            .ReturnsAsync(Result<IPermissionImplementationConfiguration>.NoValue());
 
         (await Service(permissions).Remove(SalesId, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
 
@@ -148,7 +147,7 @@ public class WorkspacePermissionsTests
     {
         var permissions = new Mock<IPermissionConfigurationProvider>();
         permissions.Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPermissionImplementationConfiguration>.Failure(new GenericMessage("the transaction was chosen as a deadlock victim")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the transaction was chosen as a deadlock victim")));
         var logger = new Mock<ILogger<WorkspacePermissions>>();
         logger.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
 

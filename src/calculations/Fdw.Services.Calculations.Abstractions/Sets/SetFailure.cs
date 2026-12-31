@@ -13,8 +13,10 @@ public static class SetFailure
     /// <param name="output">The output (or set) the refusal happened in.</param>
     /// <param name="reason">What is wrong, in a sentence.</param>
     /// <returns>The failed result.</returns>
-    public static IGenericResult Of(string code, ILogger logger, string output, string reason) =>
-        GenericResult.Failure(CalculationTreeResultCodes.ByName(code), logger, ResultDetails.Create("output", output, "reason", reason));
+    [ReturnsResultCodes]
+    [ReturnsCodesOfArgument(nameof(code), Collection = typeof(CalculationTreeResultCodes))]
+    public static Result Of(string code, ILogger logger, string output, string reason) =>
+        Failure.From(CalculationTreeResultCodes.ByName(code), logger, ResultDetails.Create("output", output, "reason", reason));
 
     /// <summary>Builds a refusal that stands for a value.</summary>
     /// <typeparam name="T">The value type the result would have carried.</typeparam>
@@ -23,6 +25,8 @@ public static class SetFailure
     /// <param name="output">The output (or set) the refusal happened in.</param>
     /// <param name="reason">What is wrong, in a sentence.</param>
     /// <returns>The failed result.</returns>
-    public static IGenericResult<T> Of<T>(string code, ILogger logger, string output, string reason) =>
-        GenericResult<T>.Failure(CalculationTreeResultCodes.ByName(code), logger, ResultDetails.Create("output", output, "reason", reason));
+    [ReturnsResultCodes]
+    [ReturnsCodesOfArgument(nameof(code), Collection = typeof(CalculationTreeResultCodes))]
+    public static Result<T> Of<T>(string code, ILogger logger, string output, string reason) =>
+        Failure.From(CalculationTreeResultCodes.ByName(code), logger, ResultDetails.Create("output", output, "reason", reason));
 }

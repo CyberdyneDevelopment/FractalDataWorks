@@ -40,7 +40,7 @@ public abstract class DiscoverDataStoreEndpointBase : Endpoint<DiscoverDataStore
 {
     private readonly IDataStoreConfigurationProvider _dataStores;
     private readonly ISchemaInformationService _schema;
-    private readonly ILogger _logger;
+    private readonly ILogger<DiscoverDataStoreEndpointBase> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="DiscoverDataStoreEndpointBase"/> class.</summary>
     /// <param name="dataStores">Reads and saves the store.</param>
@@ -49,11 +49,11 @@ public abstract class DiscoverDataStoreEndpointBase : Endpoint<DiscoverDataStore
     protected DiscoverDataStoreEndpointBase(
         IDataStoreConfigurationProvider dataStores,
         ISchemaInformationService schema,
-        ILogger logger)
+        ILogger<DiscoverDataStoreEndpointBase> logger)
     {
         _dataStores = dataStores;
         _schema = schema;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<DiscoverDataStoreEndpointBase>.Instance;
     }
 
     /// <summary>Gets the resource name used for route and policy generation.</summary>
@@ -85,7 +85,7 @@ public abstract class DiscoverDataStoreEndpointBase : Endpoint<DiscoverDataStore
     public override async Task HandleAsync(DiscoverDataStoreRequest request, CancellationToken ct)
     {
         var result = await Discover(request, ct).ConfigureAwait(false);
-        if (result.IsFailure || result.Value is not { } payload)
+        if (!result.HasSucceeded(out var resultValue) || resultValue is not { } payload)
         {
             var (statusCode, problem) = ResultHttpStatusMapper.Map(result, HttpContext);
             await Send.ResultAsync(TypedResults.Json(problem, statusCode: statusCode)).ConfigureAwait(false);
@@ -95,40 +95,42 @@ public abstract class DiscoverDataStoreEndpointBase : Endpoint<DiscoverDataStore
         await Send.OkAsync(payload, ct).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult<DiscoveryResultPayload>> Discover(DiscoverDataStoreRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<DiscoveryResultPayload>> Discover(DiscoverDataStoreRequest request, CancellationToken ct)
     {
         // The caller's tenant is asked as the store is found: before anything is said about it and before the source is opened. The save below asks again, after the
         // work is done (FDW-4459).
         var store = await PermittedDataStore.Find(_dataStores, request.Name, ct).ConfigureAwait(false);
-        if (store.IsFailure) return store.ToNewResult<DiscoveryResultPayload>();
-        if (store.Value is not { } found)
+        if (!store.HasSucceeded(out var storeValue)) return store.PassUp<DiscoveryResultPayload>();
+        if (storeValue is not { } found)
         {
-            return GenericResult<DiscoveryResultPayload>.Failure(DataStoreEndpointLog.DataStoreNotFound(_logger, request.Name));
+            return Failure.From(DataStoreEndpointLog<DiscoverDataStoreEndpointBase>.DataStoreNotFound(_logger, request.Name));
         }
 
         // The discovery's choices come from the request (FDW-3823); one left out is refused, naming it.
         var options = DataStoreDiscoveryChoices.FromRequest(
             request.ExcludedSchemas, request.IncludeOnlySchemas, request.DiscoverViews, request.DiscoverIndexes, request.DiscoverForeignKeys,
             request.DiscoverDescriptions, request.Name, _logger);
-        if (options.IsFailure)
+        if (!options.HasSucceeded(out var optionsValue))
         {
-            return options.ToNewResult<DiscoveryResultPayload>();
+            return options.PassUp<DiscoveryResultPayload>();
         }
 
-        var imported = await _schema.DiscoverInto(found, options.Value!, request.Refresh, ct).ConfigureAwait(false);
-        if (imported.IsFailure || imported.Value is not { } result)
+        var imported = await _schema.DiscoverInto(found, optionsValue!, request.Refresh, ct).ConfigureAwait(false);
+        if (!imported.HasSucceeded(out var importedValue) || importedValue is not { } result)
         {
-            return imported.ToNewResult<DiscoveryResultPayload>();
+            return imported.PassUp<DiscoveryResultPayload>();
         }
 
         // Saved even when nothing was added: the discovery itself is recorded (LastDiscoveredAt).
         var saved = await Resolve<IDataStoreWrites>().UpdateStore(found, ct).ConfigureAwait(false);
-        if (saved.IsFailure)
+        if (!saved.IsSuccess)
         {
-            return saved.ToNewResult<DiscoveryResultPayload>();
+            return saved.PassUp<DiscoveryResultPayload>();
         }
 
-        return GenericResult<DiscoveryResultPayload>.Success(PayloadFor(found, result, request.Refresh));
+        return Result<DiscoveryResultPayload>.Succeeded(PayloadFor(found, result, request.Refresh));
     }
 
     private static DiscoveryResultPayload PayloadFor(

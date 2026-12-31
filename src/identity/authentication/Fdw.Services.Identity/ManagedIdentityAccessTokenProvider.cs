@@ -29,10 +29,7 @@ namespace Fdw.Services.Identity;
 /// scheduled dispatches, background reconciliation, CI-initiated work.
 /// </para>
 /// <para>
-/// The seam returns <c>Task&lt;string?&gt;</c>, so a failure cannot carry its reason across it. Every
-/// failure is therefore logged here with the reason intact before the null is returned; the reason
-/// survives in the log even though the signature cannot express it. Reshaping the seam to return
-/// <c>IGenericResult</c> is deliberately out of scope — it is shared with in-flight work.
+/// An identity that is not configured, cannot be read or gets no token is a failure, and the call is not sent (FDW-10743).
 /// </para>
 /// </remarks>
 public sealed class ManagedIdentityAccessTokenProvider : IAccessTokenProvider
@@ -71,27 +68,26 @@ public sealed class ManagedIdentityAccessTokenProvider : IAccessTokenProvider
     }
 
     /// <inheritdoc/>
-    public async Task<string?> GetAccessToken(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<string>> GetAccessToken(CancellationToken cancellationToken = default)
     {
         // Why the identity is read first, on every call: the cache entry belongs to the identity row this session was
         // allowed to read (FDW-9266), so its key is made from that row's id and never from the name, which another
         // tenant may hold as well (FDW-9304).
         var service = await _identities.Get(_configurationName, cancellationToken).ConfigureAwait(false);
 
-        if (service.IsFailure)
-            return null;
+        if (service.IsCancelled)
+            return service.PassUp<string>();
 
-        if (service.Value is not { } identity)
-        {
-            IdentityLog.ConfigurationNotFound(_logger, _configurationName);
-            return null;
-        }
+        if (!service.HasSucceeded(out var identity))
+            return service.Caused(IdentityLog<ManagedIdentityAccessTokenProvider>.OutboundTokenNotObtained(_logger, _configurationName, service.CurrentMessage ?? string.Empty)).PassUp<string>();
+
+        if (identity is null)
+            return Failure.From(IdentityLog<ManagedIdentityAccessTokenProvider>.ConfigurationNotFound(_logger, _configurationName));
 
         if (identity.IdentityId == Guid.Empty)
-        {
-            IdentityLog.ConfigurationValueMissing(_logger, _configurationName, nameof(IIdentityService.IdentityId));
-            return null;
-        }
+            return Failure.From(IdentityLog<ManagedIdentityAccessTokenProvider>.ConfigurationValueMissing(_logger, _configurationName, nameof(IIdentityService.IdentityId)));
 
         var key = new IdentityTokenKey(identity.IdentityId, _configurationName, _request);
         _key = key;
@@ -101,11 +97,15 @@ public sealed class ManagedIdentityAccessTokenProvider : IAccessTokenProvider
             ct => identity.Acquire(_request, ct),
             cancellationToken).ConfigureAwait(false);
 
-        if (acquired.IsFailure || acquired.Value is not { } token)
-            return null;
+        if (acquired.IsCancelled)
+            return acquired.PassUp<string>();
 
-        IdentityLog.OutboundTokenAttached(_logger, _configurationName, _request.Audience);
-        return token.Value;
+        // An identity that gets no token is a failure too: the client is configured to prove who it is.
+        if (!acquired.HasSucceeded(out var token) || token is null)
+            return acquired.Caused(IdentityLog<ManagedIdentityAccessTokenProvider>.OutboundTokenNotObtained(_logger, _configurationName, acquired.CurrentMessage ?? string.Empty)).PassUp<string>();
+
+        IdentityLog<ManagedIdentityAccessTokenProvider>.OutboundTokenAttached(_logger, _configurationName, _request.Audience);
+        return Result<string>.Succeeded(token.Value);
     }
 
     /// <summary>

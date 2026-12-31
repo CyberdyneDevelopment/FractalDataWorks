@@ -14,13 +14,13 @@ namespace Fdw.Calculations.Endpoints;
 public abstract class ListWindowFunctionsEndpointBase : EndpointWithoutRequest<WindowFunctionsResponse>
 {
     /// <summary>Initializes a new instance of the <see cref="ListWindowFunctionsEndpointBase"/> class.</summary>
-    protected ListWindowFunctionsEndpointBase(ILogger logger)
+    protected ListWindowFunctionsEndpointBase(ILogger<ListWindowFunctionsEndpointBase> logger)
     {
         EndpointLogger = logger;
     }
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<ListWindowFunctionsEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc />
     public override void Configure()
@@ -42,13 +42,13 @@ public abstract class ListWindowFunctionsEndpointBase : EndpointWithoutRequest<W
     /// <inheritdoc />
     public override Task HandleAsync(CancellationToken ct)
     {
-        CalculationEndpointLog.ListingWindowFunctions(EndpointLogger);
+        CalculationEndpointLog<ListWindowFunctionsEndpointBase>.ListingWindowFunctions(EndpointLogger);
 
         var functions = WindowedCalculationTypes.All()
             .Select(option => new WindowFunctionPayload { Name = option.Name, Category = option.Category })
             .ToList();
 
-        CalculationEndpointLog.ListedWindowFunctions(EndpointLogger, functions.Count);
+        CalculationEndpointLog<ListWindowFunctionsEndpointBase>.ListedWindowFunctions(EndpointLogger, functions.Count);
 
         return Send.OkAsync(new WindowFunctionsResponse { Functions = functions }, ct);
     }

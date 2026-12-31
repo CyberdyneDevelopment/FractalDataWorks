@@ -17,6 +17,8 @@ public sealed class DocumentInfoNarrowedResultHandler : NarrowedResultHandlerBas
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<DocumentInfo> Narrow(DocumentInfo value, DocumentScope folder) =>
+    [ReturnsResultCodeRange(20450, 20451)]
+    [ReturnsResultCodes(91010)]
+    protected override Result<DocumentInfo> Narrow(DocumentInfo value, DocumentScope folder) =>
         NarrowedPaths.RelativeInfo(folder, value);
 }

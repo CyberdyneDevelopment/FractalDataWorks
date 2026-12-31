@@ -25,5 +25,7 @@ public abstract class FormatChoiceRefusalBase : TypeOptionBase<FormatChoiceRefus
     public int MessageNumber { get; }
 
     /// <inheritdoc />
-    public abstract IGenericResult<RowWriterOptions> Refuse(ILogger logger, string resource, string format, string reason);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result<RowWriterOptions> Refuse(ILogger logger, string resource, string format, string reason);
 }

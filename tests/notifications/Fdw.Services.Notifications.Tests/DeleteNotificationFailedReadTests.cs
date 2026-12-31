@@ -20,20 +20,20 @@ public sealed class DeleteNotificationFailedReadTests
     private sealed class Probe(INotificationConfigurationProvider provider)
         : DeleteNotificationEndpointBase(NullLogger<DeleteNotificationEndpointBase>.Instance, provider)
     {
-        public Task<IGenericResult<bool>> Exists(string name, CancellationToken ct) => CheckExistsForDelete(new NotificationNameRequest { Name = name }, ct);
+        public Task<Result<bool>> Exists(string name, CancellationToken ct) => CheckExistsForDelete(new NotificationNameRequest { Name = name }, ct);
 
-        public Task<IGenericResult> Remove(string name, CancellationToken ct) => Delete(new NotificationNameRequest { Name = name }, ct);
+        public Task<Result> Remove(string name, CancellationToken ct) => Delete(new NotificationNameRequest { Name = name }, ct);
     }
 
-    private static Mock<INotificationConfigurationProvider> Reading(IGenericResult<INotificationImplementationConfiguration> answer)
+    private static Mock<INotificationConfigurationProvider> Reading(Result<INotificationImplementationConfiguration> answer)
     {
         var provider = new Mock<INotificationConfigurationProvider>(MockBehavior.Strict);
         provider.Setup(p => p.Get("ops-alerts", It.IsAny<CancellationToken>())).ReturnsAsync(answer);
         return provider;
     }
 
-    private static IGenericResult<INotificationImplementationConfiguration> Failed() =>
-        GenericResult<INotificationImplementationConfiguration>.Failure(new GenericMessage("the store is down"));
+    private static Result<INotificationImplementationConfiguration> Failed() =>
+        Failure.From(new GenericMessage("the store is down"));
 
     [Fact]
     public async Task AFailedExistenceReadIsPassedUpAndNotAnsweredAsNotThere()
@@ -47,10 +47,10 @@ public sealed class DeleteNotificationFailedReadTests
     [Fact]
     public async Task AReadThatFindsNothingStillAnswersNotThere()
     {
-        var exists = await new Probe(Reading(GenericResult<INotificationImplementationConfiguration>.Success(null!)).Object).Exists("ops-alerts", TestContext.Current.CancellationToken);
+        var exists = await new Probe(Reading(Result<INotificationImplementationConfiguration>.NoValue()).Object).Exists("ops-alerts", TestContext.Current.CancellationToken);
 
-        exists.IsSuccess.ShouldBeTrue();
-        exists.Value.ShouldBeFalse();
+        exists.HasSucceeded(out var existsValue).ShouldBeTrue();
+        existsValue.ShouldBeFalse();
     }
 
     [Fact]

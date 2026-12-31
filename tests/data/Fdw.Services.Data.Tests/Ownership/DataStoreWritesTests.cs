@@ -161,11 +161,11 @@ public sealed class DataStoreWritesTests
     [Trait("Priority", "P1")]
     public void ASaveThatChangesNothingTouchesNoItem()
     {
-        var changes = DataStoreItemChanges.Between(Store(), Store(), NullLogger.Instance);
+        var changes = DataStoreItemChanges.Between(Store(), Store(), NullLogger<DataStoreWritesTests>.Instance);
 
-        changes.IsSuccess.ShouldBeTrue(changes.CurrentMessage);
-        changes.Value!.Items.ShouldBeEmpty();
-        changes.Value.StoreChanged.ShouldBeFalse();
+        changes.HasSucceeded(out var changesValue).ShouldBeTrue(changes.CurrentMessage);
+        changesValue!.Items.ShouldBeEmpty();
+        changesValue.StoreChanged.ShouldBeFalse();
     }
 
     [Fact]
@@ -175,9 +175,9 @@ public sealed class DataStoreWritesTests
         var written = Store();
         written.Paths[1].Containers.Clear();
 
-        var changes = DataStoreItemChanges.Between(Store(), written, NullLogger.Instance);
+        var changes = DataStoreItemChanges.Between(Store(), written, NullLogger<DataStoreWritesTests>.Instance);
 
-        changes.Value!.Items.ShouldHaveSingleItem().Container!.Id.ShouldBe(LedgerId);
+        changes.ShouldHaveSucceeded()!.Items.ShouldHaveSingleItem().Container!.Id.ShouldBe(LedgerId);
     }
 
     private static Dictionary<Guid, DataStoreItemOwner> Owned(Guid containerId) => new() { [containerId] = VendorTeam() };
@@ -197,8 +197,8 @@ public sealed class DataStoreWritesTests
         WriteMode = "Replace",
         Paths =
         [
-            new DataPathConfiguration { Id = VendorPathId, Name = "vendor", Containers = [new DataContainerConfiguration { Id = FeedId, Name = "AcmeFeed" }] },
-            new DataPathConfiguration { Id = InternalPathId, Name = "internal", Containers = [new DataContainerConfiguration { Id = LedgerId, Name = "Ledger" }] },
+            new DataPathConfiguration { Id = VendorPathId, Name = "vendor", PathValue = "vendor", Containers = [new DataContainerConfiguration { Id = FeedId, Name = "AcmeFeed" }] },
+            new DataPathConfiguration { Id = InternalPathId, Name = "internal", PathValue = "internal", Containers = [new DataContainerConfiguration { Id = LedgerId, Name = "Ledger" }] },
         ],
     };
 
@@ -212,19 +212,19 @@ public sealed class DataStoreWritesTests
 
             var ownership = new Mock<IDataStoreItemOwnership>(MockBehavior.Strict);
             ownership.Setup(o => o.Owners(StoreId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<DataStoreItemOwners>.Success(new DataStoreItemOwners(TenantId, paths, containers)));
+                .ReturnsAsync(Result<DataStoreItemOwners>.Succeeded(new DataStoreItemOwners(TenantId, paths, containers)));
             ownership.Setup(o => o.MayWrite(StoreId, It.IsAny<DataStoreItemAddress>(), It.IsAny<DataStoreItemOwner?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((Guid _, DataStoreItemAddress item, DataStoreItemOwner? owner, CancellationToken _) =>
                 {
                     Scopes.Add(owner is null ? "store" : owner.WorkspaceName);
                     var allowed = owner is null ? storeRule : mayWriteOwner;
                     return allowed
-                        ? GenericResult<DataStoreWritePermit>.Success(new DataStoreWritePermit("caller", null))
-                        : GenericResult<DataStoreWritePermit>.Failure(DataStoreItemOwnershipLog.StorePermissionMissing(NullLogger.Instance, item.ToString(), "datastores:write"));
+                        ? Result<DataStoreWritePermit>.Succeeded(new DataStoreWritePermit("caller", null))
+                        : Failure.From(DataStoreItemOwnershipLog<Fixture>.StorePermissionMissing(NullLogger<Fixture>.Instance, item.ToString(), "datastores:write"));
                 });
 
             // No permit here asks for a record, so the audit is never asked.
-            var recorded = new DataStoreRecordedWriteAudit(new Mock<IAdministrativeAudit>(MockBehavior.Strict).Object, NullLogger.Instance);
+            var recorded = new DataStoreRecordedWriteAudit(new Mock<IAdministrativeAudit>(MockBehavior.Strict).Object, NullLogger<DataStoreRecordedWriteAudit>.Instance);
             Writes = new DataStoreWrites(new StoredStore(this), ownership.Object, recorded, NullLogger<DataStoreWrites>.Instance);
         }
 
@@ -240,21 +240,21 @@ public sealed class DataStoreWritesTests
     // The provider's unchecked writes, stating their answers: the stored store is read fresh each time, and each write is counted and succeeds.
     private sealed class StoredStore(Fixture fixture) : IDataStoreUncheckedWrites
     {
-        public Task<IGenericResult<IDataStoreImplementationConfiguration>> Stored(Guid storeId, CancellationToken cancellationToken) =>
+        public Task<Result<IDataStoreImplementationConfiguration>> Stored(Guid storeId, CancellationToken cancellationToken) =>
             Task.FromResult(storeId == StoreId
-                ? GenericResult<IDataStoreImplementationConfiguration>.Success(Store())
-                : GenericResult<IDataStoreImplementationConfiguration>.Failure(DataStoreItemOwnershipLog.StoreNotFoundForWrite(NullLogger.Instance, storeId.ToString("D"))));
+                ? Result<IDataStoreImplementationConfiguration>.Succeeded(Store())
+                : Failure.From(DataStoreItemOwnershipLog<StoredStore>.StoreNotFoundForWrite(NullLogger<StoredStore>.Instance, storeId.ToString("D"))));
 
-        public Task<IGenericResult> Update(IDataStoreImplementationConfiguration store, CancellationToken cancellationToken)
+        public Task<Result> Update(IDataStoreImplementationConfiguration store, CancellationToken cancellationToken)
         {
             fixture.Updated++;
-            return Task.FromResult(GenericResult.Success());
+            return Task.FromResult(Result.Succeeded());
         }
 
-        public Task<IGenericResult> Delete(Guid storeId, CancellationToken cancellationToken)
+        public Task<Result> Delete(Guid storeId, CancellationToken cancellationToken)
         {
             fixture.Deleted++;
-            return Task.FromResult(GenericResult.Success());
+            return Task.FromResult(Result.Succeeded());
         }
     }
 }

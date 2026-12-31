@@ -29,15 +29,15 @@ public sealed class PipelineRunParameterValuesTests
         var supplied = Supplied(("Region", "EU"), ("Limit", "10"), ("Rate", "0.25"), ("Since", "2026-01-01T00:00:00Z"), ("Full", "true"));
 
         // Act
-        var result = PipelineRunParameterValues.Resolve(declared, supplied, NullLogger.Instance);
+        var result = PipelineRunParameterValues.Resolve(declared, supplied, NullLogger<PipelineRunParameterValuesTests>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!["Region"].ShouldBe("EU");
-        result.Value["Limit"].ShouldBe(10L);
-        result.Value["Rate"].ShouldBe(0.25m);
-        result.Value["Since"].ShouldBe(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
-        result.Value["Full"].ShouldBe(true);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!["Region"].ShouldBe("EU");
+        resultValue["Limit"].ShouldBe(10L);
+        resultValue["Rate"].ShouldBe(0.25m);
+        resultValue["Since"].ShouldBe(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        resultValue["Full"].ShouldBe(true);
     }
 
     [Fact]
@@ -46,11 +46,11 @@ public sealed class PipelineRunParameterValuesTests
     public void ResolveMatchesNamesIgnoringCase()
     {
         // Act
-        var result = PipelineRunParameterValues.Resolve([Declared("Region", "String")], Supplied(("region", "EU")), NullLogger.Instance);
+        var result = PipelineRunParameterValues.Resolve([Declared("Region", "String")], Supplied(("region", "EU")), NullLogger<PipelineRunParameterValuesTests>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!["REGION"].ShouldBe("EU");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!["REGION"].ShouldBe("EU");
     }
 
     [Fact]
@@ -59,7 +59,7 @@ public sealed class PipelineRunParameterValuesTests
     public void ResolveRefusesAnUndeclaredName()
     {
         // Act
-        var result = PipelineRunParameterValues.Resolve([Declared("Region", "String")], Supplied(("Other", "x")), NullLogger.Instance);
+        var result = PipelineRunParameterValues.Resolve([Declared("Region", "String")], Supplied(("Other", "x")), NullLogger<PipelineRunParameterValuesTests>.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -73,7 +73,7 @@ public sealed class PipelineRunParameterValuesTests
     public void ResolveRefusesAnyNameWhenThePipelineDeclaresNone()
     {
         // Act
-        var result = PipelineRunParameterValues.Resolve(null, Supplied(("Region", "EU")), NullLogger.Instance);
+        var result = PipelineRunParameterValues.Resolve(null, Supplied(("Region", "EU")), NullLogger<PipelineRunParameterValuesTests>.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -87,7 +87,7 @@ public sealed class PipelineRunParameterValuesTests
     {
         // Act
         var result = PipelineRunParameterValues.Resolve(
-            [Declared("Region", "String")], Supplied(("Region", "EU"), ("region", "US")), NullLogger.Instance);
+            [Declared("Region", "String")], Supplied(("Region", "EU"), ("region", "US")), NullLogger<PipelineRunParameterValuesTests>.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -101,7 +101,7 @@ public sealed class PipelineRunParameterValuesTests
     {
         // Act
         var result = PipelineRunParameterValues.Resolve(
-            [Declared("Region", "String", required: true), Declared("Limit", "Int64")], Supplied(("Limit", "5")), NullLogger.Instance);
+            [Declared("Region", "String", required: true), Declared("Limit", "Int64")], Supplied(("Limit", "5")), NullLogger<PipelineRunParameterValuesTests>.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -115,11 +115,11 @@ public sealed class PipelineRunParameterValuesTests
     public void ResolveLeavesAnAbsentOptionalParameterAbsent()
     {
         // Act
-        var result = PipelineRunParameterValues.Resolve([Declared("Limit", "Int64")], [], NullLogger.Instance);
+        var result = PipelineRunParameterValues.Resolve([Declared("Limit", "Int64")], [], NullLogger<PipelineRunParameterValuesTests>.Instance);
 
         // Assert: no default is invented
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.ContainsKey("Limit").ShouldBeFalse();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.ContainsKey("Limit").ShouldBeFalse();
     }
 
     [Fact]
@@ -128,7 +128,7 @@ public sealed class PipelineRunParameterValuesTests
     public void ResolveRefusesATextThatIsNotAValueOfTheDeclaredType()
     {
         // Act
-        var result = PipelineRunParameterValues.Resolve([Declared("Limit", "Int64")], Supplied(("Limit", "ten")), NullLogger.Instance);
+        var result = PipelineRunParameterValues.Resolve([Declared("Limit", "Int64")], Supplied(("Limit", "ten")), NullLogger<PipelineRunParameterValuesTests>.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -143,11 +143,11 @@ public sealed class PipelineRunParameterValuesTests
     public void ResolveAcceptsTheReservedWatermarkAsADateTimeOffsetOverride()
     {
         // Act
-        var result = PipelineRunParameterValues.Resolve(null, Supplied(("LastSuccessfulRun", "2026-05-01T00:00:00Z")), NullLogger.Instance);
+        var result = PipelineRunParameterValues.Resolve(null, Supplied(("LastSuccessfulRun", "2026-05-01T00:00:00Z")), NullLogger<PipelineRunParameterValuesTests>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value![PipelineRunParameterValues.LastSuccessfulRun].ShouldBe(new DateTimeOffset(2026, 5, 1, 0, 0, 0, TimeSpan.Zero));
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue![PipelineRunParameterValues.LastSuccessfulRun].ShouldBe(new DateTimeOffset(2026, 5, 1, 0, 0, 0, TimeSpan.Zero));
     }
 
     [Fact]
@@ -156,7 +156,7 @@ public sealed class PipelineRunParameterValuesTests
     public void ResolveRefusesAWatermarkOverrideThatIsNotADateTimeOffset()
     {
         // Act
-        var result = PipelineRunParameterValues.Resolve(null, Supplied(("LastSuccessfulRun", "yesterday")), NullLogger.Instance);
+        var result = PipelineRunParameterValues.Resolve(null, Supplied(("LastSuccessfulRun", "yesterday")), NullLogger<PipelineRunParameterValuesTests>.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -172,7 +172,7 @@ public sealed class PipelineRunParameterValuesTests
         var values = new Dictionary<string, object?> { ["Limit"] = 10L, ["Region"] = "EU" };
 
         // Act
-        var result = PipelineRunParameterValues.Verify([Declared("Limit", "Int64"), Declared("Region", "String", required: true)], values, NullLogger.Instance);
+        var result = PipelineRunParameterValues.Verify([Declared("Limit", "Int64"), Declared("Region", "String", required: true)], values, NullLogger<PipelineRunParameterValuesTests>.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -187,7 +187,7 @@ public sealed class PipelineRunParameterValuesTests
         var values = new Dictionary<string, object?> { ["Limit"] = 10 };
 
         // Act
-        var result = PipelineRunParameterValues.Verify([Declared("Limit", "Int64")], values, NullLogger.Instance);
+        var result = PipelineRunParameterValues.Verify([Declared("Limit", "Int64")], values, NullLogger<PipelineRunParameterValuesTests>.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -200,8 +200,8 @@ public sealed class PipelineRunParameterValuesTests
     public void VerifyRefusesAnUndeclaredNameAndANullValue()
     {
         // Act
-        var undeclared = PipelineRunParameterValues.Verify([Declared("Limit", "Int64")], new Dictionary<string, object?> { ["Other"] = 1L }, NullLogger.Instance);
-        var nullValue = PipelineRunParameterValues.Verify([Declared("Limit", "Int64")], new Dictionary<string, object?> { ["Limit"] = null }, NullLogger.Instance);
+        var undeclared = PipelineRunParameterValues.Verify([Declared("Limit", "Int64")], new Dictionary<string, object?> { ["Other"] = 1L }, NullLogger<PipelineRunParameterValuesTests>.Instance);
+        var nullValue = PipelineRunParameterValues.Verify([Declared("Limit", "Int64")], new Dictionary<string, object?> { ["Limit"] = null }, NullLogger<PipelineRunParameterValuesTests>.Instance);
 
         // Assert
         undeclared.Messages[^1].Code.ShouldBe("PIPELINERUN-20201");
@@ -214,7 +214,7 @@ public sealed class PipelineRunParameterValuesTests
     public void VerifyRefusesAMissingRequiredParameterWhenNothingWasSupplied()
     {
         // Act
-        var result = PipelineRunParameterValues.Verify([Declared("Region", "String", required: true)], null, NullLogger.Instance);
+        var result = PipelineRunParameterValues.Verify([Declared("Region", "String", required: true)], null, NullLogger<PipelineRunParameterValuesTests>.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();

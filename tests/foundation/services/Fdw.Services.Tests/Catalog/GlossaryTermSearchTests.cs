@@ -33,7 +33,7 @@ public class GlossaryTermSearchTests
     private static (GlossaryTermSearch Search, InMemoryTerms Terms) Over(List<Fdw.Services.Quality.Configuration.GlossaryTermDomainConfiguration> terms)
     {
         var held = new InMemoryTerms(terms);
-        return (new GlossaryTermSearch(held.Provider.Object, Gateways(1000), NullLogger.Instance), held);
+        return (new GlossaryTermSearch(held.Provider.Object, Gateways(1000), NullLogger<SearchCatalogEndpointBase>.Instance), held);
     }
 
     private static List<Fdw.Services.Quality.Configuration.GlossaryTermDomainConfiguration> Glossary(int size)
@@ -60,7 +60,7 @@ public class GlossaryTermSearchTests
 
         var found = await search.Search(text, window, TestContext.Current.CancellationToken);
 
-        found.IsSuccess.ShouldBeTrue(found.CurrentMessage);
+        found.HasSucceeded(out var foundValue).ShouldBeTrue(found.CurrentMessage);
         var expected = terms
             .Select(term => (term.Name, Rank: SearchRank.Of(term.Name, term.StandsFor is { Length: > 0 } s ? s + ". " + term.Definition : term.Definition, text)))
             .Where(candidate => candidate.Rank != SearchRank.NoMatch)
@@ -69,7 +69,7 @@ public class GlossaryTermSearchTests
             .Take(window)
             .Select(candidate => candidate.Name)
             .ToList();
-        found.Value!.Hits.Select(hit => hit.Name).ToList().ShouldBe(expected);
+        foundValue!.Hits.Select(hit => hit.Name).ToList().ShouldBe(expected);
     }
 
     [Fact]
@@ -79,7 +79,7 @@ public class GlossaryTermSearchTests
 
         var found = await search.Search("figure", 5, TestContext.Current.CancellationToken);
 
-        var hit = found.Value!.Hits.ShouldHaveSingleItem();
+        var hit = found.ShouldHaveSucceeded()!.Hits.ShouldHaveSingleItem();
         hit.Description.ShouldBe("Annual recurring revenue figure. Annual recurring revenue");
         hit.Owner.ShouldBe("Finance");
         hit.Rank.ShouldBe(3);
@@ -93,8 +93,8 @@ public class GlossaryTermSearchTests
 
         var found = await search.Search("amount", 3, TestContext.Current.CancellationToken);
 
-        found.Value!.Hits.Count.ShouldBe(3);
-        found.Value.Matches.ShouldBe(terms.Count(term => term.Name.Contains("amount", StringComparison.OrdinalIgnoreCase)
+        found.ShouldHaveSucceeded()!.Hits.Count.ShouldBe(3);
+        found.ShouldHaveSucceeded().Matches.ShouldBe(terms.Count(term => term.Name.Contains("amount", StringComparison.OrdinalIgnoreCase)
             || term.Definition.Contains("amount", StringComparison.OrdinalIgnoreCase)
             || (term.StandsFor?.Contains("amount", StringComparison.OrdinalIgnoreCase) ?? false)));
     }
@@ -107,8 +107,8 @@ public class GlossaryTermSearchTests
 
         var found = await search.Search(string.Empty, 4, TestContext.Current.CancellationToken);
 
-        found.Value!.Hits.Select(hit => hit.Name).ShouldBe(terms.Select(term => term.Name).OrderBy(name => name, StringComparer.OrdinalIgnoreCase).Take(4));
-        found.Value.Matches.ShouldBe(terms.Count);
+        found.ShouldHaveSucceeded()!.Hits.Select(hit => hit.Name).ShouldBe(terms.Select(term => term.Name).OrderBy(name => name, StringComparer.OrdinalIgnoreCase).Take(4));
+        found.ShouldHaveSucceeded().Matches.ShouldBe(terms.Count);
     }
 
     [Fact]
@@ -143,7 +143,7 @@ public class GlossaryTermSearchTests
     public async Task TheMostMatchesReadAreTheKeysOneStatementCarries()
     {
         var held = new InMemoryTerms(Glossary(10));
-        var search = new GlossaryTermSearch(held.Provider.Object, Gateways(40), NullLogger.Instance);
+        var search = new GlossaryTermSearch(held.Provider.Object, Gateways(40), NullLogger<SearchCatalogEndpointBase>.Instance);
 
         search.MaxWindow.ShouldBe(40);
         (await search.Search("amount", 41, TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
@@ -157,8 +157,8 @@ public class GlossaryTermSearchTests
         var (search, _) = Over(Glossary(10));
         var found = await search.Search("amount", 3, TestContext.Current.CancellationToken);
 
-        var placed = await search.Place(found.Value!.Hits, TestContext.Current.CancellationToken);
+        var placed = await search.Place(found.ShouldHaveSucceeded()!.Hits, TestContext.Current.CancellationToken);
 
-        placed.Value!.Count.ShouldBe(found.Value.Hits.Count);
+        placed.ShouldHaveSucceeded()!.Count.ShouldBe(found.ShouldHaveSucceeded().Hits.Count);
     }
 }

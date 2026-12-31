@@ -49,7 +49,7 @@ public sealed class ScriptKindsTests
 
         var result = await new FlowExecutor().Run(graph, Options(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         rows.Count.ShouldBe(5);
         var (store, command) = fake.Commands.ShouldHaveSingleItem();
         store.ShouldBe("Warehouse");
@@ -73,7 +73,7 @@ public sealed class ScriptKindsTests
         result.IsFailure.ShouldBeTrue();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("src");
         result.FirstFailureMessage().ShouldNotBeNull().Message.Code
-            .ShouldBe(FlowScriptLog.TooManyRows(NullLogger.Instance, "src", "Warehouse", 3).Code);
+            .ShouldBe(FlowScriptLog<ScriptKindsTests>.TooManyRows(NullLogger<ScriptKindsTests>.Instance, "src", "Warehouse", 3).Code);
         rows.Count.ShouldBeLessThanOrEqualTo(2);
     }
 
@@ -282,7 +282,7 @@ public sealed class ScriptKindsTests
 
         var built = GraphFlowBuilder.Build(graph, GraphTestKit.Context(graph, new ScriptingGateway([])));
 
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
+        built.HasSucceeded(out _).ShouldBeTrue(built.CurrentMessage);
     }
 
     [Fact]
@@ -326,7 +326,7 @@ public sealed class ScriptKindsTests
         };
         step.Parameters.Add(new PipelineComponentParameterConfiguration { ParameterName = "Year", ValueText = "{{Season}}" });
 
-        var problems = GraphShapeValidator.Problems(GraphTestKit.Steps(step), NullLogger.Instance);
+        var problems = GraphShapeValidator.Problems(GraphTestKit.Steps(step), NullLogger<ScriptKindsTests>.Instance);
 
         problems.Select(problem => problem.Path[^1]).ShouldBe(["resultVariable", "parameters"], ignoreOrder: true);
     }

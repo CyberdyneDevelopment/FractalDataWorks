@@ -60,7 +60,7 @@ public abstract class ListGlossaryTermsEndpointBase : CrudPageEndpointBase<Gloss
     /// <param name="authority">Says whether the caller holds a right at a place.</param>
     /// <param name="authContext">Says who is signed in and the place they act in.</param>
     protected ListGlossaryTermsEndpointBase(
-        ILogger logger,
+        ILogger<ListGlossaryTermsEndpointBase> logger,
         IGlossaryTermConfigurationProvider provider,
         ICategoryConfigurationProvider categories,
         IGlossaryTermVersionConfigurationProvider versions,
@@ -106,7 +106,9 @@ public abstract class ListGlossaryTermsEndpointBase : CrudPageEndpointBase<Gloss
     protected virtual IQueryCollection RequestQuery => HttpContext.Request.Query;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<ConfigurationPage<GlossaryTermDomainConfiguration>>> LoadPage(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<ConfigurationPage<GlossaryTermDomainConfiguration>>> LoadPage(
         PaginatedListRequest paging, CancellationToken ct)
     {
         var query = RequestQuery;
@@ -114,23 +116,23 @@ public abstract class ListGlossaryTermsEndpointBase : CrudPageEndpointBase<Gloss
 
         // ?category= names a category of the Glossary tree: the terms under it and under every category below it.
         var category = await GlossaryCategoryLinks.Requested(_categories, categoryName, Logger, ct).ConfigureAwait(false);
-        if (category.IsFailure)
+        if (!category.HasSucceeded(out var categoryValue))
         {
-            return category.ToNewResult<ConfigurationPage<GlossaryTermDomainConfiguration>>();
+            return category.PassUp<ConfigurationPage<GlossaryTermDomainConfiguration>>();
         }
 
-        _tree = category.Value.Tree;
-        var under = category.Value.Id is { } categoryId ? _tree.SelfAndDescendants(categoryId) : null;
+        _tree = categoryValue.Tree;
+        var under = categoryValue.Id is { } categoryId ? _tree.SelfAndDescendants(categoryId) : null;
 
         var filter = GlossaryTermFilter.Build(Search, query["acronym"].FirstOrDefault(), query["approved"].FirstOrDefault(), under, categoryName, Logger);
-        if (filter.IsFailure)
+        if (!filter.HasSucceeded(out var filterValue))
         {
-            return filter.ToNewResult<ConfigurationPage<GlossaryTermDomainConfiguration>>();
+            return filter.PassUp<ConfigurationPage<GlossaryTermDomainConfiguration>>();
         }
 
         var page = await _provider.Get(
-            new DomainQuery(filter.Value, ByName(), paging.Skip, paging.Take, Search.IncludeTotal, null), ct).ConfigureAwait(false);
-        if (page.IsFailure || page.Value is not { } read)
+            new DomainQuery(filterValue, ByName(), paging.Skip, paging.Take, Search.IncludeTotal, null), ct).ConfigureAwait(false);
+        if (!page.HasSucceeded(out var pageValue) || pageValue is not { } read)
         {
             return page;
         }
@@ -142,14 +144,14 @@ public abstract class ListGlossaryTermsEndpointBase : CrudPageEndpointBase<Gloss
             terms.Add(term);
         }
 
-        if (read.Outcome.IsFailure)
+        if (!read.Outcome.IsSuccess)
         {
-            return read.Outcome.ToNewResult<ConfigurationPage<GlossaryTermDomainConfiguration>>();
+            return read.Outcome.PassUp<ConfigurationPage<GlossaryTermDomainConfiguration>>();
         }
 
         if (CallerPlaces.Of(_authContext, null) is not { } origin)
         {
-            return GenericResult<ConfigurationPage<GlossaryTermDomainConfiguration>>.Failure(PlaceAncestryLog.CallerHasNoPlace(Logger));
+            return Failure.From(PlaceAncestryLog<CrudPageEndpointBase<GlossaryTermDomainConfiguration, GlossaryTermListItem>>.CallerHasNoPlace(Logger));
         }
 
         var counts = await PlaceVersions.Counts(
@@ -161,30 +163,31 @@ public abstract class ListGlossaryTermsEndpointBase : CrudPageEndpointBase<Gloss
             ReadPolicy,
             Logger,
             ct).ConfigureAwait(false);
-        if (counts.IsFailure || counts.Value is not { } counted)
+        if (!counts.HasSucceeded(out var countsValue) || countsValue is not { } counted)
         {
-            return counts.ToNewResult<ConfigurationPage<GlossaryTermDomainConfiguration>>();
+            return counts.PassUp<ConfigurationPage<GlossaryTermDomainConfiguration>>();
         }
 
         _versionCounts = counted;
-        return GenericResult<ConfigurationPage<GlossaryTermDomainConfiguration>>.Success(
-            new ConfigurationPage<GlossaryTermDomainConfiguration>(read.Skip, read.Take, read.HasMore, _ => terms.ToAsyncEnumerable(), read.Total));
+        return Result<ConfigurationPage<GlossaryTermDomainConfiguration>>.Succeeded(new ConfigurationPage<GlossaryTermDomainConfiguration>(read.Skip, read.Take, read.HasMore, _ => terms.ToAsyncEnumerable(), read.Total));
     }
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<GlossaryTermListItem>> ToSummary(GlossaryTermDomainConfiguration item, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<GlossaryTermListItem>> ToSummary(GlossaryTermDomainConfiguration item, CancellationToken ct)
     {
         var described = GlossaryCategoryLinks.Describe(
             item, _tree ?? throw new InvalidOperationException("The Glossary category tree is read before the page is loaded"), Logger);
-        if (described.IsFailure || described.Value is not { } term)
+        if (!described.HasSucceeded(out var describedValue) || describedValue is not { } term)
         {
-            return Task.FromResult(described.ToNewResult<GlossaryTermListItem>());
+            return Task.FromResult(described.PassUp<GlossaryTermListItem>());
         }
 
         var counts = _versionCounts ?? throw new InvalidOperationException("The versions of the page's terms are counted before the page is loaded");
         return Task.FromResult(counts.TryGetValue(item.Id, out var count)
-            ? GenericResult<GlossaryTermListItem>.Success(GlossaryTermListItem.From(term, count))
-            : GenericResult<GlossaryTermListItem>.Failure(GlossaryTermVersionLog.TermNotFound(Logger, item.Id.ToString("D"))));
+            ? Result<GlossaryTermListItem>.Succeeded(GlossaryTermListItem.From(term, count))
+            : Failure.From(GlossaryTermVersionLog<CrudPageEndpointBase<GlossaryTermDomainConfiguration, GlossaryTermListItem>>.TermNotFound(Logger, item.Id.ToString("D"))));
     }
 
     private static OrderingExpression ByName() => new()

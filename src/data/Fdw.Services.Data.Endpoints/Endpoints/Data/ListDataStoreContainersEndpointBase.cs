@@ -67,17 +67,19 @@ public abstract class ListDataStoreContainersEndpointBase : CrudPageEndpointBase
     protected override bool Searchable => true;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<ConfigurationPage<DataStoreContainerWithPathDto>>> LoadPage(PaginatedListRequest paging, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<ConfigurationPage<DataStoreContainerWithPathDto>>> LoadPage(PaginatedListRequest paging, CancellationToken ct)
     {
         var described = (await _authorization.AuthorizeAsync(HttpContext.User, null, DescriptionPolicy).ConfigureAwait(false)).Succeeded;
         LeftOut = described ? null : [DescriptionMember];
         if (!described)
-            DataStoreEndpointLog.ContainerDescriptionsLeftOut(Logger, DescriptionPolicy);
+            DataStoreEndpointLog<CrudPageEndpointBase<DataStoreContainerWithPathDto, DataStoreContainerWithPathDto>>.ContainerDescriptionsLeftOut(Logger, DescriptionPolicy);
 
         var read = await _pages.Page(Search.IdFilter("Id")?.Root, Search.Search, described, paging.Skip, paging.Take, Search.IncludeTotal, ct).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } page)
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } page)
         {
-            return read.ToNewResult<ConfigurationPage<DataStoreContainerWithPathDto>>();
+            return read.PassUp<ConfigurationPage<DataStoreContainerWithPathDto>>();
         }
 
         var answers = page.Entries.Select(entry => (Entry: entry, Answer: Mapped(entry))).ToList();
@@ -87,18 +89,20 @@ public abstract class ListDataStoreContainersEndpointBase : CrudPageEndpointBase
                 answer.Entry.DataStoreId, answer.Entry.DataStoreName, answer.Entry.PathId, answer.Entry.PathName,
                 answer.Entry.Id, answer.Entry.ContainerName, answer.Answer))],
             ct).ConfigureAwait(false);
-        if (shown.IsFailure)
+        if (!shown.IsSuccess)
         {
-            return shown.ToNewResult<ConfigurationPage<DataStoreContainerWithPathDto>>();
+            return shown.PassUp<ConfigurationPage<DataStoreContainerWithPathDto>>();
         }
 
-        return GenericResult<ConfigurationPage<DataStoreContainerWithPathDto>>.Success(new ConfigurationPage<DataStoreContainerWithPathDto>(
+        return Result<ConfigurationPage<DataStoreContainerWithPathDto>>.Succeeded(new ConfigurationPage<DataStoreContainerWithPathDto>(
             paging.Skip, paging.Take, page.HasMore, _ => answers.Select(answer => answer.Answer).ToAsyncEnumerable(), page.Total));
     }
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<DataStoreContainerWithPathDto>> ToSummary(DataStoreContainerWithPathDto item, CancellationToken ct) =>
-        Task.FromResult(GenericResult<DataStoreContainerWithPathDto>.Success(item));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<DataStoreContainerWithPathDto>> ToSummary(DataStoreContainerWithPathDto item, CancellationToken ct) =>
+        Task.FromResult(Result<DataStoreContainerWithPathDto>.Succeeded(item));
 
     private static DataStoreContainerWithPathDto Mapped(DataStoreContainerEntry entry) => new()
     {

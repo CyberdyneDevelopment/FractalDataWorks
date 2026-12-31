@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Data.Transformations.Configuration;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Etl;
 using Fdw.Services.Etl.Graphs;
@@ -47,7 +48,7 @@ public abstract class CreateGraphFromTemplateEndpointBase : CrudCreateEndpointBa
     {
         _owner = owner;
         _provider = provider;
-        _chains = new StageChainLookup(transformations, logger);
+        _chains = new StageChainLookup(transformations, logger.ForOwner<StageChainLookup>());
         _dataSets = dataSets;
     }
 
@@ -68,53 +69,57 @@ public abstract class CreateGraphFromTemplateEndpointBase : CrudCreateEndpointBa
     protected override string GetResourceName(GraphFromTemplatePayload request) => request.Name;
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<bool>> CheckExists(GraphFromTemplatePayload request, CancellationToken ct) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<bool>> CheckExists(GraphFromTemplatePayload request, CancellationToken ct) =>
         PipelineDraft.NameTaken(_provider, request.Name, ct);
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<GraphPayload>> Create(GraphFromTemplatePayload request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<GraphPayload>> Create(GraphFromTemplatePayload request, CancellationToken ct)
     {
         var read = await _provider.Get(request.Template, ct).ConfigureAwait(false);
-        if (read.IsFailure)
+        if (!read.HasSucceeded(out var readValue))
         {
-            return read.ToNewResult<GraphPayload>();
+            return read.PassUp<GraphPayload>();
         }
 
-        if (read.Value is not GraphPipelineConfiguration { IsTemplate: true } template)
+        if (readValue is not GraphPipelineConfiguration { IsTemplate: true } template)
         {
             return GraphRefusal.Of<GraphPayload>($"'{request.Template}' is not a template: it does not exist, is not a graph pipeline, or is not marked as a template", Logger);
         }
 
         // The type is the type the template was saved as, read from the stored row: the request takes none of its own, and one it states that differs is refused (FDW-6718).
         var type = GraphTemplateType.Of(template, request.Implementation, Logger);
-        if (type.IsFailure || type.Value is null)
+        if (!type.HasSucceeded(out var typeValue) || typeValue is null)
         {
-            return type.ToNewResult<GraphPayload>();
+            return type.PassUp<GraphPayload>();
         }
 
         var filled = TemplateFill.Apply(
             GraphPayloadWriter.Write(template), template.ModifyDate, request.Name, [.. request.Values.Select(value => new KeyValuePair<string, string>(value.Name, value.Value))], Logger);
-        if (filled.IsFailure || filled.Value is null)
+        if (!filled.HasSucceeded(out var filledValue) || filledValue is null)
         {
             return filled;
         }
 
-        filled.Value.Implementation = type.Value;
-        var graph = GraphPayloadReader.Read(filled.Value, Guid.CreateVersion7(), await GraphChainLookup.Resolve(_chains, filled.Value, ct).ConfigureAwait(false), Logger);
-        if (graph.IsFailure || graph.Value is null)
+        filledValue.Implementation = typeValue;
+        var graph = GraphPayloadReader.Read(filledValue, Guid.CreateVersion7(), await GraphChainLookup.Resolve(_chains, filledValue, ct).ConfigureAwait(false), Logger);
+        if (!graph.HasSucceeded(out var graphValue) || graphValue is null)
         {
-            return graph.ToNewResult<GraphPayload>();
+            return graph.PassUp<GraphPayload>();
         }
 
-        var limits = await GraphRunLimitJudgment.Judge(graph.Value, Resolve<IEffectiveSettingsProvider>(), RunTenant.Of(new ClaimsPrincipalAuthenticationContext(User)), Logger, ct).ConfigureAwait(false);
-        if (limits.IsFailure)
+        var limits = await GraphRunLimitJudgment.Judge(graphValue, Resolve<IEffectiveSettingsProvider>(), RunTenant.Of(new ClaimsPrincipalAuthenticationContext(User)), Logger, ct).ConfigureAwait(false);
+        if (!limits.IsSuccess)
         {
-            return limits.ToNewResult<GraphPayload>();
+            return limits.PassUp<GraphPayload>();
         }
 
         // A workspace the request states owns the pipeline instead of the default one, in the unit that makes it; a data set the save writes is placed as before (FDW-9475).
         using var stated = StatedPlacement.State(request.OwningWorkspace, "Pipeline");
-        return await GraphSave.Save(_provider, graph.Value, _owner, request.OrgId, _dataSets, Resolve<IDataStoreConfigurationProvider>(), GraphScriptPermission.For(HttpContext), GraphHostStorePermission.For(HttpContext), Logger, ct).ConfigureAwait(false);
+        return await GraphSave.Save(_provider, graphValue, _owner, request.OrgId, _dataSets, Resolve<IDataStoreConfigurationProvider>(), GraphScriptPermission.For(HttpContext), GraphHostStorePermission.For(HttpContext), Logger, ct).ConfigureAwait(false);
     }
 
     /// <inheritdoc />

@@ -79,9 +79,9 @@ public sealed class ExecutePipelineComponentType : ComponentTypeBase
         "Control flow",
         false,
         [
-            new StageMember("pipeline", "Text", false, "The pipeline to start. State this or targetVariable, not both.", SummarisesComponent: true),
+            new StageMember("pipeline", "Text", false, "The pipeline to start. State this or targetVariable, not both.", ShapesGraph: true, SummarisesComponent: true),
             new StageMember(TargetVariableSetting, "Text", false, "The variable that holds the name of the pipeline to start, read when the step runs; the name must be one of targets, and the pipeline one the run's tenant and person are offered. State this or pipeline, not both."),
-            new StageMember(TargetsSetting, "Text", false, "The pipelines the component may start through targetVariable, separated by commas; required with targetVariable."),
+            new StageMember(TargetsSetting, "Text", false, "The pipelines the component may start through targetVariable, separated by commas; required with targetVariable.", ShapesGraph: true),
             new StageMember("parameters", "Parameters", false, "The values of its parameters, as text; a value may name a variable in double braces."),
             new StageMember("awaitCompletion", "Boolean", true, "Whether the component waits for the started pipeline to end."),
             new StageMember("resultVariable", "Variable", false, "A declared variable set to whether the started pipeline succeeded; needs awaitCompletion."),

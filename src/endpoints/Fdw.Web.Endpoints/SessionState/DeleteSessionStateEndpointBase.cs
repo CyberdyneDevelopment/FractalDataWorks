@@ -46,17 +46,17 @@ public abstract class DeleteSessionStateEndpointBase : Endpoint<SessionStateKeyR
     {
         if (CallerClaims.UserId(User) is not { } userId)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SessionStateEndpointLog.DeleteSessionStateNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SessionStateEndpointLog<DeleteSessionStateEndpointBase>.DeleteSessionStateNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        SessionStateEndpointLog.DeletingState(_logger, userId, req.Key);
+        SessionStateEndpointLog<DeleteSessionStateEndpointBase>.DeletingState(_logger, userId, req.Key);
 
         var result = await _sessionState.DeleteState(userId, req.Key, ct).ConfigureAwait(false);
 
-        if (!result.IsSuccess)
+        if (!result.HasSucceeded(out _))
         {
-            SessionStateEndpointLog.OperationFailed(_logger, "Delete");
+            SessionStateEndpointLog<DeleteSessionStateEndpointBase>.OperationFailed(_logger, "Delete");
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
             return;
         }

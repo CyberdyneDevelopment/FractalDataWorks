@@ -19,24 +19,25 @@ namespace Fdw.Services.Pipelines.Endpoints;
 public static class GraphPipelineTypeJudgment
 {
     /// <summary>Judges the type a graph states and the values it states for it.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="graph">The graph as read from the request.</param>
     /// <param name="logger">The logger the messages are written to.</param>
     /// <returns>One message for each thing wrong; empty when the type is stated, registered and its requirements are stated.</returns>
-    public static IReadOnlyList<IGenericMessage> Judge(GraphPipelineConfiguration graph, ILogger logger)
+    public static IReadOnlyList<IGenericMessage> Judge<TOwner>(GraphPipelineConfiguration graph, ILogger<TOwner> logger)
     {
         if (string.IsNullOrWhiteSpace(graph.Implementation))
-            return [GraphImplementationLog.ImplementationNotStated(logger, "The request")];
+            return [GraphImplementationLog<TOwner>.ImplementationNotStated(logger, "The request")];
 
         var type = PipelineTypes.ByName(graph.Implementation);
         if (ReferenceEquals(type, PipelineTypes.NotFound) || type.ConfigurationType != typeof(GraphPipelineConfiguration))
-            return [GraphImplementationLog.ImplementationNotRegistered(logger, graph.Implementation, Offered())];
+            return [GraphImplementationLog<TOwner>.ImplementationNotRegistered(logger, graph.Implementation, Offered())];
 
         var missing = PipelineConfigurationRequirements.Missing(type, graph, logger);
 
         // Why the rule is judged here and not by the requirement: a requirement says a fact is stated; whether the stated rule is one the engine offers is its own refusal, in the same judgment
         // (FDW-6986), and none stands in for a rule that is not.
         return graph.HalfDoneRule is { Length: > 0 } rule && ReferenceEquals(HalfDoneRules.ByName(rule), HalfDoneRules.NotFound)
-            ? [.. missing, GraphImplementationLog.HalfDoneRuleNotAnOption(logger, rule, OfferedRules())]
+            ? [.. missing, GraphImplementationLog<TOwner>.HalfDoneRuleNotAnOption(logger, rule, OfferedRules())]
             : missing;
     }
 

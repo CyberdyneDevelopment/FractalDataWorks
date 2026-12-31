@@ -31,7 +31,9 @@ public class NotificationApiClient : ApiClientBase
     /// </summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the list of notification summaries.</returns>
-    public virtual Task<IGenericResult<IReadOnlyList<NotificationSummaryDto>>> ListNotifications(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<IReadOnlyList<NotificationSummaryDto>>> ListNotifications(
         CancellationToken ct = default)
         => GetList<NotificationSummaryDto>("notifications", ct);
 
@@ -40,7 +42,9 @@ public class NotificationApiClient : ApiClientBase
     /// </summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the list of notification rule summaries.</returns>
-    public virtual Task<IGenericResult<IReadOnlyList<NotificationRuleSummaryDto>>> ListRules(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<IReadOnlyList<NotificationRuleSummaryDto>>> ListRules(
         CancellationToken ct = default)
         => GetList<NotificationRuleSummaryDto>("notifications/rules", ct);
 
@@ -56,7 +60,9 @@ public class NotificationApiClient : ApiClientBase
     /// therefore NOT evidence that no recipient lists are configured, and must not be presented to a
     /// user as though it were.
     /// </remarks>
-    public virtual Task<IGenericResult<IReadOnlyList<NotificationListSummaryDto>>> ListNotificationLists(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<IReadOnlyList<NotificationListSummaryDto>>> ListNotificationLists(
         CancellationToken ct = default)
         => GetList<NotificationListSummaryDto>("notifications/lists", ct);
 
@@ -64,7 +70,9 @@ public class NotificationApiClient : ApiClientBase
     /// Gets the notification preferences for a specific user.
     /// </summary>
     /// <returns>A result containing the list of notification preferences.</returns>
-    public virtual Task<IGenericResult<IReadOnlyList<UserNotificationPreferenceResponse>>> GetPreferences(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<IReadOnlyList<UserNotificationPreferenceResponse>>> GetPreferences(
         Guid userId, CancellationToken ct = default)
         => GetList<UserNotificationPreferenceResponse>(
             string.Format(CultureInfo.InvariantCulture, "users/{0}/notification-preferences",
@@ -74,7 +82,9 @@ public class NotificationApiClient : ApiClientBase
     /// Saves the notification preferences for a specific user.
     /// </summary>
     /// <returns>A result containing the updated list of notification preferences.</returns>
-    public virtual Task<IGenericResult<IReadOnlyList<UserNotificationPreferenceResponse>>> SavePreferences(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<IReadOnlyList<UserNotificationPreferenceResponse>>> SavePreferences(
         Guid userId, UpdateUserPreferencesPayload request, CancellationToken ct = default)
         => Patch<UpdateUserPreferencesPayload, IReadOnlyList<UserNotificationPreferenceResponse>>(
             string.Format(CultureInfo.InvariantCulture, "users/{0}/notification-preferences",

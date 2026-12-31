@@ -33,7 +33,8 @@ public sealed class SetTransactionIsolationLevelHandler : SqlStatementHandlerBas
     }
 
     /// <inheritdoc/>
-    protected override Task<IGenericResult<SqlStatementOutcome>> Run(SetTransactionIsolationLevelStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
+    [ReturnsResultCodes(20001)]
+    protected override Task<Result<SqlStatementOutcome>> Run(SetTransactionIsolationLevelStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
     {
         if (!Names.TryGetValue(statement.Level.ToString(), out var level))
             return Refuse(SqlServerErrors.NotSupported(SqlText.Of(statement), statement.StartLine), context);

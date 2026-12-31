@@ -32,15 +32,15 @@ public sealed class PipelineOfferNameTests
     private readonly Mock<IAuthorizationService> _authorization = new(MockBehavior.Strict);
 
     private sealed class Probe(IPipelineOfferService offers, IUserConfigurationProvider users, IAuthorizationService authorization)
-        : ListPipelineOffersEndpointBase(NullLogger.Instance, offers, users, authorization);
+        : ListPipelineOffersEndpointBase(NullLogger<ListPipelineOffersEndpointBase>.Instance, offers, users, authorization);
 
     private void Offers(params PipelineOffer[] offers) =>
-        _offers.Setup(o => o.List(Pipeline, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<PipelineOffer>>.Success(offers));
+        _offers.Setup(o => o.List(Pipeline, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IReadOnlyList<PipelineOffer>>.Succeeded(offers));
 
     private void MayReadUsers(bool may) =>
         _authorization.Setup(a => a.AuthorizeAsync(It.IsAny<ClaimsPrincipal>(), It.IsAny<object?>(), "users:read")).ReturnsAsync(may ? AuthorizationResult.Success() : AuthorizationResult.Failed());
 
-    private void UsersRead(IGenericResult<IReadOnlyList<UserDomainConfiguration>> answered) =>
+    private void UsersRead(Result<IReadOnlyList<UserDomainConfiguration>> answered) =>
         _users.As<IDomainRecordProvider<UserDomainConfiguration>>()
             .Setup(u => u.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(answered);
@@ -63,7 +63,7 @@ public sealed class PipelineOfferNameTests
             new PipelineOffer { RoleName = "Analyst" },
             new PipelineOffer());
         MayReadUsers(true);
-        UsersRead(GenericResult<IReadOnlyList<UserDomainConfiguration>>.Success([new UserDomainConfiguration { Id = Seen, Name = "pat" }]));
+        UsersRead(Result<IReadOnlyList<UserDomainConfiguration>>.Succeeded([new UserDomainConfiguration { Id = Seen, Name = "pat" }]));
 
         var endpoint = await List();
 
@@ -114,7 +114,7 @@ public sealed class PipelineOfferNameTests
     {
         Offers(new PipelineOffer { PersonId = Seen });
         MayReadUsers(true);
-        UsersRead(GenericResult<IReadOnlyList<UserDomainConfiguration>>.Failure(new GenericMessage("the users are away")));
+        UsersRead(Failure.From(new GenericMessage("the users are away")));
 
         var endpoint = await List();
 

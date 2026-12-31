@@ -31,12 +31,13 @@ public sealed class FindServiceTypesTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<ServiceTypesData>>> Translate(
+    [ReturnsResultCodes]
+    public override async Task<Result<QueryResult<ServiceTypesData>>> Translate(
         FindServiceTypesCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        FindServiceTypesTranslatorLog.Scanning(Logger);
+        FindServiceTypesTranslatorLog<RoslynCommandTranslatorBase>.Scanning(Logger);
 
         var serviceTypes = new List<ServiceTypeInfo>();
 
@@ -94,8 +95,8 @@ public sealed class FindServiceTypesTranslator
             $"Found {serviceTypes.Count} ServiceTypes",
             data);
 
-        FindServiceTypesTranslatorLog.Found(Logger, serviceTypes.Count);
+        FindServiceTypesTranslatorLog<RoslynCommandTranslatorBase>.Found(Logger, serviceTypes.Count);
 
-        return GenericResult<QueryResult<ServiceTypesData>>.Success(result);
+        return Result<QueryResult<ServiceTypesData>>.Succeeded(result);
     }
 }

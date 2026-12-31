@@ -13,6 +13,7 @@ using Fdw.Commands.Data.Abstractions.Logging;
 using Fdw.Data.Abstractions;
 using Fdw.Data.OData.Logging;
 using Fdw.Data.OData.Results;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -55,7 +56,8 @@ public sealed class ODataUpdateTranslator : ODataCommandTranslatorBase
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result containing the HttpRequestMessage.</returns>
-    public override Task<IGenericResult<HttpRequestMessage>> Translate(
+    [ReturnsResultCodes(20000, 21002, 30000, 91003, 20101, 21004, 21005, 21006, 91010)]
+    public override Task<Result<HttpRequestMessage>> Translate(
         IDataCommand command,
         IStorageContainer container,
         ILogger logger,
@@ -65,64 +67,57 @@ public sealed class ODataUpdateTranslator : ODataCommandTranslatorBase
         {
             if (container == null)
             {
-                return Task.FromResult<IGenericResult<HttpRequestMessage>>(
-                    GenericResult<HttpRequestMessage>.Failure(
-                        ODataResultCodes.ByName("ContainerNull"), logger));
+                return Task.FromResult<Result<HttpRequestMessage>>(
+                    Failure.From(ODataResultCodes.ByName("ContainerNull"), logger));
             }
 
-            ODataUpdateTranslatorLog.Translating(logger, container.Name);
+            ODataUpdateTranslatorLog<ODataUpdateTranslator>.Translating(logger.ForOwner<ODataUpdateTranslator>(), container.Name);
 
             // A condition on related rows would be left out of the request, and the write would reach rows it was to leave alone (FDW-8143).
-            if (command is IFilterableCommand filtered && RefusedOtherResource(filtered.Filter, [], container.Name, logger) is { } refused)
-                return Task.FromResult(refused);
+            if (command is IFilterableCommand filtered && RefusedOtherResource(filtered.Filter, [], container.Name, logger) is { IsSuccess: false } refused)
+                return Task.FromResult(refused.PassUp<HttpRequestMessage>());
 
             // The request carries the whole resource, so an update that states only some fields is refused, never sent as if it stated none (FDW-8698).
             if (UpdateScope.WholeRecordProblem(command) is { } wholeRecord)
-                return Task.FromResult(GenericResult<HttpRequestMessage>.Failure(UpdateScopeLog.Refused(logger, container.Name, wholeRecord)));
+                return Task.FromResult<Result<HttpRequestMessage>>(Failure.From(UpdateScopeLog<ODataUpdateTranslator>.Refused(logger.ForOwner<ODataUpdateTranslator>(), container.Name, wholeRecord)));
 
             // Get entity data from metadata
             if (command.Metadata == null || !command.Metadata.TryGetValue("Data", out var dataObj) || dataObj == null)
             {
-                ODataUpdateTranslatorLog.UpdateDataRequired(
-                    logger, container.Name);
-                return Task.FromResult<IGenericResult<HttpRequestMessage>>(
-                    GenericResult<HttpRequestMessage>.Failure(
-                        ODataResultCodes.ByName("UpdateDataRequired"), logger));
+                ODataUpdateTranslatorLog<ODataUpdateTranslator>.UpdateDataRequired(
+                    logger.ForOwner<ODataUpdateTranslator>(), container.Name);
+                return Task.FromResult<Result<HttpRequestMessage>>(
+                    Failure.From(ODataResultCodes.ByName("UpdateDataRequired"), logger));
             }
 
             // A resource is addressed by one id. A composite primary key is refused rather than matched on its first column, which would
             // address every resource that shares that value (FDW-6309).
             if (container.PrimaryKeyFieldNames().Count > 1)
             {
-                return Task.FromResult<IGenericResult<HttpRequestMessage>>(
-                    GenericResult<HttpRequestMessage>.Failure(
-                        ODataResultCodes.ByName("CompositePrimaryKeyNotSupported"), logger,
-                        ResultDetails.Create("Container", container.Name)));
+                return Task.FromResult<Result<HttpRequestMessage>>(
+                    Failure.From(ODataResultCodes.ByName("CompositePrimaryKeyNotSupported"), logger, ResultDetails.Create("Container", container.Name)));
             }
 
             if (!SelectsOneByKey(WriteFilters(command), container.GetPrimaryKeyFieldName(), out var resourceId))
             {
-                return Task.FromResult<IGenericResult<HttpRequestMessage>>(
-                    GenericResult<HttpRequestMessage>.Failure(
-                        ODataResultCodes.ByName("WriteFilterNotOneKeyEquality"), logger,
-                        ResultDetails.Create("ContainerName", container.Name)));
+                return Task.FromResult<Result<HttpRequestMessage>>(
+                    Failure.From(ODataResultCodes.ByName("WriteFilterNotOneKeyEquality"), logger, ResultDetails.Create("ContainerName", container.Name)));
             }
 
             resourceId = ResourceId(resourceId, container, dataObj);
             if (resourceId == null)
             {
-                ODataUpdateTranslatorLog.UpdateResourceIdNotFound(
-                    logger, container.Name);
-                return Task.FromResult<IGenericResult<HttpRequestMessage>>(
-                    GenericResult<HttpRequestMessage>.Failure(
-                        ODataResultCodes.ByName("UpdateResourceIdNotFound"), logger));
+                ODataUpdateTranslatorLog<ODataUpdateTranslator>.UpdateResourceIdNotFound(
+                    logger.ForOwner<ODataUpdateTranslator>(), container.Name);
+                return Task.FromResult<Result<HttpRequestMessage>>(
+                    Failure.From(ODataResultCodes.ByName("UpdateResourceIdNotFound"), logger));
             }
 
-            ODataUpdateTranslatorLog.ResourceIdResolved(
-                logger, container.Name, resourceId.ToString() ?? string.Empty);
+            ODataUpdateTranslatorLog<ODataUpdateTranslator>.ResourceIdResolved(
+                logger.ForOwner<ODataUpdateTranslator>(), container.Name, resourceId.ToString() ?? string.Empty);
 
             // Build relative path with resource ID
-            var basePath = container.Name.StartsWith('/')
+            var basePath = container.Name.AsSpan().StartsWith('/')
                 ? container.Name
                 : $"/{container.Name}";
             var relativePath = $"{basePath}/{resourceId}";
@@ -136,19 +131,17 @@ public sealed class ODataUpdateTranslator : ODataCommandTranslatorBase
                 Content = new StringContent(jsonBody, Encoding.UTF8, "application/json")
             };
 
-            ODataUpdateTranslatorLog.Translated(logger, container.Name);
+            ODataUpdateTranslatorLog<ODataUpdateTranslator>.Translated(logger.ForOwner<ODataUpdateTranslator>(), container.Name);
 
-            return Task.FromResult<IGenericResult<HttpRequestMessage>>(
-                GenericResult<HttpRequestMessage>.Success(request));
+            return Task.FromResult<Result<HttpRequestMessage>>(
+                Result<HttpRequestMessage>.Succeeded(request));
         }
         catch (Exception ex)
         {
-            ODataUpdateTranslatorLog.UpdateTranslationFailed(
-                logger, ex, container.Name, ex.Message);
-            return Task.FromResult<IGenericResult<HttpRequestMessage>>(
-                GenericResult<HttpRequestMessage>.Failure(
-                    ODataResultCodes.ByName("UpdateTranslationFailed"), logger,
-                    ResultDetails.Create().With("ErrorMessage", ex.Message)));
+            ODataUpdateTranslatorLog<ODataUpdateTranslator>.UpdateTranslationFailed(
+                logger.ForOwner<ODataUpdateTranslator>(), ex, container.Name, ex.Message);
+            return Task.FromResult<Result<HttpRequestMessage>>(
+                Failure.From(ODataResultCodes.ByName("UpdateTranslationFailed"), logger, ResultDetails.Create().With("ErrorMessage", ex.Message)));
         }
     }
 

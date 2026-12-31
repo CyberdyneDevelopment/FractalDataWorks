@@ -57,7 +57,9 @@ internal sealed class MapEditing
     /// <param name="mayEditWorkspace">Whether the caller may change the workspace the map shows: its attachments and its declared joins. False outside a workspace scope.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>What the caller may edit, or the failure when the authorization could not answer.</returns>
-    public static async Task<IGenericResult<MapEditing>> Resolve(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<MapEditing>> Resolve(
         IFrameworkAuthorizationService authorization, IAuthenticationContext caller, bool mayEditWorkspace, CancellationToken ct)
     {
         var byResource = new Dictionary<string, bool>(StringComparer.Ordinal);
@@ -67,16 +69,16 @@ internal sealed class MapEditing
             if (!byResource.TryGetValue(resource, out var allowed))
             {
                 var answer = await authorization.Authorize(caller, resource, Write, ct).ConfigureAwait(false);
-                if (answer.IsFailure) return answer.ToNewResult<MapEditing>();
+                if (!answer.HasSucceeded(out var answerValue)) return answer.PassUp<MapEditing>();
 
-                allowed = answer.Value;
+                allowed = answerValue;
                 byResource[resource] = allowed;
             }
 
             byKind[kind] = allowed;
         }
 
-        return GenericResult<MapEditing>.Success(new MapEditing(byKind, mayEditWorkspace));
+        return Result<MapEditing>.Succeeded(new MapEditing(byKind, mayEditWorkspace));
     }
 
     /// <summary>Marks a node editable when the caller may edit its kind.</summary>

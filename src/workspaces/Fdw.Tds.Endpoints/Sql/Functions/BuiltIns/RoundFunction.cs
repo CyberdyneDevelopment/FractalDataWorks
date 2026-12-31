@@ -20,17 +20,19 @@ public sealed class RoundFunction : SqlScalarFunctionBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<object?> Run(SqlFunctionCall call)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<object?> Run(SqlFunctionCall call)
     {
         var value = call.Value(0);
         var digits = call.Whole(1);
-        var truncate = call.Arguments.Count > 2 ? call.Whole(2) : GenericResult<long?>.Success(0);
-        if (value.IsFailure || digits.IsFailure || truncate.IsFailure)
+        var truncate = call.Arguments.Count > 2 ? call.Whole(2) : Result<long?>.Succeeded(0);
+        if (!value.HasSucceeded(out var valueValue) || !digits.HasSucceeded(out var digitsValue) || !truncate.HasSucceeded(out var truncateValue))
             return FirstFailure.Of(value, digits, truncate);
 
-        if (value.Value is null || digits.Value is not { } places)
+        if (valueValue is null || digitsValue is not { } places)
             return SqlFunctionCall.Ok(null);
 
-        return NumberFunctions.Round(call, value.Value, (int)places, truncate.Value is { } cut && cut != 0);
+        return NumberFunctions.Round(call, valueValue, (int)places, truncateValue is { } cut && cut != 0);
     }
 }

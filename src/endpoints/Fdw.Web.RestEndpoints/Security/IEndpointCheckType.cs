@@ -11,7 +11,7 @@ public interface IEndpointCheckType : ITypeOption<int, IEndpointCheckType>
 {
     /// <summary>
     /// Gets the place the check takes: checks run from the lowest order to the highest. Null is a check that states none, which
-    /// <see cref="EndpointCheckTypes.Ordered(Microsoft.Extensions.Logging.ILogger)"/> refuses.
+    /// <see cref="EndpointCheckTypes.Ordered(Microsoft.Extensions.Logging.ILogger{EndpointCheckTypes})"/> refuses.
     /// </summary>
     int? Order { get; }
 

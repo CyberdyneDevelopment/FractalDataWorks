@@ -26,7 +26,7 @@ public sealed class GraphStepClaimsTests
         var notifier = new Mock<IRuleNotifier>();
         notifier.Setup(n => n.Notify(It.IsAny<RuleNotification>(), It.IsAny<CancellationToken>()))
             .Callback<RuleNotification, CancellationToken>((notification, _) => sent.Add(notification))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         return notifier;
     }
 
@@ -40,8 +40,8 @@ public sealed class GraphStepClaimsTests
         var context = Context(graph, new PagedSourceGateway(PagedSourceGateway.Rows(2), []), Notifier(sent).Object);
 
         var built = GraphFlowBuilder.Build(graph, context);
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
-        var ran = await built.Value!.Run(StepContext(new FlowVariables(), new FlowRunTally(new FlowExecutor())), TestContext.Current.CancellationToken);
+        built.HasSucceeded(out var builtValue).ShouldBeTrue(built.CurrentMessage);
+        var ran = await builtValue!.Run(StepContext(new FlowVariables(), new FlowRunTally(new FlowExecutor())), TestContext.Current.CancellationToken);
 
         ran.IsSuccess.ShouldBeTrue(ran.CurrentMessage);
         sent.ShouldHaveSingleItem();
@@ -58,8 +58,8 @@ public sealed class GraphStepClaimsTests
         var context = Context(graph, new PagedSourceGateway(PagedSourceGateway.Rows(2), []), Notifier(sent).Object, new GraphTestRun(5, true));
 
         var built = GraphFlowBuilder.Build(graph, context);
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
-        await built.Value!.Run(StepContext(new FlowVariables(), new FlowRunTally(new FlowExecutor())), TestContext.Current.CancellationToken);
+        built.HasSucceeded(out var builtValue).ShouldBeTrue(built.CurrentMessage);
+        await builtValue!.Run(StepContext(new FlowVariables(), new FlowRunTally(new FlowExecutor())), TestContext.Current.CancellationToken);
 
         sent.ShouldBeEmpty();
         ((InMemoryStepClaims)context.StepClaims!).Made.ShouldBeEmpty();
@@ -75,10 +75,10 @@ public sealed class GraphStepClaimsTests
         var context = ContextWith(graph, new Dictionary<string, object?>());
 
         var built = GraphFlowBuilder.Build(graph, context);
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
+        built.HasSucceeded(out var builtValue).ShouldBeTrue(built.CurrentMessage);
         var variables = new FlowVariables();
         variables.Declare("Total", 0, "Int32");
-        await built.Value!.Run(StepContext(variables, new FlowRunTally(new FlowExecutor())), TestContext.Current.CancellationToken);
+        await builtValue!.Run(StepContext(variables, new FlowRunTally(new FlowExecutor())), TestContext.Current.CancellationToken);
 
         ((InMemoryStepClaims)context.StepClaims!).Made.ShouldBeEmpty();
     }

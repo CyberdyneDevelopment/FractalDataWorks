@@ -15,7 +15,7 @@ internal sealed class RefusalSteps
     {
         var result = _scenario.Checked.ShouldNotBeNull();
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe(name);
     }
 }

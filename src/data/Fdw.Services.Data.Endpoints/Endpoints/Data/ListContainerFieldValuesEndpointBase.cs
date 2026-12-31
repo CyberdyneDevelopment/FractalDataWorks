@@ -53,7 +53,9 @@ public abstract class ListContainerFieldValuesEndpointBase : CrudGetEndpointBase
         => $"{request.Name}/{request.PathName}/{request.ContainerName}/{request.FieldName}";
 
     /// <summary>Searches the values and maps the page.</summary>
-    protected override async Task<IGenericResult<ContainerFieldValuesPayload?>> FindByIdentifier(ContainerFieldValuesRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<ContainerFieldValuesPayload?>> FindByIdentifier(ContainerFieldValuesRequest request, CancellationToken ct)
     {
         var page = await _values.Search(
             new ColumnValuesQuery
@@ -69,13 +71,13 @@ public abstract class ListContainerFieldValuesEndpointBase : CrudGetEndpointBase
                 LeaveOutChosen = request.LeaveOutChosen,
             },
             ct).ConfigureAwait(false);
-        if (page.IsFailure || page.Value is null)
-            return page.ToNewResult<ContainerFieldValuesPayload?>();
+        if (!page.HasSucceeded(out var pageValue) || pageValue is null)
+            return page.PassUp<ContainerFieldValuesPayload?>();
 
-        return GenericResult<ContainerFieldValuesPayload?>.Success(new ContainerFieldValuesPayload
+        return Result<ContainerFieldValuesPayload?>.Succeeded(new ContainerFieldValuesPayload
         {
-            Items = [.. page.Value.Items.Select(v => new ContainerFieldValuePayload { Value = v.Value, Rows = v.Rows, Chosen = v.Chosen })],
-            HasMore = page.Value.HasMore,
+            Items = [.. pageValue.Items.Select(v => new ContainerFieldValuePayload { Value = v.Value, Rows = v.Rows, Chosen = v.Chosen })],
+            HasMore = pageValue.HasMore,
         });
     }
 }

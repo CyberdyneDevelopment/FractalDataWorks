@@ -18,7 +18,9 @@ public static class DataGatewayCallExtensions
     /// <param name="call">The bundled command and target.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The execution result.</returns>
-    public static Task<IGenericResult<T>> Execute<T>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Task<Result<T>> Execute<T>(
         this IDataGateway gateway,
         DataGatewayCall call,
         CancellationToken cancellationToken = default)
@@ -33,7 +35,9 @@ public static class DataGatewayCallExtensions
     /// <param name="call">The bundled vectorized command and target.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The execution result.</returns>
-    public static Task<IGenericResult<T>> Execute<T>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Task<Result<T>> Execute<T>(
         this IDataGateway gateway,
         VectorizedDataGatewayCall<T> call,
         CancellationToken cancellationToken = default)
@@ -47,7 +51,9 @@ public static class DataGatewayCallExtensions
     /// <param name="call">The bundled command and target.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The execution result.</returns>
-    public static Task<IGenericResult<T>> Execute<T>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Task<Result<T>> Execute<T>(
         this IDataGatewayTransaction transaction,
         DataGatewayCall call,
         CancellationToken cancellationToken = default)
@@ -60,7 +66,9 @@ public static class DataGatewayCallExtensions
     /// <param name="call">The bundled command and target.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The execution result.</returns>
-    public static Task<IGenericResult> Execute(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Task<Result> Execute(
         this IDataGatewayTransaction transaction,
         DataGatewayCall call,
         CancellationToken cancellationToken = default)

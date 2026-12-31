@@ -41,11 +41,11 @@ internal sealed class OwnWorkScenario
             ExecutionId = Guid.NewGuid(), PipelineId = Guid.NewGuid(), PipelineName = pipeline, TriggerSource = "Schedule", RunRoles = ["DataWriter"],
         };
         _requests.Setup(r => r.Recover(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<PipelineRunRecovery>.Success(new PipelineRunRecovery([], [], [new InterruptedRun(request, 0)], 0)));
+            .ReturnsAsync(Result<PipelineRunRecovery>.Succeeded(new PipelineRunRecovery([], [], [new InterruptedRun(request, 0)], 0)));
         var configuration = new Mock<IPipelineImplementationConfiguration>();
         configuration.SetupGet(c => c.Name).Returns(pipeline);
         _pipelines.Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(configuration.Object));
+            .ReturnsAsync(Result<IPipelineImplementationConfiguration>.Succeeded(configuration.Object));
     }
 
     public void NoRunOfItsOwn() => _scheduler.Snapshot().Running.ShouldBeEmpty();

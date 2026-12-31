@@ -14,6 +14,8 @@ namespace Fdw.Services.Scheduling.Abstractions.Configuration;
 /// next (a schedule whose pipeline runs on the API host beside one whose pipeline runs on the ETL host), so the choice is the
 /// schedule's; where a schedule that makes no choice goes is how the scheduler host is set up, so that is the host's own row.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IScheduleDispatchTarget
 {
     /// <summary>
@@ -22,5 +24,5 @@ public interface IScheduleDispatchTarget
     /// <param name="schedule">The firing schedule, as read.</param>
     /// <param name="cancellationToken">A token to cancel the reads.</param>
     /// <returns>The client, or the failure that says why the schedule's connection, or the host's default, cannot be used.</returns>
-    Task<IGenericResult<IPipelineJobClient>> Get(IScheduleImplementationConfiguration schedule, CancellationToken cancellationToken = default);
+    Task<Result<IPipelineJobClient>> Get(IScheduleImplementationConfiguration schedule, CancellationToken cancellationToken = default);
 }

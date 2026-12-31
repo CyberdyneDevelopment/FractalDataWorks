@@ -32,11 +32,13 @@ public sealed class AuiService
     /// <summary>
     /// Aggregates AUI manifests from all providers for the specified route.
     /// </summary>
-    public async Task<IGenericResult<AuiManifest>> GetManifest(Guid userId, string route, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<AuiManifest>> GetManifest(Guid userId, string route, CancellationToken ct = default)
     {
         try
         {
-            AuiLog.ManifestRequested(_logger, route, userId);
+            AuiLog<AuiService>.ManifestRequested(_logger, route, userId);
 
             var aggregateManifest = new AuiManifest
             {
@@ -52,15 +54,19 @@ public sealed class AuiService
             foreach (var provider in _providers)
             {
                 var result = await provider.GetAuiManifest(userId, route, ct).ConfigureAwait(false);
-                if (result.IsFailure)
+                if (!result.HasSucceeded(out var resultValue))
                 {
-                    AuiLog.ProviderFailed(_logger, provider.GetType().Name, result.FailureReason().Message);
+                    // A provider that fails is left out of the manifest; a cancel passes up whole (FDW-6830).
+                    if (!result.IsFailure)
+                        return result.PassUp<AuiManifest>();
+
+                    AuiLog<AuiService>.ProviderFailed(_logger, provider.GetType().Name, result.FailureReason().Message);
                     continue;
                 }
 
-                if (result.Value != null)
+                if (resultValue != null)
                 {
-                    var source = result.Value;
+                    var source = resultValue;
                     if (!string.IsNullOrEmpty(source.Description))
                     {
                         aggregateManifest.Description = source.Description;
@@ -76,7 +82,7 @@ public sealed class AuiService
                 }
             }
 
-            return GenericResult<AuiManifest>.Success(new AuiManifest
+            return Result<AuiManifest>.Succeeded(new AuiManifest
             {
                 Route = route,
                 Description = aggregateManifest.Description,
@@ -87,7 +93,7 @@ public sealed class AuiService
         }
         catch (Exception ex)
         {
-            return GenericResult<AuiManifest>.Failure(AuiLog.OperationFailed(_logger, ex, ex.Message));
+            return Failure.From(AuiLog<AuiService>.OperationFailed(_logger, ex, ex.Message));
         }
     }
 }

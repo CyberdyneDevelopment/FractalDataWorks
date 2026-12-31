@@ -46,6 +46,7 @@ internal sealed class DataSetKindSteps
                 name,
                 version = "1.0",
                 fields = new[] { DataSetKindBodies.OrdersFieldBody() },
+                keyFields = new[] { DataSetKindBodies.OrdersKeyBody() },
                 sources = new[] { DataSetKindBodies.Orders() },
             },
             CancellationToken.None).ConfigureAwait(false);
@@ -58,6 +59,7 @@ internal sealed class DataSetKindSteps
     public Task AddCustomersJoined() => Change(new
     {
         fields = new[] { DataSetKindBodies.OrdersFieldBody(), DataSetKindBodies.CustomersFieldBody() },
+        keyFields = new[] { DataSetKindBodies.OrdersKeyBody() },
         sources = new[] { DataSetKindBodies.Orders(), DataSetKindBodies.Customers(DataSetKindBodies.CustomersField) },
         sourceCombination = "Join",
         joins = new[]
@@ -115,6 +117,7 @@ internal sealed class DataSetKindSteps
     public Task OnlyOrdersRemovingTheJoin() => Change(new
     {
         fields = new[] { DataSetKindBodies.OrdersFieldBody() },
+        keyFields = new[] { DataSetKindBodies.OrdersKeyBody() },
         sources = new[] { DataSetKindBodies.Orders() },
         joins = Array.Empty<object>(),
         sourceCombination = string.Empty,

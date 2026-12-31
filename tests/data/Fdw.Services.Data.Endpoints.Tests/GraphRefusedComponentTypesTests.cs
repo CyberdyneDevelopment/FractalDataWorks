@@ -23,7 +23,7 @@ public sealed class GraphRefusedComponentTypesTests
         {
         }
 
-        public Task<IGenericResult<List<GraphRefusedComponentTypePayload>>> Load(CancellationToken ct) => LoadItems(ct);
+        public Task<Result<List<GraphRefusedComponentTypePayload>>> Load(CancellationToken ct) => LoadItems(ct);
     }
 
     private sealed class AllowedEndpoint : ListGraphComponentTypesEndpointBase
@@ -32,7 +32,7 @@ public sealed class GraphRefusedComponentTypesTests
         {
         }
 
-        public Task<IGenericResult<List<GraphComponentTypePayload>>> Load(CancellationToken ct) => LoadItems(ct);
+        public Task<Result<List<GraphComponentTypePayload>>> Load(CancellationToken ct) => LoadItems(ct);
     }
 
     [Theory]
@@ -46,7 +46,7 @@ public sealed class GraphRefusedComponentTypesTests
     {
         var answer = await new RefusedEndpoint().Load(TestContext.Current.CancellationToken);
 
-        var listed = answer.Value.ShouldNotBeNull().Single(refused => string.Equals(refused.Name, kind, StringComparison.Ordinal));
+        var listed = answer.ShouldHaveSucceeded().ShouldNotBeNull().Single(refused => string.Equals(refused.Name, kind, StringComparison.Ordinal));
         listed.Family.ShouldBe(family);
         listed.Code.ShouldBe(DataServiceResultCodes.ByName(codeName).Code);
         listed.Code.ShouldStartWith("DATA-");
@@ -55,8 +55,8 @@ public sealed class GraphRefusedComponentTypesTests
     [Fact]
     public async Task AllowedAndRefusedKindsCoverTheCatalogueExactlyOnce()
     {
-        var refused = (await new RefusedEndpoint().Load(TestContext.Current.CancellationToken)).Value.ShouldNotBeNull().Select(kind => kind.Name).ToList();
-        var allowed = (await new AllowedEndpoint().Load(TestContext.Current.CancellationToken)).Value.ShouldNotBeNull().Select(kind => kind.Name).ToList();
+        var refused = (await new RefusedEndpoint().Load(TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull().Select(kind => kind.Name).ToList();
+        var allowed = (await new AllowedEndpoint().Load(TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull().Select(kind => kind.Name).ToList();
 
         allowed.Intersect(refused, StringComparer.OrdinalIgnoreCase).ShouldBeEmpty();
         allowed.Concat(refused).Order(StringComparer.OrdinalIgnoreCase).ShouldBe([.. ComponentTypes.All().Select(type => type.Name).Order(StringComparer.OrdinalIgnoreCase)]);

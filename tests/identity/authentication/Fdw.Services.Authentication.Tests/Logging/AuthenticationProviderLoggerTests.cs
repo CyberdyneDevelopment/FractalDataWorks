@@ -1,14 +1,12 @@
 using System;
+using Fdw.MessageLogging;
 using Fdw.Services.Authentication.Logging;
 using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Authentication.Tests.Logging;
 
 /// <summary>
-/// Unit tests for the <see cref="AuthenticationProviderLogger"/> MessageLogging methods, including
-/// the one raw <see cref="LoggerMessageAttribute"/>-generated <c>void</c> method
-/// (<see cref="AuthenticationProviderLogger.CacheCleared"/>), which does not return an
-/// <c>IGenericMessage</c> and must be asserted purely via the mocked <see cref="ILogger"/> call.
+/// Unit tests for the <see cref="AuthenticationProviderLogger{T}"/> MessageLogging methods.
 /// </summary>
 public sealed class AuthenticationProviderLoggerTests
 {
@@ -34,7 +32,7 @@ public sealed class AuthenticationProviderLoggerTests
     [Trait("Category", "Security")]
     public void GettingAuthenticationProducesDebugMessageWithCorrectCode()
     {
-        var result = AuthenticationProviderLogger.GettingAuthentication(_logger.Object, "Jwt");
+        var result = AuthenticationProviderLogger<AuthenticationProviderLoggerTests>.GettingAuthentication(_logger.Object.ForOwner<AuthenticationProviderLoggerTests>(), "Jwt");
 
         result.Code.ShouldBe("AUTHENTICATION-11006");
         VerifyLogged(LogLevel.Debug, 11006);
@@ -45,7 +43,7 @@ public sealed class AuthenticationProviderLoggerTests
     [Trait("Category", "Security")]
     public void NoFactoryRegisteredProducesErrorMessageWithCorrectCode()
     {
-        var result = AuthenticationProviderLogger.NoFactoryRegistered(_logger.Object, "Jwt");
+        var result = AuthenticationProviderLogger<AuthenticationProviderLoggerTests>.NoFactoryRegistered(_logger.Object.ForOwner<AuthenticationProviderLoggerTests>(), "Jwt");
 
         result.Code.ShouldBe("AUTHENTICATION-61006");
         VerifyLogged(LogLevel.Error, 61006);
@@ -56,7 +54,7 @@ public sealed class AuthenticationProviderLoggerTests
     [Trait("Category", "Security")]
     public void GettingAuthenticationByConfigurationNameProducesDebugMessageWithCorrectCode()
     {
-        var result = AuthenticationProviderLogger.GettingAuthenticationByConfigurationName(_logger.Object, "Primary");
+        var result = AuthenticationProviderLogger<AuthenticationProviderLoggerTests>.GettingAuthenticationByConfigurationName(_logger.Object.ForOwner<AuthenticationProviderLoggerTests>(), "Primary");
 
         result.Code.ShouldBe("AUTHENTICATION-11007");
         VerifyLogged(LogLevel.Debug, 11007);
@@ -67,7 +65,7 @@ public sealed class AuthenticationProviderLoggerTests
     [Trait("Category", "Security")]
     public void AuthenticationConfigurationNotFoundProducesWarningMessageWithCorrectCode()
     {
-        var result = AuthenticationProviderLogger.AuthenticationConfigurationNotFound(_logger.Object, "Primary");
+        var result = AuthenticationProviderLogger<AuthenticationProviderLoggerTests>.AuthenticationConfigurationNotFound(_logger.Object.ForOwner<AuthenticationProviderLoggerTests>(), "Primary");
 
         result.Code.ShouldBe("AUTHENTICATION-31000");
         VerifyLogged(LogLevel.Warning, 31000);
@@ -78,7 +76,7 @@ public sealed class AuthenticationProviderLoggerTests
     [Trait("Category", "Security")]
     public void ConfigurationLoadFailedProducesErrorMessageWithCorrectCode()
     {
-        var result = AuthenticationProviderLogger.ConfigurationLoadFailed(_logger.Object, "Primary", "JwtAuthenticationConfiguration");
+        var result = AuthenticationProviderLogger<AuthenticationProviderLoggerTests>.ConfigurationLoadFailed(_logger.Object.ForOwner<AuthenticationProviderLoggerTests>(), "Primary", "JwtAuthenticationConfiguration");
 
         result.Code.ShouldBe("AUTHENTICATION-91005");
         VerifyLogged(LogLevel.Error, 91005);
@@ -89,7 +87,7 @@ public sealed class AuthenticationProviderLoggerTests
     [Trait("Category", "Security")]
     public void AuthenticationConfigurationLoadedProducesInformationMessageWithCorrectCode()
     {
-        var result = AuthenticationProviderLogger.AuthenticationConfigurationLoaded(_logger.Object, "Primary", "Jwt");
+        var result = AuthenticationProviderLogger<AuthenticationProviderLoggerTests>.AuthenticationConfigurationLoaded(_logger.Object.ForOwner<AuthenticationProviderLoggerTests>(), "Primary", "Jwt");
 
         result.Code.ShouldBe("AUTHENTICATION-11008");
         VerifyLogged(LogLevel.Information, 11008);
@@ -100,7 +98,7 @@ public sealed class AuthenticationProviderLoggerTests
     [Trait("Category", "Security")]
     public void FactoryNotRegisteredInDiProducesErrorMessageWithCorrectCode()
     {
-        var result = AuthenticationProviderLogger.FactoryNotRegisteredInDi(_logger.Object, "Primary", "JwtAuthenticationServiceFactory");
+        var result = AuthenticationProviderLogger<AuthenticationProviderLoggerTests>.FactoryNotRegisteredInDi(_logger.Object.ForOwner<AuthenticationProviderLoggerTests>(), "Primary", "JwtAuthenticationServiceFactory");
 
         result.Code.ShouldBe("AUTHENTICATION-61007");
         VerifyLogged(LogLevel.Error, 61007);
@@ -111,7 +109,7 @@ public sealed class AuthenticationProviderLoggerTests
     [Trait("Category", "Security")]
     public void CreatingAuthenticationWithFactoryProducesDebugMessageWithCorrectCode()
     {
-        var result = AuthenticationProviderLogger.CreatingAuthenticationWithFactory(_logger.Object, "Primary", "JwtAuthenticationServiceFactory");
+        var result = AuthenticationProviderLogger<AuthenticationProviderLoggerTests>.CreatingAuthenticationWithFactory(_logger.Object.ForOwner<AuthenticationProviderLoggerTests>(), "Primary", "JwtAuthenticationServiceFactory");
 
         result.Code.ShouldBe("AUTHENTICATION-11009");
         VerifyLogged(LogLevel.Debug, 11009);
@@ -122,8 +120,8 @@ public sealed class AuthenticationProviderLoggerTests
     [Trait("Category", "Security")]
     public void GetAuthenticationByNameExceptionProducesErrorMessageWithCorrectCode()
     {
-        var result = AuthenticationProviderLogger.GetAuthenticationByNameException(
-            _logger.Object, new InvalidOperationException("nope"), "Primary");
+        var result = AuthenticationProviderLogger<AuthenticationProviderLoggerTests>.GetAuthenticationByNameException(
+            _logger.Object.ForOwner<AuthenticationProviderLoggerTests>(), new InvalidOperationException("nope"), "Primary");
 
         result.Code.ShouldBe("AUTHENTICATION-91006");
         VerifyLogged(LogLevel.Error, 91006);
@@ -134,7 +132,7 @@ public sealed class AuthenticationProviderLoggerTests
     [Trait("Category", "Security")]
     public void AttemptingTypedAuthenticationProducesDebugMessageWithCorrectCode()
     {
-        var result = AuthenticationProviderLogger.AttemptingTypedAuthentication(_logger.Object, "IJwtAuthenticationService");
+        var result = AuthenticationProviderLogger<AuthenticationProviderLoggerTests>.AttemptingTypedAuthentication(_logger.Object.ForOwner<AuthenticationProviderLoggerTests>(), "IJwtAuthenticationService");
 
         result.Code.ShouldBe("AUTHENTICATION-11010");
         VerifyLogged(LogLevel.Debug, 11010);
@@ -145,7 +143,7 @@ public sealed class AuthenticationProviderLoggerTests
     [Trait("Category", "Security")]
     public void AuthenticationCastSucceededProducesDebugMessageWithCorrectCode()
     {
-        var result = AuthenticationProviderLogger.AuthenticationCastSucceeded(_logger.Object, "IJwtAuthenticationService");
+        var result = AuthenticationProviderLogger<AuthenticationProviderLoggerTests>.AuthenticationCastSucceeded(_logger.Object.ForOwner<AuthenticationProviderLoggerTests>(), "IJwtAuthenticationService");
 
         result.Code.ShouldBe("AUTHENTICATION-11011");
         VerifyLogged(LogLevel.Debug, 11011);
@@ -156,7 +154,7 @@ public sealed class AuthenticationProviderLoggerTests
     [Trait("Category", "Security")]
     public void AuthenticationCastFailedProducesWarningMessageWithCorrectCode()
     {
-        var result = AuthenticationProviderLogger.AuthenticationCastFailed(_logger.Object, "IJwtAuthenticationService", "OpenIddictAuthenticationService");
+        var result = AuthenticationProviderLogger<AuthenticationProviderLoggerTests>.AuthenticationCastFailed(_logger.Object.ForOwner<AuthenticationProviderLoggerTests>(), "IJwtAuthenticationService", "OpenIddictAuthenticationService");
 
         result.Code.ShouldBe("AUTHENTICATION-91007");
         VerifyLogged(LogLevel.Warning, 91007);
@@ -167,7 +165,7 @@ public sealed class AuthenticationProviderLoggerTests
     [Trait("Category", "Security")]
     public void ParentProviderRegistrationFailedProducesErrorMessageWithCorrectCode()
     {
-        var result = AuthenticationProviderLogger.DomainConfigurationProviderRegistrationFailed(_logger.Object, "gateway unreachable");
+        var result = AuthenticationProviderLogger<AuthenticationProviderLoggerTests>.DomainConfigurationProviderRegistrationFailed(_logger.Object.ForOwner<AuthenticationProviderLoggerTests>(), "gateway unreachable");
 
         result.Code.ShouldBe("AUTHENTICATION-61008");
         VerifyLogged(LogLevel.Error, 61008);
@@ -176,13 +174,12 @@ public sealed class AuthenticationProviderLoggerTests
     [Fact]
     [Trait("Priority", "P2")]
     [Trait("Category", "Security")]
-    public void CacheClearedLogsDebugEventWithGivenCount()
+    public void CacheClearedProducesDebugMessageWithTheCount()
     {
-        // Act — Why: CacheCleared is a raw [LoggerMessage] (void), not [MessageLogging]; there is
-        // no IGenericMessage return value to assert, only the underlying ILogger.Log invocation.
-        AuthenticationProviderLogger.CacheCleared(_logger.Object, 7);
+        var result = AuthenticationProviderLogger<AuthenticationProviderLoggerTests>.CacheCleared(_logger.Object.ForOwner<AuthenticationProviderLoggerTests>(), 7);
 
-        // Assert
-        VerifyLogged(LogLevel.Debug, 7214);
+        result.Code.ShouldBe("AUTHENTICATION-11015");
+        result.Message.ShouldBe("Cleared 7 cached authentication configuration(s)");
+        VerifyLogged(LogLevel.Debug, 11015);
     }
 }

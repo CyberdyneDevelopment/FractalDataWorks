@@ -34,7 +34,9 @@ public abstract class DocumentDefinitionKindBase : TypeOptionBase<DocumentDefini
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The rows, or the reason they could not be read.</returns>
-    public abstract Task<IGenericResult<IReadOnlyList<DocumentDefinitionResponse>>> Read(IDocumentRecordStore store, ILogger logger, CancellationToken cancellationToken);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<IReadOnlyList<DocumentDefinitionResponse>>> Read(IDocumentRecordStore store, ILogger logger, CancellationToken cancellationToken);
 
     /// <summary>Saves a definition of the kind from the body of a call.</summary>
     /// <param name="store">The organization's document records.</param>
@@ -43,7 +45,9 @@ public abstract class DocumentDefinitionKindBase : TypeOptionBase<DocumentDefini
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">Cancels the save.</param>
     /// <returns>The definition as saved, or the reason it was not.</returns>
-    public abstract Task<IGenericResult<object>> Save(IDocumentRecordStore store, bool atTenant, JsonElement body, ILogger logger, CancellationToken cancellationToken);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<object>> Save(IDocumentRecordStore store, bool atTenant, JsonElement body, ILogger logger, CancellationToken cancellationToken);
 
     /// <summary>Removes a definition of the kind.</summary>
     /// <param name="store">The organization's document records.</param>
@@ -51,5 +55,7 @@ public abstract class DocumentDefinitionKindBase : TypeOptionBase<DocumentDefini
     /// <param name="definitionId">The definition's public id.</param>
     /// <param name="cancellationToken">Cancels the removal.</param>
     /// <returns>Success, or the reason it was not removed.</returns>
-    public abstract Task<IGenericResult> Remove(IDocumentRecordStore store, bool atTenant, Guid definitionId, CancellationToken cancellationToken);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result> Remove(IDocumentRecordStore store, bool atTenant, Guid definitionId, CancellationToken cancellationToken);
 }

@@ -32,7 +32,7 @@ public sealed class DefaultSessionStateServiceType : SessionStateServiceTypeBase
 
             builder.Services.TryAddSingleton<SessionStateConfigurationProvider>();
             builder.Services.TryAddScoped<ISessionStateService, SessionStateService>();
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
     }

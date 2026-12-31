@@ -86,7 +86,7 @@ public sealed class AskComponentType : ComponentTypeBase, IDecisionComponentType
             new StageMember(PolicySetting, "Text", true, "The answer policy that says which calls need the person, which a stored grant covers and how long a request lasts."),
             new StageMember(CallSetting, "Text", true, "The call the policy judges, as the policy lists it; it may use variables in double braces, read when the step runs.", ReadsWhenStepRuns: true),
             new StageMember(KindSetting, "Text", true, "The kind of request: Question (the person answers in words) or Choice (the person answers with one of the options)."),
-            new StageMember(ContinuationSetting, "Text", true, "The pipeline the person's answer starts, once, as that person."),
+            new StageMember(ContinuationSetting, "Text", true, "The pipeline the person's answer starts, once, as that person.", ShapesGraph: true),
             new StageMember(AnswerParameterSetting, "Text", true, "The continuation's parameter that receives the answer."),
             new StageMember(TitleSetting, "Text", true, "The title the person is shown; it may use variables in double braces, read when the step runs.", ReadsWhenStepRuns: true),
             new StageMember(BodySetting, "Text", true, "The body the person is shown; it may use variables in double braces, read when the step runs.", ReadsWhenStepRuns: true),

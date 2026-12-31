@@ -28,10 +28,10 @@ internal sealed class TestHttpProtocol : HttpProtocolBase
     public new HttpMethod GetHttpMethod(IDataCommand command, IStorageContainer container, HttpProtocolContext context)
         => base.GetHttpMethod(command, container, context);
 
-    public new IGenericResult<string> GetRequestPath(IDataCommand command, IStorageContainer container, HttpProtocolContext context)
+    public new Result<string> GetRequestPath(IDataCommand command, IStorageContainer container, HttpProtocolContext context)
         => base.GetRequestPath(command, container, context);
 
-    public new Task<IGenericResult<HttpContent?>> BuildRequestBody(
+    public new Task<Result<HttpContent?>> BuildRequestBody(
         IDataCommand command,
         IStorageContainer container,
         HttpProtocolContext context,
@@ -45,7 +45,7 @@ internal sealed class TestHttpProtocol : HttpProtocolBase
         HttpProtocolContext context)
         => base.ConfigureRequestHeaders(request, command, container, context);
 
-    public new Task<IGenericResult<object?>> ExtractResult(
+    public new Task<Result<object?>> ExtractResult(
         string content,
         HttpResponseMessage response,
         Type resultType,
@@ -53,7 +53,7 @@ internal sealed class TestHttpProtocol : HttpProtocolBase
         CancellationToken cancellationToken)
         => base.ExtractResult(content, response, resultType, context, cancellationToken);
 
-    public IGenericResult<object?> ExtractForTest(string content, IStorageContainer container) => ExtractRowsFromContent(content, container, NullLogger.Instance);
+    public Result<object?> ExtractForTest(string content, IStorageContainer container) => ExtractRowsFromContent(content, container, NullLogger.Instance);
 }
 
 public class HttpProtocolBaseTests
@@ -159,8 +159,8 @@ public class HttpProtocolBaseTests
         var path = _protocol.GetRequestPath(_mockCommand.Object, _mockContainer.Object, _context);
 
         // Assert
-        path.IsSuccess.ShouldBeTrue();
-        path.Value.ShouldBe("/test/path");
+        path.HasSucceeded(out var pathValue).ShouldBeTrue();
+        pathValue.ShouldBe("/test/path");
     }
 
     [Fact]
@@ -176,7 +176,7 @@ public class HttpProtocolBaseTests
         var path = _protocol.GetRequestPath(_mockCommand.Object, _mockContainer.Object, _context);
 
         // Assert
-        path.IsSuccess.ShouldBeFalse();
+        path.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -192,7 +192,7 @@ public class HttpProtocolBaseTests
         var path = _protocol.GetRequestPath(_mockCommand.Object, _mockContainer.Object, _context);
 
         // Assert
-        path.IsSuccess.ShouldBeFalse();
+        path.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -211,8 +211,8 @@ public class HttpProtocolBaseTests
             TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeNull();
     }
 
     [Fact]
@@ -231,8 +231,8 @@ public class HttpProtocolBaseTests
             TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeNull();
     }
 
     [Fact]
@@ -253,11 +253,11 @@ public class HttpProtocolBaseTests
             TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldBeOfType<StringContent>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldBeOfType<StringContent>();
 
-        var content = await result.Value!.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        var content = await resultValue!.ReadAsStringAsync(TestContext.Current.CancellationToken);
         content.ShouldContain("name");
         content.ShouldContain("Test");
         content.ShouldContain("value");
@@ -285,7 +285,7 @@ public class HttpProtocolBaseTests
             TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -323,8 +323,8 @@ public class HttpProtocolBaseTests
             TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
     }
 
     [Fact]
@@ -345,7 +345,7 @@ public class HttpProtocolBaseTests
             TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldNotBeEmpty();
     }
 
@@ -367,9 +367,9 @@ public class HttpProtocolBaseTests
             TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Method.ShouldBe(HttpMethod.Get);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Method.ShouldBe(HttpMethod.Get);
     }
 
     [Fact]
@@ -392,9 +392,9 @@ public class HttpProtocolBaseTests
             TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Content.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Content.ShouldNotBeNull();
     }
 
     [Fact]
@@ -415,9 +415,9 @@ public class HttpProtocolBaseTests
             TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Headers.Accept.ShouldNotBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Headers.Accept.ShouldNotBeEmpty();
     }
 
     [Fact]
@@ -441,7 +441,7 @@ public class HttpProtocolBaseTests
             TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldNotBeEmpty();
     }
 
@@ -465,8 +465,8 @@ public class HttpProtocolBaseTests
             TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeNull();
     }
 
     [Fact]
@@ -489,8 +489,8 @@ public class HttpProtocolBaseTests
             TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeNull();
     }
 
     [Fact]
@@ -515,7 +515,7 @@ public class HttpProtocolBaseTests
             TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
     }
 }

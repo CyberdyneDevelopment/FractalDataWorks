@@ -1,3 +1,4 @@
+using Fdw.MessageLogging;
 using Fdw.Services.Data.Abstractions;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using System;
@@ -68,7 +69,7 @@ public partial class MultitenancyTypes : ServiceTypeCollectionBase<MultitenancyT
         Registration(static (builder, _) =>
         {
             builder.Services.AddSingleton<IMultitenancyConfigurationProvider, MultitenancyConfigurationProvider>(sp => new MultitenancyConfigurationProvider(sp.GetRequiredService<ILogger<MultitenancyConfigurationProvider>>(), sp.GetRequiredService<IConfigurationGatewayProvider>(), MultitenancyTypes.ConfigurationConnection, "settings", "Multitenancy"));
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
         // Forward to the option Configure selected. This collection drives its one option's Configure
         // and Register by hand, so the generated collect that would have run the option's Initialize
@@ -95,9 +96,11 @@ public partial class MultitenancyTypes : ServiceTypeCollectionBase<MultitenancyT
     /// choice is missing, or names a Implementation that does not match any registered option
     /// (NO FALLBACKS — never a silent default).
     /// </returns>
-    private static IGenericResult<IHostApplicationBuilder> SelectAndConfigureSingleOption(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static Result<IHostApplicationBuilder> SelectAndConfigureSingleOption(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory)
     {
-        var logger = loggerFactory?.CreateLogger("MultitenancyTypes") ?? NullLogger.Instance;
+        var logger = loggerFactory?.CreateLogger("MultitenancyTypes").ForOwner<MultitenancyTypes>() ?? NullLogger<MultitenancyTypes>.Instance;
 
         var schema = builder.Services
             .FirstOrDefault(d => d.ServiceType == typeof(ConfigurationSchema))
@@ -106,25 +109,25 @@ public partial class MultitenancyTypes : ServiceTypeCollectionBase<MultitenancyT
 
         if (string.IsNullOrWhiteSpace(choice))
         {
-            return GenericResult<IHostApplicationBuilder>.Failure(MultitenancyLog.ChoiceMissing(logger));
+            return Failure.From(MultitenancyLog<MultitenancyTypes>.ChoiceMissing(logger));
         }
 
         var option = ByName(choice);
         if (option == NotFound)
         {
-            return GenericResult<IHostApplicationBuilder>.Failure(MultitenancyLog.ChoiceNotFound(logger, choice));
+            return Failure.From(MultitenancyLog<MultitenancyTypes>.ChoiceNotFound(logger, choice));
         }
 
         var configured = option.Configure(builder);
-        if (configured.IsFailure)
+        if (!configured.HasSucceeded(out _))
             return configured;
 
         var registered = option.Register(builder, loggerFactory);
-        if (registered.IsFailure)
+        if (!registered.HasSucceeded(out _))
             return registered;
 
         builder.Services.AddSingleton<IMultitenancyType>(option);
 
-        return GenericResult<IHostApplicationBuilder>.Success(builder);
+        return Result<IHostApplicationBuilder>.Succeeded(builder);
     }
 }

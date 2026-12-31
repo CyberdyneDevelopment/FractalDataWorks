@@ -25,7 +25,7 @@ internal sealed class RunSettingsOnceSteps
     private readonly RetentionSettings _settings = new();
     private readonly RetentionRecorder _stream = new();
     private readonly EventIdLog<GraphPipeline> _log = new();
-    private IGenericResult<TimeSpan>? _start;
+    private Result<TimeSpan>? _start;
 
     [Given("the settings state that a run's stream keeps its pieces for {int} seconds")]
     public void TheSettingsStateARetention(int seconds) => _settings.RetentionSeconds = seconds;
@@ -40,7 +40,7 @@ internal sealed class RunSettingsOnceSteps
     public async Task ARunStartsAndRuns(string steps)
     {
         await ARunStarts();
-        var retention = Assert.IsType<TimeSpan>(_start!.Value);
+        var retention = _start.ShouldNotBeNull().ShouldHaveSucceeded();
         var identity = new FlowRunIdentity(Guid.NewGuid(), Tenant, []) { PersonId = Person, StreamRetention = retention };
         var context = new FlowStepContext(new FlowVariables(), new FlowRunTally(new FlowExecutor()), Options(), null, identity, null, null, null, null, _stream);
         var ran = await FlowSequence.Run(
@@ -61,7 +61,7 @@ internal sealed class RunSettingsOnceSteps
     [Then("the run is refused naming {string}")]
     public void TheRunIsRefused(string setting)
     {
-        var start = Assert.IsAssignableFrom<IGenericResult<TimeSpan>>(_start);
+        var start = Assert.IsAssignableFrom<Result<TimeSpan>>(_start);
         Assert.True(start.IsFailure);
         Assert.Contains(setting, start.CurrentMessage, StringComparison.Ordinal);
     }

@@ -33,8 +33,8 @@ internal sealed class StoredRunOnTheQueueSteps
 
     public StoredRunOnTheQueueSteps()
     {
-        _store.Setup(s => s.Record(It.IsAny<PipelineExecutionRequest>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-        _role.Setup(r => r.BackgroundWorkMayRun()).Returns(GenericResult<bool>.Success(true));
+        _store.Setup(s => s.Record(It.IsAny<PipelineExecutionRequest>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
+        _role.Setup(r => r.BackgroundWorkMayRun()).Returns(Result<bool>.Succeeded(true));
     }
 
     private PipelineExecutionQueue Queue => _queue.ShouldNotBeNull();
@@ -44,11 +44,11 @@ internal sealed class StoredRunOnTheQueueSteps
     {
         var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
         settings.Setup(s => s.Read<int>(SettingDefinitions.MaxQueuedPipelineTriggers, null, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(capacity)));
+            .ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(capacity)));
         var accessor = new Mock<IAuthenticationContextAccessor>();
         accessor.SetupProperty(a => a.Current);
         var stops = new Mock<IPipelineRunStopCheck>();
-        stops.Setup(s => s.Check(It.IsAny<PipelineExecutionRequest>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<PipelineRunStopCheck>.Success(PipelineRunStopCheck.Open));
+        stops.Setup(s => s.Check(It.IsAny<PipelineExecutionRequest>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<PipelineRunStopCheck>.Succeeded(PipelineRunStopCheck.Open));
         _queue = new PipelineExecutionQueue(_store.Object, stops.Object, _inHand);
         await using var services = new ServiceCollection().AddSingleton(settings.Object).AddSingleton(accessor.Object).BuildServiceProvider();
         var opened = await _queue.Open(services.GetRequiredService<IServiceScopeFactory>(), TestContext.Current.CancellationToken);
@@ -64,15 +64,15 @@ internal sealed class StoredRunOnTheQueueSteps
     {
         var item = new Mock<IExecutionItem>();
         item.SetupGet(i => i.State).Returns(ExecutionStateTypes.ByName(state));
-        _tracker.Setup(t => t.GetItem(_run.ExecutionId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IExecutionItem>.Success(item.Object));
+        _tracker.Setup(t => t.GetItem(_run.ExecutionId, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IExecutionItem>.Succeeded(item.Object));
         _tracker.Setup(t => t.TransitionState(_run.ExecutionId, ExecutionStateTypes.Triggered, It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(string.Equals(state, ExecutionStateTypes.Scheduled.Name, StringComparison.Ordinal)
-                ? GenericResult.Success()
-                : GenericResult.Failure(PipelineRunRecoveryLog.RunNotTakenBack(NullLogger.Instance, _run.ExecutionId, state)));
+                ? Result.Succeeded()
+                : Failure.From(PipelineRunRecoveryLog<StoredRunOnTheQueueSteps>.RunNotTakenBack(NullLogger<StoredRunOnTheQueueSteps>.Instance, _run.ExecutionId, state)));
     }
 
     [Given("the starter's copy is standby")]
-    public void TheCopyIsStandby() => _role.Setup(r => r.BackgroundWorkMayRun()).Returns(GenericResult<bool>.Success(false));
+    public void TheCopyIsStandby() => _role.Setup(r => r.BackgroundWorkMayRun()).Returns(Result<bool>.Succeeded(false));
 
     [When("a stored run is queued")]
     public async Task TheRunIsQueued() => _answers.Add(await Queue.Enqueue(_run, TestContext.Current.CancellationToken));
@@ -85,16 +85,14 @@ internal sealed class StoredRunOnTheQueueSteps
     }
 
     [When("a starter asks to run it")]
-    public async Task AStarterAsks() => _gate = await PipelineRunStartGate.Ask(_role.Object, _tracker.Object, _run, NullLogger.Instance);
+    public async Task AStarterAsks() => _gate = await PipelineRunStartGate.Ask(_role.Object, _tracker.Object, _run, NullLogger<StoredRunOnTheQueueSteps>.Instance);
 
     [When("a stored request of the mode {string} that starts on the live copy is written and read")]
     public void ARequestIsWrittenAndRead(string mode)
     {
-        var text = PipelineRunRequestJson.Write(Request().AsStored(mode, true), NullLogger.Instance);
-        text.IsSuccess.ShouldBeTrue(text.CurrentMessage);
-        var read = PipelineRunRequestJson.Read(_run.ExecutionId, text.Value.ShouldNotBeNull(), null, NullLogger.Instance);
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        _read = read.Value;
+        var text = PipelineRunRequestJson.Write(Request().AsStored(mode, true), NullLogger<StoredRunOnTheQueueSteps>.Instance);
+        var read = PipelineRunRequestJson.Read(_run.ExecutionId, text.ShouldHaveSucceeded().ShouldNotBeNull(), null, NullLogger<StoredRunOnTheQueueSteps>.Instance);
+        _read = read.ShouldHaveSucceeded();
     }
 
     [Then("both calls are accepted and the queue holds the run once")]

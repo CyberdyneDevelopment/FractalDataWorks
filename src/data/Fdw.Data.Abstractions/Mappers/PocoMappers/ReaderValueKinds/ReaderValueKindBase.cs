@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using Fdw.Abstractions;
 using Fdw.Collections;
 
 namespace Fdw.Data.Abstractions.Mappers.PocoMappers;
@@ -40,7 +41,7 @@ public abstract class ReaderValueKindBase : TypeOptionBase<ReaderValueKindBase>,
     public virtual DateTime ToDateTime(object value) => Convert.ToDateTime(value, CultureInfo.InvariantCulture);
 
     /// <inheritdoc />
-    public virtual decimal ToDecimal(object value) => Convert.ToDecimal(value, CultureInfo.InvariantCulture);
+    public virtual decimal ToDecimal(object value) => DecimalValues.From(value);
 
     /// <inheritdoc />
     public virtual DateTimeOffset ToDateTimeOffset(object value, string column) =>

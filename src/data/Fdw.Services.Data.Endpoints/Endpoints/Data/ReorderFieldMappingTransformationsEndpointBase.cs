@@ -29,20 +29,22 @@ namespace Fdw.Services.Data.Endpoints;
 /// position change is a <c>ConfigurationSaveCommand</c> through the data gateway, addressed by the
 /// attachment's Id. Where they live comes from the Transformation domain provider's registration.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public abstract class ReorderFieldMappingTransformationsEndpointBase : Endpoint<ReorderFieldMappingTransformationsRequest>
 {
     private readonly TransformationConfigurationProvider _transformations;
     private readonly IConfigurationGatewayProvider _configurationGateways;
 
     /// <summary>Gets the logger instance.</summary>
-    protected new ILogger Logger { get; }
+    protected new ILogger<ReorderFieldMappingTransformationsEndpointBase> Logger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="ReorderFieldMappingTransformationsEndpointBase"/> class.</summary>
     /// <remarks>
     /// The attachments are configuration rows in the transformation store the host declared, so they are read and
     /// written through that store's configuration gateway: the main gateway refuses a request over a host-declared store.
     /// </remarks>
-    protected ReorderFieldMappingTransformationsEndpointBase(ILogger logger, IConfigurationGatewayProvider configurationGateways,
+    protected ReorderFieldMappingTransformationsEndpointBase(ILogger<ReorderFieldMappingTransformationsEndpointBase> logger, IConfigurationGatewayProvider configurationGateways,
         TransformationConfigurationProvider transformations)
     {
         Logger = logger;
@@ -94,8 +96,8 @@ public abstract class ReorderFieldMappingTransformationsEndpointBase : Endpoint<
         }
         catch (Exception ex)
         {
-            EndpointLogger.EndpointError(Logger, ex, GetType().Name);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(FieldMappingTransformationEndpointLog.ReorderFieldMappingTransformationsFaulted(Logger)), HttpContext)).ConfigureAwait(false);
+            EndpointLogger<ReorderFieldMappingTransformationsEndpointBase>.EndpointError(Logger, ex, GetType().Name);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(FieldMappingTransformationEndpointLog<ReorderFieldMappingTransformationsEndpointBase>.ReorderFieldMappingTransformationsFaulted(Logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 
@@ -103,31 +105,31 @@ public abstract class ReorderFieldMappingTransformationsEndpointBase : Endpoint<
     /// Re-saves each attachment whose position changed. The request must name every attached
     /// transformation exactly once, so a reorder can never silently drop or duplicate one.
     /// </summary>
-    protected virtual async Task<IGenericResult> ReorderTransformations(
+    protected virtual async Task<Result> ReorderTransformations(
         Guid fieldMappingId, IList<string> transformationNames, CancellationToken ct)
     {
-        FieldMappingTransformationEndpointLog.ReorderingTransforms(Logger, fieldMappingId);
+        FieldMappingTransformationEndpointLog<ReorderFieldMappingTransformationsEndpointBase>.ReorderingTransforms(Logger, fieldMappingId);
 
         var gateway = _configurationGateways.Get(_transformations.DataStoreName);
-        if (gateway.IsFailure)
-            return gateway;
+        if (!gateway.HasSucceeded(out var gatewayValue))
+            return gateway.PassUp();
 
         var attached = await FieldMappingTransformations
-            .ForFieldMapping(gateway.Value!, _transformations.DataStoreName, fieldMappingId, ct)
+            .ForFieldMapping(gatewayValue!, _transformations.DataStoreName, fieldMappingId, ct)
             .ConfigureAwait(false);
-        if (attached.IsFailure)
+        if (!attached.HasSucceeded(out var attachedValue))
         {
-            FieldMappingTransformationEndpointLog.ReorderTransformationsFailed(Logger, fieldMappingId);
-            return attached;
+            FieldMappingTransformationEndpointLog<ReorderFieldMappingTransformationsEndpointBase>.ReorderTransformationsFailed(Logger, fieldMappingId);
+            return attached.PassUp();
         }
 
         var all = await _transformations.Get(ct).ConfigureAwait(false);
-        if (all.IsFailure)
-            return all;
-        var nameById = all.Value!.ToDictionary(t => t.Id, t => t.Name);
+        if (!all.HasSucceeded(out var allValue))
+            return all.PassUp();
+        var nameById = allValue!.ToDictionary(t => t.Id, t => t.Name);
 
         var byName = new Dictionary<string, FieldMappingTransformationConfiguration>(StringComparer.Ordinal);
-        foreach (var attachment in attached.Value!)
+        foreach (var attachment in attachedValue!)
         {
             if (nameById.TryGetValue(attachment.TransformationId, out var name))
                 byName[name] = attachment;
@@ -137,18 +139,20 @@ public abstract class ReorderFieldMappingTransformationsEndpointBase : Endpoint<
         if (requested.Count != transformationNames.Count
             || requested.Count != byName.Count
             || !requested.SetEquals(byName.Keys))
-            return GenericResult.Failure(FieldMappingTransformationEndpointLog.ReorderSetMismatch(Logger, fieldMappingId));
+            return Failure.From(FieldMappingTransformationEndpointLog<ReorderFieldMappingTransformationsEndpointBase>.ReorderSetMismatch(Logger, fieldMappingId));
 
-        var written = await WriteOrdinals(gateway.Value!, byName, transformationNames, fieldMappingId, ct).ConfigureAwait(false);
-        if (written.IsFailure)
+        var written = await WriteOrdinals(gatewayValue!, byName, transformationNames, fieldMappingId, ct).ConfigureAwait(false);
+        if (!written.IsSuccess)
             return written;
 
-        FieldMappingTransformationEndpointLog.ReorderedTransforms(Logger, fieldMappingId);
-        return GenericResult.Success();
+        FieldMappingTransformationEndpointLog<ReorderFieldMappingTransformationsEndpointBase>.ReorderedTransforms(Logger, fieldMappingId);
+        return Result.Succeeded();
     }
 
     // Saves each attachment whose position in the requested order differs from the one it holds.
-    private async Task<IGenericResult> WriteOrdinals(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> WriteOrdinals(
         IConfigurationGateway gateway,
         Dictionary<string, FieldMappingTransformationConfiguration> byName,
         IList<string> transformationNames,
@@ -170,13 +174,13 @@ public abstract class ReorderFieldMappingTransformationsEndpointBase : Endpoint<
                     Ordinal = i
                 }, ct)
                 .ConfigureAwait(false);
-            if (saved.IsFailure)
+            if (!saved.IsSuccess)
             {
-                FieldMappingTransformationEndpointLog.ReorderTransformationsFailed(Logger, fieldMappingId);
+                FieldMappingTransformationEndpointLog<ReorderFieldMappingTransformationsEndpointBase>.ReorderTransformationsFailed(Logger, fieldMappingId);
                 return saved;
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

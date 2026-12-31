@@ -8,10 +8,6 @@ CREATE TABLE calc.WindowedCalculationInput
         ,InputAlias               VARCHAR(100)       NOT NULL
         ,InputKind                VARCHAR(50)        NOT NULL
         ,DataSetName              VARCHAR(200)       NULL
-        ,ConnectionName           VARCHAR(200)       NULL
-        ,ContainerPath            VARCHAR(500)       NULL
-        ,ScalarValueTypeName      VARCHAR(50)        NULL
-        ,ScalarValue              VARCHAR(MAX)       NULL
         ,Ordinal                  INT                 NOT NULL DEFAULT 0
         ,TenantId              UNIQUEIDENTIFIER   NOT NULL DEFAULT (COALESCE(CAST(SESSION_CONTEXT(N'TenantId') AS UNIQUEIDENTIFIER), 'EEEEEEEE-EEEE-EEEE-EEEE-EEEEEEEEEEEE'))
         ,VisibilityGroupId    UNIQUEIDENTIFIER   NULL

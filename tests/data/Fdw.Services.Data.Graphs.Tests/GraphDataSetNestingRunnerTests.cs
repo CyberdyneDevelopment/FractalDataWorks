@@ -23,7 +23,7 @@ public sealed class GraphDataSetNestingRunnerTests
         return runner;
     }
 
-    private static async Task<IGenericResult<IReadOnlyList<IDictionary<string, object?>>>> ReadTop(NestingGateway world, int maxDepth) =>
+    private static async Task<Result<IReadOnlyList<IDictionary<string, object?>>>> ReadTop(NestingGateway world, int maxDepth) =>
         await Runner(world, maxDepth).Read(world.Gateway, NestingGateway.Graph("Top", "Mid"), TestContext.Current.CancellationToken);
 
     [Fact]
@@ -35,8 +35,8 @@ public sealed class GraphDataSetNestingRunnerTests
 
         var result = await ReadTop(world, 5);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Select(row => (int)row["Id"]!).OrderBy(id => id).ShouldBe([0, 1, 2, 3, 4]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Select(row => (int)row["Id"]!).OrderBy(id => id).ShouldBe([0, 1, 2, 3, 4]);
         world.Opened.ShouldBe(["Mid", "Base"]);
     }
 
@@ -49,8 +49,8 @@ public sealed class GraphDataSetNestingRunnerTests
 
         var result = await ReadTop(world, 3);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Select(row => (int)row["Id"]!).OrderBy(id => id).ShouldBe([0, 1, 2]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Select(row => (int)row["Id"]!).OrderBy(id => id).ShouldBe([0, 1, 2]);
         world.Opened.ShouldBe(["Mid", "Low", "Base"]);
     }
 

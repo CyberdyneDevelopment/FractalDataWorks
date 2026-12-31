@@ -19,7 +19,7 @@ namespace Fdw.Operations.Execution;
 public sealed class ManualTriggerTenants : IManualTriggerTenants
 {
     private readonly IExecutionReachFacts _facts;
-    private readonly ILogger _logger;
+    private readonly ILogger<ManualTriggerTenants> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="ManualTriggerTenants"/> class.</summary>
     /// <param name="facts">Reads the setting.</param>
@@ -31,16 +31,18 @@ public sealed class ManualTriggerTenants : IManualTriggerTenants
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IRunTenantChoice>> Current(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IRunTenantChoice>> Current(CancellationToken cancellationToken = default)
     {
         var value = await _facts.ValueOf(SettingDefinitions.ManualTriggerRecordsTenantOf, cancellationToken).ConfigureAwait(false);
-        if (value.IsFailure)
-            return value.ToNewResult<IRunTenantChoice>();
+        if (!value.HasSucceeded(out var valueValue))
+            return value.PassUp<IRunTenantChoice>();
 
-        var choice = RunTenantChoices.ByName(value.Value!);
+        var choice = RunTenantChoices.ByName(valueValue!);
         return ReferenceEquals(choice, RunTenantChoices.NotFound)
-            ? GenericResult<IRunTenantChoice>.Failure(OperationsLog.ManualTriggerChoiceUnknown(
-                _logger, SettingDefinitions.ManualTriggerRecordsTenantOf, value.Value!, string.Join(", ", RunTenantChoices.All().Select(option => option.Name).Order(StringComparer.Ordinal))))
-            : GenericResult<IRunTenantChoice>.Success(choice);
+            ? Failure.From(OperationsLog<ManualTriggerTenants>.ManualTriggerChoiceUnknown(
+                _logger, SettingDefinitions.ManualTriggerRecordsTenantOf, valueValue!, string.Join(", ", RunTenantChoices.All().Select(option => option.Name).Order(StringComparer.Ordinal))))
+            : Result<IRunTenantChoice>.Succeeded(choice);
     }
 }

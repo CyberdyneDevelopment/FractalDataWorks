@@ -3,7 +3,7 @@ Feature: How many calls of the store a tracking write costs
   A caller holds an execution item once: the tracker reads it for the caller to change, or creates it. A change of a held item reads neither the item
   nor the caller's tenants again, and it is one transaction: the change and its events, the events in one insert (FDW-9639). An update changes the item
   only while it is still in the state the caller holds, and an event number another writer took first is written again after the newest one, up to the
-  attempts the Operations option declares. The store counts every call: reads, transactions begun, writes and commits. "The job" is a running Job of
+  attempts the Operations option declares; a unit the store ends as a deadlock victim is written again whole, up to the same attempts. The store counts every call: reads, transactions begun, writes and commits. "The job" is a running Job of
   tenant A the system holds; "the stage" is a Stage created Running under it.
 
   Background:
@@ -58,6 +58,15 @@ Feature: How many calls of the store a tracking write costs
     And the last insert held 5 events numbered from 3
     And the held stage takes 8 as its next event number
 
+  Scenario: More events than one insert takes are several plain inserts in one transaction
+    Given the system holds the job
+    And a stage "load" is created Running under the held job
+    When 250 events are recorded on the held stage
+    Then the tracker answers a success
+    And the tracker made 0 reads, began 1 transaction, made 3 writes and committed 1 time
+    And the last insert held 50 events numbered from 203
+    And the held stage takes 253 as its next event number
+
   Scenario: A batch on an item others also write reads its newest number once
     Given the system holds the job
     When 2 events are recorded on the held job
@@ -108,6 +117,60 @@ Feature: How many calls of the store a tracking write costs
     And the tracker logged "ExecutionEventNumberTaken" 2 times, at Warning
     And the tracker logged "ExecutionEventNumbersSpent" once, at Error
     And the stage holds no event of type "Step"
+
+  Scenario: A step start the store ends as a deadlock victim is written again whole, and the new attempt is logged
+    Given the system holds the job
+    And the store ends the next 1 event insert as a deadlock victim
+    When a stage "load" is created Running under the held job
+    Then the tracker answers a success
+    And the tracker logged "ExecutionRecordsWrittenAgain" once, at Warning
+    And the tracker made 0 reads, began 2 transactions, made 4 writes and committed 1 time
+    And the stage's events are "Created, StateChange", numbered from 1
+
+  Scenario: A run and the caller's own rows that are a deadlock victim are written again together, once each
+    Given the system holds the job
+    And the store ends the next 1 event insert as a deadlock victim
+    When a run "Nightly" is written with an own row of its caller
+    Then the tracker answers a success
+    And the tracker logged "ExecutionRecordsWrittenAgain" once, at Warning
+    And the store keeps 1 own row, for the run "Nightly"
+    And the workflow "Nightly" is stored with the events "Created", numbered from 1
+
+  Scenario: A batch that is a deadlock victim is written again whole
+    Given the system holds the job
+    And a stage "load" is created Running under the held job
+    And the store ends the next 2 event inserts as a deadlock victim
+    When these records are written in one batch:
+      | record  | stage   | under   | events | ends      |
+      | starts  | extract | the job | 0      | Completed |
+      | changes | load    |         | 1      | Completed |
+    Then the tracker answers a success
+    And the tracker logged "ExecutionRecordsWrittenAgain" 2 times, at Warning
+    And the tracker began 3 transactions and committed 1 time
+    And the stage "extract" is stored "Completed" under "the job" with the events "Created, StateChange, StateChange", numbered from 1
+    And the stage "load" is stored "Completed" under "the job" with the events "Created, StateChange, Step, StateChange", numbered from 1
+
+  Scenario: A batch that is a deadlock victim on every attempt is refused, and nothing of it is written
+    Given the system holds the job
+    And a stage "load" is created Running under the held job
+    And the store ends the next 3 event inserts as a deadlock victim
+    When these records are written in one batch:
+      | record  | stage   | under   | events | ends      |
+      | starts  | extract | the job | 0      | Completed |
+      | changes | load    |         | 1      | Completed |
+    Then the tracker refuses it with the code "TESTSTORE-81000"
+    And the tracker logged "ExecutionRecordsWrittenAgain" 2 times, at Warning
+    And the tracker began 3 transactions and committed 0 times
+    And no stage "extract" is stored
+    And the stage's events are "Created, StateChange", numbered from 1
+
+  Scenario: A commit the store refuses is not tried again, whatever its code says
+    Given the system holds the job
+    And the store refuses the next commit as a deadlock victim
+    When a stage "load" is created Running under the held job
+    Then the tracker refuses it with the code "TESTSTORE-81000"
+    And the tracker logged "ExecutionRecordsWrittenAgain" 0 times, at Warning
+    And the tracker began 1 transaction and committed 1 time
 
   Scenario: The Operations option declares 3 attempts
     Then the Operations option resolves "ExecutionEventAttempts" to 3

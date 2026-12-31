@@ -25,6 +25,8 @@ public sealed class EmailEscalationRecipientType : EscalationRecipientTypeBase
 
     /// <inheritdoc/>
     /// <remarks>The recipient's domain must be one the platform administrator lists in <c>AllowedRecipientDomains</c>.</remarks>
-    public override Task<IGenericResult> Admit(string recipient, IOutboundAddressPolicy addresses, IRecipientDomainPolicy domains, ILogger logger, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Task<Result> Admit(string recipient, IOutboundAddressPolicy addresses, IRecipientDomainPolicy domains, ILogger logger, CancellationToken cancellationToken = default)
         => domains.Check(recipient, cancellationToken);
 }

@@ -21,5 +21,7 @@ public interface IDataOptionPathProblem : ITypeOption<int, DataOptionPathProblem
     /// <param name="path">The path's segments.</param>
     /// <param name="text">The path as the rule states it.</param>
     /// <returns>The message.</returns>
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(90000, 99999)]
     IGenericMessage Message(ILogger logger, IResultDetails details, IReadOnlyList<string> path, string text);
 }

@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
@@ -42,54 +43,56 @@ public sealed class UserTenantsHeld : IUserTenantsHeld
     {
         _maxMemberships = maxMemberships;
         _logger = logger ?? NullLogger<UserTenantsHeld>.Instance;
-        _memberships = new ConfigurationRowReader(gateways, dataStoreName, pathName, "UserTenantsConfiguration", _logger);
-        _domains = new ConfigurationRowReader(gateways, dataStoreName, pathName, "UserTenants", _logger);
+        _memberships = new ConfigurationRowReader(gateways, dataStoreName, pathName, "UserTenantsConfiguration", _logger.ForOwner<ConfigurationRowReader>());
+        _domains = new ConfigurationRowReader(gateways, dataStoreName, pathName, "UserTenants", _logger.ForOwner<ConfigurationRowReader>());
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<HeldTenant>>> Get(Guid userId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<HeldTenant>>> Get(Guid userId, CancellationToken cancellationToken = default)
     {
         var asked = await _memberships.Page(Condition("UserId", "Equal", userId), ByRowId, 0, _maxMemberships + 1, true, cancellationToken).ConfigureAwait(false);
-        if (asked.IsFailure)
+        if (!asked.HasSucceeded(out var askedValue))
         {
-            return asked.ToNewResult<IReadOnlyList<HeldTenant>>();
+            return asked.PassUp<IReadOnlyList<HeldTenant>>();
         }
 
-        if (asked.Value!.Count > _maxMemberships)
+        if (askedValue!.Count > _maxMemberships)
         {
-            return GenericResult<IReadOnlyList<HeldTenant>>.Failure(UserTenantsHeldLog.TooManyMemberships(_logger, userId.ToString("D"), _maxMemberships));
+            return Failure.From(UserTenantsHeldLog<UserTenantsHeld>.TooManyMemberships(_logger, userId.ToString("D"), _maxMemberships));
         }
 
-        if (asked.Value.Count == 0)
+        if (askedValue.Count == 0)
         {
-            UserTenantsHeldLog.Read(_logger, userId.ToString("D"), 0);
-            return GenericResult<IReadOnlyList<HeldTenant>>.Success([]);
+            UserTenantsHeldLog<UserTenantsHeld>.Read(_logger, userId.ToString("D"), 0);
+            return Result<IReadOnlyList<HeldTenant>>.Succeeded([]);
         }
 
         try
         {
             // A membership names its domain row by the row's durable Id, which every version of it keeps (FDW-4239): it stays attached through a re-save of the row.
-            var keys = asked.Value.Select(row => row.Identifier("UserTenantsId") ?? throw new InvalidOperationException("a membership has no domain row")).Distinct().ToList();
+            var keys = askedValue.Select(row => row.Identifier("UserTenantsId") ?? throw new InvalidOperationException("a membership has no domain row")).Distinct().ToList();
             var current = await _domains.Page(Condition("Id", "In", keys.Cast<object>().ToList()), ByRowId, 0, keys.Count, true, cancellationToken).ConfigureAwait(false);
-            if (current.IsFailure)
+            if (!current.HasSucceeded(out var currentValue))
             {
-                return current.ToNewResult<IReadOnlyList<HeldTenant>>();
+                return current.PassUp<IReadOnlyList<HeldTenant>>();
             }
 
-            var present = current.Value!.Select(row => row.Identifier("Id")).ToHashSet();
-            var held = asked.Value
+            var present = currentValue!.Select(row => row.Identifier("Id")).ToHashSet();
+            var held = askedValue
                 .Where(row => present.Contains(row.Identifier("UserTenantsId")))
                 .Select(row => new HeldTenant(
                     row.Identifier("TenantId") ?? throw new InvalidOperationException("a membership has no tenant"),
                     row.Flag("IsDefault") ?? throw new InvalidOperationException("a membership does not say whether it is the default"),
                     row.Identifier("DefaultOrganizationId")))
                 .ToList();
-            UserTenantsHeldLog.Read(_logger, userId.ToString("D"), held.Count);
-            return GenericResult<IReadOnlyList<HeldTenant>>.Success(held);
+            UserTenantsHeldLog<UserTenantsHeld>.Read(_logger, userId.ToString("D"), held.Count);
+            return Result<IReadOnlyList<HeldTenant>>.Succeeded(held);
         }
         catch (InvalidOperationException unreadable)
         {
-            return GenericResult<IReadOnlyList<HeldTenant>>.Failure(UserTenantsHeldLog.MembershipUnreadable(_logger, userId.ToString("D"), unreadable.Message));
+            return Failure.From(UserTenantsHeldLog<UserTenantsHeld>.MembershipUnreadable(_logger, userId.ToString("D"), unreadable.Message));
         }
     }
 

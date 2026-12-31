@@ -33,7 +33,7 @@ public sealed class EtlDataGatewayWithoutFilledMembersTests
         // No limits, so a command is admitted without a connection being opened: the resolution read runs first.
         limits
             .Setup(r => r.Resolve(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns(GenericResult<IReadOnlyList<ConnectionLimitConfiguration>>.Success([]));
+            .Returns(Result<IReadOnlyList<ConnectionLimitConfiguration>>.Succeeded([]));
 
         return new EtlDataGateway(
             loggerFactory: null,
@@ -68,15 +68,15 @@ public sealed class EtlDataGatewayWithoutFilledMembersTests
     {
         var dataStoreConfig = new Mock<IDomainConfigurationProvider<IDataStoreImplementationConfiguration>>();
 
-        // An absent row is a Success carrying no value — exactly how the provider answers a store that is not
+        // An absent row is a None — exactly how the provider answers a store that is not
         // there — whichever overload the gateway calls. The result is therefore the same either way, so only
         // the Verify below tells a record-only read from a filling one.
         dataStoreConfig
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(null!));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.NoValue());
         dataStoreConfig
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(null!));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.NoValue());
 
         var result = await Gateway(dataStoreConfig).Execute<Dictionary<string, object?>>(
             CacheableQuery(),

@@ -35,14 +35,14 @@ public sealed class PipelineJobClientProviderTests
 
     private sealed class Token : IAccessTokenProvider
     {
-        public Task<string?> GetAccessToken(CancellationToken cancellationToken = default) => Task.FromResult<string?>("host-token");
+        public Task<Result<string>> GetAccessToken(CancellationToken cancellationToken = default) => Task.FromResult(Result<string>.Succeeded("host-token"));
     }
 
     private sealed class AllowEverything : IOutboundAddressPolicy
     {
-        public Task<IGenericResult> Check(Uri address, CancellationToken cancellationToken = default) => Task.FromResult(GenericResult.Success());
+        public Task<Result> Check(Uri address, CancellationToken cancellationToken = default) => Task.FromResult(Result.Succeeded());
 
-        public IGenericResult CheckBound(Uri connectionAddress, Uri requested) => GenericResult.Success();
+        public Result CheckBound(Uri connectionAddress, Uri requested) => Result.Succeeded();
     }
 
     private sealed class Listener : IAsyncDisposable
@@ -96,9 +96,9 @@ public sealed class PipelineJobClientProviderTests
         var platform = connections.As<IPlatformOwnedReader<IConnectionImplementationConfiguration>>();
         // As the real provider answers a name no platform connection holds: a read that succeeded with no value.
         platform.Setup(reader => reader.GetPlatformOwned(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(default!));
+            .ReturnsAsync(Result<IConnectionImplementationConfiguration>.NoValue());
         platform.Setup(reader => reader.GetPlatformOwned(JobsConnection, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(new HttpConnectionConfiguration
+            .ReturnsAsync(Result<IConnectionImplementationConfiguration>.Succeeded(new HttpConnectionConfiguration
             {
                 Name = JobsConnection,
                 Domain = "Connection",
@@ -109,7 +109,7 @@ public sealed class PipelineJobClientProviderTests
         var store = new Mock<IConnectionImplementationConfiguration>();
         store.SetupGet(connection => connection.Implementation).Returns("MsSql");
         platform.Setup(reader => reader.GetPlatformOwned(StoreConnection, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(store.Object));
+            .ReturnsAsync(Result<IConnectionImplementationConfiguration>.Succeeded(store.Object));
         return connections;
     }
 
@@ -117,7 +117,7 @@ public sealed class PipelineJobClientProviderTests
     {
         var dispatch = new Mock<IPipelineJobDispatchConfigurationProvider>();
         dispatch.Setup(provider => provider.GetCurrent(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineJobDispatchImplementationConfiguration>.Success(new PipelineJobDispatchConfiguration
+            .ReturnsAsync(Result<IPipelineJobDispatchImplementationConfiguration>.Succeeded(new PipelineJobDispatchConfiguration
             {
                 Name = "Default",
                 Domain = "PipelineJobDispatch",
@@ -153,7 +153,7 @@ public sealed class PipelineJobClientProviderTests
 
         var client = await provider.GetRequiredService<IPipelineJobClientProvider>().Get(JobsConnection, TestContext.Current.CancellationToken);
         client.IsSuccess.ShouldBeTrue();
-        await client.Value!.Trigger(Request(), TestContext.Current.CancellationToken);
+        await client.ShouldHaveSucceeded().Trigger(Request(), TestContext.Current.CancellationToken);
 
         server.Requests.TryDequeue(out var sent).ShouldBeTrue();
         sent.ShouldStartWith("POST /api/v1/etl/trigger/pipeline");
@@ -223,7 +223,7 @@ public sealed class PipelineJobClientProviderTests
 
         var client = await provider.GetRequiredService<IPipelineJobClientProvider>().GetDefaultHttpClient(TestContext.Current.CancellationToken);
         client.IsSuccess.ShouldBeTrue();
-        using var answer = await client.Value!.GetAsync("etl/executions", TestContext.Current.CancellationToken);
+        using var answer = await client.ShouldHaveSucceeded().GetAsync("etl/executions", TestContext.Current.CancellationToken);
 
         server.Requests.TryDequeue(out var sent).ShouldBeTrue();
         sent.ShouldStartWith("GET /api/v1/etl/executions");
@@ -265,7 +265,7 @@ public sealed class PipelineJobClientProviderTests
         await using var server = new Listener();
         var dispatch = new Mock<IPipelineJobDispatchConfigurationProvider>();
         dispatch.Setup(provider => provider.GetCurrent(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineJobDispatchImplementationConfiguration>.Failure(new GenericMessage("the PipelineJobDispatch domain holds 0 current rows")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the PipelineJobDispatch domain holds 0 current rows")));
         using var provider = Host(server.Port, dispatch);
         using var scope = provider.CreateScope();
 

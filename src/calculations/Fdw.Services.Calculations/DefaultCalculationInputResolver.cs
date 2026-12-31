@@ -14,8 +14,7 @@ namespace Fdw.Services.Calculations;
 
 /// <summary>
 /// Default implementation of <see cref="ICalculationInputResolver"/>.
-/// Resolves Scalar inputs to their values and DataSet inputs to the data set's rows, read as the caller; a Container input is refused,
-/// because nothing reads one yet.
+/// Resolves DataSet inputs to the data set's rows, read as the caller; an input of any other kind is refused.
 /// </summary>
 public sealed class DefaultCalculationInputResolver : ICalculationInputResolver
 {
@@ -36,7 +35,9 @@ public sealed class DefaultCalculationInputResolver : ICalculationInputResolver
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyList<ResolvedCalculationInput>>> Resolve(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<ResolvedCalculationInput>>> Resolve(
         IReadOnlyList<CalculationInput> inputs,
         ICalculationContext context,
         CancellationToken cancellationToken = default)
@@ -47,85 +48,55 @@ public sealed class DefaultCalculationInputResolver : ICalculationInputResolver
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            CalculationEntityLog.InputResolutionStarted(_logger, input.InputAlias, input.Kind.Name);
+            CalculationEntityLog<DefaultCalculationInputResolver>.InputResolutionStarted(_logger, input.InputAlias, input.Kind.Name);
 
             try
             {
-                var kindName = input.Kind.Name;
-
-                if (string.Equals(kindName, "Scalar", StringComparison.OrdinalIgnoreCase))
+                if (input.Kind != CalculationInputKinds.ByName("DataSet"))
                 {
-                    var scalarValue = input.ScalarValue;
-                    if (scalarValue is null)
-                    {
-                        CalculationEntityLog.InputResolutionSkipped(_logger, input.InputAlias, "Scalar value is null");
-                        continue;
-                    }
-
-                    resolved.Add(new ResolvedCalculationInput
-                    {
-                        InputAlias = input.InputAlias,
-                        Kind = input.Kind,
-                        ResolvedValue = scalarValue.SerializedValue
-                    });
-
-                    CalculationEntityLog.InputResolutionSucceeded(_logger, input.InputAlias, 1);
+                    // Why a refusal and not a skip: a stored input of a removed kind would leave the calculation running without it.
+                    return Failure.From(CalculationEntityLog<DefaultCalculationInputResolver>.InputKindNotRead(_logger, input.InputAlias));
                 }
-                else if (string.Equals(kindName, "DataSet", StringComparison.OrdinalIgnoreCase))
+
+                var read = await ReadDataSet(input, context, cancellationToken).ConfigureAwait(false);
+                if (!read.HasSucceeded(out var readValue) || readValue is not { } rows)
                 {
-                    var read = await ReadDataSet(input, context, cancellationToken).ConfigureAwait(false);
-                    if (!read.IsSuccess || read.Value is not { } rows)
-                    {
-                        return read.ToNewResult<IReadOnlyList<ResolvedCalculationInput>>();
-                    }
+                    return read.PassUp<IReadOnlyList<ResolvedCalculationInput>>();
+                }
 
-                    resolved.Add(new ResolvedCalculationInput
-                    {
-                        InputAlias = input.InputAlias,
-                        Kind = input.Kind,
-                        ResolvedValue = rows
-                    });
+                resolved.Add(new ResolvedCalculationInput
+                {
+                    InputAlias = input.InputAlias,
+                    Kind = input.Kind,
+                    ResolvedValue = rows
+                });
 
-                    CalculationEntityLog.InputResolutionSucceeded(_logger, input.InputAlias, rows.Count);
-                }
-                else if (string.Equals(kindName, "Container", StringComparison.OrdinalIgnoreCase))
-                {
-                    // Why a refusal: resolving the input to its name or reference handed the entity type no rows, so the
-                    // calculation ran over nothing and answered success.
-                    return GenericResult<IReadOnlyList<ResolvedCalculationInput>>.Failure(
-                        CalculationEntityLog.InputKindNotRead(_logger, input.InputAlias, kindName));
-                }
-                else
-                {
-                    CalculationEntityLog.InputResolutionSkipped(_logger, input.InputAlias, $"Unknown input kind '{kindName}'");
-                }
+                CalculationEntityLog<DefaultCalculationInputResolver>.InputResolutionSucceeded(_logger, input.InputAlias, rows.Count);
             }
             catch (Exception ex)
             {
-                return GenericResult<IReadOnlyList<ResolvedCalculationInput>>.Failure(
-                    CalculationEntityLog.InputResolutionFailed(_logger, ex, input.InputAlias));
+                return Failure.From(CalculationEntityLog<DefaultCalculationInputResolver>.InputResolutionFailed(_logger, ex, input.InputAlias));
             }
         }
 
-        return GenericResult<IReadOnlyList<ResolvedCalculationInput>>.Success(resolved);
+        return Result<IReadOnlyList<ResolvedCalculationInput>>.Succeeded(resolved);
     }
 
     // The rows of a DataSet input, read through the context's gateway so the data store applies the caller's access, up to the row
     // cap the host states. A run whose host states no cap has no caller to read as, and refuses.
-    private async Task<IGenericResult<IReadOnlyList<Dictionary<string, object?>>>> ReadDataSet(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<Dictionary<string, object?>>>> ReadDataSet(
         CalculationInput input, ICalculationContext context, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(input.DataSetName))
-            return GenericResult<IReadOnlyList<Dictionary<string, object?>>>.Failure(
-                CalculationEntityLog.DataSetInputNamesNoDataSet(_logger, input.InputAlias));
+            return Failure.From(CalculationEntityLog<DefaultCalculationInputResolver>.DataSetInputNamesNoDataSet(_logger, input.InputAlias));
 
         if (_rowReader is null)
-            return GenericResult<IReadOnlyList<Dictionary<string, object?>>>.Failure(
-                CalculationEntityLog.DataSetRowReaderNotRegistered(_logger, input.InputAlias));
+            return Failure.From(CalculationEntityLog<DefaultCalculationInputResolver>.DataSetRowReaderNotRegistered(_logger, input.InputAlias));
 
         if (!context.Parameters.TryGetValue(CalculationDataSetRead.RowCapParameterName, out var cap) || cap is not int rowCap || rowCap <= 0)
-            return GenericResult<IReadOnlyList<Dictionary<string, object?>>>.Failure(
-                CalculationEntityLog.DataSetInputHasNoCaller(_logger, input.InputAlias));
+            return Failure.From(CalculationEntityLog<DefaultCalculationInputResolver>.DataSetInputHasNoCaller(_logger, input.InputAlias));
 
         return await _rowReader.Read(context.DataGateway, input.DataSetName, rowCap, cancellationToken).ConfigureAwait(false);
     }

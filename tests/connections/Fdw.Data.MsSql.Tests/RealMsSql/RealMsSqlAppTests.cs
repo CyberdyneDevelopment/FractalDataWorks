@@ -190,21 +190,21 @@ public sealed class RealMsSqlAppTests(AppDatabaseFixture fixture) : IClassFixtur
             ("@slug", slug), ("@tenant", tenant));
 
     // A refusal says why in its messages, so a failed assertion prints all of them.
-    private static void Succeeds(IGenericResult result) => result.IsSuccess.ShouldBeTrue(Text(result));
+    private static void Succeeds(Result result) => result.IsSuccess.ShouldBeTrue(Text(result));
 
-    private static string Text(IGenericResult result) => string.Join(" | ", result.Messages.Select(message => message.Message));
+    private static string Text(Result result) => string.Join(" | ", result.Messages.Select(message => message.Message));
 
     private static string[] Services(IAppImplementationConfiguration app)
         => [.. app.Services.OrderBy(service => service.Ordinal).Select(service => service.ServiceName)];
 
-    private static Task<IGenericResult> Save(AppConfigurationProvider apps, AppImplementationConfiguration app)
+    private static Task<Result> Save(AppConfigurationProvider apps, AppImplementationConfiguration app)
         => apps.Save(app, "App", "DataPortal", app.Name, TestContext.Current.CancellationToken);
 
     private async Task<IAppImplementationConfiguration> Read(string name)
     {
         var read = await (await Provider()).Get(name, TestContext.Current.CancellationToken);
-        Succeeds(read);
-        return read.Value.ShouldNotBeNull();
+        read.IsSuccess.ShouldBeTrue(string.Join(" | ", read.Messages.Select(message => message.Message)));
+        return read.ShouldHaveSucceeded().ShouldNotBeNull();
     }
 
     private static AppImplementationConfiguration App(params string[] services)

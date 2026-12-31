@@ -22,6 +22,7 @@ public static class FlowComponentEvaluation
     /// Runs the component on the ports given, counts the rows that go through them, and judges those figures, the run time and, when it fails, the failure's code
     /// against the evaluations attached to the component, through the evaluations of components (FDW-9496). The caller owns the ports, as it does for <see cref="IFlowComponent.Run"/>.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="component">The component.</param>
     /// <param name="ports">The component's ports.</param>
     /// <param name="subject">Which component of which run it is, as the subject of its evaluations.</param>
@@ -29,43 +30,67 @@ public static class FlowComponentEvaluation
     /// <param name="logger">The logger.</param>
     /// <param name="cancellationToken">Cancels the run and the judging.</param>
     /// <returns>
-    /// What the evaluations came to; an unmet evaluation is not a failure, and figures that could not be judged are listed, so a component that succeeded is not
-    /// answered as a failure for them. A component that fails answers its failure, after its figures were judged, with the findings in its details
-    /// (<see cref="EvaluatedFailures.FindingsOf"/>). A cancelled run is not judged.
+    /// <see cref="Met"/> when no rule fired, <see cref="Unmet"/> with the rules that did: an unmet evaluation is not a failure, and figures that could not be judged
+    /// are listed in both, so a component that succeeded is not answered as a failure for them. A component that fails answers its failure, after its figures
+    /// were judged, with the findings in its details (<see cref="EvaluatedFailures.FindingsOf"/>). A cancelled run is not judged, and its answer has no findings.
     /// </returns>
-    public static async Task<IGenericResult<EvaluationFindings>> Evaluate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Evaluated> Evaluate<TOwner>(
         this IFlowComponent component, IFlowPorts ports, ComponentRunSubject subject, IEvaluations<ComponentRun> evaluations,
-        ILogger? logger = null, CancellationToken cancellationToken = default)
+        ILogger<TOwner>? logger = null, CancellationToken cancellationToken = default)
     {
-        var log = logger ?? NullLogger.Instance;
+        var log = logger ?? NullLogger<TOwner>.Instance;
         var counted = new CountingFlowPorts(ports);
         var started = Stopwatch.GetTimestamp();
         var ran = await Ran(component, counted, log, cancellationToken).ConfigureAwait(false);
-        if (!ran.IsSuccess && cancellationToken.IsCancellationRequested)
+        if (cancellationToken.IsCancellationRequested && ran is Failure failedRun)
         {
-            return ran.ToNewResult<EvaluationFindings>();
+            return failedRun;
         }
 
-        var judged = await evaluations.Judge(counted.RunOf(component, Stopwatch.GetElapsedTime(started), ran.IsSuccess ? null : ran, subject), cancellationToken).ConfigureAwait(false);
-        if (!judged.IsSuccess && cancellationToken.IsCancellationRequested)
+        if (cancellationToken.IsCancellationRequested && ran is Cancelled cancelledRun)
         {
-            return judged.ToNewResult<EvaluationFindings>();
+            return cancelledRun;
         }
 
-        if (!judged.IsSuccess)
+        var judged = await evaluations.Judge(counted.RunOf(component, Stopwatch.GetElapsedTime(started), ran, subject), cancellationToken).ConfigureAwait(false);
+        if (cancellationToken.IsCancellationRequested && judged is Failure failedJudging)
         {
-            RunEvaluationLog.ReportFailed(log, subject.Name, judged.FailureReason().Message);
+            return failedJudging;
+        }
+
+        if (cancellationToken.IsCancellationRequested && judged is Cancelled cancelledJudging)
+        {
+            return cancelledJudging;
         }
 
         var findings = new RunEvaluationFindings();
         findings.Add(subject.Name, judged);
-        return ran.IsSuccess
-            ? GenericResult<EvaluationFindings>.Success(findings.Snapshot())
-            : EvaluatedFailures.Carrying<EvaluationFindings>(ran, findings.Snapshot());
+
+        // Why a judging cancelled without the caller's cancel goes on like a failed one: a cancel is never an Evaluation's answer, only an escalation's
+        // (FDW-7475), and the evaluator is the host's code, which can answer a cancel of its own. Its figures are listed as not judged (Add lists any
+        // judging that did not succeed) and the component's own answer stands, as a run of the whole pipeline lists them. The path is its own exit, so
+        // the cancel never reaches a success built from it: the answer is made from the run alone.
+        if (judged.IsCancelled)
+        {
+            RunEvaluationLog<TOwner>.ReportFailed(log, subject.Name, judged.CurrentMessage ?? string.Empty);
+            return Evaluated.Of(ran, findings.Snapshot());
+        }
+
+        if (judged.IsFailure)
+        {
+            // The component has run: its own answer stands, and the findings list the judging as not made.
+            judged.LogAndEnd(reason => RunEvaluationLog<TOwner>.ReportFailed(log, subject.Name, reason.Message));
+        }
+
+        return Evaluated.Of(ran, findings.Snapshot());
     }
 
     // Runs the component; one that throws answers a failure with its coded message, as it ends a flow. A cancel by the caller stays a cancel.
-    private static async Task<IGenericResult> Ran(IFlowComponent component, CountingFlowPorts ports, ILogger logger, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result> Ran<TOwner>(IFlowComponent component, CountingFlowPorts ports, ILogger<TOwner> logger, CancellationToken cancellationToken)
     {
         try
         {
@@ -73,7 +98,7 @@ public static class FlowComponentEvaluation
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            return GenericResult.Failure(RunEvaluationLog.ComponentThrew(logger, ex, component.Name));
+            return Failure.From(RunEvaluationLog<TOwner>.ComponentThrew(logger, ex, component.Name));
         }
     }
 }

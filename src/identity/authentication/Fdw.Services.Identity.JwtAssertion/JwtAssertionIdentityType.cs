@@ -74,16 +74,17 @@ public sealed class JwtAssertionIdentityType
                 var factoryResult = provider.Register(Name, () => sp.GetRequiredService<IJwtAssertionIdentityProvider>());
                 if (!factoryResult.IsSuccess)
                 {
-                    ServiceTypeLog.OptionFactoryRegistrationFailed(
+                    ServiceTypeLog<JwtAssertionIdentityType>.OptionFactoryRegistrationFailed(
                         sp.GetService<ILoggerFactory>()?.CreateLogger<JwtAssertionIdentityType>() ?? NullLogger<JwtAssertionIdentityType>.Instance,
                         nameof(JwtAssertionIdentityType), Name, nameof(IJwtAssertionIdentityProvider), factoryResult.CurrentMessage);
+                    throw new UnsuccessfulResultException(factoryResult);
                 }
 
                 return provider;
             });
 
-            IdentityLog.MechanismRegistered(log, Name);
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            IdentityLog<JwtAssertionIdentityType>.MechanismRegistered(log, Name);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
         // The header provider dispatches on Implementation to the typed provider registered for it,
@@ -95,10 +96,10 @@ public sealed class JwtAssertionIdentityType
             var services = host.Services;
             var attached = services.GetRequiredService<IIdentityServiceConfigurationProvider>()
                 .Register(Name, services.GetRequiredService<IJwtAssertionConfigurationProvider>());
-            if (attached.IsFailure)
-                return attached.ToNewResult<IHost>();
+            if (!attached.IsSuccess)
+                return attached.PassUp<IHost>();
 
-            return GenericResult<IHost>.Success(host);
+            return Result<IHost>.Succeeded(host);
         });
     }
 }

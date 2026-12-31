@@ -14,7 +14,7 @@ namespace Fdw.Web.Analytics.Clients.Tests;
 [Trait("Category", "Health")]
 public sealed class HttpHealthMonitorServiceTests
 {
-    private static string NotFoundCode => HealthMonitorLog.ServiceNotFound(NullLogger.Instance, "Etl").Code!;
+    private static string NotFoundCode => HealthMonitorLog<HttpHealthMonitorServiceTests>.ServiceNotFound(NullLogger<HttpHealthMonitorServiceTests>.Instance, "Etl").Code!;
 
     private static HttpHealthMonitorService Create(HttpStatusCode status)
     {
@@ -27,11 +27,11 @@ public sealed class HttpHealthMonitorServiceTests
 
     public static TheoryData<string> Routes => ["service", "history", "throughput"];
 
-    private static async Task<IGenericResult> Ask(HttpHealthMonitorService sut, string route, CancellationToken ct) => route switch
+    private static async Task<Result> Ask(HttpHealthMonitorService sut, string route, CancellationToken ct) => route switch
     {
-        "service" => await sut.GetServiceHealth("Etl", ct),
-        "history" => await sut.GetHealthHistory("Etl", TimeSpan.FromHours(1), ct),
-        _ => await sut.GetThroughput("Etl", TimeSpan.FromHours(1), ct),
+        "service" => (await sut.GetServiceHealth("Etl", ct)).WithoutValue(),
+        "history" => (await sut.GetHealthHistory("Etl", TimeSpan.FromHours(1), ct)).WithoutValue(),
+        _ => (await sut.GetThroughput("Etl", TimeSpan.FromHours(1), ct)).WithoutValue(),
     };
 
     [Theory]

@@ -133,10 +133,9 @@ generated TypeCollection and LoggerMessage partials are excluded as generated co
 
 **Open:**
 
-- **Org-authorized subscription.** `CanJoin` still permits any non-empty scope key. Authorizing a
-  `pipeline:{name}` / `execution:{id}` subscription against the caller's org needs the target's org
-  resolved at subscribe time (an async lookup the current sync `CanJoin` seam can't do) — the seam
-  would become async.
+- **A subscription to a pipeline by name.** A hub refuses every scope key it does not name.
+  `execution:{id}` is checked against the run's tenant in `AuthorizeJoin`; `pipeline:{name}`,
+  `calc:{id}` and `discovery:{id}` are refused for everyone, because no owner of them can be read.
 - **Project-level firehose.** Orchestration-node (ETL project) status is broadcast with a null
   firehose (execution-scoped only); wiring the project's owning org mirrors the pipeline path.
 - **Client-side hub abstraction** (`IRealTimeHubClient`) so consumers stop inlining a raw

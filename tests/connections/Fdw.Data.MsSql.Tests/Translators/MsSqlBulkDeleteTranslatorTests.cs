@@ -27,7 +27,7 @@ public sealed class MsSqlBulkDeleteTranslatorTests
     private static List<Dictionary<string, object?>> Keys(int count) =>
         Enumerable.Range(1, count).Select(i => new Dictionary<string, object?> { ["Code"] = $"code_q{i}" }).ToList();
 
-    private async Task<IGenericResult<SqlCommand>> Run(IEnumerable<Dictionary<string, object?>> rows, BulkDeleteOptions options, SoftDeleteOptions? soft = null)
+    private async Task<Result<SqlCommand>> Run(IEnumerable<Dictionary<string, object?>> rows, BulkDeleteOptions options, SoftDeleteOptions? soft = null)
     {
         var container = TestContainers.Table("Customers", TestContainers.Columns("Code", "Name", "Status", "IsDeleted"));
         var command = new BulkDeleteCommand<Dictionary<string, object?>>(rows, options) { SoftDelete = soft };
@@ -45,14 +45,14 @@ public sealed class MsSqlBulkDeleteTranslatorTests
         var result = await Run(Keys(500), new BulkDeleteOptions(["Code"]));
 
         // Assert
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var sql = resultValue!.CommandText;
         Count(sql, @"\bDELETE t\b").ShouldBe(1);
         sql.ShouldContain("OPENJSON(@fdw_rows)");
         sql.ShouldContain("DELETE t FROM [dbo].[Customers] AS t INNER JOIN #fdw_");
         sql.ShouldContain("ON t.[Code] = s.[Code]");
         sql.ShouldNotContain("code_q500");
-        ((string)result.Value.Parameters["@fdw_rows"].Value).ShouldContain("code_q500");
+        ((string)resultValue.Parameters["@fdw_rows"].Value).ShouldContain("code_q500");
     }
 
     [Fact]
@@ -67,8 +67,8 @@ public sealed class MsSqlBulkDeleteTranslatorTests
         var result = await Run(Keys(3), new BulkDeleteOptions(["Code"]), soft);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var sql = resultValue!.CommandText;
         Count(sql, @"\bDELETE\b").ShouldBe(0); // the flag column is IsDeleted, so not a substring check
         Count(sql, @"\bUPDATE t\b").ShouldBe(1);
         sql.ShouldContain("UPDATE t SET t.[IsDeleted] = @fdw_sd_flag FROM [dbo].[Customers] AS t INNER JOIN #fdw_");
@@ -88,7 +88,8 @@ public sealed class MsSqlBulkDeleteTranslatorTests
 
         var result = await Run(Keys(1), new BulkDeleteOptions(["Code"]), soft);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
+        result.Messages.Select(m => m.Code).ShouldContain("CMDDATA-22115");
     }
 
     [Fact]
@@ -98,7 +99,38 @@ public sealed class MsSqlBulkDeleteTranslatorTests
     {
         var result = await Run(Keys(1), new BulkDeleteOptions(["Missing"]));
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("Missing");
+        result.Messages.Select(m => m.Code).ShouldContain("CMDDATA-22113");
+    }
+
+    // FDW-6952: each reason the translator refuses a batch answers its own code; before, every reason was the text of MSSQL-21015.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AKeyNameThatIsNotSafeToQuoteAnswersItsOwnCode()
+    {
+        var container = TestContainers.Table("Customers", TestContainers.Columns("Code x"));
+        var rows = new List<Dictionary<string, object?>> { new() { ["Code x"] = "code_q1" } };
+
+        var result = await _sut.Translate(
+            new BulkDeleteCommand<Dictionary<string, object?>>(rows, new BulkDeleteOptions(["Code x"])), container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        result.HasSucceeded(out _).ShouldBeFalse();
+        result.Messages.Select(m => m.Code).ShouldContain("CMDDATA-22114");
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("Code x");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ASoftDeleteFlagColumnTheTargetDoesNotDeclareAnswersTheSoftDeleteCode()
+    {
+        var soft = new SoftDeleteOptions("NoSuchFlag", SoftDeleteModes.FilterMatches) { FlagValue = true };
+
+        var result = await Run(Keys(1), new BulkDeleteOptions(["Code"]), soft);
+
+        result.HasSucceeded(out _).ShouldBeFalse();
+        result.Messages.Select(m => m.Code).ShouldContain("CMDDATA-22096");
     }
 }

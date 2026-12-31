@@ -23,7 +23,7 @@ public abstract class EvaluatorBase<TSubject, TConfiguration> : IEvaluator<TSubj
     /// <summary>Initializes a new instance of the <see cref="EvaluatorBase{TSubject, TConfiguration}"/> class.</summary>
     /// <param name="configuration">The evaluation's configuration.</param>
     /// <param name="logger">The logger a measurement writes to.</param>
-    protected EvaluatorBase(TConfiguration configuration, ILogger logger)
+    protected EvaluatorBase(TConfiguration configuration, ILogger<EvaluatorBase<TSubject, TConfiguration>> logger)
     {
         Configuration = configuration;
         Logger = logger;
@@ -33,7 +33,7 @@ public abstract class EvaluatorBase<TSubject, TConfiguration> : IEvaluator<TSubj
     protected TConfiguration Configuration { get; }
 
     /// <summary>Gets the logger a measurement writes to.</summary>
-    protected ILogger Logger { get; }
+    protected ILogger<EvaluatorBase<TSubject, TConfiguration>> Logger { get; }
 
     /// <inheritdoc/>
     public string Id => Configuration.Id.ToString("D");
@@ -45,15 +45,19 @@ public abstract class EvaluatorBase<TSubject, TConfiguration> : IEvaluator<TSubj
     public bool IsAvailable => true;
 
     /// <inheritdoc/>
-    public abstract Task<IGenericResult<Measurement>> Measure(TSubject subject, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<Measurement>> Measure(TSubject subject, CancellationToken cancellationToken = default);
 
     /// <inheritdoc/>
-    public Task<IGenericResult<T>> Execute<T>(IGenericCommand command, CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult<T>.Failure(ServiceTypeResultCodes.ByName("NoServiceToExecute"), Logger, Refused(command)));
+    [ReturnsResultCodes(61015)]
+    public Task<Result<T>> Execute<T>(IGenericCommand command, CancellationToken cancellationToken = default)
+        => Task.FromResult<Result<T>>(Failure.From(ServiceTypeResultCodes.ByName("NoServiceToExecute"), Logger, Refused(command)));
 
     /// <inheritdoc/>
-    public Task<IGenericResult> Execute(IGenericCommand command, CancellationToken cancellationToken = default)
-        => Task.FromResult((IGenericResult)GenericResult.Failure(ServiceTypeResultCodes.ByName("NoServiceToExecute"), Logger, Refused(command)));
+    [ReturnsResultCodes(61015)]
+    public Task<Result> Execute(IGenericCommand command, CancellationToken cancellationToken = default)
+        => Task.FromResult((Result)Failure.From(ServiceTypeResultCodes.ByName("NoServiceToExecute"), Logger, Refused(command)));
 
     private ResultDetails Refused(IGenericCommand command)
         => ResultDetails.Create("CommandType", command.GetType().Name).With("ServiceTypeName", Configuration.Implementation);

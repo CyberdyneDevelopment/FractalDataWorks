@@ -61,37 +61,39 @@ public sealed class SecretManagerSigningCredentialProvider : ISigningCredentialP
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<SigningCredentials>> Current(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<SigningCredentials>> Current(CancellationToken cancellationToken = default)
     {
         if (_cached is not null && _cachedAt.Add(_cacheLifetime) > DateTimeOffset.UtcNow)
         {
-            IssuerLog.SigningKeyReused(_logger, _keyName);
-            return GenericResult<SigningCredentials>.Success(_cached);
+            IssuerLog<SecretManagerSigningCredentialProvider>.SigningKeyReused(_logger, _keyName);
+            return Result<SigningCredentials>.Succeeded(_cached);
         }
 
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             if (_cached is not null && _cachedAt.Add(_cacheLifetime) > DateTimeOffset.UtcNow)
-                return GenericResult<SigningCredentials>.Success(_cached);
+                return Result<SigningCredentials>.Succeeded(_cached);
 
             using var systemScope = new SystemAuthenticationContextScope(_authContextAccessor);
 
             var manager = await _secrets.Get(_secretManagerName, cancellationToken).ConfigureAwait(false);
-            if (manager.IsFailure)
-                return manager.ToNewResult<SigningCredentials>();
+            if (!manager.HasSucceeded(out var managerValue))
+                return manager.PassUp<SigningCredentials>();
 
-            var secret = await manager.Value!
+            var secret = await managerValue!
                 .Execute<SecretValue>(new GetSecretManagerCommand(container: null, secretKey: _keyName), cancellationToken)
                 .ConfigureAwait(false);
 
-            if (secret.IsFailure)
-                return secret.ToNewResult<SigningCredentials>();
+            if (!secret.HasSucceeded(out var secretValue))
+                return secret.PassUp<SigningCredentials>();
 
             RSA rsa;
             try
             {
-                rsa = secret.Value!.AccessStringValue(pem =>
+                rsa = secretValue!.AccessStringValue(pem =>
                 {
                     var created = RSA.Create();
                     created.ImportFromPem(pem);
@@ -103,8 +105,7 @@ public sealed class SecretManagerSigningCredentialProvider : ISigningCredentialP
                 // Carried rather than swallowed. ImportFromPem reports that no supported format was
                 // found and does not echo the material, so recording it is safe here — which is not
                 // true of every parser, and worth checking before doing the same elsewhere.
-                return GenericResult<SigningCredentials>.Failure(
-                    IssuerLog.SigningKeyUnreadable(_logger, ex, _keyName));
+                return Failure.From(IssuerLog<SecretManagerSigningCredentialProvider>.SigningKeyUnreadable(_logger, ex, _keyName));
             }
 
             _cached = new SigningCredentials(
@@ -112,8 +113,8 @@ public sealed class SecretManagerSigningCredentialProvider : ISigningCredentialP
                 SecurityAlgorithms.RsaSha256);
             _cachedAt = DateTimeOffset.UtcNow;
 
-            IssuerLog.SigningKeyLoaded(_logger, _keyName);
-            return GenericResult<SigningCredentials>.Success(_cached);
+            IssuerLog<SecretManagerSigningCredentialProvider>.SigningKeyLoaded(_logger, _keyName);
+            return Result<SigningCredentials>.Succeeded(_cached);
         }
         finally
         {

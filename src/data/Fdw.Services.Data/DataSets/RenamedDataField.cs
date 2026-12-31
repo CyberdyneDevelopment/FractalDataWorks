@@ -44,5 +44,7 @@ internal sealed class RenamedDataField : IDataField
     public bool IsNullable => _field.IsNullable;
 
     /// <inheritdoc />
-    public IGenericResult<IDataNode> Node(string name) => _field.Node(name);
+    [ReturnsResultCodeRange(30000, 49999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<IDataNode> Node(string name) => _field.Node(name);
 }

@@ -29,7 +29,7 @@ public sealed class SecretManagerTenantReadTests
         var implementation = new Mock<IImplementationConfigurationProvider<ISecretManagerImplementationConfiguration>>();
         implementation.Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid id, int _, CancellationToken _) =>
-                GenericResult<ISecretManagerImplementationConfiguration>.Success(new SyntheticSecretManagerConfiguration { Id = id }));
+                Result<ISecretManagerImplementationConfiguration>.Succeeded(new SyntheticSecretManagerConfiguration { Id = id }));
         var provider = new SecretManagerConfigurationProvider(
             NullLogger<SecretManagerConfigurationProvider>.Instance, rows.Gateways, TenantRows<DomainConfiguration>.Store, TenantRows<DomainConfiguration>.Schema, Domain,
             Mock.Of<IDescriptionWriter>(), Mock.Of<IDescriptionQueries>());
@@ -37,7 +37,6 @@ public sealed class SecretManagerTenantReadTests
 
         var read = await provider.Get(Name, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldNotBeNull().Id.ShouldBe(Stored);
+        read.ShouldHaveSucceeded().ShouldNotBeNull().Id.ShouldBe(Stored);
     }
 }

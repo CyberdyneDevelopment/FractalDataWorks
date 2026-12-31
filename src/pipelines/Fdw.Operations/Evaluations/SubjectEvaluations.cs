@@ -32,7 +32,7 @@ internal sealed class SubjectEvaluations<TSubject> : IEvaluations<TSubject>
     private readonly IPolicies _policies;
     private readonly IEvaluationEntries _entries;
     private readonly IEvaluationJudgments _judgments;
-    private readonly ILogger _logger;
+    private readonly ILogger<SubjectEvaluations<TSubject>> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="SubjectEvaluations{TSubject}"/> class.</summary>
     /// <param name="attached">Reads the evaluations attached to a subject.</param>
@@ -54,20 +54,24 @@ internal sealed class SubjectEvaluations<TSubject> : IEvaluations<TSubject>
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<EvaluationReport>> Judge(TSubject subject, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<EvaluationReport>> Judge(TSubject subject, CancellationToken cancellationToken = default)
     {
         var read = await Attached(subject, subject.Kind, subject.SubjectId, cancellationToken).ConfigureAwait(false);
-        return read.IsFailure || read.Value is not { } attached
-            ? read.ToNewResult<EvaluationReport>()
+        return !read.HasSucceeded(out var readValue) || readValue is not { } attached
+            ? read.PassUp<EvaluationReport>()
             : await Judge(subject, attached, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyList<EvaluationMatch>>> Holds(TSubject subject, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<EvaluationMatch>>> Holds(TSubject subject, CancellationToken cancellationToken = default)
     {
         var read = await Attached(subject, subject.Kind, subject.SubjectId, cancellationToken).ConfigureAwait(false);
-        return read.IsFailure || read.Value is not { } attached
-            ? read.ToNewResult<IReadOnlyList<EvaluationMatch>>()
+        return !read.HasSucceeded(out var readValue) || readValue is not { } attached
+            ? read.PassUp<IReadOnlyList<EvaluationMatch>>()
             : await Holds(subject, attached, cancellationToken).ConfigureAwait(false);
     }
 
@@ -76,64 +80,70 @@ internal sealed class SubjectEvaluations<TSubject> : IEvaluations<TSubject>
     /// answer: a gate never admits on a rule it could not judge.
     /// </summary>
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyList<EvaluationMatch>>> Holds(TSubject subject, IReadOnlyList<Evaluation<TSubject>> evaluations, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<EvaluationMatch>>> Holds(TSubject subject, IReadOnlyList<Evaluation<TSubject>> evaluations, CancellationToken cancellationToken = default)
     {
         var held = new List<EvaluationMatch>();
         foreach (var evaluation in evaluations.Where(evaluation => evaluation.IsEnabled))
         {
             var measured = await Measure(subject, evaluation, cancellationToken).ConfigureAwait(false);
-            if (measured.IsFailure || measured.Value is null)
+            if (!measured.HasSucceeded(out var measuredValue) || measuredValue is null)
             {
-                return measured.ToNewResult<IReadOnlyList<EvaluationMatch>>();
+                return measured.PassUp<IReadOnlyList<EvaluationMatch>>();
             }
 
             // An evaluation that could not judge the subject holds nothing; Measure logged why.
-            if (measured.Value is not { IsJudged: true } measurement)
+            if (measuredValue is not { IsJudged: true } measurement)
             {
                 continue;
             }
 
             var matched = await Matched(subject, evaluation, Named(measurement), held, cancellationToken).ConfigureAwait(false);
-            if (matched.IsFailure)
+            if (!matched.IsSuccess)
             {
-                return matched.ToNewResult<IReadOnlyList<EvaluationMatch>>();
+                return matched.PassUp<IReadOnlyList<EvaluationMatch>>();
             }
         }
 
-        return GenericResult<IReadOnlyList<EvaluationMatch>>.Success(held);
+        return Result<IReadOnlyList<EvaluationMatch>>.Succeeded(held);
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<EvaluationReport>> Judge(TSubject subject, IReadOnlyList<Evaluation<TSubject>> evaluations, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<EvaluationReport>> Judge(TSubject subject, IReadOnlyList<Evaluation<TSubject>> evaluations, CancellationToken cancellationToken = default)
     {
         var enabled = evaluations.Where(evaluation => evaluation.IsEnabled).ToList();
         if (enabled.Count == 0)
         {
-            EvaluationLog.NoEvaluation(_logger, subject.Kind.Name, subject.Name);
-            return GenericResult<EvaluationReport>.Success(new EvaluationReport(0, [], [], []));
+            EvaluationLog<SubjectEvaluations<TSubject>>.NoEvaluation(_logger, subject.Kind.Name, subject.Name);
+            return Result<EvaluationReport>.Succeeded(new EvaluationReport(0, [], [], []));
         }
 
         var report = new Judging();
         foreach (var evaluation in enabled)
         {
             var judged = await Judge(subject, evaluation, report, cancellationToken).ConfigureAwait(false);
-            if (judged.IsFailure)
+            if (!judged.IsSuccess)
             {
-                return judged.ToNewResult<EvaluationReport>();
+                return judged.PassUp<EvaluationReport>();
             }
         }
 
-        EvaluationLog.Judged(_logger, subject.Kind.Name, subject.Name, enabled.Count, report.Fired.Count, report.NotMeasured.Count);
-        return GenericResult<EvaluationReport>.Success(new EvaluationReport(enabled.Count, report.Fired, report.NotMeasured, report.NotJudged));
+        EvaluationLog<SubjectEvaluations<TSubject>>.Judged(_logger, subject.Kind.Name, subject.Name, enabled.Count, report.Fired.Count, report.NotMeasured.Count);
+        return Result<EvaluationReport>.Succeeded(new EvaluationReport(enabled.Count, report.Fired, report.NotMeasured, report.NotJudged));
     }
 
     // One evaluation: measure, judge each rule, keep the judgment.
-    private async Task<IGenericResult> Judge(TSubject subject, Evaluation<TSubject> evaluation, Judging report, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Judge(TSubject subject, Evaluation<TSubject> evaluation, Judging report, CancellationToken cancellationToken)
     {
         var measured = await Measure(subject, evaluation, cancellationToken).ConfigureAwait(false);
-        if (measured.IsFailure || measured.Value is not { } measurement)
+        if (!measured.HasSucceeded(out var measuredValue) || measuredValue is not { } measurement)
         {
-            return measured;
+            return measured.PassUp();
         }
 
         if (measurement.NotJudged is { } reason)
@@ -147,7 +157,7 @@ internal sealed class SubjectEvaluations<TSubject> : IEvaluations<TSubject>
         for (var number = 1; number <= evaluation.Rules.Count; number++)
         {
             var ruled = await JudgeRule(subject, evaluation, number, values, measurement.OccurrenceKey, report, cancellationToken).ConfigureAwait(false);
-            if (ruled.IsFailure)
+            if (!ruled.IsSuccess)
             {
                 return ruled;
             }
@@ -158,7 +168,9 @@ internal sealed class SubjectEvaluations<TSubject> : IEvaluations<TSubject>
             : await Keep(subject, evaluation, JudgmentOutcomes.ByName("NotFired"), null, null, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult> JudgeRule(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> JudgeRule(
         TSubject subject, Evaluation<TSubject> evaluation, int number, Dictionary<string, object?> values, string occurrenceKey, Judging report, CancellationToken cancellationToken)
     {
         var rule = evaluation.Rules[number - 1];
@@ -166,33 +178,39 @@ internal sealed class SubjectEvaluations<TSubject> : IEvaluations<TSubject>
         if (missing.Count > 0)
         {
             report.NotMeasured.Add(new EvaluationNotMeasured(evaluation.Name, number, missing));
-            EvaluationLog.RuleNotMeasured(_logger, evaluation.Name, number, subject.Kind.Name, subject.Name, string.Join(", ", missing));
-            return GenericResult.Success();
+            EvaluationLog<SubjectEvaluations<TSubject>>.RuleNotMeasured(_logger, evaluation.Name, number, subject.Kind.Name, subject.Name, string.Join(", ", missing));
+            return Result.Succeeded();
         }
 
         var entry = new EvaluationEntryKey(subject.TenantId, evaluation.Id, evaluation.Name, number, subject.Kind.Name, subject.SubjectId, occurrenceKey);
         var met = InMemoryQuery.Matches(values, rule.Criteria, _logger);
-        if (met.IsFailure)
+        if (!met.HasSucceeded(out var isMet))
         {
-            return met;
+            return met.PassUp();
         }
 
-        if (!met.Value)
+        if (!isMet)
         {
-            return evaluation.FiresOnEntry ? await _entries.Leave(entry, subject.At, cancellationToken).ConfigureAwait(false) : GenericResult.Success();
+            return evaluation.FiresOnEntry ? await _entries.Leave(entry, subject.At, cancellationToken).ConfigureAwait(false) : Result.Succeeded();
         }
 
         if (evaluation.FiresOnEntry)
         {
             var entered = await _entries.Enter(entry, subject.At, cancellationToken).ConfigureAwait(false);
-            if (entered.IsFailure || !entered.Value)
+            if (!entered.HasSucceeded(out var enteredValue))
             {
-                return entered;
+                return entered.PassUp();
+            }
+
+            // It had entered already, so there is nothing to fire.
+            if (!enteredValue)
+            {
+                return Result.Succeeded();
             }
         }
 
         report.Fired.Add(await Fire(subject, evaluation, number, rule, values, cancellationToken).ConfigureAwait(false));
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     private async Task<EvaluationFired> Fire(
@@ -200,27 +218,29 @@ internal sealed class SubjectEvaluations<TSubject> : IEvaluations<TSubject>
     {
         var reason = Reason(subject, evaluation.Name, number, rule, values);
         var read = await _policies.Get(rule.PolicyId, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } policy)
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } policy)
         {
-            EvaluationLog.ConsequenceFailed(_logger, rule.PolicyId, number, evaluation.Name, read.CurrentMessage);
-            return new EvaluationFired(evaluation.Name, number, rule.PolicyId, string.Empty, string.Empty, reason, read);
+            EvaluationLog<SubjectEvaluations<TSubject>>.ConsequenceFailed(_logger, rule.PolicyId, number, evaluation.Name, read.CurrentMessage);
+            return new EvaluationFired(evaluation.Name, number, rule.PolicyId, string.Empty, string.Empty, reason, read.PassUp());
         }
 
-        EvaluationLog.RuleMatched(_logger, evaluation.Name, number, policy.Type.Name, policy.Name, reason);
+        EvaluationLog<SubjectEvaluations<TSubject>>.RuleMatched(_logger, evaluation.Name, number, policy.Type.Name, policy.Name, reason);
 
         // A policy that holds at admission (HoldNewRuns) acts where a run is admitted, through Holds; here its rule is only reported as fired.
         var result = policy.Type.ActsAt.ActsWhenFired
             ? await _policies.Act(policy.Id, new PolicyFiring<IEvaluationSubject>(subject, evaluation.Name, number, values, reason), cancellationToken).ConfigureAwait(false)
-            : GenericResult.Success();
+            : Result.Succeeded();
         if (result.IsFailure)
         {
-            EvaluationLog.ConsequenceFailed(_logger, policy.Id, number, evaluation.Name, result.CurrentMessage);
+            EvaluationLog<SubjectEvaluations<TSubject>>.ConsequenceFailed(_logger, policy.Id, number, evaluation.Name, result.CurrentMessage);
         }
 
         return new EvaluationFired(evaluation.Name, number, policy.Id, policy.Name, policy.Type.Name, reason, result);
     }
 
-    private async Task<IGenericResult> Matched(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Matched(
         TSubject subject, Evaluation<TSubject> evaluation, Dictionary<string, object?> values, List<EvaluationMatch> held, CancellationToken cancellationToken)
     {
         for (var number = 1; number <= evaluation.Rules.Count; number++)
@@ -232,43 +252,47 @@ internal sealed class SubjectEvaluations<TSubject> : IEvaluations<TSubject>
             }
 
             var met = InMemoryQuery.Matches(values, rule.Criteria, _logger);
-            if (met.IsFailure)
+            if (!met.HasSucceeded(out var isMet))
             {
-                return met;
+                return met.PassUp();
             }
 
-            if (!met.Value)
+            if (!isMet)
             {
                 continue;
             }
 
             var policy = await _policies.Get(rule.PolicyId, cancellationToken).ConfigureAwait(false);
-            if (policy.IsFailure || policy.Value is null)
+            if (!policy.HasSucceeded(out var policyValue) || policyValue is null)
             {
-                return policy;
+                return policy.PassUp();
             }
 
-            if (policy.Value.Type.ActsAt.HoldsAtAdmission)
+            if (policyValue.Type.ActsAt.HoldsAtAdmission)
             {
                 held.Add(new EvaluationMatch(evaluation.Name, number, rule.PolicyId, Reason(subject, evaluation.Name, number, rule, values)));
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    private async Task<IGenericResult<Measurement>> Measure(TSubject subject, Evaluation<TSubject> evaluation, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<Measurement>> Measure(TSubject subject, Evaluation<TSubject> evaluation, CancellationToken cancellationToken)
     {
         var measured = await evaluation.Evaluator.Measure(subject, cancellationToken).ConfigureAwait(false);
-        if (measured.IsSuccess && measured.Value is { NotJudged: { } reason } measurement)
+        if (measured.HasSucceeded(out var measuredValue) && measuredValue is { NotJudged: { } reason } measurement)
         {
-            EvaluationLog.EvaluationNotJudged(_logger, evaluation.Name, subject.Kind.Name, subject.Name, reason.Name, measurement.Detail);
+            EvaluationLog<SubjectEvaluations<TSubject>>.EvaluationNotJudged(_logger, evaluation.Name, subject.Kind.Name, subject.Name, reason.Name, measurement.Detail);
         }
 
         return measured;
     }
 
-    private Task<IGenericResult> Keep(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result> Keep(
         TSubject subject, Evaluation<TSubject> evaluation, IJudgmentOutcome outcome, INotJudgedReason? notJudged, EvaluationFired? fired, CancellationToken cancellationToken)
         => _judgments.Keep(
             new EvaluationJudgment(
@@ -276,41 +300,52 @@ internal sealed class SubjectEvaluations<TSubject> : IEvaluations<TSubject>
             cancellationToken);
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyList<Evaluation<TSubject>>>> Attached(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<Evaluation<TSubject>>>> Attached(
         TSubject subject, IEvaluationSubjectKind attachedAt, Guid attachedTo, CancellationToken cancellationToken = default)
     {
         var stored = await _attached.Read(attachedAt, attachedTo, cancellationToken).ConfigureAwait(false);
-        if (stored.IsFailure || stored.Value is null)
+        if (stored.IsCancelled)
         {
-            return GenericResult<IReadOnlyList<Evaluation<TSubject>>>.Failure(EvaluationLog.EvaluationsNotRead(_logger, attachedAt.Name, subject.Name, stored.CurrentMessage));
+            return stored.PassUp<IReadOnlyList<Evaluation<TSubject>>>();
+        }
+
+        if (!stored.HasSucceeded(out var storedValue) || storedValue is null)
+        {
+            return stored.Caused(EvaluationLog<SubjectEvaluations<TSubject>>.EvaluationsNotRead(_logger, attachedAt.Name, subject.Name, stored.CurrentMessage)).PassUp<IReadOnlyList<Evaluation<TSubject>>>();
         }
 
         var attached = new List<Evaluation<TSubject>>();
-        foreach (var configuration in stored.Value.Where(configuration => configuration.IsEnabled))
+        foreach (var configuration in storedValue.Where(configuration => configuration.IsEnabled))
         {
             var built = await Build(subject, configuration, attached, cancellationToken).ConfigureAwait(false);
-            if (built.IsFailure)
+            if (!built.IsSuccess)
             {
-                return built.ToNewResult<IReadOnlyList<Evaluation<TSubject>>>();
+                return built.PassUp<IReadOnlyList<Evaluation<TSubject>>>();
             }
         }
 
-        EvaluationLog.EvaluationsLoaded(_logger, attachedAt.Name, subject.Name, attached.Count);
-        return GenericResult<IReadOnlyList<Evaluation<TSubject>>>.Success(attached);
+        EvaluationLog<SubjectEvaluations<TSubject>>.EvaluationsLoaded(_logger, attachedAt.Name, subject.Name, attached.Count);
+        return Result<IReadOnlyList<Evaluation<TSubject>>>.Succeeded(attached);
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyCollection<Guid>>> AttachedAmong(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyCollection<Guid>>> AttachedAmong(
         IEvaluationSubjectKind attachedAt, IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default)
     {
         var read = await _attached.Among(attachedAt, subjectIds, cancellationToken).ConfigureAwait(false);
         return read.IsFailure
-            ? GenericResult<IReadOnlyCollection<Guid>>.Failure(EvaluationLog.EvaluationsNotRead(_logger, attachedAt.Name, $"{subjectIds.Count} subjects", read.CurrentMessage))
+            ? read.Caused(EvaluationLog<SubjectEvaluations<TSubject>>.EvaluationsNotRead(_logger, attachedAt.Name, $"{subjectIds.Count} subjects", read.CurrentMessage)).PassUp<IReadOnlyCollection<Guid>>()
             : read;
     }
 
     // Builds one stored evaluation's evaluator, or leaves it out when its type judges another subject.
-    private async Task<IGenericResult> Build(TSubject subject, IEvaluationImplementationConfiguration configuration, List<Evaluation<TSubject>> attached, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Build(TSubject subject, IEvaluationImplementationConfiguration configuration, List<Evaluation<TSubject>> attached, CancellationToken cancellationToken)
     {
         var type = EvaluationTypes.ByName(configuration.Implementation);
         if (ReferenceEquals(type, EvaluationTypes.NotFound))
@@ -320,29 +355,29 @@ internal sealed class SubjectEvaluations<TSubject> : IEvaluations<TSubject>
 
         if (!type.JudgesSubject(subject.SubjectType))
         {
-            EvaluationLog.EvaluationOfAnotherSubject(_logger, configuration.Name, type.Name, subject.SubjectType.Name, subject.Kind.Name, subject.Name);
-            return GenericResult.Success();
+            EvaluationLog<SubjectEvaluations<TSubject>>.EvaluationOfAnotherSubject(_logger, configuration.Name, type.Name, subject.SubjectType.Name, subject.Kind.Name, subject.Name);
+            return Result.Succeeded();
         }
 
         var rules = EvaluationDefinitions.Rules(type.Name, type.Fields, configuration, _logger);
-        if (rules.IsFailure || rules.Value is null)
+        if (!rules.HasSucceeded(out var rulesValue) || rulesValue is null)
         {
-            return rules;
+            return rules.PassUp();
         }
 
         var built = await _evaluators.Get(configuration, cancellationToken).ConfigureAwait(false);
-        if (built.IsFailure)
+        if (!built.HasSucceeded(out var builtValue))
         {
-            return built;
+            return built.PassUp();
         }
 
-        if (built.Value is not IEvaluator<TSubject> evaluator)
+        if (builtValue is not IEvaluator<TSubject> evaluator)
         {
-            return GenericResult.Failure(EvaluationLog.EvaluatorNotOfSubject(_logger, type.Name, subject.SubjectType.Name, configuration.Name));
+            return Failure.From(EvaluationLog<SubjectEvaluations<TSubject>>.EvaluatorNotOfSubject(_logger, type.Name, subject.SubjectType.Name, configuration.Name));
         }
 
-        attached.Add(new Evaluation<TSubject>(configuration.Id, configuration.Name, type, configuration.IsEnabled, configuration.FiresOnEntry, rules.Value, evaluator));
-        return GenericResult.Success();
+        attached.Add(new Evaluation<TSubject>(configuration.Id, configuration.Name, type, configuration.IsEnabled, configuration.FiresOnEntry, rulesValue, evaluator));
+        return Result.Succeeded();
     }
 
     private static Dictionary<string, object?> Named(Measurement measurement) => new(measurement.Values, StringComparer.OrdinalIgnoreCase);

@@ -30,8 +30,8 @@ internal sealed class PipelineRunTimeLimit : IDisposable
     /// <param name="request">The request the run was accepted with; its timeout is the limit.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The limit; dispose it when the run ends.</returns>
-    public static PipelineRunTimeLimit Arm(PipelineRunHandle run, PipelineExecutionRequest request, ILogger? logger = null) =>
-        Arm(run, request, request.TimeoutSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : null, logger ?? NullLogger.Instance);
+    public static PipelineRunTimeLimit Arm(PipelineRunHandle run, PipelineExecutionRequest request, ILogger<PipelineRequestProcessor>? logger = null) =>
+        Arm(run, request, request.TimeoutSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : null, logger ?? NullLogger<PipelineRequestProcessor>.Instance);
 
     /// <summary>Starts the run's time limit for a stated time.</summary>
     /// <param name="run">The run to stop when the time has passed.</param>
@@ -39,13 +39,13 @@ internal sealed class PipelineRunTimeLimit : IDisposable
     /// <param name="limit">The time; none when the request states none.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The limit; dispose it when the run ends.</returns>
-    internal static PipelineRunTimeLimit Arm(PipelineRunHandle run, PipelineExecutionRequest request, TimeSpan? limit, ILogger logger)
+    internal static PipelineRunTimeLimit Arm(PipelineRunHandle run, PipelineExecutionRequest request, TimeSpan? limit, ILogger<PipelineRequestProcessor> logger)
     {
         if (limit is not { } time)
         {
             if (request.ScheduleName is { } schedule)
             {
-                PipelineRunControlLog.RunHasNoTimeLimit(logger, schedule, request.ExecutionId, request.PipelineName);
+                PipelineRunControlLog<PipelineRequestProcessor>.RunHasNoTimeLimit(logger, schedule, request.ExecutionId, request.PipelineName);
             }
 
             return new PipelineRunTimeLimit(null, default);
@@ -54,7 +54,7 @@ internal sealed class PipelineRunTimeLimit : IDisposable
         var timer = new CancellationTokenSource(time);
         var registration = timer.Token.Register(() =>
         {
-            PipelineRunControlLog.RunTimedOut(logger, request.ExecutionId, request.PipelineName, (int)time.TotalSeconds, StatedBy(request));
+            PipelineRunControlLog<PipelineRequestProcessor>.RunTimedOut(logger, request.ExecutionId, request.PipelineName, (int)time.TotalSeconds, StatedBy(request));
             run.TimeOut();
         });
         return new PipelineRunTimeLimit(timer, registration);

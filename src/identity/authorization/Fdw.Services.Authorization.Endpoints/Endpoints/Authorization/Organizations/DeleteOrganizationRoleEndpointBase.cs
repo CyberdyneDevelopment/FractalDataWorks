@@ -19,10 +19,10 @@ public abstract class DeleteOrganizationRoleEndpointBase : Endpoint<Organization
     private readonly IAdministrativeAudit _audit;
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<DeleteOrganizationRoleEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="DeleteOrganizationRoleEndpointBase"/> class.</summary>
-    protected DeleteOrganizationRoleEndpointBase(ILogger logger, IOrganizationRoles roles, IAdministrativeAudit audit)
+    protected DeleteOrganizationRoleEndpointBase(ILogger<DeleteOrganizationRoleEndpointBase> logger, IOrganizationRoles roles, IAdministrativeAudit audit)
     {
         EndpointLogger = logger;
         _roles = roles;
@@ -43,24 +43,30 @@ public abstract class DeleteOrganizationRoleEndpointBase : Endpoint<Organization
     public override async Task HandleAsync(OrganizationRoleKeyRequest req, CancellationToken ct)
     {
         var before = await _roles.Get(req.OrganizationId, req.RoleName, ct).ConfigureAwait(false);
-        if (before.IsFailure || before.Value is null)
+        if (!before.HasSucceeded(out var beforeValue) || beforeValue is null)
         {
-            await Send.ResultAsync(RoleChangeRefusal.Of(before, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(RoleChangeRefusal.Of(before.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var deleted = await _roles.Delete(req.OrganizationId, req.RoleName, ct).ConfigureAwait(false);
+        if (deleted.IsCancelled)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(deleted, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
         if (deleted.IsFailure)
         {
             await Send.ResultAsync(RoleChangeRefusal.Of(deleted, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var audited = await OrganizationChangeAudit.Role(_audit, "OrganizationRoleDeleted", req.OrganizationId, before.Value.Name,
-            OrganizationChangeAudit.Describe(before.Value.Description, before.Value.Permissions), null, ct).ConfigureAwait(false);
-        if (audited.IsFailure)
+        var audited = await OrganizationChangeAudit.Role(_audit, "OrganizationRoleDeleted", req.OrganizationId, beforeValue.Name,
+            OrganizationChangeAudit.Describe(beforeValue.Description, beforeValue.Permissions), null).ConfigureAwait(false);
+        if (!audited.IsSuccess)
         {
-            AuthorizationEndpointLog.OrganizationChangeNotAudited(EndpointLogger, "deletion", before.Value.Name, req.OrganizationId, audited.CurrentMessage);
+            AuthorizationEndpointLog<DeleteOrganizationRoleEndpointBase>.OrganizationChangeNotAudited(EndpointLogger, "deletion", beforeValue.Name, req.OrganizationId, audited.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(audited, HttpContext)).ConfigureAwait(false);
             return;
         }

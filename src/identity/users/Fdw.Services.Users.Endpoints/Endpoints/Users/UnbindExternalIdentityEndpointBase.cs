@@ -6,12 +6,13 @@ using FastEndpoints;
 using Fdw.Claims.Abstractions;
 using Fdw.Operations.Abstractions.Audit;
 using Fdw.Services.Authentication.Abstractions.Security;
-using Fdw.Services.TokenManagers.Abstractions;
 using Fdw.Services.ExternalIdentityProviders.Binding;
+using Fdw.Services.TokenManagers.Abstractions;
 using Fdw.Services.Users.Configuration;
 using Microsoft.Extensions.Logging;
 using Fdw.Web.RestEndpoints.ErrorMapping;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 
 namespace Fdw.Services.Users.Endpoints;
 
@@ -28,11 +29,11 @@ public abstract class UnbindExternalIdentityEndpointBase : Endpoint<UnbindExtern
 
     private readonly IUserConfigurationProvider _userProvider;
     private readonly IExternalIdentityConfigurationProvider _externalIdentities;
-    private readonly ILogger _logger;
+    private readonly ILogger<UnbindExternalIdentityEndpointBase> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="UnbindExternalIdentityEndpointBase"/> class.</summary>
     protected UnbindExternalIdentityEndpointBase(
-        ILogger logger,
+        ILogger<UnbindExternalIdentityEndpointBase> logger,
         IUserConfigurationProvider userProvider,
         IExternalIdentityConfigurationProvider externalIdentities)
     {
@@ -65,33 +66,28 @@ public abstract class UnbindExternalIdentityEndpointBase : Endpoint<UnbindExtern
     /// <inheritdoc />
     public override async Task HandleAsync(UnbindExternalIdentityRequest req, CancellationToken ct)
     {
-        var userResult = await UserRouteTarget
-            .Resolve(_userProvider, User, req.IdOrName, _logger, ct).ConfigureAwait(false);
+        var userResult = (await UserRouteTarget
+            .Resolve(_userProvider, User, req.IdOrName, _logger, ct).ConfigureAwait(false)).WhenAbsent(
+                () => Failure.From(UserEndpointLog<UnbindExternalIdentityEndpointBase>.UnbindExternalIdentityUserNotFound(_logger)));
 
-        if (userResult.IsFailure)
+        if (!userResult.HasSucceeded(out var userValue) || userValue is null)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(userResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (userResult.Value is null)
-        {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.UnbindExternalIdentityUserNotFound(_logger)), HttpContext)).ConfigureAwait(false);
-            return;
-        }
-
-        var user = userResult.Value;
+        var user = userValue;
 
         if (!AccountAuthority.Administers(User, user, Resolve<ISystemRoleConfiguration>()))
         {
-            UserEndpointLog.ApiKeyOperationNotPermitted(_logger, req.IdOrName);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.UnbindExternalIdentityForbidden(_logger)), HttpContext)).ConfigureAwait(false);
+            UserEndpointLog<UnbindExternalIdentityEndpointBase>.ApiKeyOperationNotPermitted(_logger, req.IdOrName);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<UnbindExternalIdentityEndpointBase>.UnbindExternalIdentityForbidden(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         if (TryResolve<ITokenRevocationStore>() is not { } revocations)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.UserSignInServicesMissing(_logger, req.IdOrName)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<UnbindExternalIdentityEndpointBase>.UserSignInServicesMissing(_logger, req.IdOrName)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -101,36 +97,36 @@ public abstract class UnbindExternalIdentityEndpointBase : Endpoint<UnbindExtern
             .Find<ExternalIdentityConfiguration>(b => b.UserId == user.Id && b.Id == req.BindingId, ct)
             .ConfigureAwait(false);
         // A failed read is answered with its own code; only no binding of this account answers not found (FDW-8952).
-        if (bindings.IsFailure)
+        if (!bindings.HasSucceeded(out var bindingsValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(bindings, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (bindings.Value is null || !bindings.Value.Any())
+        if (bindingsValue is not { Count: > 0 })
         {
             // Sent again after the binding was removed and the sign-ins were not ended: they are ended now (FDW-8406).
             var again = await UserSignIns.End(revocations, user.Id, req.IdOrName, _logger, ct).ConfigureAwait(false);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(again.IsFailure
-                ? again
-                : GenericResult.Failure(UserEndpointLog.UnbindExternalIdentityNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+            Result answer = again.IsSuccess
+                ? Failure.From(UserEndpointLog<UnbindExternalIdentityEndpointBase>.UnbindExternalIdentityNotFound(_logger))
+                : again;
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(answer, HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var deleteResult = await _externalIdentities
-            .Delete(bindings.Value[0].Id, ct).ConfigureAwait(false);
+            .Delete(bindingsValue[0].Id, ct).ConfigureAwait(false);
         if (!deleteResult.IsSuccess)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Caused(deleteResult, UserEndpointLog.UnbindExternalIdentityTheBindingCouldNotBe(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(deleteResult.Caused(UserEndpointLog<UnbindExternalIdentityEndpointBase>.UnbindExternalIdentityTheBindingCouldNotBe(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        UserEndpointLog.ExternalIdentityUnbound(_logger, req.IdOrName);
+        UserEndpointLog<UnbindExternalIdentityEndpointBase>.ExternalIdentityUnbound(_logger, req.IdOrName);
         var ended = await UserSignIns.End(revocations, user.Id, req.IdOrName, _logger, ct).ConfigureAwait(false);
         var followed = await UserSignIns.Record(
-            TryResolve<IAdministrativeAudit>(), ended, "UserExternalIdentityUnbound", user.Id, req.IdOrName, bindings.Value[0].Id.ToString(), null, _logger, ct)
-            .ConfigureAwait(false);
-        if (followed.IsFailure)
+            TryResolve<IAdministrativeAudit>(), ended, "UserExternalIdentityUnbound", user.Id, req.IdOrName, bindingsValue[0].Id.ToString(), null, _logger).ConfigureAwait(false);
+        if (!followed.IsSuccess)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(followed, HttpContext)).ConfigureAwait(false);
             return;

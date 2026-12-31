@@ -22,7 +22,7 @@ public sealed class PromotionSettingsRegistrationTests
 {
     private const string Section = "Workspaces:Default";
 
-    private static (HostApplicationBuilder Builder, IGenericResult<IHostApplicationBuilder> Registered) Register(string? stated = null)
+    private static (HostApplicationBuilder Builder, Result<IHostApplicationBuilder> Registered) Register(string? stated = null)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         if (stated is not null)

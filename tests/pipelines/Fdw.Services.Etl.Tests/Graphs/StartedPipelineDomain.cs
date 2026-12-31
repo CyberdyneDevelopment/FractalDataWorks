@@ -32,7 +32,7 @@ public sealed class StartedPipelineDomain : IDisposable
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object);
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(MockBehavior.Strict).Object);
         var queries = new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict);
-        queries.Setup(q => q.DeclaredBeside(PipelineTypes.ConfigurationConnection, "Pipeline")).Returns(GenericResult.Success());
+        queries.Setup(q => q.DeclaredBeside(PipelineTypes.ConfigurationConnection, "Pipeline")).Returns(Result.Succeeded());
         builder.Services.AddSingleton(queries.Object);
         PlatformHostServices.Add(builder.Services);
         builder.Services.AddSingleton<IHostPipelineRuns>(new StatedPipelineRuns());
@@ -48,23 +48,23 @@ public sealed class StartedPipelineDomain : IDisposable
             type.Register(builder, NullLoggerFactory.Instance, Force).IsSuccess.ShouldBeTrue(type.Name);
         }
 
-        Configured = PipelineTypes.Configure(builder, NullLoggerFactory.Instance, Force);
-        Registered = PipelineTypes.Register(builder, NullLoggerFactory.Instance, Force);
+        Configured = PipelineTypes.Configure(builder, NullLoggerFactory.Instance, Force).WithoutValue();
+        Registered = PipelineTypes.Register(builder, NullLoggerFactory.Instance, Force).WithoutValue();
         BuiltHost = builder.Build();
         Initialized = PipelineTypes.Initialize(BuiltHost, NullLoggerFactory.Instance, Force);
     }
 
     /// <summary>Gets the result of the domain's Configure phase.</summary>
-    public IGenericResult Configured { get; }
+    public Result Configured { get; }
 
     /// <summary>Gets the result of the domain's Register phase.</summary>
-    public IGenericResult Registered { get; }
+    public Result Registered { get; }
 
     /// <summary>Gets the built host.</summary>
     public IHost BuiltHost { get; }
 
     /// <summary>Gets the result of the domain's Initialize phase.</summary>
-    public IGenericResult<IHost> Initialized { get; }
+    public Result<IHost> Initialized { get; }
 
     /// <inheritdoc />
     public void Dispose() => BuiltHost.Dispose();

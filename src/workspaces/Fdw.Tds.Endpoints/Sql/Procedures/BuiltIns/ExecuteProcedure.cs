@@ -21,14 +21,16 @@ public sealed class ExecuteProcedure : SqlProcedureBase
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<SqlProcedureResult>> Execute(SqlProcedureCall call, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<SqlProcedureResult>> Execute(SqlProcedureCall call, CancellationToken cancellationToken = default)
     {
         var handle = ProcedureArguments.Handle(call, "@handle", 0);
-        if (handle.IsFailure)
-            return handle.ToNewResult<SqlProcedureResult>();
+        if (!handle.HasSucceeded(out var handleValue))
+            return handle.PassUp<SqlProcedureResult>();
 
-        if (!call.Context.Session.TryGetPrepared(handle.Value, out var prepared))
-            return SqlRefusal.Refuse<SqlProcedureResult>(SqlServerErrors.UnknownPreparedHandle(handle.Value), call.Context.Logger);
+        if (!call.Context.Session.TryGetPrepared(handleValue, out var prepared))
+            return SqlRefusal.Refuse<SqlProcedureResult>(SqlServerErrors.UnknownPreparedHandle(handleValue), call.Context.Logger);
 
         return await ParameterizedBatch.Run(call, prepared.ParameterDeclarations, prepared.Text, firstValue: 1, cancellationToken).ConfigureAwait(false);
     }

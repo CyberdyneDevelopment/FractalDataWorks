@@ -82,14 +82,17 @@ public abstract class HttpPagingStyleBase : TypeOptionBase<HttpPagingStyleBase>,
     /// <param name="settings">The connection's paging settings.</param>
     /// <param name="window">The rows the read returns: <see cref="HttpReadWindow.All"/>, or the window a query asks for.</param>
     /// <returns>The plan, or the refusal naming the property that is missing or wrong, or the window the style cannot address.</returns>
-    public IGenericResult<HttpPagingPlan> Plan(HttpPagingSettings settings, HttpReadWindow window)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<HttpPagingPlan> Plan(HttpPagingSettings settings, HttpReadWindow window)
     {
         var stated = RequiredStated(settings);
-        if (stated.IsFailure) return stated.ToNewResult<HttpPagingPlan>();
+        if (!stated.IsSuccess) return stated.PassUp<HttpPagingPlan>();
 
         // A read of no rows (Take 0) asks for nothing and returns nothing; only a negative window is refused.
         var counted = Counted(settings, window.Skip, window.Take, minimumTake: 0);
-        return counted.IsFailure ? counted.ToNewResult<HttpPagingPlan>() : CreatePlan(settings, window);
+        return !counted.IsSuccess ? counted.PassUp<HttpPagingPlan>() : CreatePlan(settings, window);
     }
 
     /// <summary>
@@ -99,10 +102,12 @@ public abstract class HttpPagingStyleBase : TypeOptionBase<HttpPagingStyleBase>,
     /// </summary>
     /// <param name="settings">The effective paging settings: the connection's, overlaid by the container's.</param>
     /// <returns>Success, or the refusal naming the property that is missing or wrong.</returns>
-    public IGenericResult Check(HttpPagingSettings settings)
+    [ReturnsResultCodes(61014, 90002, 91010)]
+    [ReturnsResultCodeRange(21012, 21013)]
+    public Result Check(HttpPagingSettings settings)
     {
         var stated = RequiredStated(settings);
-        if (stated.IsFailure) return stated;
+        if (!stated.IsSuccess) return stated;
 
         foreach (var property in ExpectedProperties)
         {
@@ -110,10 +115,10 @@ public abstract class HttpPagingStyleBase : TypeOptionBase<HttpPagingStyleBase>,
             if (minimum is null) continue;
 
             var number = WholeNumber(settings, property, minimum.Value);
-            if (number.IsFailure) return number;
+            if (!number.HasSucceeded(out _)) return number.PassUp();
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>Gets the keys, among those given, that this style does not read.</summary>
@@ -137,14 +142,17 @@ public abstract class HttpPagingStyleBase : TypeOptionBase<HttpPagingStyleBase>,
     /// <param name="skip">The rows the query skips.</param>
     /// <param name="take">The most rows the query returns; null for all.</param>
     /// <returns>How the request asks for the window, or the refusal.</returns>
-    public IGenericResult<HttpPagingWindow> Window(HttpPagingSettings settings, int skip, int? take)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<HttpPagingWindow> Window(HttpPagingSettings settings, int skip, int? take)
     {
         var stated = RequiredStated(settings);
-        if (stated.IsFailure) return stated.ToNewResult<HttpPagingWindow>();
+        if (!stated.IsSuccess) return stated.PassUp<HttpPagingWindow>();
 
         // One request asks the remote for its rows, and a limit of 0 is read by some remotes as "your default page", so it is refused.
         var counted = Counted(settings, skip, take, minimumTake: 1);
-        return counted.IsFailure ? counted.ToNewResult<HttpPagingWindow>() : CreateWindow(settings, skip, take);
+        return !counted.IsSuccess ? counted.PassUp<HttpPagingWindow>() : CreateWindow(settings, skip, take);
     }
 
     /// <summary>The style's own step: builds the plan once the required properties are known to be stated.</summary>
@@ -155,9 +163,12 @@ public abstract class HttpPagingStyleBase : TypeOptionBase<HttpPagingStyleBase>,
     /// Virtual and refusing rather than abstract: the generated NotFound sentinel overrides abstract members as public, and this one is
     /// protected. Every style overrides it; the sentinel is refused as a style no option answers to.
     /// </remarks>
-    protected virtual IGenericResult<HttpPagingPlan> CreatePlan(HttpPagingSettings settings, HttpReadWindow window)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected virtual Result<HttpPagingPlan> CreatePlan(HttpPagingSettings settings, HttpReadWindow window)
     {
-        return GenericResult<HttpPagingPlan>.Failure(HttpPagingLog.PagingStyleUnknown(settings.Logger, settings.ConnectionName, Name));
+        return Failure.From(HttpPagingLog<HttpPagingSettings>.PagingStyleUnknown(settings.Logger, settings.ConnectionName, Name));
     }
 
     /// <summary>The style's own step: writes a query's window into one request once the required properties are known to be stated.</summary>
@@ -166,20 +177,24 @@ public abstract class HttpPagingStyleBase : TypeOptionBase<HttpPagingStyleBase>,
     /// <param name="take">The most rows the query returns; null for all.</param>
     /// <returns>How the request asks for the window, or the refusal.</returns>
     /// <remarks>Virtual and refusing rather than abstract, for the same reason as <see cref="CreatePlan"/>.</remarks>
-    protected virtual IGenericResult<HttpPagingWindow> CreateWindow(HttpPagingSettings settings, int skip, int? take)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected virtual Result<HttpPagingWindow> CreateWindow(HttpPagingSettings settings, int skip, int? take)
     {
-        return GenericResult<HttpPagingWindow>.Failure(HttpPagingLog.PagingStyleUnknown(settings.Logger, settings.ConnectionName, Name));
+        return Failure.From(HttpPagingLog<HttpPagingSettings>.PagingStyleUnknown(settings.Logger, settings.ConnectionName, Name));
     }
 
     /// <summary>Refuses a window that starts after the first row, for a style that can only start where the remote's pointers start.</summary>
     /// <param name="settings">The connection's paging settings.</param>
     /// <param name="skip">The rows the query skips.</param>
     /// <returns>Success when the window starts at the first row; otherwise the refusal.</returns>
-    protected IGenericResult FromTheStart(HttpPagingSettings settings, int skip)
+    [ReturnsResultCodes(21015)]
+    protected Result FromTheStart(HttpPagingSettings settings, int skip)
     {
         return skip == 0
-            ? GenericResult.Success()
-            : GenericResult.Failure(HttpPagingLog.PagingWindowNotAddressable(
+            ? Result.Succeeded()
+            : Failure.From(HttpPagingLog<HttpPagingSettings>.PagingWindowNotAddressable(
                 settings.Logger, settings.ConnectionName, Name, skip, "it follows the remote's own pointers, which start at the first row"));
     }
 
@@ -191,37 +206,39 @@ public abstract class HttpPagingStyleBase : TypeOptionBase<HttpPagingStyleBase>,
     /// <param name="skip">The rows the query skips.</param>
     /// <param name="take">The most rows the query returns; null for all.</param>
     /// <returns>How the request asks for the window, or the refusal.</returns>
-    protected IGenericResult<HttpPagingWindow> SizedFromTheStart(HttpPagingSettings settings, int skip, int? take)
+    [ReturnsResultCodes(21015, 91010)]
+    protected Result<HttpPagingWindow> SizedFromTheStart(HttpPagingSettings settings, int skip, int? take)
     {
         var fromStart = FromTheStart(settings, skip);
-        if (fromStart.IsFailure) return fromStart.ToNewResult<HttpPagingWindow>();
+        if (!fromStart.IsSuccess) return fromStart.PassUp<HttpPagingWindow>();
 
-        return GenericResult<HttpPagingWindow>.Success(
-            take is int size && Stated(settings, HttpPagingProperties.PageSizeParameter) is { } sizeName
+        return Result<HttpPagingWindow>.Succeeded(take is int size && Stated(settings, HttpPagingProperties.PageSizeParameter) is { } sizeName
                 ? new HttpPagingWindow([(sizeName, size.ToString(CultureInfo.InvariantCulture))], 0, take)
                 : new HttpPagingWindow([], 0, take));
     }
 
     // A window is a count of rows: a negative skip, or fewer rows than the use allows, is refused before the style writes anything (FDW-5009).
-    private static IGenericResult Counted(HttpPagingSettings settings, int skip, int? take, int minimumTake)
+    [ReturnsResultCodeRange(21017, 21018)]
+    private static Result Counted(HttpPagingSettings settings, int skip, int? take, int minimumTake)
     {
         if (skip < 0)
-            return GenericResult.Failure(HttpPagingLog.PagingSkipNegative(settings.Logger, settings.ConnectionName, skip));
+            return Failure.From(HttpPagingLog<HttpPagingSettings>.PagingSkipNegative(settings.Logger, settings.ConnectionName, skip));
 
         return take is int rows && rows < minimumTake
-            ? GenericResult.Failure(HttpPagingLog.PagingTakeTooSmall(settings.Logger, settings.ConnectionName, rows, minimumTake))
-            : GenericResult.Success();
+            ? Failure.From(HttpPagingLog<HttpPagingSettings>.PagingTakeTooSmall(settings.Logger, settings.ConnectionName, rows, minimumTake))
+            : Result.Succeeded();
     }
 
-    private IGenericResult RequiredStated(HttpPagingSettings settings)
+    [ReturnsResultCodes(21012)]
+    private Result RequiredStated(HttpPagingSettings settings)
     {
         foreach (var property in RequiredProperties)
         {
             if (!settings.Values.TryGetValue(property, out var value) || string.IsNullOrWhiteSpace(value))
-                return GenericResult.Failure(HttpPagingLog.PagingPropertyMissing(settings.Logger, settings.ConnectionName, Name, property));
+                return Failure.From(HttpPagingLog<HttpPagingSettings>.PagingPropertyMissing(settings.Logger, settings.ConnectionName, Name, property));
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>
@@ -232,18 +249,19 @@ public abstract class HttpPagingStyleBase : TypeOptionBase<HttpPagingStyleBase>,
     /// <param name="property">The property.</param>
     /// <param name="minimum">The smallest value it accepts.</param>
     /// <returns>The number, or the refusal.</returns>
-    protected IGenericResult<int> WholeNumber(HttpPagingSettings settings, string property, int minimum)
+    [ReturnsResultCodes(21013, 61014)]
+    protected Result<int> WholeNumber(HttpPagingSettings settings, string property, int minimum)
     {
         if (Stated(settings, property) is { } text)
         {
             return int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number) && number >= minimum
-                ? GenericResult<int>.Success(number)
-                : GenericResult<int>.Failure(HttpPagingLog.PagingPropertyNotWholeNumber(settings.Logger, settings.ConnectionName, property, text, minimum));
+                ? Result<int>.Succeeded(number)
+                : Failure.From(HttpPagingLog<HttpPagingSettings>.PagingPropertyNotWholeNumber(settings.Logger, settings.ConnectionName, property, text, minimum));
         }
 
         return ServiceTypeDefaults.TryResolve(this, property, out var carried) && carried is int declared && declared >= minimum
-            ? GenericResult<int>.Success(declared)
-            : GenericResult<int>.Failure(HttpPagingLog.PagingDefaultNotDeclared(settings.Logger, settings.ConnectionName, Name, property));
+            ? Result<int>.Succeeded(declared)
+            : Failure.From(HttpPagingLog<HttpPagingSettings>.PagingDefaultNotDeclared(settings.Logger, settings.ConnectionName, Name, property));
     }
 
     /// <summary>
@@ -252,9 +270,10 @@ public abstract class HttpPagingStyleBase : TypeOptionBase<HttpPagingStyleBase>,
     /// </summary>
     /// <param name="settings">The connection's paging settings.</param>
     /// <returns>The size asked for, 0 for none, or the refusal.</returns>
-    protected IGenericResult<int> SizeAskedFor(HttpPagingSettings settings)
+    [ReturnsResultCodes(21013, 61014)]
+    protected Result<int> SizeAskedFor(HttpPagingSettings settings)
         => Stated(settings, HttpPagingProperties.PageSizeParameter) is null
-            ? GenericResult<int>.Success(0)
+            ? Result<int>.Succeeded(0)
             : WholeNumber(settings, HttpPagingProperties.PageSize, 1);
 
     /// <summary>Gets the value a connection states for a property; null when it states none.</summary>

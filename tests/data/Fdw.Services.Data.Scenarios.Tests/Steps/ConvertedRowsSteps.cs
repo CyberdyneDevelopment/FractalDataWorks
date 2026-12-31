@@ -141,9 +141,9 @@ internal sealed class ConvertedRowsSteps
         // A union states no joins (the data set kind scenarios send none), a join states its pairs.
         object body = combination switch
         {
-            null => new { name, version = "1.0", fields, sources, filters },
-            "Union" => new { name, version = "1.0", fields, sources, sourceCombination = combination, filters },
-            _ => new { name, version = "1.0", fields, sources, sourceCombination = combination, joins, filters },
+            null => new { name, version = "1.0", fields, keyFields = ConvertedRowsBodies.Keys(fields), sources, filters },
+            "Union" => new { name, version = "1.0", fields, keyFields = ConvertedRowsBodies.Keys(fields), sources, sourceCombination = combination, filters },
+            _ => new { name, version = "1.0", fields, keyFields = ConvertedRowsBodies.Keys(fields), sources, sourceCombination = combination, joins, filters },
         };
         var answer = await DataSetKindCalls.Create(_state, body, CancellationToken.None).ConfigureAwait(false);
         answer.Status.ShouldBe(201, answer.Body);

@@ -38,14 +38,14 @@ public class ServiceBaseTests
         {
         }
 
-        public override Task<IGenericResult> Execute(TestCommand command, CancellationToken cancellationToken)
+        public override Task<Result> Execute(TestCommand command, CancellationToken cancellationToken)
         {
-            return Task.FromResult(GenericResult.Success());
+            return Task.FromResult(Result.Succeeded());
         }
 
-        public override Task<IGenericResult<T>> Execute<T>(TestCommand command, CancellationToken cancellationToken)
+        public override Task<Result<T>> Execute<T>(TestCommand command, CancellationToken cancellationToken)
         {
-            return Task.FromResult(GenericResult<T>.Success(default!));
+            return Task.FromResult(Result<T>.NoValue());
         }
     }
 
@@ -209,7 +209,7 @@ public class ServiceBaseTests
         var result = await service.Execute<string>(command, CancellationToken.None);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
     }
 
     [Fact]
@@ -227,7 +227,7 @@ public class ServiceBaseTests
         var result = await service.Execute<string>(command, CancellationToken.None);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldNotBeEmpty();
     }
 
@@ -273,14 +273,14 @@ public class ServiceBaseTests
         {
         }
 
-        public override Task<IGenericResult> Execute(TestCommand command, CancellationToken cancellationToken)
+        public override Task<Result> Execute(TestCommand command, CancellationToken cancellationToken)
         {
-            return Task.FromResult(GenericResult.Success());
+            return Task.FromResult(Result.Succeeded());
         }
 
-        public override Task<IGenericResult<T>> Execute<T>(TestCommand command, CancellationToken cancellationToken)
+        public override Task<Result<T>> Execute<T>(TestCommand command, CancellationToken cancellationToken)
         {
-            return Task.FromResult(GenericResult<T>.Success(default!));
+            return Task.FromResult(Result<T>.NoValue());
         }
 
         public override void Dispose(bool disposing)

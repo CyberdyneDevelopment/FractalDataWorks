@@ -57,7 +57,10 @@ public sealed class XlsxRowSourceType : RecordSourceTypeBase
             ?? throw new ArgumentException("The Xlsx format reads with XlsxRowSourceOptions.", nameof(options)));
 
     /// <inheritdoc />
-    public override IGenericResult<RowSourceOptions> CreateOptions(IStorageContainer container)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<RowSourceOptions> CreateOptions(IStorageContainer container)
     {
         var choices = Choices(container);
         // Why the columns are the container's field order (FDW-1308): the reader names its columns left to right from column A. Leaving

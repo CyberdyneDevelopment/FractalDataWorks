@@ -12,15 +12,17 @@ namespace Fdw.Services.Etl.Execution.Claims;
 /// <param name="inner">The run's own step limit, or null when it has none.</param>
 /// <param name="check">Says whether the run still holds its claim (<see cref="PipelineRunClaimHold.Check"/>).</param>
 /// <param name="logger">The logger the refusal is written to.</param>
-public sealed class PipelineRunClaimFence(IFlowStepLimit? inner, Func<ILogger, IGenericResult> check, ILogger logger) : IFlowStepLimit
+public sealed class PipelineRunClaimFence(IFlowStepLimit? inner, Func<ILogger<PipelineRunClaimFence>, Result> check, ILogger<PipelineRunClaimFence> logger) : IFlowStepLimit
 {
     /// <inheritdoc />
-    public IGenericResult TakeStep(string stepName)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Result TakeStep(string stepName)
     {
         var holds = check(logger);
-        if (holds.IsFailure)
+        if (!holds.IsSuccess)
             return holds;
 
-        return inner is null ? GenericResult.Success() : inner.TakeStep(stepName);
+        return inner is null ? Result.Succeeded() : inner.TakeStep(stepName);
     }
 }

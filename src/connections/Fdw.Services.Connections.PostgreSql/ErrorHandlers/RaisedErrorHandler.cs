@@ -1,9 +1,11 @@
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Services.Connections.PostgreSql.Logging;
 using Microsoft.Extensions.Logging;
 using Npgsql;
+using Fdw.Results;
 
 namespace Fdw.Services.Connections.PostgreSql.ErrorHandlers;
 
@@ -19,6 +21,7 @@ public sealed class RaisedErrorHandler : PostgreSqlErrorHandlerBase
     }
 
     /// <inheritdoc />
+    [ReturnsResultCodes(22007)]
     public override IGenericMessage CreateFailureMessage(ILogger logger, PostgresException exception, string commandText)
-        => PostgreSqlConnectionLog.StatementFailed(logger, exception, commandText, exception.SqlState, exception.MessageText);
+        => PostgreSqlConnectionLog<RaisedErrorHandler>.StatementFailed(logger.ForOwner<RaisedErrorHandler>(), exception, commandText, exception.SqlState, exception.MessageText);
 }

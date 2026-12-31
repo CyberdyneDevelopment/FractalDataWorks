@@ -34,8 +34,8 @@ public sealed class DataViewChainAccessTests
     private static async Task<bool> Owns(DataViewChainAccess access, VariationDataSetConfiguration view)
     {
         var answer = await access.MayShowChain(view, TestContext.Current.CancellationToken);
-        answer.IsSuccess.ShouldBeTrue(answer.CurrentMessage);
-        return answer.Value;
+        answer.HasSucceeded(out var answerValue).ShouldBeTrue(answer.CurrentMessage);
+        return answerValue;
     }
 
     [Fact]

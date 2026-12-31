@@ -1,5 +1,6 @@
 using System;
 using Fdw.Collections;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.Extensions.Logging;
@@ -38,7 +39,9 @@ public abstract class WebMcpSelfAddressSourceBase : TypeOptionBase<WebMcpSelfAdd
     /// <param name="selfBaseAddress">The row's SelfBaseAddress, as stated.</param>
     /// <param name="logger">The logger refusals are written to.</param>
     /// <returns>The address the row states for this source, or <see langword="null"/> when the source reads none from the row; or the refusal.</returns>
-    public IGenericResult<Uri?> Check(string configurationName, string? selfBaseAddress, ILogger logger)
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<Uri?> Check(string configurationName, string? selfBaseAddress, ILogger logger)
         => CheckRow(configurationName, selfBaseAddress, logger);
 
     /// <summary>Gives the host's own address, once the host is running.</summary>
@@ -46,7 +49,9 @@ public abstract class WebMcpSelfAddressSourceBase : TypeOptionBase<WebMcpSelfAdd
     /// <param name="server">The host's server.</param>
     /// <param name="logger">The logger refusals are written to.</param>
     /// <returns>The address tool calls are sent to, or the refusal naming why there is none.</returns>
-    public IGenericResult<Uri> Resolve(WebMcpHostSettings settings, IServer server, ILogger logger)
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<Uri> Resolve(WebMcpHostSettings settings, IServer server, ILogger logger)
         => ResolveAddress(settings, server, logger);
 
     /// <summary>The source's own check of the row.</summary>
@@ -59,8 +64,10 @@ public abstract class WebMcpSelfAddressSourceBase : TypeOptionBase<WebMcpSelfAdd
     /// as public, and this one is protected. Every source overrides it; the sentinel is refused as a source no
     /// option answers to.
     /// </remarks>
-    protected virtual IGenericResult<Uri?> CheckRow(string configurationName, string? selfBaseAddress, ILogger logger)
-        => GenericResult<Uri?>.Failure(WebMcpLog.SelfAddressSourceUnknown(logger, configurationName, Name));
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected virtual Result<Uri?> CheckRow(string configurationName, string? selfBaseAddress, ILogger logger)
+        => Failure.From(WebMcpLog<WebMcpSelfAddressSourceBase>.SelfAddressSourceUnknown(logger.ForOwner<WebMcpSelfAddressSourceBase>(), configurationName, Name));
 
     /// <summary>The source's own step: gives the address once the host is running.</summary>
     /// <param name="settings">The host's WebMCP settings, as the row was read.</param>
@@ -68,16 +75,19 @@ public abstract class WebMcpSelfAddressSourceBase : TypeOptionBase<WebMcpSelfAdd
     /// <param name="logger">The logger refusals are written to.</param>
     /// <returns>The address, or the refusal.</returns>
     /// <remarks>Virtual and refusing rather than abstract, for the same reason as <see cref="CheckRow"/>.</remarks>
-    protected virtual IGenericResult<Uri> ResolveAddress(WebMcpHostSettings settings, IServer server, ILogger logger)
-        => GenericResult<Uri>.Failure(WebMcpLog.SelfAddressSourceUnknown(logger, WebMcpHosting.ConfigurationName, Name));
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected virtual Result<Uri> ResolveAddress(WebMcpHostSettings settings, IServer server, ILogger logger)
+        => Failure.From(WebMcpLog<WebMcpSelfAddressSourceBase>.SelfAddressSourceUnknown(logger.ForOwner<WebMcpSelfAddressSourceBase>(), WebMcpHosting.ConfigurationName, Name));
 
     /// <summary>Refuses a SelfBaseAddress stated beside a source that does not read it.</summary>
     /// <param name="configurationName">The WebMcp row's name, for the messages.</param>
     /// <param name="selfBaseAddress">The row's SelfBaseAddress, as stated.</param>
     /// <param name="logger">The logger refusals are written to.</param>
     /// <returns>Success with no address when none is stated; otherwise the refusal.</returns>
-    protected IGenericResult<Uri?> NoStatedAddress(string configurationName, string? selfBaseAddress, ILogger logger)
+    [ReturnsResultCodes(61011)]
+    protected Result<Uri?> NoStatedAddress(string configurationName, string? selfBaseAddress, ILogger<WebMcpSelfAddressSourceBase> logger)
         => string.IsNullOrWhiteSpace(selfBaseAddress)
-            ? GenericResult<Uri?>.Success(null)
-            : GenericResult<Uri?>.Failure(WebMcpLog.SelfBaseAddressNotRead(logger, configurationName, Name, selfBaseAddress));
+            ? Result<Uri?>.NoValue()
+            : Failure.From(WebMcpLog<WebMcpSelfAddressSourceBase>.SelfBaseAddressNotRead(logger, configurationName, Name, selfBaseAddress));
 }

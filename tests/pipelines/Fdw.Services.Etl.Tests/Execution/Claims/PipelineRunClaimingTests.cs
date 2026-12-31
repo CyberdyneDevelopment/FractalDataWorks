@@ -32,18 +32,18 @@ public sealed class PipelineRunClaimingTests
     {
         public List<PipelineRunClaimRequest> Claimed { get; } = [];
 
-        public Task<IGenericResult<PipelineRunClaimOutcome>> Claim(PipelineRunClaimRequest request, CancellationToken cancellationToken = default)
+        public Task<Result<PipelineRunClaimOutcome>> Claim(PipelineRunClaimRequest request, CancellationToken cancellationToken = default)
         {
             Claimed.Add(request);
-            return Task.FromResult<IGenericResult<PipelineRunClaimOutcome>>(
-                GenericResult<PipelineRunClaimOutcome>.Success(new PipelineRunClaimOutcome(request.ExecutionId, PipelineRunClaimStates.ByName("Claimed"), 0, [])));
+            return Task.FromResult<Result<PipelineRunClaimOutcome>>(
+                Result<PipelineRunClaimOutcome>.Succeeded(new PipelineRunClaimOutcome(request.ExecutionId, PipelineRunClaimStates.ByName("Claimed"), 0, [])));
         }
 
-        public Task<IGenericResult<PipelineRunRenewed>> Renew(IReadOnlyList<Guid> executionIds, string executingHost, string? executingSlot, CancellationToken cancellationToken = default)
-            => Task.FromResult<IGenericResult<PipelineRunRenewed>>(GenericResult<PipelineRunRenewed>.Success(new PipelineRunRenewed([new PipelineRunRenewal(Execution, true)], [])));
+        public Task<Result<PipelineRunRenewed>> Renew(IReadOnlyList<Guid> executionIds, string executingHost, string? executingSlot, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<PipelineRunRenewed>>(Result<PipelineRunRenewed>.Succeeded(new PipelineRunRenewed([new PipelineRunRenewal(Execution, true)], [])));
 
-        public Task<IGenericResult<PipelineRunReleased>> Release(Guid executionId, CancellationToken cancellationToken = default)
-            => Task.FromResult<IGenericResult<PipelineRunReleased>>(GenericResult<PipelineRunReleased>.Success(new PipelineRunReleased([], [])));
+        public Task<Result<PipelineRunReleased>> Release(Guid executionId, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<PipelineRunReleased>>(Result<PipelineRunReleased>.Succeeded(new PipelineRunReleased([], [])));
     }
 
     private readonly Mock<IPipelineConfigurationProvider> _pipelines = new();
@@ -54,7 +54,7 @@ public sealed class PipelineRunClaimingTests
 
     public PipelineRunClaimingTests()
     {
-        _settings.Setup(s => s.Read<int>(It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(4)));
+        _settings.Setup(s => s.Read<int>(It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(4)));
         _environment.SetupGet(e => e.ApplicationName).Returns("Reference.Etl.Server");
         _slot.SetupGet(s => s.SlotName).Returns("b");
     }
@@ -78,18 +78,34 @@ public sealed class PipelineRunClaimingTests
     private void PipelineIs(IPipelineImplementationConfiguration? configuration) =>
         _pipelines.Setup(p => p.Get(Pipeline, ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
             .ReturnsAsync(configuration is null
-                ? GenericResult<IPipelineImplementationConfiguration>.Failure(new GenericMessage("not found"))
-                : GenericResult<IPipelineImplementationConfiguration>.Success(configuration));
+                ? Result<IPipelineImplementationConfiguration>.NoValue()
+                : Result<IPipelineImplementationConfiguration>.Succeeded(configuration));
 
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
-    public async Task APipelineThatCannotBeReadClaimsNoKeyAndTakesNoLockOnTheHost()
+    public async Task ARunWhosePipelineCannotBeReadIsRefusedWithTheReadsReasonAndClaimsNothing()
+    {
+        // FDW-10711: the cap and the claim key are not known, so the run does not start as one whose pipeline has none.
+        _pipelines.Setup(p => p.Get(Pipeline, ConfigurationLevels.WholeAggregate, It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Failure.From(new GenericMessage("the store is down")));
+
+        var acquired = await Sut().Acquire(Request(), TestContext.Current.CancellationToken);
+
+        acquired.IsFailure.ShouldBeTrue();
+        acquired.CurrentMessage.ShouldBe("the store is down");
+        _claims.Claimed.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task APipelineThatIsNotThereClaimsNoKeyAndTakesNoLockOnTheHost()
     {
         PipelineIs(null);
 
         var acquired = await Sut().Acquire(Request(), TestContext.Current.CancellationToken);
-        await acquired.Value.ShouldNotBeNull().DisposeAsync();
+        await acquired.ShouldHaveSucceeded().ShouldNotBeNull().DisposeAsync();
 
         // Why a request with no keys and not no request: the claim is always asked for, and the real service answers a request with no keys at once without
         // touching the operational database (PipelineRunClaimService.Claim), so what must hold is that it carries no key.
@@ -106,7 +122,7 @@ public sealed class PipelineRunClaimingTests
         var parameters = new Dictionary<string, object?> { ["conversation"] = "c-9" };
 
         var acquired = await Sut().Acquire(Request(parameters, testRows: 10), TestContext.Current.CancellationToken);
-        await acquired.Value.ShouldNotBeNull().DisposeAsync();
+        await acquired.ShouldHaveSucceeded().ShouldNotBeNull().DisposeAsync();
 
         acquired.IsSuccess.ShouldBeTrue(acquired.CurrentMessage);
         var keys = _claims.Claimed.ShouldHaveSingleItem().Keys;
@@ -126,7 +142,7 @@ public sealed class PipelineRunClaimingTests
         PipelineIs(graph);
 
         var acquired = await Sut().Acquire(Request(), TestContext.Current.CancellationToken);
-        await acquired.Value.ShouldNotBeNull().DisposeAsync();
+        await acquired.ShouldHaveSucceeded().ShouldNotBeNull().DisposeAsync();
 
         acquired.IsSuccess.ShouldBeTrue(acquired.CurrentMessage);
         _claims.Claimed.ShouldHaveSingleItem().Keys.ShouldHaveSingleItem().Type.Name.ShouldBe("PipelineCap");

@@ -41,7 +41,7 @@ internal sealed class CountingFlowPorts : IFlowPorts
     /// <param name="failure">The failed result it ended with, or <see langword="null"/> when it did not fail.</param>
     /// <param name="subject">Which component of which run it is.</param>
     /// <returns>The component's run; its result code is absent when it did not fail or its failure carries no code.</returns>
-    public ComponentRun RunOf(IFlowComponent component, TimeSpan runTime, IGenericResult? failure, ComponentRunSubject subject)
+    public ComponentRun RunOf(IFlowComponent component, TimeSpan runTime, Result failure, ComponentRunSubject subject)
     {
         var errors = component is IFlowErrorOutputs outputs ? outputs.ErrorOutputs : [];
         long rejected;

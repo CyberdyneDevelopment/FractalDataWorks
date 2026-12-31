@@ -18,6 +18,8 @@ namespace Fdw.Data.Abstractions;
 /// via the <see cref="DataTypes"/> TypeCollection.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IDataType : ITypeOption<int, DataTypeBase>
 {
     /// <summary>
@@ -58,7 +60,7 @@ public interface IDataType : ITypeOption<int, DataTypeBase>
     /// The value as <see cref="ClrType"/>, or a failure when it is not a value of this type. A value that does not convert
     /// is refused; no value is ever invented for it.
     /// </returns>
-    IGenericResult<object> Convert(object? value, ILogger logger);
+    Result<object> Convert(object? value, ILogger logger);
 
     /// <summary>
     /// Says whether a value is one of this type, as <see cref="Convert"/> reads it, without building a failure: for a caller that asks and logs

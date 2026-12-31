@@ -1,5 +1,6 @@
 using System.Linq;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Testing.DataTests.Abstractions.Logging;
 using Microsoft.Extensions.Logging;
@@ -17,14 +18,17 @@ public sealed class AddressDataTestParameterDataType : DataTestParameterDataType
     public override bool CanCapture(string candidate) => DataTestQuotedValue.CanCapture(candidate);
 
     /// <inheritdoc />
-    public override IGenericResult<object> ReadText(string parameter, string text, ILogger logger)
+    [ReturnsResultCodes(21013)]
+    [ReturnsResultCodeRange(21005, 21006)]
+    public override Result<object> ReadText(string parameter, string text, ILogger logger)
     {
-        var read = DataTestQuotedValue.Read(parameter, text, mayBeEmpty: false, logger);
-        if (read.IsFailure) return read;
+        var owned = logger.ForOwner<AddressDataTestParameterDataType>();
+        var read = DataTestQuotedValue.Read(parameter, text, mayBeEmpty: false, owned);
+        if (!read.HasSucceeded(out var readValue)) return read;
 
-        var parts = ((string)read.Value!).Split(DataTestContainerAddress.Separator);
+        var parts = ((string)readValue!).Split(DataTestContainerAddress.Separator);
         return parts.Length == 3 && !parts.Any(string.IsNullOrWhiteSpace)
-            ? GenericResult<object>.Success(new DataTestContainerAddress(parts[0], parts[1], parts[2]))
-            : GenericResult<object>.Failure(DataTestGrammarLog.NotAnAddress(logger, parameter, text));
+            ? Result<object>.Succeeded(new DataTestContainerAddress(parts[0], parts[1], parts[2]))
+            : Failure.From(DataTestGrammarLog<AddressDataTestParameterDataType>.NotAnAddress(owned, parameter, text));
     }
 }

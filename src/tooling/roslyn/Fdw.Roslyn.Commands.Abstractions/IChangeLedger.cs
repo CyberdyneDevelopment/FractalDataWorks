@@ -10,6 +10,8 @@ namespace Fdw.Roslyn.Commands.Abstractions;
 /// Records mutating command effects for the current session and can render them as a
 /// migration-guide markdown document.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IChangeLedger
 {
     /// <summary>
@@ -44,7 +46,7 @@ public interface IChangeLedger
     /// <param name="outputPath">The absolute path to write the markdown file to.</param>
     /// <param name="solutionName">The solution name to display in the document header, or null when the solution has no file path.</param>
     /// <param name="cancellationToken">A token to observe for cancellation.</param>
-    Task<IGenericResult<MigrationGuideResult>> WriteMarkdown(
+    Task<Result<MigrationGuideResult>> WriteMarkdown(
         string outputPath,
         string? solutionName,
         CancellationToken cancellationToken = default);
@@ -63,7 +65,7 @@ public interface IChangeLedger
     /// commits — a diff on it shows exactly what a given change moved. Clobbering a committed ledger is
     /// destructive and irreversible, so it has to be asked for explicitly.
     /// </remarks>
-    Task<IGenericResult<MigrationGuideResult>> WriteMarkdown(
+    Task<Result<MigrationGuideResult>> WriteMarkdown(
         string outputPath,
         string? solutionName,
         bool overwrite,

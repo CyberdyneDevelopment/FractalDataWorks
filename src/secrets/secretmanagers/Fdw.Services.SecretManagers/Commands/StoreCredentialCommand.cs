@@ -40,13 +40,13 @@ public sealed class StoreCredentialCommand : SecretManagerCommandBase, ISecretMa
         UserId = userId;
         if (credentialType is null)
         {
-            StoreCredentialCommandLog.RequiredValueMissing(NullLogger<StoreCredentialCommand>.Instance, nameof(credentialType));
+            StoreCredentialCommandLog<StoreCredentialCommand>.RequiredValueMissing(NullLogger<StoreCredentialCommand>.Instance, nameof(credentialType));
             throw new ArgumentNullException(nameof(credentialType));
         }
 
         if (plaintextValue is null)
         {
-            StoreCredentialCommandLog.RequiredValueMissing(NullLogger<StoreCredentialCommand>.Instance, nameof(plaintextValue));
+            StoreCredentialCommandLog<StoreCredentialCommand>.RequiredValueMissing(NullLogger<StoreCredentialCommand>.Instance, nameof(plaintextValue));
             throw new ArgumentNullException(nameof(plaintextValue));
         }
 
@@ -55,7 +55,7 @@ public sealed class StoreCredentialCommand : SecretManagerCommandBase, ISecretMa
         ExpiresAt = expiresAt;
         Label = label;
 
-        StoreCredentialCommandLog.Constructed(NullLogger<StoreCredentialCommand>.Instance, userId, credentialType);
+        StoreCredentialCommandLog<StoreCredentialCommand>.Constructed(NullLogger<StoreCredentialCommand>.Instance, userId, credentialType);
     }
 
     /// <summary>

@@ -76,9 +76,9 @@ public sealed class DataStoreItemOwnershipTests
 
         var assigned = await fixture.Service.Assign(Container(FeedName), "VendorTeam", TestContext.Current.CancellationToken);
 
-        assigned.IsSuccess.ShouldBeTrue(assigned.CurrentMessage);
-        assigned.Value!.WorkspaceId.ShouldBe(VendorTeamId);
-        assigned.Value.OrganizationId.ShouldBe(OrganizationId);
+        assigned.HasSucceeded(out var assignedValue).ShouldBeTrue(assigned.CurrentMessage);
+        assignedValue!.WorkspaceId.ShouldBe(VendorTeamId);
+        assignedValue.OrganizationId.ShouldBe(OrganizationId);
         fixture.Owned.ShouldHaveSingleItem().ShouldBe((VendorTeamId, DataContainerItemType.KindName, FeedId));
         // Once as the store is found for the write (FDW-5598), once by the store's rule.
         fixture.TenantGateAsks.ShouldBe(2);
@@ -94,7 +94,7 @@ public sealed class DataStoreItemOwnershipTests
         var assigned = await fixture.Service.Assign(Container(FeedName), "VendorTeam", TestContext.Current.CancellationToken);
 
         assigned.IsFailure.ShouldBeTrue();
-        Codes(assigned).ShouldContain(code => code!.EndsWith("41760", StringComparison.Ordinal));
+        Codes(assigned.WithoutValue()).ShouldContain(code => code!.EndsWith("41760", StringComparison.Ordinal));
         assigned.CurrentMessage!.ShouldContain("Analysts");
         fixture.Owned.ShouldBeEmpty();
     }
@@ -121,7 +121,7 @@ public sealed class DataStoreItemOwnershipTests
 
         var assigned = await fixture.Service.Assign(new DataStoreItemAddress(StoreName, pathName, containerName), "VendorTeam", TestContext.Current.CancellationToken);
 
-        Codes(assigned).ShouldContain(c => c!.EndsWith(code, StringComparison.Ordinal));
+        Codes(assigned.WithoutValue()).ShouldContain(c => c!.EndsWith(code, StringComparison.Ordinal));
         fixture.Owned.ShouldBeEmpty();
     }
 
@@ -147,7 +147,7 @@ public sealed class DataStoreItemOwnershipTests
 
         var assigned = await fixture.Service.Assign(Container(FeedName), "VendorTeam", TestContext.Current.CancellationToken);
 
-        Codes(assigned).ShouldContain(c => c!.EndsWith("101760", StringComparison.Ordinal));
+        Codes(assigned.WithoutValue()).ShouldContain(c => c!.EndsWith("101760", StringComparison.Ordinal));
         fixture.Owned.ShouldBeEmpty();
     }
 
@@ -216,7 +216,7 @@ public sealed class DataStoreItemOwnershipTests
 
         var owners = await fixture.Service.Owners(StoreId, TestContext.Current.CancellationToken);
 
-        Codes(owners).ShouldContain(c => c!.EndsWith("91760", StringComparison.Ordinal));
+        Codes(owners.WithoutValue()).ShouldContain(c => c!.EndsWith("91760", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -229,7 +229,7 @@ public sealed class DataStoreItemOwnershipTests
         var refused = await fixture.Service.MayWrite(StoreId, Container(FeedName), null, TestContext.Current.CancellationToken);
         var permitted = await new Fixture().Service.MayWrite(StoreId, Container(FeedName), null, TestContext.Current.CancellationToken);
 
-        Codes(refused).ShouldContain(c => c!.EndsWith("101760", StringComparison.Ordinal));
+        Codes(refused.WithoutValue()).ShouldContain(c => c!.EndsWith("101760", StringComparison.Ordinal));
         permitted.IsSuccess.ShouldBeTrue(permitted.CurrentMessage);
     }
 
@@ -242,6 +242,7 @@ public sealed class DataStoreItemOwnershipTests
     {
         Id = PathId,
         Name = PathName,
+        PathValue = PathName,
         Containers =
         [
             new DataContainerConfiguration { Id = FeedId, Name = FeedName },
@@ -249,7 +250,7 @@ public sealed class DataStoreItemOwnershipTests
         ],
     };
 
-    private static List<string?> Codes(IGenericResult result) => [.. result.Messages.Select(message => message.Code)];
+    private static List<string?> Codes(Result result) => [.. result.Messages.Select(message => message.Code)];
 
     // Every FDW contract the service calls is a strict stand-in that states its answers.
     private sealed class Fixture
@@ -273,48 +274,47 @@ public sealed class DataStoreItemOwnershipTests
 
             var stores = new Mock<IDataStoreConfigurationProvider>(MockBehavior.Strict);
             stores.Setup(s => s.Get(StoreName, ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(store.Object));
-            stores.Setup(s => s.TenantOf(StoreId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(TenantId));
+                .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(store.Object));
+            stores.Setup(s => s.TenantOf(StoreId, It.IsAny<CancellationToken>())).ReturnsAsync(Result<Guid>.Succeeded(TenantId));
             stores.Setup(s => s.PermitWrite(StoreId, It.IsAny<CancellationToken>()))
                 .Callback(() => TenantGateAsks++)
-                .ReturnsAsync(GenericResult.Success());
+                .ReturnsAsync(Result.Succeeded());
 
             var provider = new Mock<IWorkspaceConfigurationProvider>(MockBehavior.Strict);
             provider.Setup(p => p.Get(It.IsAny<Guid>(), ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((Guid id, int _, ConfigurationReadOptions _, CancellationToken _) => GenericResult<IWorkspaceImplementationConfiguration>.Success(workspaces[id]));
+                .ReturnsAsync((Guid id, int _, ConfigurationReadOptions _, CancellationToken _) => Result<IWorkspaceImplementationConfiguration>.Succeeded(workspaces[id]));
             provider.Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((string name, CancellationToken _) => GenericResult<IWorkspaceImplementationConfiguration>.Success(
-                    workspaces.Values.Single(w => string.Equals(w.Name, name, StringComparison.Ordinal))));
+                .ReturnsAsync((string name, CancellationToken _) => Result<IWorkspaceImplementationConfiguration>.Succeeded(workspaces.Values.Single(w => string.Equals(w.Name, name, StringComparison.Ordinal))));
 
             provider.HoldsWorkspaces([.. workspaces.Values]);
 
             // The caller is a member of exactly the workspaces it may write, and acts in no global tenant, so no override is ever asked.
             var access = new Mock<IWorkspaceAccessPolicy>(MockBehavior.Strict);
             access.Setup(a => a.ManagesAsMember(It.IsAny<IWorkspaceImplementationConfiguration>(), "DataStore", It.IsAny<CancellationToken>()))
-                .ReturnsAsync((IWorkspaceImplementationConfiguration w, string _, CancellationToken _) => GenericResult<bool>.Success(allowed.Contains(w.Id)));
+                .ReturnsAsync((IWorkspaceImplementationConfiguration w, string _, CancellationToken _) => Result<bool>.Succeeded(allowed.Contains(w.Id)));
             access.Setup(a => a.MayManageItems(It.IsAny<IWorkspaceImplementationConfiguration>(), "DataStore", It.IsAny<CancellationToken>()))
                 .ReturnsAsync((IWorkspaceImplementationConfiguration w, string _, CancellationToken _) => allowed.Contains(w.Id)
-                    ? GenericResult.Success()
-                    : GenericResult.Failure(DataStoreItemOwnershipLog.WorkspaceNotFound(NullLogger.Instance, w.Name)));
+                    ? Result.Succeeded()
+                    : Failure.From(DataStoreItemOwnershipLog<Fixture>.WorkspaceNotFound(NullLogger<Fixture>.Instance, w.Name)));
             access.Setup(a => a.MayAddItems(It.IsAny<IWorkspaceImplementationConfiguration>(), "DataStore", It.IsAny<CancellationToken>()))
                 .ReturnsAsync((IWorkspaceImplementationConfiguration w, string _, CancellationToken _) => allowed.Contains(w.Id)
-                    ? GenericResult.Success()
-                    : GenericResult.Failure(DataStoreItemOwnershipLog.WorkspaceNotFound(NullLogger.Instance, w.Name)));
+                    ? Result.Succeeded()
+                    : Failure.From(DataStoreItemOwnershipLog<Fixture>.WorkspaceNotFound(NullLogger<Fixture>.Instance, w.Name)));
 
             var owners = new Mock<IWorkspaceResourceOwners>(MockBehavior.Strict);
             owners.Setup(o => o.Owned(DataPathItemType.KindName, TenantId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IReadOnlyList<WorkspaceResourceOwner>>.Success(Rows(pathOwners)));
+                .ReturnsAsync(Result<IReadOnlyList<WorkspaceResourceOwner>>.Succeeded(Rows(pathOwners)));
             owners.Setup(o => o.Owned(DataContainerItemType.KindName, TenantId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IReadOnlyList<WorkspaceResourceOwner>>.Success(Rows(containerOwners)));
+                .ReturnsAsync(Result<IReadOnlyList<WorkspaceResourceOwner>>.Succeeded(Rows(containerOwners)));
             owners.Setup(o => o.Own(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((IWorkspaceImplementationConfiguration w, string kind, Guid id, string label, CancellationToken _) =>
                 {
                     Owned.Add((w.Id, kind, id));
-                    return GenericResult<WorkspaceResourceConfiguration>.Success(new WorkspaceResourceConfiguration { Id = Guid.CreateVersion7(), ResourceId = id, ResourceType = kind, Name = label });
+                    return Result<WorkspaceResourceConfiguration>.Succeeded(new WorkspaceResourceConfiguration { Id = Guid.CreateVersion7(), ResourceId = id, ResourceType = kind, Name = label });
                 });
             owners.Setup(o => o.Release(It.IsAny<WorkspaceResourceOwner>(), It.IsAny<CancellationToken>()))
                 .Callback((WorkspaceResourceOwner owner, CancellationToken _) => Released.Add(owner))
-                .ReturnsAsync(GenericResult.Success());
+                .ReturnsAsync(Result.Succeeded());
 
             var caller = new Mock<IAuthenticationContext>(MockBehavior.Strict);
             caller.SetupGet(c => c.IsAuthenticated).Returns(true);
@@ -325,7 +325,7 @@ public sealed class DataStoreItemOwnershipTests
 
             var authorization = new Mock<IFrameworkAuthorizationService>(MockBehavior.Strict);
             authorization.Setup(a => a.Authorize(It.IsAny<IAuthenticationContext>(), "datastores", "write", It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<bool>.Success(holdsStoreWrite));
+                .ReturnsAsync(Result<bool>.Succeeded(holdsStoreWrite));
 
             Service = new DataStoreItemOwnership(
                 stores.Object, provider.Object, access.Object, owners.Object, authorization.Object, accessor.Object, OwnershipDoubles.Organizations(),

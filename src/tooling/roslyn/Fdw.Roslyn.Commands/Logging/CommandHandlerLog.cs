@@ -10,7 +10,7 @@ namespace Fdw.Roslyn.Commands.Logging;
 /// </summary>
 /// <remarks>
 /// Failure numbers mirror the RoslynResultCodes entry the handler returns for that condition, so a log
-/// line and the returned IGenericResult share a Code (HANDLER-60002 IS
+/// line and the returned result share a Code (HANDLER-60002 IS
 /// <c>RoslynResultCodes.TranslatorNotFound</c>). The purely informational methods return nothing to a
 /// caller, so they draw from category 1 per RESULTCODE-CATALOG.md — 5 digits, Category = Id / 10000,
 /// with the 1..9999 band explicitly invalid.
@@ -18,8 +18,9 @@ namespace Fdw.Roslyn.Commands.Logging;
 /// This class previously used raw <c>[LoggerMessage]</c> with EventIds 4030-4036, which sit in that
 /// invalid band and so belong to no category at all.
 /// </remarks>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("HANDLER")]
-public static partial class CommandHandlerLog
+public static partial class CommandHandlerLog<T>
 {
     /// <summary>Trace: a command is about to be dispatched.</summary>
     /// <param name="logger">The logger.</param>
@@ -27,7 +28,7 @@ public static partial class CommandHandlerLog
     /// <returns>The structured message.</returns>
     [MessageLogging(EventId = 12500, Level = LogLevel.Trace,
         Message = "Executing command '{commandName}'")]
-    public static partial IGenericMessage CommandExecuting(ILogger logger, string commandName);
+    public static partial IGenericMessage CommandExecuting(ILogger<T> logger, string commandName);
 
     /// <summary>Debug: a command completed successfully.</summary>
     /// <param name="logger">The logger.</param>
@@ -35,7 +36,7 @@ public static partial class CommandHandlerLog
     /// <returns>The structured message.</returns>
     [MessageLogging(EventId = 12501, Level = LogLevel.Debug,
         Message = "Command '{commandName}' executed successfully")]
-    public static partial IGenericMessage CommandExecuted(ILogger logger, string commandName);
+    public static partial IGenericMessage CommandExecuted(ILogger<T> logger, string commandName);
 
     /// <summary>Debug: a mutation was applied to the in-memory workspace.</summary>
     /// <param name="logger">The logger.</param>
@@ -48,7 +49,7 @@ public static partial class CommandHandlerLog
     /// </remarks>
     [MessageLogging(EventId = 12502, Level = LogLevel.Debug,
         Message = "Workspace updated after '{commandName}': {changedFiles} document(s) changed in memory")]
-    public static partial IGenericMessage WorkspaceUpdated(ILogger logger, string commandName, int changedFiles);
+    public static partial IGenericMessage WorkspaceUpdated(ILogger<T> logger, string commandName, int changedFiles);
 
     /// <summary>Warning: a translator returned a failure, which the handler forwards unchanged.</summary>
     /// <param name="logger">The logger.</param>
@@ -67,7 +68,7 @@ public static partial class CommandHandlerLog
     /// </remarks>
     [MessageLogging(EventId = 12503, Level = LogLevel.Warning,
         Message = "Command '{commandName}' failed [{code}]: {detail}")]
-    public static partial IGenericMessage CommandFailed(ILogger logger, string commandName, string? code, string? detail);
+    public static partial IGenericMessage CommandFailed(ILogger<T> logger, string commandName, string? code, string? detail);
 
     /// <summary>Trace: the handler is committing pending in-memory changes to disk.</summary>
     /// <param name="logger">The logger.</param>
@@ -76,7 +77,7 @@ public static partial class CommandHandlerLog
     /// <returns>The structured message.</returns>
     [MessageLogging(EventId = 12504, Level = LogLevel.Trace,
         Message = "Applying workspace changes: {pending} pending document(s), deleteRemovedFiles={deleteRemovedFiles}")]
-    public static partial IGenericMessage ApplyingWorkspaceChanges(ILogger logger, int pending, bool deleteRemovedFiles);
+    public static partial IGenericMessage ApplyingWorkspaceChanges(ILogger<T> logger, int pending, bool deleteRemovedFiles);
 
     /// <summary>Information: pending changes reached disk.</summary>
     /// <param name="logger">The logger.</param>
@@ -84,7 +85,7 @@ public static partial class CommandHandlerLog
     /// <returns>The structured message.</returns>
     [MessageLogging(EventId = 12505, Level = LogLevel.Information,
         Message = "Wrote {written} file(s) to disk")]
-    public static partial IGenericMessage WorkspaceChangesWritten(ILogger logger, int written);
+    public static partial IGenericMessage WorkspaceChangesWritten(ILogger<T> logger, int written);
 
     /// <summary>Debug: there was nothing pending, so nothing was written.</summary>
     /// <param name="logger">The logger.</param>
@@ -97,7 +98,7 @@ public static partial class CommandHandlerLog
     /// </remarks>
     [MessageLogging(EventId = 12506, Level = LogLevel.Debug,
         Message = "No pending changes — nothing to write")]
-    public static partial IGenericMessage NothingPendingToWrite(ILogger logger);
+    public static partial IGenericMessage NothingPendingToWrite(ILogger<T> logger);
 
     /// <summary>Critical: changes were pending, the write reported success, and no file was written.</summary>
     /// <param name="logger">The logger.</param>
@@ -112,14 +113,14 @@ public static partial class CommandHandlerLog
     /// </remarks>
     [MessageLogging(EventId = 91020, Level = LogLevel.Critical,
         Message = "PENDING CHANGES LOST: {pending} document(s) were pending, the write reported success, and 0 file(s) were written")]
-    public static partial IGenericMessage PendingChangesVanished(ILogger logger, int pending);
+    public static partial IGenericMessage PendingChangesVanished(ILogger<T> logger, int pending);
 
     /// <summary>Information: the baseline was advanced to the current solution.</summary>
     /// <param name="logger">The logger.</param>
     /// <returns>The structured message.</returns>
     [MessageLogging(EventId = 12507, Level = LogLevel.Information,
         Message = "Baseline advanced to the current solution")]
-    public static partial IGenericMessage BaselineAdvanced(ILogger logger);
+    public static partial IGenericMessage BaselineAdvanced(ILogger<T> logger);
 
     /// <summary>Information: the change ledger was cleared because the caller asked by name.</summary>
     /// <param name="logger">The logger.</param>
@@ -131,7 +132,7 @@ public static partial class CommandHandlerLog
     /// </remarks>
     [MessageLogging(EventId = 12508, Level = LogLevel.Information,
         Message = "Change ledger cleared at the caller's request")]
-    public static partial IGenericMessage LedgerClearedByRequest(ILogger logger);
+    public static partial IGenericMessage LedgerClearedByRequest(ILogger<T> logger);
 
     /// <summary>Debug: a mutation was recorded in the change ledger.</summary>
     /// <param name="logger">The logger.</param>
@@ -140,7 +141,7 @@ public static partial class CommandHandlerLog
     /// <returns>The structured message.</returns>
     [MessageLogging(EventId = 12509, Level = LogLevel.Debug,
         Message = "Ledger recorded mutation from '{commandName}' (reason supplied: {hasReason})")]
-    public static partial IGenericMessage MutationRecorded(ILogger logger, string commandName, bool hasReason);
+    public static partial IGenericMessage MutationRecorded(ILogger<T> logger, string commandName, bool hasReason);
 
     /// <summary>Error: the caller passed a null command.</summary>
     /// <param name="logger">The logger.</param>
@@ -148,7 +149,7 @@ public static partial class CommandHandlerLog
     /// <remarks>Mirrors <c>RoslynResultCodes.CommandCannotBeNull</c> (21000).</remarks>
     [MessageLogging(EventId = 21000, Level = LogLevel.Error,
         Message = "Refused — the command was null")]
-    public static partial IGenericMessage CommandWasNull(ILogger logger);
+    public static partial IGenericMessage CommandWasNull(ILogger<T> logger);
 
     /// <summary>Error: no translator is registered for the command type.</summary>
     /// <param name="logger">The logger.</param>
@@ -162,17 +163,17 @@ public static partial class CommandHandlerLog
     /// </remarks>
     [MessageLogging(EventId = 60002, Level = LogLevel.Error,
         Message = "No translator registered for command '{commandName}' (type: {commandType})")]
-    public static partial IGenericMessage TranslatorNotFound(ILogger logger, string commandName, string commandType);
+    public static partial IGenericMessage TranslatorNotFound(ILogger<T> logger, string commandName, string commandType);
 
     /// <summary>Information: the command was cancelled.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="exception">The cancellation.</param>
     /// <param name="commandName">The command that was cancelled.</param>
     /// <returns>The structured message.</returns>
-    /// <remarks>Mirrors <c>RoslynResultCodes.CommandExecutionCancelled</c> (91000).</remarks>
-    [MessageLogging(EventId = 91000, Level = LogLevel.Information,
+    /// <remarks>Logged beside <c>RoslynResultCodes.CommandExecutionCancelled</c> (10010); a cancel is not a failure, so the line sits in band 1 (FDW-6066).</remarks>
+    [MessageLogging(EventId = 12510, Level = LogLevel.Information,
         Message = "Command '{commandName}' was cancelled")]
-    public static partial IGenericMessage CommandCancelled(ILogger logger, Exception exception, string commandName);
+    public static partial IGenericMessage CommandCancelled(ILogger<T> logger, Exception exception, string commandName);
 
     /// <summary>Error: a translator threw rather than returning a failure.</summary>
     /// <param name="logger">The logger.</param>
@@ -187,5 +188,5 @@ public static partial class CommandHandlerLog
     /// </remarks>
     [MessageLogging(EventId = 91001, Level = LogLevel.Error,
         Message = "Command '{commandName}' threw: {errorMessage}")]
-    public static partial IGenericMessage CommandException(ILogger logger, Exception exception, string commandName, string errorMessage);
+    public static partial IGenericMessage CommandException(ILogger<T> logger, Exception exception, string commandName, string errorMessage);
 }

@@ -5,8 +5,9 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Sql.Commands.Logging;
 
 /// <summary>Message logging for <see cref="Fdw.Sql.Commands.Project.Translators.ListSchemasTranslator"/>.</summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("SQL")]
-public static partial class ListSchemasTranslatorLog
+public static partial class ListSchemasTranslatorLog<T>
 {
     /// <summary>Logs translator entry.</summary>
     [MessageLogging(
@@ -14,7 +15,7 @@ public static partial class ListSchemasTranslatorLog
         Level = LogLevel.Trace,
         Message = "ListSchemasTranslator translating ListSchemasCommand")]
     public static partial IGenericMessage Translating(
-        ILogger logger);
+        ILogger<T> logger);
 
     /// <summary>Logs completion with the number of schemas returned.</summary>
     [MessageLogging(
@@ -22,6 +23,6 @@ public static partial class ListSchemasTranslatorLog
         Level = LogLevel.Information,
         Message = "ListSchemasTranslator found {count} schema(s)")]
     public static partial IGenericMessage SchemasFound(
-        ILogger logger,
+        ILogger<T> logger,
         int count);
 }

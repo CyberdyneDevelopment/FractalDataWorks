@@ -23,5 +23,7 @@ public abstract class DataTestStepExecutorBase : TypeOptionBase<DataTestStepExec
     public Type StepType { get; }
 
     /// <inheritdoc />
-    public abstract Task<IGenericResult> Execute(IDataTestStep step, DataTestRunContext context, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result> Execute(IDataTestStep step, DataTestRunContext context, CancellationToken cancellationToken = default);
 }

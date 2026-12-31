@@ -15,6 +15,8 @@ namespace Fdw.Services.Authentication.Abstractions.Steps;
 /// step may contribute, because that vocabulary is what the chain is made of rather than a guess at
 /// what anyone might want to do.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IAuthenticationStep
 {
     /// <summary>Gets the name a flow selects this step by.</summary>
@@ -67,6 +69,6 @@ public interface IAuthenticationStep
     /// </param>
     /// <param name="access">This request's tenant access, scoped for the same reason as <paramref name="tenants"/>: whether a person may act in a tenant.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    Task<IGenericResult<StepOutcome>> Execute(
+    Task<Result<StepOutcome>> Execute(
         AuthenticationContext context, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default);
 }

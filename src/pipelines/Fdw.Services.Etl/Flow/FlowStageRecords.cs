@@ -28,8 +28,8 @@ internal sealed class FlowStageRecords : IFlowStageObserver
 {
     private readonly IFlowReporter _reporter;
     private readonly Guid? _parent;
-    private readonly Func<IFlowStopKind> _stop;
-    private readonly ILogger _logger;
+    private readonly Func<Result, IFlowStopKind> _stop;
+    private readonly ILogger<Graphs.Building.FlowBuildContext> _logger;
     private readonly ConcurrentDictionary<int, Guid> _records = new();
 
     // The stages whose records were ended, or left open for the host as a host stop says (FDW-3880): nothing more is written for them.
@@ -40,10 +40,11 @@ internal sealed class FlowStageRecords : IFlowStageObserver
     /// <param name="parent">The record the stage records are children of; none for the run itself.</param>
     /// <param name="stop">
     /// Says why the flow was stopped when a record is ended: a stage with a component that did not succeed is closed Cancelled for a cancel, not Failed
-    /// (FDW-3784), and is left open for a host stop (FDW-3880).
+    /// (FDW-3784), and is left open for a host stop (FDW-3880). It is given the outcome the record ends with, since a run that ends cancelled closes its stage
+    /// Cancelled whoever cancelled it (FDW-6067).
     /// </param>
     /// <param name="logger">The logger.</param>
-    public FlowStageRecords(IFlowReporter reporter, Guid? parent, Func<IFlowStopKind> stop, ILogger logger)
+    public FlowStageRecords(IFlowReporter reporter, Guid? parent, Func<Result, IFlowStopKind> stop, ILogger<Graphs.Building.FlowBuildContext> logger)
     {
         _reporter = reporter;
         _parent = parent;
@@ -72,7 +73,7 @@ internal sealed class FlowStageRecords : IFlowStageObserver
     /// </remarks>
     public Task StageEnded(FlowStageEnd end, CancellationToken cancellationToken = default)
         => RecordOf(end.Stage) is { } record && _ended.TryAdd(end.Stage, true)
-            ? End(end.Stage, record, end.Report, end.Outcome, _stop(), end.EndedAt, cancellationToken)
+            ? End(end.Stage, record, end.Report, end.Outcome, _stop(end.Outcome), end.EndedAt, cancellationToken)
             : Task.CompletedTask;
 
     /// <summary>Gets the record of a stage that has started.</summary>
@@ -99,21 +100,21 @@ internal sealed class FlowStageRecords : IFlowStageObserver
     /// <param name="endedAt">When the level's flow ended.</param>
     /// <param name="cancellationToken">Cancels the writes.</param>
     /// <returns>A task that completes when every open record is ended.</returns>
-    public async Task Finish(FlowRunReport report, IGenericResult outcome, DateTimeOffset endedAt, CancellationToken cancellationToken)
+    public async Task Finish(FlowRunReport report, Result outcome, DateTimeOffset endedAt, CancellationToken cancellationToken)
     {
-        var stop = _stop();
+        var stop = _stop(outcome);
         foreach (var (stage, record) in _records.OrderBy(pair => pair.Key))
         {
             if (_ended.TryAdd(stage, true))
             {
-                FlowLog.StageClosedAtFlowEnd(_logger, NameOf(stage), record, stop.Name);
+                FlowLog<Graphs.Building.FlowBuildContext>.StageClosedAtFlowEnd(_logger, NameOf(stage), record, stop.Name);
                 await End(stage, record, report, outcome, stop, endedAt, cancellationToken).ConfigureAwait(false);
             }
         }
     }
 
     // Writes the events of one stage's components, the links that leave them and arrive at them, and the stage's totals, and ends its record as the stop says.
-    private async Task End(int stage, Guid record, FlowRunReport report, IGenericResult outcome, IFlowStopKind stop, DateTimeOffset endedAt, CancellationToken cancellationToken)
+    private async Task End(int stage, Guid record, FlowRunReport report, Result outcome, IFlowStopKind stop, DateTimeOffset endedAt, CancellationToken cancellationToken)
     {
         var components = report.Components.Where(component => component.Stage == stage).ToList();
         var names = components.Select(component => component.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);

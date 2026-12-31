@@ -20,10 +20,12 @@ public sealed class IsNullFunction : SqlScalarFunctionBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<object?> Run(SqlFunctionCall call)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<object?> Run(SqlFunctionCall call)
     {
         var value = call.Value(0);
-        if (value.IsFailure || value.Value is not null)
+        if (!value.HasSucceeded(out var valueValue) || valueValue is not null)
             return value;
 
         return call.Value(1);

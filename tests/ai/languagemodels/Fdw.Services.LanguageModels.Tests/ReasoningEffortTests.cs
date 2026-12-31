@@ -27,7 +27,7 @@ public sealed class ReasoningEffortTests
 
         var result = await model.Reply(TestRequests.Text("Medium"), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.Select(m => m.Code).ShouldContain("LANGUAGEMODELS-21004");
         model.Calls.ShouldBe(0);
     }

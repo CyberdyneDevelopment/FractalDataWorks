@@ -26,7 +26,8 @@ public sealed class SequenceStandInHandler : StandInHandlerBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult Validate(string dataSetName, string fieldName, SetDataSetFieldStandInRequest request, ILogger logger) =>
+    [ReturnsResultCodes(20008)]
+    public override Result Validate(string dataSetName, string fieldName, SetDataSetFieldStandInRequest request, ILogger logger) =>
         Require(dataSetName, fieldName, "startValue/increment", request.StartValue is not null && request.Increment is not null, logger);
 
     /// <inheritdoc />
@@ -34,7 +35,9 @@ public sealed class SequenceStandInHandler : StandInHandlerBase
         => (request.StartValue!.Value + (ordinal * request.Increment!.Value)).ToString(CultureInfo.InvariantCulture);
 
     /// <inheritdoc />
-    public override async Task<IGenericResult<Dictionary<string, object?>>> Write(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<Dictionary<string, object?>>> Write(
         IDataGateway gateway, string dataStoreName, string pathName,
         DataSetFieldStandInConfiguration standIn, SetDataSetFieldStandInRequest request, DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -50,9 +53,9 @@ public sealed class SequenceStandInHandler : StandInHandlerBase
         var saved = await gateway.Execute<ConfigurationWriteResult>(
             new ConfigurationSaveCommand<SequenceStandInConfiguration>(row, replacesCurrent: true),
             new DataStoreTarget(dataStoreName, pathName, "SequenceStandIn"), cancellationToken).ConfigureAwait(false);
-        return saved.IsFailure
-            ? saved.ToNewResult<Dictionary<string, object?>>()
-            : GenericResult<Dictionary<string, object?>>.Success(new Dictionary<string, object?>(StringComparer.Ordinal)
+        return !saved.HasSucceeded(out _)
+            ? saved.PassUp<Dictionary<string, object?>>()
+            : Result<Dictionary<string, object?>>.Succeeded(new Dictionary<string, object?>(StringComparer.Ordinal)
             {
                 ["startValue"] = row.StartValue,
                 ["increment"] = row.Increment,

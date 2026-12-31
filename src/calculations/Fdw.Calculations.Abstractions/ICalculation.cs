@@ -7,10 +7,12 @@ namespace Fdw.Calculations;
 
 /// <summary>
 /// Represents a calculation that transforms input data into output data.
-/// Calculations follow Railway-Oriented Programming pattern with IGenericResult.
+/// Calculations follow Railway-Oriented Programming pattern with Result.
 /// </summary>
 /// <typeparam name="TInput">The input data type.</typeparam>
 /// <typeparam name="TOutput">The output data type.</typeparam>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ICalculation<TInput, TOutput>
 {
     /// <summary>
@@ -52,7 +54,7 @@ public interface ICalculation<TInput, TOutput>
     /// <param name="context">The calculation execution context.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result containing the calculated output or failure information.</returns>
-    Task<IGenericResult<TOutput>> Execute(
+    Task<Result<TOutput>> Execute(
         TInput input,
         ICalculationContext context,
         CancellationToken cancellationToken = default);
@@ -62,12 +64,12 @@ public interface ICalculation<TInput, TOutput>
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result indicating success or failure with validation messages.</returns>
-    Task<IGenericResult> Validate(CancellationToken cancellationToken = default);
+    Task<Result> Validate(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Validates that all required datasets and dependent calculations are available in the context.
     /// </summary>
     /// <param name="context">The calculation context to validate against.</param>
     /// <returns>A result indicating success or failure with missing dependencies.</returns>
-    IGenericResult ValidateDependencies(ICalculationContext context);
+    Result ValidateDependencies(ICalculationContext context);
 }

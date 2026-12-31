@@ -56,7 +56,9 @@ public abstract class WriteModeBase : TypeOptionBase<WriteModeBase>, IWriteMode
     public bool CanDelete { get; }
 
     /// <inheritdoc/>
-    public abstract Task<IGenericResult> Validate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result> Validate(
         IGenericConfiguration stageConfiguration,
         CancellationToken cancellationToken = default);
 }

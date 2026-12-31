@@ -40,6 +40,7 @@ public static class PipelineWatermarks
     private const string ContainerName = "PipelineWatermark";
 
     /// <summary>Reads the pipeline's watermark row for a tenant.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="gateway">The data gateway.</param>
     /// <param name="operationalStore">The operational store the host names.</param>
     /// <param name="pipelineId">The pipeline.</param>
@@ -48,17 +49,19 @@ public static class PipelineWatermarks
     /// <param name="logger">The logger.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The row, or <see langword="null"/> as the value when the pipeline has no successful run on record.</returns>
-    public static async Task<IGenericResult<EtlPipelineWatermarkRecord?>> Read(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<EtlPipelineWatermarkRecord?>> Read<TOwner>(
         IDataGateway gateway,
         string? operationalStore,
         Guid pipelineId,
         Guid tenantId,
         string pipelineName,
-        ILogger logger,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(operationalStore))
-            return GenericResult<EtlPipelineWatermarkRecord?>.Failure(PipelineRunLog.WatermarkStoreNotNamed(logger));
+            return Failure.From(PipelineRunLog<TOwner>.WatermarkStoreNotNamed(logger));
 
         var read = await gateway.Execute<IEnumerable<EtlPipelineWatermarkRecord>>(
             Query.From<EtlPipelineWatermarkRecord>(operationalStore, PathName, ContainerName)
@@ -66,12 +69,18 @@ public static class PipelineWatermarks
                 .Where(r => r.TenantId).Equal(tenantId)
                 .Build(),
             cancellationToken).ConfigureAwait(false);
-        return read.IsFailure
-            ? GenericResult<EtlPipelineWatermarkRecord?>.Failure(PipelineRunLog.WatermarkReadFailed(logger, pipelineName, LoadFailureText.Of(read)))
-            : GenericResult<EtlPipelineWatermarkRecord?>.Success(read.Value!.FirstOrDefault());
+        if (read.IsCancelled)
+        {
+            return read.PassUp<EtlPipelineWatermarkRecord?>();
+        }
+
+        return !read.HasSucceeded(out var readValue)
+            ? Failure.From(PipelineRunLog<TOwner>.WatermarkReadFailed(logger, pipelineName, LoadFailureText.Of(read.WithoutValue())))
+            : (readValue!.FirstOrDefault()) is { } found ? Result<EtlPipelineWatermarkRecord?>.Succeeded(found) : Result<EtlPipelineWatermarkRecord?>.NoValue();
     }
 
     /// <summary>Records that a run succeeded: inserts the pipeline's row, or moves the existing one forward and never back.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="gateway">The data gateway.</param>
     /// <param name="operationalStore">The operational store the host names.</param>
     /// <param name="existing">The row <see cref="Read"/> returned, or <see langword="null"/> when there was none.</param>
@@ -83,7 +92,9 @@ public static class PipelineWatermarks
     /// <param name="logger">The logger.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Success, or a failure saying the data loaded but the watermark did not move.</returns>
-    public static async Task<IGenericResult> Record(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result> Record<TOwner>(
         IDataGateway gateway,
         string? operationalStore,
         EtlPipelineWatermarkRecord? existing,
@@ -92,11 +103,11 @@ public static class PipelineWatermarks
         DateTimeOffset startedAt,
         Guid executionId,
         string pipelineName,
-        ILogger logger,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(operationalStore))
-            return GenericResult.Failure(PipelineRunLog.WatermarkStoreNotNamed(logger));
+            return Failure.From(PipelineRunLog<TOwner>.WatermarkStoreNotNamed(logger));
 
         var row = existing;
         if (row is null)
@@ -105,24 +116,33 @@ public static class PipelineWatermarks
                 Insert.Into<EtlPipelineWatermarkRecord>(ContainerName).DataStore(operationalStore).Path(PathName)
                     .Value(Row(Guid.CreateVersion7(), pipelineId, tenantId, startedAt, executionId)),
                 cancellationToken).ConfigureAwait(false);
-            if (inserted.IsSuccess)
+            if (inserted.IsCancelled)
+                return inserted.WithoutValue();
+
+            if (inserted.HasSucceeded(out _))
             {
-                PipelineRunLog.WatermarkAdvanced(logger, pipelineName, Stamp(startedAt));
-                return GenericResult.Success();
+                PipelineRunLog<TOwner>.WatermarkAdvanced(logger, pipelineName, Stamp(startedAt));
+                return Result.Succeeded();
             }
 
             // A run of the same pipeline that overlapped this one may have inserted the row first. The row says so, not the text of the error.
             var again = await Read(gateway, operationalStore, pipelineId, tenantId, pipelineName, logger, cancellationToken).ConfigureAwait(false);
-            if (again.IsFailure || again.Value is null)
-                return GenericResult.Failure(PipelineRunLog.WatermarkWriteFailed(logger, pipelineName, LoadFailureText.Of(inserted)));
+            if (again.IsCancelled)
+                return again.WithoutValue();
 
-            row = again.Value;
+            if (!again.HasSucceeded(out var againValue))
+                return again.Caused(PipelineRunLog<TOwner>.WatermarkWriteFailed(logger, pipelineName, LoadFailureText.Of(inserted.WithoutValue()))).PassUp();
+
+            if (againValue is null)
+                return inserted.Caused(PipelineRunLog<TOwner>.WatermarkWriteFailed(logger, pipelineName, LoadFailureText.Of(inserted.WithoutValue()))).PassUp();
+
+            row = againValue;
         }
 
         if (row.LastSuccessfulRun >= startedAt)
         {
-            PipelineRunLog.WatermarkAlreadyAhead(logger, pipelineName);
-            return GenericResult.Success();
+            PipelineRunLog<TOwner>.WatermarkAlreadyAhead(logger, pipelineName);
+            return Result.Succeeded();
         }
 
         // Conditional as well, because a later run can move the row between the read and this write; the condition keeps it from going back.
@@ -133,14 +153,18 @@ public static class PipelineWatermarks
                 .Sets(nameof(EtlPipelineWatermarkRecord.LastSuccessfulRun), nameof(EtlPipelineWatermarkRecord.ExecutionId))
                 .Value(Row(row.Id, pipelineId, tenantId, startedAt, executionId)),
             cancellationToken).ConfigureAwait(false);
-        if (moved.IsFailure)
-            return GenericResult.Failure(PipelineRunLog.WatermarkWriteFailed(logger, pipelineName, LoadFailureText.Of(moved)));
+        if (moved.IsCancelled)
+            return moved.WithoutValue();
 
-        PipelineRunLog.WatermarkAdvanced(logger, pipelineName, Stamp(startedAt));
-        return GenericResult.Success();
+        if (moved.IsFailure)
+            return moved.Caused(PipelineRunLog<TOwner>.WatermarkWriteFailed(logger, pipelineName, LoadFailureText.Of(moved.WithoutValue()))).PassUp();
+
+        PipelineRunLog<TOwner>.WatermarkAdvanced(logger, pipelineName, Stamp(startedAt));
+        return Result.Succeeded();
     }
 
     /// <summary>Records that a run succeeded, for a run that did not read the pipeline's row when it started: moves the row forward in one statement, and only when that moved none reads it.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="gateway">The data gateway.</param>
     /// <param name="operationalStore">The operational store the host names.</param>
     /// <param name="pipelineId">The pipeline.</param>
@@ -151,7 +175,9 @@ public static class PipelineWatermarks
     /// <param name="logger">The logger.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Success, or a failure saying the data loaded but the watermark did not move.</returns>
-    public static async Task<IGenericResult> Advance(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result> Advance<TOwner>(
         IDataGateway gateway,
         string? operationalStore,
         Guid pipelineId,
@@ -159,11 +185,11 @@ public static class PipelineWatermarks
         DateTimeOffset startedAt,
         Guid executionId,
         string pipelineName,
-        ILogger logger,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(operationalStore))
-            return GenericResult.Failure(PipelineRunLog.WatermarkStoreNotNamed(logger));
+            return Failure.From(PipelineRunLog<TOwner>.WatermarkStoreNotNamed(logger));
 
         var moved = await gateway.Execute<int>(
             Update.In<EtlPipelineWatermarkRecord>(ContainerName).DataStore(operationalStore).Path(PathName)
@@ -173,20 +199,23 @@ public static class PipelineWatermarks
                 .Sets(nameof(EtlPipelineWatermarkRecord.LastSuccessfulRun), nameof(EtlPipelineWatermarkRecord.ExecutionId))
                 .Value(Row(Guid.Empty, pipelineId, tenantId, startedAt, executionId)),
             cancellationToken).ConfigureAwait(false);
-        if (moved.IsFailure)
-            return GenericResult.Failure(PipelineRunLog.WatermarkWriteFailed(logger, pipelineName, LoadFailureText.Of(moved)));
+        if (moved.IsCancelled)
+            return moved.WithoutValue();
 
-        if (moved.Value > 0)
+        if (!moved.HasSucceeded(out var rows))
+            return moved.Caused(PipelineRunLog<TOwner>.WatermarkWriteFailed(logger, pipelineName, LoadFailureText.Of(moved.WithoutValue()))).PassUp();
+
+        if (rows > 0)
         {
-            PipelineRunLog.WatermarkAdvanced(logger, pipelineName, Stamp(startedAt));
-            return GenericResult.Success();
+            PipelineRunLog<TOwner>.WatermarkAdvanced(logger, pipelineName, Stamp(startedAt));
+            return Result.Succeeded();
         }
 
         // No row yet, or one that is already ahead.
         var read = await Read(gateway, operationalStore, pipelineId, tenantId, pipelineName, logger, cancellationToken).ConfigureAwait(false);
-        return read.IsFailure
-            ? read
-            : await Record(gateway, operationalStore, read.Value, pipelineId, tenantId, startedAt, executionId, pipelineName, logger, cancellationToken).ConfigureAwait(false);
+        return !read.HasSucceeded(out var existing)
+            ? read.PassUp()
+            : await Record(gateway, operationalStore, existing, pipelineId, tenantId, startedAt, executionId, pipelineName, logger, cancellationToken).ConfigureAwait(false);
     }
 
     private static EtlPipelineWatermarkRecord Row(Guid id, Guid pipelineId, Guid tenantId, DateTimeOffset startedAt, Guid executionId) => new()

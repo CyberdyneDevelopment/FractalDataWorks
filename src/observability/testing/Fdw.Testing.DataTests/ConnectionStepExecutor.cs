@@ -21,11 +21,13 @@ public sealed class ConnectionStepExecutor : DataTestStepExecutorBase
         : base("Connection", typeof(DataTestConnectionStep)) { }
 
     /// <inheritdoc />
-    public override async Task<IGenericResult> Execute(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result> Execute(
         IDataTestStep step, DataTestRunContext context, CancellationToken cancellationToken = default)
     {
         var typed = (DataTestConnectionStep)step;
         return (await context.Connections.Get(typed.Connection, cancellationToken).ConfigureAwait(false)).WhenAbsent(
-            () => GenericResult<IConnectionImplementationConfiguration>.Failure(DataTestRunLog.ConnectionNotConfigured(context.Logger, typed.Connection)));
+            () => Failure.From(DataTestRunLog<DataTestRunContext>.ConnectionNotConfigured(context.Logger, typed.Connection))).WithoutValue();
     }
 }

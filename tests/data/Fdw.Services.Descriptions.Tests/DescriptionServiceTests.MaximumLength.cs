@@ -29,7 +29,7 @@ public sealed partial class DescriptionServiceTests
         return option.Object;
     }
 
-    private Task<IGenericResult> SaveOf(int length, IEffectiveSettingsProvider? settings = null, ITypeOption? declaring = null)
+    private Task<Result> SaveOf(int length, IEffectiveSettingsProvider? settings = null, ITypeOption? declaring = null)
         => Service(settings: settings, declaring: declaring)
             .Save(Limited, "Orders", null, new string('a', length), TestContext.Current.CancellationToken);
 
@@ -108,13 +108,10 @@ public sealed partial class DescriptionServiceTests
     // A server that writes today's descriptions in en-US and states this length limit; null states none.
     private sealed class StatedLimit(string? maximum) : IEffectiveSettingsProvider
     {
-        public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
-            => Task.FromResult(Read<T>(settingName, tenantId, roleName));
-
-        public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
+        public Task<Result<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null, CancellationToken cancellationToken = default)
         {
             var held = settingName == SettingDefinitions.DescriptionMaximumLength ? maximum : "en-US";
-            return GenericResult<StatedSetting<T>>.Success(held is null ? StatedSetting<T>.Nothing : StatedSetting<T>.Of((T)(object)held));
+            return Task.FromResult(Result<StatedSetting<T>>.Succeeded(held is null ? StatedSetting<T>.Nothing : StatedSetting<T>.Of((T)(object)held)));
         }
     }
 }

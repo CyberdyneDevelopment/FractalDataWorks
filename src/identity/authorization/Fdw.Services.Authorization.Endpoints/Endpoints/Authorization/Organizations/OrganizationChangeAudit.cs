@@ -1,5 +1,5 @@
+using Fdw.Abstractions;
 using System;
-using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Operations.Abstractions.Audit;
 using Fdw.Results;
@@ -15,19 +15,25 @@ internal static class OrganizationChangeAudit
     private const string RoleItemKind = "OrganizationRole";
     private const string MemberItemKind = "OrganizationMember";
 
-    internal static Task<IGenericResult> Role(IAdministrativeAudit audit, string changeKind, Guid organizationId, string roleName,
-        string? oldValue, string? newValue, CancellationToken cancellationToken)
-        => audit.Record(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    [AnswersNoCancel]
+    [RunsToCompletion("The change is committed; a stop would leave it without its audit record.")]
+    internal static Task<Result> Role(IAdministrativeAudit audit, string changeKind, Guid organizationId, string roleName,
+        string? oldValue, string? newValue)
+        => audit.RecordCommitted(
             new AdministrativeChangeEntry(changeKind, RoleItemKind, ItemOf(organizationId, roleName), AdministrativeLevels.ByName("Organization"),
-                organizationId, oldValue, newValue, null),
-            cancellationToken);
+                organizationId, oldValue, newValue, null));
 
-    internal static Task<IGenericResult> Member(IAdministrativeAudit audit, string changeKind, Guid organizationId, Guid userId,
-        string? oldValue, string? newValue, CancellationToken cancellationToken)
-        => audit.Record(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    [AnswersNoCancel]
+    [RunsToCompletion("The change is committed; a stop would leave it without its audit record.")]
+    internal static Task<Result> Member(IAdministrativeAudit audit, string changeKind, Guid organizationId, Guid userId,
+        string? oldValue, string? newValue)
+        => audit.RecordCommitted(
             new AdministrativeChangeEntry(changeKind, MemberItemKind, ItemOf(organizationId, userId.ToString()), AdministrativeLevels.ByName("Organization"),
-                organizationId, oldValue, newValue, null),
-            cancellationToken);
+                organizationId, oldValue, newValue, null));
 
     internal static string ItemOf(Guid organizationId, string name) => $"{organizationId}:{name}";
 

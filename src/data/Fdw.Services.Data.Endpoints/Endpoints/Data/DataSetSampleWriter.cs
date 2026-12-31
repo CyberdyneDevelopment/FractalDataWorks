@@ -26,16 +26,18 @@ namespace Fdw.Services.Data.Endpoints;
 /// </remarks>
 internal static class DataSetSampleWriter
 {
-    public static async Task<IGenericResult<DataSetSampleResponse>> Upsert(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<DataSetSampleResponse>> Upsert(
         IDataGateway gateway, string dataStoreName, string pathName, DataSetConfigurationProvider dataSets,
         Guid dataSetImplementationId, IReadOnlyDictionary<string, Guid> fieldIdsByName,
-        DataSetSampleRequest request, ILogger logger, CancellationToken ct)
+        DataSetSampleRequest request, ILogger<UpsertDataSetSampleEndpointBase> logger, CancellationToken ct)
     {
         var now = DateTimeOffset.UtcNow;
         var sampleTarget = new DataStoreTarget(dataStoreName, pathName, "DataSetSample");
 
         var retired = await RetireCurrent(gateway, sampleTarget, dataSetImplementationId, request.SampleName, now, ct).ConfigureAwait(false);
-        if (retired.IsFailure || retired.Value is not { } previous) return retired.ToNewResult<DataSetSampleResponse>();
+        if (!retired.HasSucceeded(out var retiredValue) || retiredValue is not { } previous) return retired.PassUp<DataSetSampleResponse>();
 
         var sample = new DataSetSampleConfiguration
         {
@@ -48,12 +50,12 @@ internal static class DataSetSampleWriter
         };
         var sampleResult = await gateway.Execute<ConfigurationWriteResult>(
             new ConfigurationSaveCommand<DataSetSampleConfiguration>(sample, replacesCurrent: true), sampleTarget, ct).ConfigureAwait(false);
-        if (sampleResult.IsFailure) return sampleResult.ToNewResult<DataSetSampleResponse>();
+        if (!sampleResult.HasSucceeded(out _)) return sampleResult.PassUp<DataSetSampleResponse>();
 
         if (request.IsDefault)
         {
             var clearedOthers = await ClearOtherDefaults(gateway, sampleTarget, dataSetImplementationId, sample.Id, now, ct).ConfigureAwait(false);
-            if (clearedOthers.IsFailure) return clearedOthers.ToNewResult<DataSetSampleResponse>();
+            if (!clearedOthers.IsSuccess) return clearedOthers.PassUp<DataSetSampleResponse>();
         }
 
         var rows = new List<Dictionary<string, string?>>();
@@ -64,16 +66,16 @@ internal static class DataSetSampleWriter
         {
             var written = await WriteRow(gateway, rowTarget, valueTarget, sample.Id, ordinal, request.Rows[ordinal], fieldIdsByName, request.Name, logger, now, ct)
                 .ConfigureAwait(false);
-            if (written.IsFailure) return written.ToNewResult<DataSetSampleResponse>();
-            rows.Add(written.Value!);
+            if (!written.HasSucceeded(out var writtenValue)) return written.PassUp<DataSetSampleResponse>();
+            rows.Add(writtenValue!);
         }
 
         // The sample's description is kept in the descriptions table (FDW-6208), not on the sample's row: it replaces the one of the sample this one replaced.
         var described = await dataSets.DescribeSample(
             dataSetImplementationId, request.Name, sample.Id, sample.Name, request.Description, previous.Id, ct).ConfigureAwait(false);
-        if (described.IsFailure) return described.ToNewResult<DataSetSampleResponse>();
+        if (!described.IsSuccess) return described.PassUp<DataSetSampleResponse>();
 
-        return GenericResult<DataSetSampleResponse>.Success(new DataSetSampleResponse
+        return Result<DataSetSampleResponse>.Succeeded(new DataSetSampleResponse
         {
             Name = sample.Name,
             Description = sample.Description,
@@ -82,10 +84,12 @@ internal static class DataSetSampleWriter
         });
     }
 
-    private static async Task<IGenericResult<Dictionary<string, string?>>> WriteRow(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<Dictionary<string, string?>>> WriteRow(
         IDataGateway gateway, DataStoreTarget rowTarget, DataStoreTarget valueTarget,
         Guid dataSetSampleId, int ordinal, Dictionary<string, string?> cells,
-        IReadOnlyDictionary<string, Guid> fieldIdsByName, string dataSetName, ILogger logger, DateTimeOffset now, CancellationToken ct)
+        IReadOnlyDictionary<string, Guid> fieldIdsByName, string dataSetName, ILogger<UpsertDataSetSampleEndpointBase> logger, DateTimeOffset now, CancellationToken ct)
     {
         var row = new DataSetSampleRowConfiguration
         {
@@ -97,14 +101,14 @@ internal static class DataSetSampleWriter
         };
         var rowResult = await gateway.Execute<ConfigurationWriteResult>(
             new ConfigurationSaveCommand<DataSetSampleRowConfiguration>(row, replacesCurrent: true), rowTarget, ct).ConfigureAwait(false);
-        if (rowResult.IsFailure) return rowResult.ToNewResult<Dictionary<string, string?>>();
+        if (!rowResult.HasSucceeded(out _)) return rowResult.PassUp<Dictionary<string, string?>>();
 
         var written = new Dictionary<string, string?>(StringComparer.Ordinal);
         foreach (var (fieldName, value) in cells)
         {
             if (!fieldIdsByName.TryGetValue(fieldName, out var fieldId))
             {
-                DataSetSampleEndpointLog.SampleUnknownField(logger, dataSetName, fieldName);
+                DataSetSampleEndpointLog<UpsertDataSetSampleEndpointBase>.SampleUnknownField(logger, dataSetName, fieldName);
                 continue;
             }
 
@@ -119,18 +123,20 @@ internal static class DataSetSampleWriter
             };
             var valueResult = await gateway.Execute<ConfigurationWriteResult>(
                 new ConfigurationSaveCommand<DataSetSampleValueConfiguration>(valueRow, replacesCurrent: true), valueTarget, ct).ConfigureAwait(false);
-            if (valueResult.IsFailure) return valueResult.ToNewResult<Dictionary<string, string?>>();
+            if (!valueResult.HasSucceeded(out _)) return valueResult.PassUp<Dictionary<string, string?>>();
 
             written[fieldName] = value;
         }
 
-        return GenericResult<Dictionary<string, string?>>.Success(written);
+        return Result<Dictionary<string, string?>>.Succeeded(written);
     }
 
     // The sample this one replaces: the Id of the current sample of the same name, or none when it is new.
     private sealed record RetiredSample(Guid? Id);
 
-    private static async Task<IGenericResult<RetiredSample>> RetireCurrent(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<RetiredSample>> RetireCurrent(
         IDataGateway gateway, DataStoreTarget sampleTarget, Guid dataSetImplementationId, string sampleName, DateTimeOffset now, CancellationToken ct)
     {
         var existingCommand = new QueryCommand<DataSetSampleConfiguration>
@@ -152,10 +158,10 @@ internal static class DataSetSampleWriter
         };
 
         var existing = await gateway.Execute<IEnumerable<DataSetSampleConfiguration>>(existingCommand, sampleTarget, ct).ConfigureAwait(false);
-        if (existing.IsFailure) return existing.ToNewResult<RetiredSample>();
+        if (!existing.HasSucceeded(out var existingValue)) return existing.PassUp<RetiredSample>();
 
-        var current = existing.Value?.FirstOrDefault();
-        if (current is null) return GenericResult<RetiredSample>.Success(new RetiredSample(null));
+        var current = existingValue?.FirstOrDefault();
+        if (current is null) return Result<RetiredSample>.Succeeded(new RetiredSample(null));
 
         current.IsCurrent = false;
         current.ModifyDate = now;
@@ -173,13 +179,15 @@ internal static class DataSetSampleWriter
         };
 
         var retired = await gateway.Execute<int>(updateCommand, sampleTarget, ct).ConfigureAwait(false);
-        return retired.IsFailure ? retired.ToNewResult<RetiredSample>() : GenericResult<RetiredSample>.Success(new RetiredSample(current.Id));
+        return !retired.HasSucceeded(out _) ? retired.PassUp<RetiredSample>() : Result<RetiredSample>.Succeeded(new RetiredSample(current.Id));
     }
 
     /// <summary>Clears IsDefault on every other current sample for this data set, so at most one
     /// current sample is ever the default — confirmed live by react-ui-design as a real gap
     /// (happy-path and HappyPath both came back IsDefault=true).</summary>
-    private static async Task<IGenericResult> ClearOtherDefaults(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result> ClearOtherDefaults(
         IDataGateway gateway, DataStoreTarget sampleTarget, Guid dataSetImplementationId, Guid exceptSampleId, DateTimeOffset now, CancellationToken ct)
     {
         var othersCommand = new QueryCommand<DataSetSampleConfiguration>
@@ -201,9 +209,9 @@ internal static class DataSetSampleWriter
         };
 
         var others = await gateway.Execute<IEnumerable<DataSetSampleConfiguration>>(othersCommand, sampleTarget, ct).ConfigureAwait(false);
-        if (others.IsFailure) return others;
+        if (!others.HasSucceeded(out var othersValue) || othersValue is null) return others.PassUp();
 
-        foreach (var other in others.Value ?? [])
+        foreach (var other in othersValue)
         {
             if (other.Id == exceptSampleId) continue;
 
@@ -222,9 +230,9 @@ internal static class DataSetSampleWriter
             };
 
             var cleared = await gateway.Execute<int>(updateCommand, sampleTarget, ct).ConfigureAwait(false);
-            if (cleared.IsFailure) return cleared;
+            if (!cleared.HasSucceeded(out _)) return cleared.PassUp();
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

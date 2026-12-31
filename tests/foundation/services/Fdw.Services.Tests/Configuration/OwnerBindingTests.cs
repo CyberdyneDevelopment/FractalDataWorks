@@ -48,7 +48,7 @@ public sealed class OwnerBindingTests
         var container = new Mock<IDataContainer>();
         container.Setup(c => c.Name).Returns(name);
         container.Setup(c => c.Keys).Returns(keys ?? []);
-        container.Setup(c => c.ReferencingKeys).Returns(GenericResult<IReadOnlyList<ReferencingKeyBinding>>.Success(referencing ?? []));
+        container.Setup(c => c.ReferencingKeys).Returns(Result<IReadOnlyList<ReferencingKeyBinding>>.Succeeded(referencing ?? []));
         return container.Object;
     }
 
@@ -74,10 +74,10 @@ public sealed class OwnerBindingTests
     {
         var owner = Key("FK_WorkspaceMember_WorkspaceConfiguration", KeyTypes.Foreign, true, "WorkspaceConfigurationId", "Id");
 
-        var binding = ConfigurationWriteScope.OwnerBinding(NullLogger.Instance, Parent(owner), Child);
+        var binding = ConfigurationWriteScope.OwnerBinding(NullLogger<OwnerBindingTests>.Instance, Parent(owner), Child);
 
-        binding.IsSuccess.ShouldBeTrue();
-        binding.Value!.Key.ShouldBeSameAs(owner);
+        binding.HasSucceeded(out var bindingValue).ShouldBeTrue();
+        bindingValue!.Key.ShouldBeSameAs(owner);
     }
 
     [Fact]
@@ -87,10 +87,10 @@ public sealed class OwnerBindingTests
     {
         var physical = Key("FK_WorkspaceMember_WorkspaceConfiguration", KeyTypes.Foreign, false, "WorkspaceConfigurationRowId", "RowId");
 
-        var binding = ConfigurationWriteScope.OwnerBinding(NullLogger.Instance, Parent(physical), Child);
+        var binding = ConfigurationWriteScope.OwnerBinding(NullLogger<OwnerBindingTests>.Instance, Parent(physical), Child);
 
-        binding.IsSuccess.ShouldBeTrue();
-        binding.Value!.Key.ShouldBeSameAs(physical);
+        binding.HasSucceeded(out var bindingValue).ShouldBeTrue();
+        bindingValue!.Key.ShouldBeSameAs(physical);
     }
 
     [Fact]
@@ -100,7 +100,7 @@ public sealed class OwnerBindingTests
     {
         var citation = Key("FK_WorkspaceMember_Citation", KeyTypes.Foreign, false, "CitedWorkspaceId", "Id");
 
-        var binding = ConfigurationWriteScope.OwnerBinding(NullLogger.Instance, Parent(citation), Child);
+        var binding = ConfigurationWriteScope.OwnerBinding(NullLogger<OwnerBindingTests>.Instance, Parent(citation), Child);
 
         binding.IsFailure.ShouldBeTrue();
     }
@@ -113,10 +113,10 @@ public sealed class OwnerBindingTests
         var owner = Key("FK_WorkspaceMember_Owner", KeyTypes.Foreign, true, "WorkspaceConfigurationId", "Id");
         var physical = Key("FK_WorkspaceMember_Version", KeyTypes.Foreign, false, "WorkspaceConfigurationRowId", "RowId");
 
-        var binding = ConfigurationWriteScope.OwnerBinding(NullLogger.Instance, Parent(physical, owner), Child);
+        var binding = ConfigurationWriteScope.OwnerBinding(NullLogger<OwnerBindingTests>.Instance, Parent(physical, owner), Child);
 
-        binding.IsSuccess.ShouldBeTrue();
-        binding.Value!.Key.ShouldBeSameAs(owner);
+        binding.HasSucceeded(out var bindingValue).ShouldBeTrue();
+        bindingValue!.Key.ShouldBeSameAs(owner);
     }
 
     [Fact]
@@ -127,7 +127,7 @@ public sealed class OwnerBindingTests
         var first = Key("FK_WorkspaceMember_A", KeyTypes.Foreign, true, "AId", "Id");
         var second = Key("FK_WorkspaceMember_B", KeyTypes.Foreign, true, "BId", "Id");
 
-        var binding = ConfigurationWriteScope.OwnerBinding(NullLogger.Instance, Parent(first, second), Child);
+        var binding = ConfigurationWriteScope.OwnerBinding(NullLogger<OwnerBindingTests>.Instance, Parent(first, second), Child);
 
         binding.IsFailure.ShouldBeTrue();
     }

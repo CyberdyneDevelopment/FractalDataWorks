@@ -27,7 +27,9 @@ public class DataflowApiClient : ApiClientBase
     /// </summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the dataflow graph data.</returns>
-    public virtual Task<IGenericResult<DataflowGraphPayload>> GetGraph(CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<DataflowGraphPayload>> GetGraph(CancellationToken ct = default)
         => Get<DataflowGraphPayload>("dataflow/graph", ct);
 
     /// <summary>
@@ -36,7 +38,9 @@ public class DataflowApiClient : ApiClientBase
     /// <param name="datasetName">The DataSet name.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the lineage results.</returns>
-    public virtual Task<IGenericResult<DataSetLineagePayload>> GetLineage(string datasetName, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<DataSetLineagePayload>> GetLineage(string datasetName, CancellationToken ct = default)
         => Get<DataSetLineagePayload>($"dataflow/lineage/{Uri.EscapeDataString(datasetName)}", ct);
 
     /// <summary>
@@ -46,7 +50,9 @@ public class DataflowApiClient : ApiClientBase
     /// <param name="targetName">The name of the target.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the impact analysis results.</returns>
-    public virtual Task<IGenericResult<ImpactAnalysisPayload>> AnalyzeImpact(string targetType, string targetName, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<ImpactAnalysisPayload>> AnalyzeImpact(string targetType, string targetName, CancellationToken ct = default)
         => Post<ImpactAnalysisRequestPayload, ImpactAnalysisPayload>(
             "dataflow/impact",
             new ImpactAnalysisRequestPayload { TargetType = targetType, TargetName = targetName },

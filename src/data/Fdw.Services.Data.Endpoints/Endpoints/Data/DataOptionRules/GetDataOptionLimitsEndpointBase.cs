@@ -20,7 +20,7 @@ public abstract class GetDataOptionLimitsEndpointBase : DataOptionRuleServiceEnd
     /// <summary>Initializes a new instance of the <see cref="GetDataOptionLimitsEndpointBase"/> class.</summary>
     /// <param name="logger">The logger of the concrete endpoint.</param>
     /// <param name="rules">The rule service.</param>
-    protected GetDataOptionLimitsEndpointBase(ILogger? logger, IDataConfigurationRules rules)
+    protected GetDataOptionLimitsEndpointBase(ILogger<GetDataOptionLimitsEndpointBase>? logger, IDataConfigurationRules rules)
         : base(logger)
     {
         _rules = rules;
@@ -30,17 +30,19 @@ public abstract class GetDataOptionLimitsEndpointBase : DataOptionRuleServiceEnd
     protected override string RouteName => "GetDataOptionLimits";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<DataOptionLimitsPayload>> Run(DataOptionContainerRequest request, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<DataOptionLimitsPayload>> Run(DataOptionContainerRequest request, CancellationToken cancellationToken)
     {
         var limits = await _rules.Limits(cancellationToken).ConfigureAwait(false);
-        return limits.IsSuccess && limits.Value is { } declared
-            ? GenericResult<DataOptionLimitsPayload>.Success(new DataOptionLimitsPayload
+        return limits.HasSucceeded(out var limitsValue) && limitsValue is { } declared
+            ? Result<DataOptionLimitsPayload>.Succeeded(new DataOptionLimitsPayload
             {
                 Rule = declared.Rule.ToDictionary(length => length.Key, length => length.Value, System.StringComparer.Ordinal),
                 Value = declared.Value.ToDictionary(length => length.Key, length => length.Value, System.StringComparer.Ordinal),
                 Members = [.. DataConfigurationRuleCatalog.Members.Select(member => new DataOptionMemberPayload { Name = member.Name, DisplayName = member.DisplayName, Of = member.Of, Clearable = member.Clearable })],
             })
-            : limits.ToNewResult<DataOptionLimitsPayload>();
+            : limits.PassUp<DataOptionLimitsPayload>();
     }
 
     /// <inheritdoc />

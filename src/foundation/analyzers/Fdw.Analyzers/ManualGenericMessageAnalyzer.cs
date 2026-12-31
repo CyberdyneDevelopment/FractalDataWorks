@@ -62,10 +62,6 @@ public sealed class ManualGenericMessageAnalyzer : DiagnosticAnalyzer
         if (IsInMessagesNamespace(context))
             return;
 
-        // Skip if we're inside GenericResult (internal usage)
-        if (IsInGenericResultClass(objectCreation))
-            return;
-
         var diagnostic = Diagnostic.Create(
             Rule,
             objectCreation.GetLocation());
@@ -88,10 +84,6 @@ public sealed class ManualGenericMessageAnalyzer : DiagnosticAnalyzer
 
         // Skip if we're inside the Messages namespace (framework code)
         if (IsInMessagesNamespace(context))
-            return;
-
-        // Skip if we're inside GenericResult (internal usage)
-        if (IsInGenericResultClass(objectCreation))
             return;
 
         var diagnostic = Diagnostic.Create(
@@ -141,22 +133,6 @@ public sealed class ManualGenericMessageAnalyzer : DiagnosticAnalyzer
                 }
             }
             containingSymbol = containingSymbol.ContainingSymbol;
-        }
-        return false;
-    }
-
-    private static bool IsInGenericResultClass(SyntaxNode node)
-    {
-        var current = node.Parent;
-        while (current != null)
-        {
-            if (current is ClassDeclarationSyntax classDecl)
-            {
-                var className = classDecl.Identifier.Text;
-                if (string.Equals(className, "GenericResult", System.StringComparison.Ordinal))
-                    return true;
-            }
-            current = current.Parent;
         }
         return false;
     }

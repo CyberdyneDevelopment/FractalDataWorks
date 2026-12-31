@@ -28,21 +28,25 @@ public abstract class CreateTagEndpointBase : CrudCreateEndpointBase<CreateTagRe
 
     /// <inheritdoc />
     /// <remarks>The service refuses a name any scope of the tenant already holds, with its own code, so there is nothing to look up here.</remarks>
-    protected override Task<IGenericResult<bool>> CheckExists(CreateTagRequest request, CancellationToken ct)
-        => Task.FromResult(GenericResult<bool>.Success(false));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<bool>> CheckExists(CreateTagRequest request, CancellationToken ct)
+        => Task.FromResult(Result<bool>.Succeeded(false));
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<TagResponse>> Create(CreateTagRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<TagResponse>> Create(CreateTagRequest request, CancellationToken ct)
     {
         var created = await _tags.Create(request.Name, request.OwnerKind, request.OwnerId, request.Description, ct).ConfigureAwait(false);
-        return created.IsSuccess && created.Value is { } made
-            ? GenericResult<TagResponse>.Success(new TagResponse
+        return created.HasSucceeded(out var createdValue) && createdValue is { } made
+            ? Result<TagResponse>.Succeeded(new TagResponse
             {
                 Name = made.Name,
                 OwnerKind = made.OwnerKind,
                 OwnerId = made.OwnerId,
                 Description = request.Description,
             })
-            : created.ToNewResult<TagResponse>();
+            : created.PassUp<TagResponse>();
     }
 }

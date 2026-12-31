@@ -16,7 +16,7 @@ public abstract class ApproveExecutionEndpointBase : DecideExecutionEndpointBase
     /// <summary>Initializes a new instance of the <see cref="ApproveExecutionEndpointBase"/> class.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="tracker">Reads and moves the executions.</param>
-    protected ApproveExecutionEndpointBase(ILogger logger, IExecutionTracker tracker)
+    protected ApproveExecutionEndpointBase(ILogger<ApproveExecutionEndpointBase> logger, IExecutionTracker tracker)
         : base(logger, tracker)
     {
     }
@@ -34,5 +34,7 @@ public abstract class ApproveExecutionEndpointBase : DecideExecutionEndpointBase
     /// <param name="execution">The run as it was when it was waiting.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>Success, or the failure that returns the run to waiting.</returns>
-    protected abstract override Task<IGenericResult> Release(IExecutionItem execution, CancellationToken ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract override Task<Result> Release(IExecutionItem execution, CancellationToken ct);
 }

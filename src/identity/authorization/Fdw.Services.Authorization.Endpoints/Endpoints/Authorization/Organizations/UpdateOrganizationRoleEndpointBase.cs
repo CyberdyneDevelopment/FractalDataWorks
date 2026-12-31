@@ -23,10 +23,10 @@ public abstract class UpdateOrganizationRoleEndpointBase : Endpoint<Organization
     private readonly IAdministrativeAudit _audit;
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<UpdateOrganizationRoleEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="UpdateOrganizationRoleEndpointBase"/> class.</summary>
-    protected UpdateOrganizationRoleEndpointBase(ILogger logger, IOrganizationRoles roles, IAdministrativeAudit audit)
+    protected UpdateOrganizationRoleEndpointBase(ILogger<UpdateOrganizationRoleEndpointBase> logger, IOrganizationRoles roles, IAdministrativeAudit audit)
     {
         EndpointLogger = logger;
         _roles = roles;
@@ -47,55 +47,53 @@ public abstract class UpdateOrganizationRoleEndpointBase : Endpoint<Organization
     public override async Task HandleAsync(OrganizationRoleRequest req, CancellationToken ct)
     {
         var before = await _roles.Get(req.OrganizationId, req.RoleName, ct).ConfigureAwait(false);
-        if (before.IsFailure || before.Value is null)
+        if (!before.HasSucceeded(out var beforeValue) || beforeValue is null)
         {
-            await Send.ResultAsync(RoleChangeRefusal.Of(before, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(RoleChangeRefusal.Of(before.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         if (TryResolve<ITokenRevocationStore>() is not { } revocations)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthorizationEndpointLog.SignInStoreMissing(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthorizationEndpointLog<UpdateOrganizationRoleEndpointBase>.SignInStoreMissing(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        // Who holds the role is read before the change, so a change is never stored for people who cannot be named (FDW-8406).
-        var holders = await Holders(req.OrganizationId, before.Value.Name, ct).ConfigureAwait(false);
-        if (holders.IsFailure || holders.Value is null)
+        // Who holds the role is read before the change, so a change is never stored for people who cannot be listed (FDW-8406).
+        var holders = await Holders(req.OrganizationId, beforeValue.Name, ct).ConfigureAwait(false);
+        if (!holders.HasSucceeded(out var holdersValue) || holdersValue is null)
         {
-            await Send.ResultAsync(RoleChangeRefusal.Of(holders, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(RoleChangeRefusal.Of(holders.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var changed = await _roles.Redefine(req.OrganizationId, req.RoleName, req.Description, [.. req.Permissions], ct).ConfigureAwait(false);
-        if (changed.IsFailure || changed.Value is null)
+        if (!changed.HasSucceeded(out var changedValue) || changedValue is null)
         {
-            await Send.ResultAsync(RoleChangeRefusal.Of(changed, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(RoleChangeRefusal.Of(changed.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var role = changed.Value;
+        var role = changedValue;
 
         // After the store, and on every change, so a request sent again ends what a failed one did not (FDW-8406).
-        var ended = await RoleHolderSessions.End(revocations, holders.Value, role.Name, EndpointLogger, ct).ConfigureAwait(false);
+        var ended = await RoleHolderSessions.End(revocations, holdersValue, role.Name, EndpointLogger, ct).ConfigureAwait(false);
         var audited = await OrganizationChangeAudit.Role(_audit, "OrganizationRoleChanged", req.OrganizationId, role.Name,
-            OrganizationChangeAudit.Describe(before.Value.Description, before.Value.Permissions),
-            OrganizationChangeAudit.Describe(role.Description, role.Permissions), ct).ConfigureAwait(false);
-        if (audited.IsFailure)
+            OrganizationChangeAudit.Describe(beforeValue.Description, beforeValue.Permissions),
+            OrganizationChangeAudit.Describe(role.Description, role.Permissions)).ConfigureAwait(false);
+        if (!ended.IsSuccess)
         {
-            AuthorizationEndpointLog.OrganizationChangeNotAudited(EndpointLogger, "change", role.Name, req.OrganizationId, audited.CurrentMessage);
-        }
-
-        if (ended.IsFailure)
-        {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(
-                GenericResult.Caused(ended, AuthorizationEndpointLog.OrganizationRoleSignInsNotEnded(EndpointLogger, role.Name, req.OrganizationId)),
-                HttpContext)).ConfigureAwait(false);
+            var notEnded = ended.Caused(AuthorizationEndpointLog<UpdateOrganizationRoleEndpointBase>.OrganizationRoleSignInsNotEnded(EndpointLogger, role.Name, req.OrganizationId));
+            Result answer = audited.IsSuccess
+                ? notEnded
+                : Failure.Combine([notEnded, audited.Caused(AuthorizationEndpointLog<UpdateOrganizationRoleEndpointBase>.OrganizationChangeNotAudited(EndpointLogger, "change", role.Name, req.OrganizationId, audited.CurrentMessage))]);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(answer, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (audited.IsFailure)
+        if (!audited.IsSuccess)
         {
+            AuthorizationEndpointLog<UpdateOrganizationRoleEndpointBase>.OrganizationChangeNotAudited(EndpointLogger, "change", role.Name, req.OrganizationId, audited.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(audited, HttpContext)).ConfigureAwait(false);
             return;
         }
@@ -107,15 +105,17 @@ public abstract class UpdateOrganizationRoleEndpointBase : Endpoint<Organization
     }
 
     // Everyone who holds the role in the organization.
-    private async Task<IGenericResult<IReadOnlyList<string>>> Holders(Guid organizationId, string roleName, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<string>>> Holders(Guid organizationId, string roleName, CancellationToken ct)
     {
         var members = await Resolve<IOrganizationMembers>().List(organizationId, ct).ConfigureAwait(false);
-        if (members.IsFailure || members.Value is null)
+        if (!members.HasSucceeded(out var membersValue) || membersValue is null)
         {
-            return members.ToNewResult<IReadOnlyList<string>>();
+            return members.PassUp<IReadOnlyList<string>>();
         }
 
-        return GenericResult<IReadOnlyList<string>>.Success(
-            [.. members.Value.Where(member => string.Equals(member.RoleName, roleName, StringComparison.OrdinalIgnoreCase)).Select(member => member.UserId.ToString())]);
+        return Result<IReadOnlyList<string>>.Succeeded(
+            [.. membersValue.Where(member => string.Equals(member.RoleName, roleName, StringComparison.OrdinalIgnoreCase)).Select(member => member.UserId.ToString())]);
     }
 }

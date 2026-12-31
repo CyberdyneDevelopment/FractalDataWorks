@@ -19,11 +19,11 @@ namespace Fdw.Services.Etl.Flow;
 /// </remarks>
 public sealed class FlowWhile : IFlowStep
 {
-    private readonly Func<FlowVariables, IGenericResult<bool>> _test;
+    private readonly Func<FlowVariables, Result<bool>> _test;
     private readonly IFlowStep? _decisions;
     private readonly int _maximum;
     private readonly IReadOnlyList<IFlowStep> _body;
-    private readonly ILogger _logger;
+    private readonly ILogger<Graphs.Building.FlowBuildContext> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="FlowWhile"/> class.</summary>
     /// <param name="name">The step's name.</param>
@@ -32,7 +32,7 @@ public sealed class FlowWhile : IFlowStep
     /// <param name="maximum">The most times the body may run; at least one.</param>
     /// <param name="body">The steps run each iteration; at least one.</param>
     /// <param name="logger">The logger.</param>
-    public FlowWhile(string name, Func<FlowVariables, IGenericResult<bool>> test, IFlowStep? decisions, int maximum, IReadOnlyList<IFlowStep> body, ILogger? logger = null)
+    public FlowWhile(string name, Func<FlowVariables, Result<bool>> test, IFlowStep? decisions, int maximum, IReadOnlyList<IFlowStep> body, ILogger<Graphs.Building.FlowBuildContext>? logger = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentOutOfRangeException.ThrowIfLessThan(maximum, 1);
@@ -46,46 +46,50 @@ public sealed class FlowWhile : IFlowStep
         _decisions = decisions;
         _maximum = maximum;
         _body = body;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<Graphs.Building.FlowBuildContext>.Instance;
     }
 
     /// <inheritdoc />
     public string Name { get; }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Run(FlowStepContext context, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Run(FlowStepContext context, CancellationToken cancellationToken = default)
     {
         for (var run = 1; run <= _maximum; run++)
         {
             var judged = await Holds(context, cancellationToken).ConfigureAwait(false);
-            if (judged.IsFailure)
+            if (!judged.HasSucceeded(out var judgedValue))
             {
-                return judged;
+                return judged.PassUp();
             }
 
-            if (!judged.Value)
+            if (!judgedValue)
             {
-                return GenericResult.Success();
+                return Result.Succeeded();
             }
 
             var ran = await FlowSequence.RunRound(_body, context.CreateChild(), run, cancellationToken).ConfigureAwait(false);
-            if (ran.IsFailure)
+            if (!ran.IsSuccess)
             {
                 return ran;
             }
         }
 
         var last = await Holds(context, cancellationToken).ConfigureAwait(false);
-        if (last.IsFailure)
+        if (!last.HasSucceeded(out var lastValue))
         {
-            return last;
+            return last.PassUp();
         }
 
-        return last.Value ? GenericResult.Failure(FlowLog.LoopLimitExceeded(_logger, Name, _maximum)) : GenericResult.Success();
+        return lastValue ? Failure.From(FlowLog<Graphs.Building.FlowBuildContext>.LoopLimitExceeded(_logger, Name, _maximum)) : Result.Succeeded();
     }
 
     // The test as it stands now: a condition text over the variables in scope, or the output of the decisions run ahead in a scope of their own.
-    private async Task<IGenericResult<bool>> Holds(FlowStepContext context, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<bool>> Holds(FlowStepContext context, CancellationToken cancellationToken)
     {
         if (_decisions is null)
         {
@@ -94,6 +98,6 @@ public sealed class FlowWhile : IFlowStep
 
         var scope = context.CreateChild();
         var ran = await _decisions.Run(scope, cancellationToken).ConfigureAwait(false);
-        return ran.IsFailure ? ran.ToNewResult<bool>() : _test(scope.Variables);
+        return !ran.IsSuccess ? ran.PassUp<bool>() : _test(scope.Variables);
     }
 }

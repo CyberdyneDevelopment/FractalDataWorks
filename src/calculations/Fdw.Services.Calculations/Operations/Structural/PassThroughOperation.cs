@@ -50,20 +50,20 @@ public sealed class PassThroughOperation : CalculationOperationBase
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<object>> Calculate(
+    [ReturnsResultCodes(21003)]
+    public override Task<Result<object>> Calculate(
         IReadOnlyDictionary<string, object?> parameters,
         CancellationToken cancellationToken = default)
     {
-        CalculationOperationLog.OperationExecutionStarted(_logger, Name, Category);
+        CalculationOperationLog<PassThroughOperation>.OperationExecutionStarted(_logger, Name, Category);
 
         var value = parameters["Value"];
         if (value is null)
         {
-            return Task.FromResult(GenericResult<object>.Failure(
-                CalculationOperationLog.RequiredParameterMissing(_logger, "Value", Name)));
+            return Task.FromResult<Result<object>>(Failure.From(CalculationOperationLog<PassThroughOperation>.RequiredParameterMissing(_logger, "Value", Name)));
         }
 
-        CalculationOperationLog.OperationExecutionSucceeded(_logger, Name);
-        return Task.FromResult(GenericResult<object>.Success(value));
+        CalculationOperationLog<PassThroughOperation>.OperationExecutionSucceeded(_logger, Name);
+        return Task.FromResult(Result<object>.Succeeded(value));
     }
 }

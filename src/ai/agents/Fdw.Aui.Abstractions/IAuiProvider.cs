@@ -18,5 +18,7 @@ public interface IAuiProvider
     /// <param name="route">The current navigation route.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the AUI manifest.</returns>
-    Task<IGenericResult<AuiManifest>> GetAuiManifest(Guid userId, string route, CancellationToken ct = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<AuiManifest>> GetAuiManifest(Guid userId, string route, CancellationToken ct = default);
 }

@@ -2,7 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Data;
+using Fdw.Data.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Descriptions;
@@ -35,7 +39,8 @@ public sealed class NotificationRuleConfigurationProvider
     private readonly IDescriptionReader _reader;
     private readonly IDescriptionQueries _queries;
     private readonly DataStoreTarget _target;
-    private readonly ILogger _logger;
+    private readonly ConfigurationRowReader _rows;
+    private readonly ILogger<NotificationRuleConfigurationProvider> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="NotificationRuleConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>
@@ -62,6 +67,26 @@ public sealed class NotificationRuleConfigurationProvider
         _queries = queries;
         _target = new DataStoreTarget(dataStoreName, pathName, containerName);
         _logger = logger ?? NullLogger<NotificationRuleConfigurationProvider>.Instance;
+        _rows = new ConfigurationRowReader(gatewayProvider, dataStoreName, pathName, containerName, _logger.ForOwner<ConfigurationRowReader>());
+    }
+
+    /// <inheritdoc />
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<INotificationRuleImplementationConfiguration>> GetHeard(Guid tenantId, string name, CancellationToken cancellationToken = default)
+    {
+        var rows = await _rows.All(
+            new FilterCondition { PropertyName = nameof(NotificationRuleDomainConfiguration.Name), Operator = FilterOperators.ByName("Equal"), Value = name },
+            cancellationToken).ConfigureAwait(false);
+        if (!rows.HasSucceeded(out var named) || named is null)
+        {
+            return rows.PassUp<INotificationRuleImplementationConfiguration>();
+        }
+
+        var chosen = NotificationRuleTenancy.Choose(named, name, tenantId, _logger);
+        return chosen.HasSucceeded(out var id) && !chosen.IsNone
+            ? await Get(id, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false)
+            : chosen.PassUp<INotificationRuleImplementationConfiguration>();
     }
 
     /// <inheritdoc />
@@ -83,21 +108,27 @@ public sealed class NotificationRuleConfigurationProvider
     /// <remarks>
     /// A rule whose tenant cannot use its channel is refused, and the unit rolls back. A rule saved with no text removes the one it had; nothing invents one.
     /// </remarks>
-    public async Task<IGenericResult> Written(INotificationRuleImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Written(INotificationRuleImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
         var usable = await NotificationChannelChoice.Check(unit, _target, record.Id, [record.NotificationServiceName], _logger, cancellationToken).ConfigureAwait(false);
-        return usable.IsFailure
-            ? usable
-            : await _writer.Describe(OwnType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken).ConfigureAwait(false);
+        return usable.IsSuccess
+            ? await _writer.Describe(OwnType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken).ConfigureAwait(false)
+            : usable;
     }
 
     /// <inheritdoc />
     /// <remarks>A rule with no description row keeps an empty description; no other language's text and no column stands in for it.</remarks>
-    public Task<IGenericResult> Read(IReadOnlyList<INotificationRuleImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Read(IReadOnlyList<INotificationRuleImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)
         => _reader.Fill(OwnType, DescriptionSubType, records, rule => rule.Id, (rule, text) => rule.Description = text, cancellationToken);
 
     /// <inheritdoc />
     /// <remarks>A rule's descriptions name it, so they go with it, in every language, before it is retired.</remarks>
-    public Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => _writer.DeleteAbout(OwnType, memberId, unit, cancellationToken);
 }

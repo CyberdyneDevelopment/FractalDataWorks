@@ -23,10 +23,10 @@ public class InProcMcpToolSourceTests
             bus, "test", "echo", new { value = 42 }, ViewIntents.ByName("Update"),
             TimeSpan.FromSeconds(30), cancellationToken: cts.Token);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Topic.ShouldBe("mcp/test/echo/result");
-        var payload = JsonDocument.Parse(System.Text.Encoding.UTF8.GetString(result.Value!.Payload.Span));
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Topic.ShouldBe("mcp/test/echo/result");
+        var payload = JsonDocument.Parse(System.Text.Encoding.UTF8.GetString(resultValue!.Payload.Span));
         payload.RootElement.GetProperty("echoed").GetInt32().ShouldBe(42);
     }
 

@@ -44,5 +44,5 @@ internal sealed class NotificationScenario
 
     public CapturingLogger Logger { get; } = new();
 
-    public IGenericResult<bool>? Answer { get; set; }
+    public Result<bool>? Answer { get; set; }
 }

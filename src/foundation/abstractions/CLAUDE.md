@@ -1,6 +1,8 @@
 # The abstractions domain
 
-The base contracts every other domain builds on: the core FDW abstractions (`IGenericResult` among them) and the shared type abstractions.
+The base contracts every other domain builds on: the core FDW abstractions (`Result` among them) and the shared type abstractions.
+
+`Fdw.Abstractions` declares the result unions (`Result`, `Result<T>`, `Unsuccessful` and their cases, namespace `Fdw.Results`) and what they are built from, `GenericMessage` among it (namespace `Fdw.Messages`), so every contract can return one (FDW-8476). Those files are under `Fdw.Abstractions/Results/` and `Fdw.Abstractions/Messages/`.
 
 This folder, `public/src/foundation/abstractions/`, holds the domain's fractaldataworks projects; its tests are under `public/tests/foundation/abstractions/`.
 
@@ -15,7 +17,6 @@ fractaldataworks:
 
 The public interfaces and abstract bases the domain's `.Abstractions` projects declare, most used across the repo first:
 
-- `IGenericResult` (Fdw.Abstractions)
 - `IGenericMessage` (Fdw.Abstractions)
 - `IGenericConfiguration` (Fdw.Abstractions)
 - `IGenericService` (Fdw.Abstractions)
@@ -26,9 +27,8 @@ The public interfaces and abstract bases the domain's `.Abstractions` projects d
 - `IPlatformService` (Fdw.Abstractions)
 - `IPagedResponse` (Fdw.Abstractions)
 - `IClientMessage` (Fdw.Abstractions)
-- `CollectionKindBase` (Fdw.Types.Abstractions)
-- `ICollectionKind` (Fdw.Types.Abstractions)
-- `IAsyncServiceFactory` (Fdw.Abstractions)
+- `CollectionKindBase` (Fdw.Abstractions, namespace Fdw.Types; moved from Fdw.Types.Abstractions, FDW-8476)
+- `ICollectionKind` (Fdw.Abstractions, namespace Fdw.Types; moved from Fdw.Types.Abstractions, FDW-8476)
 - `ITypesProvider` (Fdw.Types.Abstractions)
 - `IMemoryStore` (Fdw.Abstractions)
 - `IPagedRequest` (Fdw.Abstractions)
@@ -38,7 +38,7 @@ The public interfaces and abstract bases the domain's `.Abstractions` projects d
 
 - No fallbacks: a `??` never falls back to a value that could be a real one, and a missing value fails with a MessageLogging error and a failed result. Allowed: a null logger, `?? string.Empty`, `?? []`, `??=` on a field or local, a chain of failure results or messages, a `[PlaceholderText]` constant, a `[PlatformDefault]` member, and a member approved with `[ApprovedFallback]`. Never a default message. FDW055 enforces it.
 - Log through MessageLogging (source-generated messages), never raw `ILogger` calls.
-- Return `IGenericResult` with a ResultCode; a failure never carries a plain string.
+- Return `Result` or `Result<T>`. A failure is made with `Failure.From` from a logged message or a result code; there is no factory that takes a plain string.
 - All data access goes through `IDataGateway.Execute()` with command objects. No `SqlConnection`, `SqlCommand` or connection string outside the connection projects.
 - The connection type is invisible above the connection layer: no `is`/`as`/`typeof` on a connection type, no switch on connection type names.
 - Services register only through the ServiceTypeCollection three-phase lifecycle; no `AddXxx` extension methods and no ad-hoc `services.Add*` in applications.

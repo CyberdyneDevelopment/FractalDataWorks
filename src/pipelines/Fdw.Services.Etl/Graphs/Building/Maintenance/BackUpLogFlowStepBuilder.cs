@@ -16,9 +16,10 @@ public sealed class BackUpLogFlowStepBuilder : MaintenanceFlowStepBuilderBase
     }
 
     /// <inheritdoc />
-    protected override IGenericResult<IMaintenanceCommand> Make(
-        PipelineComponentConfiguration component, string? destination, MaintenanceTimeout timeout, ILogger logger) =>
+    [ReturnsResultCodes(20954)]
+    protected override Result<IMaintenanceCommand> Make(
+        PipelineComponentConfiguration component, string? destination, MaintenanceTimeout timeout, ILogger<FlowBuildContext> logger) =>
         destination is null
             ? NotStated(component, logger)
-            : GenericResult<IMaintenanceCommand>.Success(new BackUpLogCommand(destination, timeout));
+            : Result<IMaintenanceCommand>.Succeeded(new BackUpLogCommand(destination, timeout));
 }

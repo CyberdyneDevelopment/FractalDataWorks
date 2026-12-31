@@ -41,23 +41,26 @@ public static class CallerPlaces
     }
 
     /// <summary>Reads the places at or above the place the caller acts in, nearest first.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="ancestry">Says which places are at or above a place.</param>
     /// <param name="origin">The place.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The places, or the failure when they cannot be read or the place is not in the caller's own tenant.</returns>
-    public static async Task<IGenericResult<IReadOnlyList<PlaceStep>>> Above(
-        IPlaceAncestry ancestry, CallerPlace origin, ILogger logger, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<IReadOnlyList<PlaceStep>>> Above<TOwner>(
+        IPlaceAncestry ancestry, CallerPlace origin, ILogger<TOwner> logger, CancellationToken cancellationToken = default)
     {
         var steps = await ancestry.Get(origin.Kind, origin.Id, cancellationToken).ConfigureAwait(false);
-        if (steps.IsFailure)
+        if (!steps.HasSucceeded(out var stepsValue))
         {
             return steps;
         }
 
-        return steps.Value is { Count: > 0 } places && TenantOf(places) == origin.TenantId
+        return stepsValue is { Count: > 0 } places && TenantOf(places) == origin.TenantId
             ? steps
-            : GenericResult<IReadOnlyList<PlaceStep>>.Failure(PlaceAncestryLog.NotInTenant(logger, $"{origin.Kind} '{origin.Id:D}'"));
+            : Failure.From(PlaceAncestryLog<TOwner>.NotInTenant(logger, $"{origin.Kind} '{origin.Id:D}'"));
     }
 
     /// <summary>Finds the tenant among the places.</summary>
@@ -92,6 +95,7 @@ public static class CallerPlaces
     /// Says whether the caller may write a version at a place: it is an organization or a workspace, it is in the caller's tenant, and the right is held
     /// there. A place of another tenant and a place that does not exist are refused alike.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="ancestry">Says which places are at or above a place.</param>
     /// <param name="authority">Says whether the caller holds a right at a place.</param>
     /// <param name="placeKind">The kind of place.</param>
@@ -101,32 +105,34 @@ public static class CallerPlaces
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Success when the caller may write there; otherwise why not.</returns>
-    public static async Task<IGenericResult> CanWrite(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result> CanWrite<TOwner>(
         IPlaceAncestry ancestry,
         IScopeAuthority authority,
         string placeKind,
         Guid placeId,
         Guid callerTenantId,
         string writeRight,
-        ILogger logger,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken = default)
     {
         var versionable = string.Equals(placeKind, PlaceKinds.Organization, StringComparison.Ordinal)
             || string.Equals(placeKind, PlaceKinds.Workspace, StringComparison.Ordinal);
         if (!versionable)
         {
-            return GenericResult.Failure(PlaceAncestryLog.NotVersionable(logger, placeKind));
+            return Failure.From(PlaceAncestryLog<TOwner>.NotVersionable(logger, placeKind));
         }
 
         var steps = await ancestry.Get(placeKind, placeId, cancellationToken).ConfigureAwait(false);
-        if (steps.IsFailure)
+        if (!steps.HasSucceeded(out var stepsValue))
         {
-            return steps;
+            return steps.PassUp();
         }
 
-        if (steps.Value is not { Count: > 0 } places || TenantOf(places) != callerTenantId || ScopeOf(places, places[0]) is not { } scope)
+        if (stepsValue is not { Count: > 0 } places || TenantOf(places) != callerTenantId || ScopeOf(places, places[0]) is not { } scope)
         {
-            return GenericResult.Failure(PlaceAncestryLog.NotInTenant(logger, $"{placeKind} '{placeId:D}'"));
+            return Failure.From(PlaceAncestryLog<TOwner>.NotInTenant(logger, $"{placeKind} '{placeId:D}'"));
         }
 
         return await authority.May(writeRight, scope, cancellationToken).ConfigureAwait(false);

@@ -15,7 +15,7 @@ public sealed class ConnectionRetrievalFailedMessage : DataGatewayMessage
     /// </summary>
     public ConnectionRetrievalFailedMessage()
         : base(
-            id: 1002,
+            id: 1003,
             name: "ConnectionRetrievalFailed",
             severity: MessageSeverity.Error,
             message: "Failed to retrieve connection '{0}'",

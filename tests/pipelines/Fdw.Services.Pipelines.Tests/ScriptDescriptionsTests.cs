@@ -64,7 +64,7 @@ public sealed class ScriptDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("SqlScript", "Text", First, "NightlyLoad", text, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var written = await Provider().Written(Record(First, "NightlyLoad", text), null!, TestContext.Current.CancellationToken);
 
@@ -78,7 +78,7 @@ public sealed class ScriptDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("SqlScript", "Text", First, "NightlyLoad", "Loads the nightly extract into staging", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         var written = await Provider().Written(Record(First, "NightlyLoad", "Loads the nightly extract into staging"), null!, TestContext.Current.CancellationToken);
 
@@ -90,7 +90,7 @@ public sealed class ScriptDescriptionsTests
     [Trait("Priority", "P0")]
     public async Task DeletingAMemberRemovesItsDescriptionsInEveryLanguage()
     {
-        _writer.Setup(w => w.DeleteAbout("SqlScript", First, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _writer.Setup(w => w.DeleteAbout("SqlScript", First, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
         (await Provider().RemoveReferences(First, null!, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
 

@@ -57,6 +57,21 @@ public sealed class ContainerReadsTests
         => Refusal(Query(), await Container("Payroll", new DataPathPolicyConfiguration { PolicyName = "DenyAll" }), Caller(isSystem: true)).ShouldBeNull();
 
     [Fact]
+    public void ADataSetReadThatStatesDatumTypesIsRefused()
+    {
+        foreach (var query in new[]
+        {
+            new QueryCommand<Dictionary<string, object?>> { ReturnedDatumTypes = [Fdw.Schema.DatumTypes.Metadata] },
+            new QueryCommand<Dictionary<string, object?>> { LeftOutDatumTypes = [Fdw.Schema.DatumTypes.Metadata] },
+        })
+        {
+            ContainerReads.DataSetAdmission(query, "Teams", NullLogger<ContainerReadsTests>.Instance).Messages[^1].Code.ShouldBe("DATUMREAD-20002");
+        }
+
+        ContainerReads.DataSetAdmission(new QueryCommand<Dictionary<string, object?>>(), "Teams", NullLogger<ContainerReadsTests>.Instance).IsSuccess.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task AWriteIsNotJudged()
         => Refusal(Mock.Of<IDataCommand>(), await Container("Payroll"), Caller()).ShouldBeNull();
 
@@ -83,9 +98,9 @@ public sealed class ContainerReadsTests
 
     [Theory]
     [InlineData("PublicRead", null)]
-    [InlineData("DenyAll", "DATA-101031")]
-    [InlineData("AdminOnly", "DATA-101031")]
-    [InlineData("TenantScoped", "DATA-101031")]
+    [InlineData("DenyAll", "CONTAINERREAD-101031")]
+    [InlineData("AdminOnly", "CONTAINERREAD-101031")]
+    [InlineData("TenantScoped", "CONTAINERREAD-101031")]
     [InlineData("NoSuchPolicy", "DATA-91051")]
     public async Task APolicyOfThePathAdmitsOrRefuses(string policy, string? code)
         => Refusal(Query(), await Container("Orders", new DataPathPolicyConfiguration { PolicyName = policy }), Caller()).ShouldBe(code);
@@ -96,7 +111,7 @@ public sealed class ContainerReadsTests
         var container = await Container("Orders", new DataPathPolicyConfiguration { PolicyName = "AdminOnly" });
 
         Refusal(Query(), container, Caller(roles: [AdminRole], actsInGlobalTenant: true)).ShouldBeNull();
-        Refusal(Query(), container, Caller(roles: [AdminRole])).ShouldBe("DATA-101031");
+        Refusal(Query(), container, Caller(roles: [AdminRole])).ShouldBe("CONTAINERREAD-101031");
     }
 
     [Fact]
@@ -104,14 +119,14 @@ public sealed class ContainerReadsTests
         => Refusal(
             Query(),
             await Container("Orders", new DataPathPolicyConfiguration { PolicyName = "PublicRead" }, new DataPathPolicyConfiguration { PolicyName = "DenyAll" }),
-            Caller()).ShouldBe("DATA-101031");
+            Caller()).ShouldBe("CONTAINERREAD-101031");
 
     [Fact]
     public async Task APolicyOfThePlatformIsForEveryCallerAndOneOfAnotherTenantIsNot()
     {
-        Refusal(Query(), await Container("Orders", Deny(PlatformTenants.GlobalTenant)), Caller()).ShouldBe("DATA-101031");
-        Refusal(Query(), await Container("Orders", Deny(PlatformTenants.DefaultTenant)), Caller()).ShouldBe("DATA-101031");
-        Refusal(Query(), await Container("Orders", Deny(Tenant)), Caller()).ShouldBe("DATA-101031");
+        Refusal(Query(), await Container("Orders", Deny(PlatformTenants.GlobalTenant)), Caller()).ShouldBe("CONTAINERREAD-101031");
+        Refusal(Query(), await Container("Orders", Deny(PlatformTenants.DefaultTenant)), Caller()).ShouldBe("CONTAINERREAD-101031");
+        Refusal(Query(), await Container("Orders", Deny(Tenant)), Caller()).ShouldBe("CONTAINERREAD-101031");
         Refusal(Query(), await Container("Orders", Deny(Guid.CreateVersion7())), Caller()).ShouldBeNull();
     }
 
@@ -140,7 +155,8 @@ public sealed class ContainerReadsTests
     {
         var roles = new Mock<ISystemRoleConfiguration>();
         roles.SetupGet(r => r.AdminRoleName).Returns(AdminRole);
-        return ContainerReads.Refusal(command, container, caller, roles.Object, NullLogger.Instance)?.Code;
+        var admission = ContainerReads.Admission(command, container, new ContainerReader(caller, roles.Object, null), NullLogger<ContainerReadsTests>.Instance);
+        return admission.IsSuccess ? null : admission.Messages[^1].Code;
     }
 
     internal static IAuthenticationContext Caller(bool isSystem = false, string[]? permissions = null, string[]? roles = null, bool actsInGlobalTenant = false)
@@ -172,6 +188,7 @@ public sealed class ContainerReadsTests
                 {
                     Id = Guid.CreateVersion7(),
                     Name = "dbo",
+                    PathValue = "dbo",
                     Policies = [.. policies],
                     Containers = [Configured("Orders", null), Configured("Payroll", "payroll:read")],
                 },
@@ -179,8 +196,9 @@ public sealed class ContainerReadsTests
         }).IsSuccess.ShouldBeTrue();
 
         var built = await builder.Build(TestContext.Current.CancellationToken);
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
-        return built.Value.ShouldNotBeNull().Paths.Single().Container(name).Value.ShouldNotBeNull();
+        built.HasSucceeded(out var store).ShouldBeTrue(built.CurrentMessage);
+        store.ShouldNotBeNull().Paths.Single().Container(name).HasSucceeded(out var container).ShouldBeTrue();
+        return container.ShouldNotBeNull();
     }
 
     private static DataContainerConfiguration Configured(string name, string? permission) => new()

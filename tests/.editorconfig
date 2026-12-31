@@ -1,0 +1,45 @@
+# The rules of Fdw.Analyzers in the test projects (FDW-9841). public/tests/Directory.Build.props runs the analyzers on them for FDW082 and FDW090. On a
+# result union Value is the case held and not the payload, so an assertion on it compiles and tests nothing. The other rules are for the code that
+# ships and stay off here. A rule added to Fdw.Analyzers is added to this list; TestProjectRulesTests fails until it is.
+[*.cs]
+dotnet_diagnostic.FDW082.severity = error
+dotnet_diagnostic.FDW001.severity = none
+dotnet_diagnostic.FDW003.severity = none
+dotnet_diagnostic.FDW004.severity = none
+dotnet_diagnostic.FDW012.severity = none
+dotnet_diagnostic.FDW013.severity = none
+dotnet_diagnostic.FDW014.severity = none
+dotnet_diagnostic.FDW015.severity = none
+dotnet_diagnostic.FDW022.severity = none
+dotnet_diagnostic.FDW023.severity = none
+dotnet_diagnostic.FDW057.severity = none
+dotnet_diagnostic.FDW058.severity = none
+dotnet_diagnostic.FDW059.severity = none
+dotnet_diagnostic.FDW063.severity = none
+dotnet_diagnostic.FDW064.severity = none
+dotnet_diagnostic.FDW065.severity = none
+dotnet_diagnostic.FDW066.severity = none
+dotnet_diagnostic.FDW067.severity = none
+dotnet_diagnostic.FDW068.severity = none
+dotnet_diagnostic.FDW069.severity = none
+dotnet_diagnostic.FDW070.severity = none
+dotnet_diagnostic.FDW072.severity = none
+dotnet_diagnostic.FDW074.severity = none
+dotnet_diagnostic.FDW075.severity = none
+dotnet_diagnostic.FDW076.severity = none
+dotnet_diagnostic.FDW078.severity = none
+dotnet_diagnostic.FDW079.severity = none
+dotnet_diagnostic.FDW083.severity = none
+dotnet_diagnostic.FDW084.severity = none
+dotnet_diagnostic.FDW085.severity = none
+dotnet_diagnostic.FDW086.severity = none
+dotnet_diagnostic.FDW087.severity = none
+dotnet_diagnostic.FDW088.severity = none
+# The tests take their tokens after 2.0.0 (FDW-11181).
+dotnet_diagnostic.FDW089.severity = none
+# A token a test method or a test double takes is honored.
+dotnet_diagnostic.FDW090.severity = error
+
+# These are the tests of the unions themselves: the case that Value holds is what they assert.
+[foundation/results/Fdw.Results.Tests/**.cs]
+dotnet_diagnostic.FDW082.severity = none

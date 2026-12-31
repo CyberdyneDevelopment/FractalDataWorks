@@ -38,13 +38,13 @@ public sealed class ConnectionRequirementsTests
     {
         var connection = new Mock<IDocumentRecordConnection>();
         connection.Setup(c => c.Execute(It.IsAny<IDocumentRecordCommand<long>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<long>.Success(8));
+            .ReturnsAsync(Result<long>.Succeeded(8));
         connection.Setup(c => c.Execute(It.IsAny<IDocumentRecordCommand<bool>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<bool>.Success(true));
+            .ReturnsAsync(Result<bool>.Succeeded(true));
         connection.Setup(c => c.Execute(It.IsAny<IDocumentRecordCommand<IReadOnlyList<IRecordRequirement>>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IRecordRequirement>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<IRecordRequirement>>.Succeeded([]));
         connection.Setup(c => c.Execute(It.IsAny<IDocumentRecordCommand<IReadOnlyList<IRequirementEvent>>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IRequirementEvent>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<IRequirementEvent>>.Succeeded([]));
         return (new ConnectionDocumentRecordStore(connection.Object, Finance, Rayburn, [], NullLogger<ConnectionDocumentRecordStore>.Instance), connection);
     }
 

@@ -37,5 +37,7 @@ public abstract class DerivedValueDefinition
     /// <param name="driver">The row being built.</param>
     /// <param name="scope">The values, tables and limits of this run.</param>
     /// <returns>The value (null when there is nothing to total), or a refusal.</returns>
-    public abstract IGenericResult<object?> Compute(string output, DriverRow driver, SetRunScope scope);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result<object?> Compute(string output, DriverRow driver, SetRunScope scope);
 }

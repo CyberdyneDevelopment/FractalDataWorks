@@ -16,23 +16,27 @@ namespace Fdw.Validation.Configuration;
 public static class ConfigurationValidatorRunner
 {
     /// <summary>Checks a configuration.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="configuration">The configuration about to be written.</param>
     /// <param name="logger">The logger a refusal is logged to.</param>
     /// <returns>Success, or a coded failure when no option speaks for the class or its validator refuses the configuration.</returns>
-    public static IGenericResult Validate(object configuration, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60001, 60002)]
+    [ReturnsResultCodes(90002, 91010)]
+    public static Result Validate<TOwner>(object configuration, ILogger<TOwner> logger)
     {
         var found = ConfigurationValidatorResolver.Find(configuration.GetType(), logger);
-        if (found.IsFailure)
-            return found;
+        if (!found.HasSucceeded(out var foundValue))
+            return found.PassUp();
 
-        if (found.Value!.Validator is not { } validator)
-            return GenericResult.Success();
+        if (foundValue!.Validator is not { } validator)
+            return Result.Succeeded();
 
         var validated = validator.Validate(new ValidationContext<object>(configuration));
         return validated.IsValid
-            ? GenericResult.Success()
-            : GenericResult.Failure(ValidationFailureMessages.From(
+            ? Result.Succeeded()
+            : Failure.From(ValidationFailureMessages.From(
                 validated,
-                details => ConfigurationValidatorLog.ConfigurationRejected(logger, configuration.GetType().Name, details)));
+                details => ConfigurationValidatorLog<TOwner>.ConfigurationRejected(logger, configuration.GetType().Name, details)));
     }
 }

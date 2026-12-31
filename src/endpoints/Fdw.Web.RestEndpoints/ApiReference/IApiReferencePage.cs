@@ -39,6 +39,8 @@ public interface IApiReferencePage : ITypeOption<int, ApiReferencePageBase>
     /// <param name="context">The request asking.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>No link when the caller may not open the page; one per instance for a page with route parameters.</returns>
-    Task<IGenericResult<IReadOnlyList<ApiReferenceLink>>> Links(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IReadOnlyList<ApiReferenceLink>>> Links(
         ApiReferenceCaller caller, HttpContext context, CancellationToken cancellationToken = default);
 }

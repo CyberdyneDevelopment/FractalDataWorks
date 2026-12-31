@@ -51,7 +51,9 @@ public interface ICalculationNodeType : ITypeOption<int, CalculationNodeBase>
     /// <param name="node">The node.</param>
     /// <param name="scope">The array the node sits in.</param>
     /// <returns>Success, or the refusal.</returns>
-    IGenericResult Check(CalculationNode node, ICalculationScope scope);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result Check(CalculationNode node, ICalculationScope scope);
 
     /// <summary>Emits the node as an expression, given its operands already emitted and converted.</summary>
     /// <param name="emission">The node, its operands and the compile context.</param>

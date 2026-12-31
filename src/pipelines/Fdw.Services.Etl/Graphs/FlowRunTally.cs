@@ -48,12 +48,14 @@ public sealed class FlowRunTally : IFlowExecutor, IFlowRunCounts
     public long Rejected => Interlocked.Read(ref _rejected) + Running(pending => pending.Rejected);
 
     /// <inheritdoc />
-    public async Task<IGenericResult<FlowRunReport>> Run(FlowGraph graph, FlowRunOptions options, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<FlowRunReport>> Run(FlowGraph graph, FlowRunOptions options, CancellationToken cancellationToken = default)
     {
         var outcome = await Execute(graph, options, cancellationToken).ConfigureAwait(false);
-        return outcome.Result.IsFailure || outcome.Report is not { } report
-            ? outcome.Result.ToNewResult<FlowRunReport>()
-            : GenericResult<FlowRunReport>.Success(report);
+        return !outcome.Result.IsSuccess || outcome.Report is not { } report
+            ? outcome.Result.PassUp<FlowRunReport>()
+            : Result<FlowRunReport>.Succeeded(report);
     }
 
     /// <inheritdoc />

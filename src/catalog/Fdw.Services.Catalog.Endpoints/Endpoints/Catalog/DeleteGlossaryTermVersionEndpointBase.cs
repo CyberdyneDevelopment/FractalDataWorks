@@ -1,6 +1,7 @@
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.MessageLogging;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Multitenancy.Abstractions;
@@ -51,12 +52,12 @@ public abstract class DeleteGlossaryTermVersionEndpointBase : Endpoint<GlossaryT
     {
         if (_authContext.Current is not { IsAuthenticated: true, ActiveTenantId: { } tenantId })
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(CatalogAnswerLog.DeleteGlossaryTermVersionNotSignedIn(Logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(CatalogAnswerLog<DeleteGlossaryTermVersionEndpointBase>.DeleteGlossaryTermVersionNotSignedIn(Logger.ForOwner<DeleteGlossaryTermVersionEndpointBase>())), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var deleted = await GlossaryTermVersionWrite.Delete(_services, req, tenantId, WritePolicy, Logger, ct).ConfigureAwait(false);
-        if (deleted.IsFailure)
+        var deleted = await GlossaryTermVersionWrite.Delete(_services, req, tenantId, WritePolicy, Logger.ForOwner<DeleteGlossaryTermVersionEndpointBase>(), ct).ConfigureAwait(false);
+        if (!deleted.IsSuccess)
         {
             await Send.ResultAsync(GlossaryCategoryLinks.Failure(deleted, HttpContext)).ConfigureAwait(false);
             return;

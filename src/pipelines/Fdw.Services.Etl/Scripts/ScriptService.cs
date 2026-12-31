@@ -22,7 +22,7 @@ namespace Fdw.Services.Etl.Scripts;
 public sealed class ScriptService : IScriptService
 {
     private readonly IEtlGateway _gateway;
-    private readonly ILogger _logger;
+    private readonly ILogger<ScriptService> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="ScriptService"/> class.</summary>
     /// <param name="gateway">The ETL gateway the script runs through.</param>
@@ -34,7 +34,9 @@ public sealed class ScriptService : IScriptService
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<ScriptResultPayload>> Run(ScriptPayload script, ScriptRunPayload run, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<ScriptResultPayload>> Run(ScriptPayload script, ScriptRunPayload run, CancellationToken cancellationToken = default)
     {
         var kind = ScriptKinds.ByName(script.Kind);
         if (ReferenceEquals(kind, ScriptKinds.NotFound))
@@ -43,18 +45,20 @@ public sealed class ScriptService : IScriptService
         }
 
         var parameters = Values(script, run);
-        if (parameters.IsFailure || parameters.Value is null)
+        if (!parameters.HasSucceeded(out var parametersValue) || parametersValue is null)
         {
-            return parameters.ToNewResult<ScriptResultPayload>();
+            return parameters.PassUp<ScriptResultPayload>();
         }
 
-        ScriptLog.RunStarted(_logger, script.Name, kind.Name, script.Connection, parameters.Value.Count);
+        ScriptLog<ScriptService>.RunStarted(_logger, script.Name, kind.Name, script.Connection, parametersValue.Count);
         return kind.AnswersRows
-            ? await Query(script, run, parameters.Value, cancellationToken).ConfigureAwait(false)
-            : await NonQuery(script, run, parameters.Value, cancellationToken).ConfigureAwait(false);
+            ? await Query(script, run, parametersValue, cancellationToken).ConfigureAwait(false)
+            : await NonQuery(script, run, parametersValue, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult<ScriptResultPayload>> Query(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<ScriptResultPayload>> Query(
         ScriptPayload script, ScriptRunPayload run, IReadOnlyList<ScriptParameter> parameters, CancellationToken ct)
     {
         if (run.MaxRows is not { } maxRows)
@@ -66,20 +70,20 @@ public sealed class ScriptService : IScriptService
         var read = await _gateway
             .Execute(new ScriptReadCommand(script.Text, parameters, maxRows + 1), script.Connection, ct)
             .ConfigureAwait(false);
-        if (read.IsFailure || read.Value is null)
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
         {
-            ScriptLog.RunFailed(_logger, script.Name, script.Connection, read.CurrentMessage);
-            return read.ToNewResult<ScriptResultPayload>();
+            ScriptLog<ScriptService>.RunFailed(_logger, script.Name, script.Connection, read.CurrentMessage);
+            return read.PassUp<ScriptResultPayload>();
         }
 
-        var rows = read.Value.Take(maxRows).ToList();
-        ScriptLog.RunFinished(_logger, script.Name, script.Kind, script.Connection, rows.Count);
-        return GenericResult<ScriptResultPayload>.Success(new ScriptResultPayload
+        var rows = readValue.Take(maxRows).ToList();
+        ScriptLog<ScriptService>.RunFinished(_logger, script.Name, script.Kind, script.Connection, rows.Count);
+        return Result<ScriptResultPayload>.Succeeded(new ScriptResultPayload
         {
             Kind = script.Kind,
             Columns = Columns(rows),
             Rows = rows,
-            HasMore = read.Value.Count > maxRows,
+            HasMore = readValue.Count > maxRows,
         });
     }
 
@@ -92,7 +96,9 @@ public sealed class ScriptService : IScriptService
                 Type = rows.Select(row => row[name]).FirstOrDefault(value => value is not null)?.GetType().Name,
             })];
 
-    private async Task<IGenericResult<ScriptResultPayload>> NonQuery(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<ScriptResultPayload>> NonQuery(
         ScriptPayload script, ScriptRunPayload run, IReadOnlyList<ScriptParameter> parameters, CancellationToken ct)
     {
         if (run.MaxRows is not null)
@@ -103,17 +109,23 @@ public sealed class ScriptService : IScriptService
         var ran = await _gateway
             .Execute(new ScriptRunCommand(script.Text, parameters), script.Connection, ct)
             .ConfigureAwait(false);
-        if (ran.IsFailure)
+        if (ran.IsCancelled)
         {
-            ScriptLog.RunFailed(_logger, script.Name, script.Connection, ran.CurrentMessage);
-            return ran.ToNewResult<ScriptResultPayload>();
+            return ran.PassUp<ScriptResultPayload>();
         }
 
-        ScriptLog.RunFinished(_logger, script.Name, script.Kind, script.Connection, ran.Value);
-        return GenericResult<ScriptResultPayload>.Success(new ScriptResultPayload { Kind = script.Kind, RowsAffected = ran.Value });
+        if (!ran.HasSucceeded(out var ranValue))
+        {
+            ScriptLog<ScriptService>.RunFailed(_logger, script.Name, script.Connection, ran.CurrentMessage);
+            return ran.PassUp<ScriptResultPayload>();
+        }
+
+        ScriptLog<ScriptService>.RunFinished(_logger, script.Name, script.Kind, script.Connection, ranValue);
+        return Result<ScriptResultPayload>.Succeeded(new ScriptResultPayload { Kind = script.Kind, RowsAffected = ranValue });
     }
 
-    private IGenericResult<IReadOnlyList<ScriptParameter>> Values(ScriptPayload script, ScriptRunPayload run)
+    [ReturnsResultCodes(20004, 91010)]
+    private Result<IReadOnlyList<ScriptParameter>> Values(ScriptPayload script, ScriptRunPayload run)
     {
         var twice = run.Values.Keys.GroupBy(name => name, StringComparer.OrdinalIgnoreCase).FirstOrDefault(group => group.Count() > 1);
         if (twice is not null)
@@ -133,18 +145,19 @@ public sealed class ScriptService : IScriptService
         foreach (var parameter in script.Parameters)
         {
             var one = Value(script, parameter, given.TryGetValue(parameter.Name, out var text) ? text : null);
-            if (one.IsFailure || one.Value is null)
+            if (!one.HasSucceeded(out var oneValue) || oneValue is null)
             {
-                return one.ToNewResult<IReadOnlyList<ScriptParameter>>();
+                return one.PassUp<IReadOnlyList<ScriptParameter>>();
             }
 
-            parameters.Add(one.Value);
+            parameters.Add(oneValue);
         }
 
-        return GenericResult<IReadOnlyList<ScriptParameter>>.Success(parameters);
+        return Result<IReadOnlyList<ScriptParameter>>.Succeeded(parameters);
     }
 
-    private IGenericResult<ScriptParameter> Value(ScriptPayload script, ScriptParameterPayload parameter, string? text)
+    [ReturnsResultCodes(20004)]
+    private Result<ScriptParameter> Value(ScriptPayload script, ScriptParameterPayload parameter, string? text)
     {
         if (text is null && parameter.Required)
         {
@@ -152,7 +165,7 @@ public sealed class ScriptService : IScriptService
         }
 
         return GraphValues.TryRead(parameter.Type, text, out var value)
-            ? GenericResult<ScriptParameter>.Success(new ScriptParameter(parameter.Name, value))
+            ? Result<ScriptParameter>.Succeeded(new ScriptParameter(parameter.Name, value))
             : ScriptRefusal.Of<ScriptParameter>($"the value '{text}' of the parameter '{parameter.Name}' cannot be read as {parameter.Type}", _logger);
     }
 }

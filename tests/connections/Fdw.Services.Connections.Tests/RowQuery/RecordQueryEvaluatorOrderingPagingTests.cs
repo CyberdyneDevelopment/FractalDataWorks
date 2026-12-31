@@ -50,12 +50,12 @@ public sealed class RecordQueryEvaluatorOrderingPagingTests
         var result = await RecordQueryEvaluator.Evaluate(
             rows, Container, filter: null, joins: [],
             loadJoinedRows: (_, _) => throw new InvalidOperationException("no join expected"),
-            joinPolicy: NeverAsked(), logger: NullLogger.Instance,
+            joinPolicy: NeverAsked(), logger: NullLogger<RecordQueryEvaluatorOrderingPagingTests>.Instance,
             ordering: ordering, paging: paging,
             cancellationToken: TestContext.Current.CancellationToken).ConfigureAwait(false);
 
-        result.IsSuccess.ShouldBeTrue();
-        return result.Value!;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        return resultValue!;
     }
 
     // A join whose key texts never differ in case alone keeps the same rows under either rule, so the server is not asked (FDW-8053).

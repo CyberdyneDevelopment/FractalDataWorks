@@ -8,8 +8,9 @@ namespace Fdw.Data.MsSql.Logging;
 /// Message logging for <see cref="Fdw.Data.MsSql.Translators.MsSqlDataCommandTranslatorBase"/>
 /// SQL-command and parameter construction helpers shared by every MsSql translator.
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("MSSQL")]
-public static partial class MsSqlDataCommandTranslatorBaseLog
+public static partial class MsSqlDataCommandTranslatorBaseLog<T>
 {
     /// <summary>
     /// Logs when a parameter value is an <see cref="System.Collections.IEnumerable"/> (not a string)
@@ -20,7 +21,7 @@ public static partial class MsSqlDataCommandTranslatorBaseLog
         Level = LogLevel.Debug,
         Message = "Serializing enumerable value for parameter '{parameterName}' to JSON for NVARCHAR(MAX) column")]
     public static partial IGenericMessage SerializingEnumerableParameter(
-        ILogger logger,
+        ILogger<T> logger,
         string parameterName);
 
     /// <summary>
@@ -32,6 +33,6 @@ public static partial class MsSqlDataCommandTranslatorBaseLog
         Level = LogLevel.Debug,
         Message = "Binding null value for parameter '{parameterName}' as VARBINARY from its declared byte[] type")]
     public static partial IGenericMessage BindingNullBinaryParameter(
-        ILogger logger,
+        ILogger<T> logger,
         string parameterName);
 }

@@ -44,9 +44,9 @@ public sealed class EndpointRequirementsTests
         public string? Source => nameof(EndpointRequirementsTests);
     }
 
-    private static Coded AlphaMissing(ILogger logger) => new Coded("ALPHA-1");
+    private static Coded AlphaMissing(ILogger logger) => new Coded("ALPHA-71001");
 
-    private static Coded BetaMissing(ILogger logger) => new Coded("BETA-1");
+    private static Coded BetaMissing(ILogger logger) => new Coded("BETA-71002");
 
     private sealed class NeedsAlphaOption : EndpointTypeOptionBase
     {
@@ -97,9 +97,9 @@ public sealed class EndpointRequirementsTests
         return builder.Build();
     }
 
-    private static string[] Codes(IGenericResult<IHost> result) => result.Messages.Select(m => m.Code ?? string.Empty).ToArray();
+    private static string[] Codes(Result<IHost> result) => result.Messages.Select(m => m.Code ?? string.Empty).ToArray();
 
-    private static IGenericResult<IHost> Initialize(IHost host, params IEndpointTypeOption[] members) => new TestCollection(members).Initialize(host);
+    private static Result<IHost> Initialize(IHost host, params IEndpointTypeOption[] members) => new TestCollection(members).Initialize(host);
 
     /// <summary>A host without the service is refused with the option's own coded message.</summary>
     [Fact]
@@ -108,7 +108,7 @@ public sealed class EndpointRequirementsTests
         var result = Initialize(BuildHost(), new NeedsAlphaOption());
 
         result.IsFailure.ShouldBeTrue();
-        Codes(result).ShouldBe(["ALPHA-1"]);
+        Codes(result).ShouldBe(["ALPHA-71001"]);
     }
 
     /// <summary>A host that registered the service passes, whatever its lifetime.</summary>
@@ -125,7 +125,7 @@ public sealed class EndpointRequirementsTests
         var result = Initialize(BuildHost(), new NeedsBothOption());
 
         result.IsFailure.ShouldBeTrue();
-        Codes(result).OrderBy(c => c, StringComparer.Ordinal).ToArray().ShouldBe(["ALPHA-1", "BETA-1"]);
+        Codes(result).OrderBy(c => c, StringComparer.Ordinal).ToArray().ShouldBe(["ALPHA-71001", "BETA-71002"]);
     }
 
     /// <summary>Members missing different services are all reported in one boot, and one two members need is reported once.</summary>
@@ -135,7 +135,7 @@ public sealed class EndpointRequirementsTests
         var result = Initialize(BuildHost(), new NeedsAlphaOption(), new NeedsBetaOption(), new NeedsBothOption());
 
         result.IsFailure.ShouldBeTrue();
-        Codes(result).OrderBy(c => c, StringComparer.Ordinal).ToArray().ShouldBe(["ALPHA-1", "BETA-1"]);
+        Codes(result).OrderBy(c => c, StringComparer.Ordinal).ToArray().ShouldBe(["ALPHA-71001", "BETA-71002"]);
     }
 
     /// <summary>The check never builds the service: a registration whose factory throws still passes it.</summary>
@@ -150,7 +150,7 @@ public sealed class EndpointRequirementsTests
             throw new InvalidOperationException("resolved");
         })), new NeedsAlphaOption());
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         built.ShouldBeFalse();
     }
 
@@ -163,7 +163,7 @@ public sealed class EndpointRequirementsTests
         option.Initialization((host, loggerFactory) =>
         {
             ran = true;
-            return GenericResult<IHost>.Success(host);
+            return Result<IHost>.Succeeded(host);
         });
 
         var result = Initialize(BuildHost(), option);
@@ -188,7 +188,7 @@ public sealed class EndpointRequirementsTests
         healthy.Initialization((host, loggerFactory) =>
         {
             ran = true;
-            return GenericResult<IHost>.Success(host);
+            return Result<IHost>.Succeeded(host);
         });
 
         var result = Initialize(BuildHost(), healthy, new NeedsAlphaOption());

@@ -18,19 +18,20 @@ internal static class LoadKeyFilters
     /// <param name="rows">The rows, which carry every key column.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>Success, or a failure naming the first key column a row has no value for.</returns>
-    public static IGenericResult KeysPresent(
+    [ReturnsResultCodes(20227)]
+    public static Result KeysPresent(
         string owner,
         IReadOnlyList<string> keys,
         IReadOnlyList<IDictionary<string, object?>> rows,
-        ILogger logger)
+        ILogger<PipelineLoadExecutor> logger)
     {
         foreach (var row in rows)
         {
             var missing = keys.FirstOrDefault(key => !LoadRows.TryFind(row, key, out var value) || value is null);
             if (missing is not null)
-                return GenericResult.Failure(PipelineRunLog.KeyValueMissing(logger, owner, missing));
+                return Failure.From(PipelineRunLog<PipelineLoadExecutor>.KeyValueMissing(logger, owner, missing));
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

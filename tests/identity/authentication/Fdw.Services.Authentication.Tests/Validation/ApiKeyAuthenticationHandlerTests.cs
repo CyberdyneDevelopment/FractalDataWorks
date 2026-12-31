@@ -100,7 +100,7 @@ public class ApiKeyAuthenticationHandlerTests
 
         var result = await Authenticate(
             $"Bearer {AgentKey}",
-            agentKey: GenericResult<AgentKeyValidationResult>.Success(new AgentKeyValidationResult { IsValid = false }),
+            agentKey: Result<AgentKeyValidationResult>.Succeeded(new AgentKeyValidationResult { IsValid = false }),
             personalTokenMock: pat);
 
         result.Succeeded.ShouldBeFalse();
@@ -153,9 +153,48 @@ public class ApiKeyAuthenticationHandlerTests
         pat.Verify(s => s.ValidateToken(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    // FDW-7475: a cancel while the kind is worked out is no answer about the key, so the scheme gives none. A refused key is a failure.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task ACancelWhileTheKindIsWorkedOutGivesNoResultAndIsNotARefusedKey()
+    {
+        var pat = new Mock<IPersonalAccessTokenService>(MockBehavior.Strict);
+        pat.Setup(s => s.IsPersonalAccessToken(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult<bool>());
+
+        var result = await Authenticate($"Bearer {PersonalToken}", personalTokenMock: pat, permissions: ["connections:read"]);
+
+        result.None.ShouldBeTrue();
+        result.Failure.ShouldBeNull();
+        pat.Verify(s => s.ValidateToken(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // FDW-7475: the same for a cancel while the key itself is checked, for a key of each kind.
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    [InlineData(AgentKey)]
+    [InlineData(PersonalToken)]
+    public async Task ACancelWhileTheKeyIsCheckedGivesNoResultAndRecordsNoSignIn(string credential)
+    {
+        var signIns = new RecordingSignIns();
+
+        var result = await Authenticate(
+            $"Bearer {credential}",
+            agentKey: Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult<AgentKeyValidationResult>(),
+            personalToken: Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult<PersonalAccessTokenValidationResult>(),
+            permissions: ["connections:read"],
+            signIns: signIns);
+
+        result.None.ShouldBeTrue();
+        result.Failure.ShouldBeNull();
+        signIns.Recorded.ShouldBeEmpty();
+    }
+
     private static void RecognisesByFormat(Mock<IPersonalAccessTokenService> tokens, string format)
         => tokens.Setup(s => s.IsPersonalAccessToken(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string raw, CancellationToken _) => GenericResult<bool>.Success(raw.StartsWith(format, StringComparison.Ordinal)));
+            .ReturnsAsync((string raw, CancellationToken _) => Result<bool>.Succeeded(raw.StartsWith(format, StringComparison.Ordinal)));
 
     private static readonly Guid OwnersDefaultTenant = new("5e5e5e5e-0000-0000-0000-000000000001");
 
@@ -170,8 +209,8 @@ public class ApiKeyAuthenticationHandlerTests
     {
         var result = await Authenticate(
             $"Bearer {credential}",
-            agentKey: agent ? Valid(Guid.NewGuid(), "label", 1) : null,
-            personalToken: agent ? null : ValidPat(Guid.NewGuid()),
+            agentKey: agent ? Valid(Guid.NewGuid(), "label", 1) : default(Result<AgentKeyValidationResult>?),
+            personalToken: agent ? default(Result<PersonalAccessTokenValidationResult>?) : ValidPat(Guid.NewGuid()),
             permissions: ["connections:read"],
             roles: ["Auditor", "Operator"]);
 
@@ -190,8 +229,8 @@ public class ApiKeyAuthenticationHandlerTests
     {
         var result = await Authenticate(
             $"Bearer {credential}",
-            agentKey: agent ? Valid(Guid.NewGuid(), "label", 1) : null,
-            personalToken: agent ? null : ValidPat(Guid.NewGuid()),
+            agentKey: agent ? Valid(Guid.NewGuid(), "label", 1) : default(Result<AgentKeyValidationResult>?),
+            personalToken: agent ? default(Result<PersonalAccessTokenValidationResult>?) : ValidPat(Guid.NewGuid()),
             permissions: ["connections:read"]);
 
         result.Succeeded.ShouldBeTrue();
@@ -271,7 +310,7 @@ public class ApiKeyAuthenticationHandlerTests
             $"Bearer {PersonalToken}",
             personalToken: ValidPat(Guid.NewGuid()),
             permissions: ["datasets:read"],
-            service: GenericResult<IAuthenticationServiceImplementationConfiguration>.Failure(new GenericMessage("unreadable")));
+            service: Failure.From(new GenericMessage("unreadable")));
 
         result.Succeeded.ShouldBeFalse();
     }
@@ -320,7 +359,7 @@ public class ApiKeyAuthenticationHandlerTests
 
         var result = await Authenticate(
             $"Bearer {AgentKey}",
-            agentKey: GenericResult<AgentKeyValidationResult>.Success(new AgentKeyValidationResult { IsValid = false }),
+            agentKey: Result<AgentKeyValidationResult>.Succeeded(new AgentKeyValidationResult { IsValid = false }),
             signIns: signIns);
 
         result.Succeeded.ShouldBeFalse();
@@ -385,8 +424,8 @@ public class ApiKeyAuthenticationHandlerTests
         signIns.Recorded.ShouldHaveSingleItem();
     }
 
-    private static IGenericResult<IAuthenticationServiceImplementationConfiguration> Service(string? user, string? agent)
-        => GenericResult<IAuthenticationServiceImplementationConfiguration>.Success(new ApiKeyAuthenticationConfiguration
+    private static Result<IAuthenticationServiceImplementationConfiguration> Service(string? user, string? agent)
+        => Result<IAuthenticationServiceImplementationConfiguration>.Succeeded(new ApiKeyAuthenticationConfiguration
         {
             Name = "ApiKey",
             Enabled = true,
@@ -394,23 +433,22 @@ public class ApiKeyAuthenticationHandlerTests
             RequiredAgentKeyPermission = agent,
         });
 
-    private static IGenericResult<AgentKeyValidationResult> Valid(Guid userId, string label, int keyId)
-        => GenericResult<AgentKeyValidationResult>.Success(new AgentKeyValidationResult
+    private static Result<AgentKeyValidationResult> Valid(Guid userId, string label, int keyId)
+        => Result<AgentKeyValidationResult>.Succeeded(new AgentKeyValidationResult
         {
             IsValid = true, UserId = userId, KeyId = Guid.NewGuid(), AgentKeyId = keyId, Label = label,
         });
 
-    private static IGenericResult<PersonalAccessTokenValidationResult> ValidPat(Guid userId)
-        => GenericResult<PersonalAccessTokenValidationResult>.Success(
-            new PersonalAccessTokenValidationResult { IsValid = true, UserId = userId });
+    private static Result<PersonalAccessTokenValidationResult> ValidPat(Guid userId)
+        => Result<PersonalAccessTokenValidationResult>.Succeeded(new PersonalAccessTokenValidationResult { IsValid = true, UserId = userId });
 
     private static async Task<AuthenticateResult> Authenticate(
         string authorizationHeader,
-        IGenericResult<AgentKeyValidationResult>? agentKey = null,
-        IGenericResult<PersonalAccessTokenValidationResult>? personalToken = null,
+        Result<AgentKeyValidationResult>? agentKey = null,
+        Result<PersonalAccessTokenValidationResult>? personalToken = null,
         IReadOnlyCollection<string>? permissions = null,
         Mock<IPersonalAccessTokenService>? personalTokenMock = null,
-        IGenericResult<IAuthenticationServiceImplementationConfiguration>? service = null,
+        Result<IAuthenticationServiceImplementationConfiguration>? service = null,
         string? agentKeyFormat = AgentKeyFormat,
         IReadOnlyCollection<string>? roles = null,
         ISignInLog? signIns = null,
@@ -428,11 +466,11 @@ public class ApiKeyAuthenticationHandlerTests
         var agentKeys = new Mock<IAgentKeyService>();
         agentKeys.Setup(s => s.IsAgentKey(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string raw, CancellationToken _) => agentKeyFormat is null
-                ? GenericResult<bool>.Failure(new GenericMessage("credential format unreadable"))
-                : GenericResult<bool>.Success(raw.StartsWith(agentKeyFormat, StringComparison.Ordinal)));
-        if (agentKey is not null)
+                ? Failure.From(new GenericMessage("credential format unreadable"))
+                : Result<bool>.Succeeded(raw.StartsWith(agentKeyFormat, StringComparison.Ordinal)));
+        if (agentKey is { } key)
         {
-            agentKeys.Setup(s => s.ValidateKey(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(agentKey);
+            agentKeys.Setup(s => s.ValidateKey(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(key);
         }
 
         services.AddSingleton(agentKeys.Object);
@@ -447,9 +485,9 @@ public class ApiKeyAuthenticationHandlerTests
             // Always registered, like the agent key service: each kind is asked whether a key has its format.
             var m = new Mock<IPersonalAccessTokenService>();
             RecognisesByFormat(m, PersonalTokenFormat);
-            if (personalToken is not null)
+            if (personalToken is { } token)
             {
-                m.Setup(s => s.ValidateToken(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(personalToken);
+                m.Setup(s => s.ValidateToken(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(token);
             }
 
             services.AddSingleton(m.Object);
@@ -458,14 +496,14 @@ public class ApiKeyAuthenticationHandlerTests
         // The owner is read for its audience (FDW-8366); these tests' owners state none. KeyAudience.feature holds what one that does carries.
         var users = new Mock<IUserConfigurationProvider>();
         users.Setup(u => u.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid id, CancellationToken _) => GenericResult<IUserImplementationConfiguration>.Success(new UserImplementationConfiguration { Id = id, IsActive = true }));
+            .ReturnsAsync((Guid id, CancellationToken _) => Result<IUserImplementationConfiguration>.Succeeded(new UserImplementationConfiguration { Id = id, IsActive = true }));
         services.AddSingleton(users.Object);
         services.AddSingleton<IAuthenticationContextAccessor>(new AuthenticationContextAccessor());
 
         // An opaque credential acts in its owner's default tenant (FDW-825).
         var tenantResolver = new Mock<ITenantResolver>();
         tenantResolver.Setup(r => r.TenantFor(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<Guid>.Success(OwnersDefaultTenant));
+            .ReturnsAsync(Result<Guid>.Succeeded(OwnersDefaultTenant));
         services.AddSingleton(tenantResolver.Object);
         var tenant = new Mock<ITenant>();
         tenant.SetupGet(t => t.Id).Returns(OwnersDefaultTenant);
@@ -473,15 +511,15 @@ public class ApiKeyAuthenticationHandlerTests
         tenant.SetupGet(t => t.IsActive).Returns(true);
         var tenantProvider = new Mock<ITenantProvider>();
         tenantProvider.Setup(p => p.Get(OwnersDefaultTenant, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ITenant>.Success(tenant.Object));
+            .ReturnsAsync(Result<ITenant>.Succeeded(tenant.Object));
         services.AddSingleton(tenantProvider.Object);
 
         var resolver = new Mock<IUserPermissions>();
         resolver
             .Setup(r => r.Get(It.IsAny<string>(), OwnersDefaultTenant, It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(permissions is null
-                ? GenericResult<EffectiveAuthorization>.Failure(new GenericMessage("resolver unavailable"))
-                : GenericResult<EffectiveAuthorization>.Success(new EffectiveAuthorization(permissions, roles is { } held ? held : Array.Empty<string>(), validUntil: null)));
+                ? Failure.From(new GenericMessage("resolver unavailable"))
+                : Result<EffectiveAuthorization>.Succeeded(new EffectiveAuthorization(permissions, roles is { } held ? held : Array.Empty<string>(), validUntil: null)));
 
         var context = new DefaultHttpContext { RequestServices = services.BuildServiceProvider() };
         context.Request.Headers.Authorization = authorizationHeader;

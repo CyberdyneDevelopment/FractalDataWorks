@@ -31,10 +31,10 @@ public sealed class TagScopeTests
         var provider = new Mock<IWorkspaceConfigurationProvider>();
         provider
             .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(workspaces.Length == 0 ? new WorkspaceConfiguration() : workspaces[0]));
+            .ReturnsAsync(Result<IWorkspaceImplementationConfiguration>.Succeeded(workspaces.Length == 0 ? new WorkspaceConfiguration() : workspaces[0]));
         provider
             .Setup(p => p.Get(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Success([.. workspaces]));
+            .ReturnsAsync(Result<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Succeeded([.. workspaces]));
         return new TagScope(provider.Object);
     }
 

@@ -33,10 +33,10 @@ public sealed class WaitEvaluationStoreTests
         where T : class
     {
         _gateway.Setup(g => g.Execute<IEnumerable<T>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<T>>.Success(rows));
+            .ReturnsAsync(Result<IEnumerable<T>>.Succeeded(rows));
     }
 
-    private WaitEvaluationStore Sut()
+    private WaitEvaluationStore Sut(bool mayChange = true)
     {
         Rows(_levels);
         Rows(_schedules);
@@ -45,14 +45,33 @@ public sealed class WaitEvaluationStoreTests
             {
                 _writes.Add((command, target.Container));
                 return _saveFails && command is not ConfigurationRetireCommand
-                    ? GenericResult<ConfigurationWriteResult>.Failure(new GenericMessage("the table is not there"))
-                    : GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], null));
+                    ? Failure.From(new GenericMessage("the table is not there"))
+                    : Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult([], null));
             });
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(_gateway.Object));
+        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(_gateway.Object));
         var pipelines = new Mock<IPipelineConfigurationProvider>();
-        pipelines.Setup(p => p.Get(ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<IPipelineImplementationConfiguration>>.Success([.. _pipelines]));
-        return new WaitEvaluationStore(gateways.Object, pipelines.Object, NullLogger<WaitEvaluationStore>.Instance);
+        pipelines.Setup(p => p.Get(ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>())).ReturnsAsync(Result<IReadOnlyList<IPipelineImplementationConfiguration>>.Succeeded([.. _pipelines]));
+        return new WaitEvaluationStore(gateways.Object, pipelines.Object,
+            Mock.Of<Fdw.Services.Pipelines.IPipelineChangeRight>(right =>
+                right.MayChange(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string?>>(), It.IsAny<CancellationToken>())
+                    == Task.FromResult(mayChange ? Result.Succeeded() : NotAManager())),
+            NullLogger<WaitEvaluationStore>.Instance);
+    }
+
+    private static Result NotAManager() => Failure.From(new GenericMessage("not a manager of an owning workspace"));
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task WithoutTheRightToChangeThePipelineItsWaitEvaluationLevelIsNotWritten()
+    {
+        _pipelines.Add(new Fdw.Services.Etl.Graphs.GraphPipelineConfiguration { Id = Guid.NewGuid(), Name = "Nightly" });
+
+        var written = await Sut(mayChange: false).Write("Pipeline", "Nightly", new WaitEvaluationLevelPayload { Mode = "None" }, TestContext.Current.CancellationToken);
+
+        written.CurrentMessage.ShouldNotBeNull().ShouldContain("not a manager");
+        _writes.ShouldBeEmpty();
     }
 
     [Fact]
@@ -65,7 +84,7 @@ public sealed class WaitEvaluationStoreTests
 
         var written = await Sut().Write("Server", null, new WaitEvaluationLevelPayload { Mode = "Own" }, TestContext.Current.CancellationToken);
 
-        written.IsSuccess.ShouldBeTrue(written.CurrentMessage);
+        written.HasSucceeded(out _).ShouldBeTrue(written.CurrentMessage);
         _writes.Count.ShouldBe(1);
         _writes[0].Container.ShouldBe("WaitEvaluationLevel");
         var level = _writes[0].Command.ShouldBeOfType<ConfigurationSaveCommand<WaitEvaluationLevelRecord>>().Data;
@@ -135,7 +154,7 @@ public sealed class WaitEvaluationStoreTests
         _schedules.Add(new ScheduleNameRecord { Name = "Nightly" });
         var silent = await sut.Read("Schedule", "Nightly", TestContext.Current.CancellationToken);
 
-        stated.Value!.Mode.ShouldBe("None");
-        silent.Value!.Mode.ShouldBe("Inherit");
+        stated.ShouldHaveSucceeded()!.Mode.ShouldBe("None");
+        silent.ShouldHaveSucceeded()!.Mode.ShouldBe("Inherit");
     }
 }

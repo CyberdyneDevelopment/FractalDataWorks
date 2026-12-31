@@ -16,8 +16,8 @@ public sealed class DocumentPathTests
     {
         var parsed = DocumentPath.Parse(text, NullLogger.Instance);
 
-        parsed.IsSuccess.ShouldBeTrue(parsed.CurrentMessage);
-        parsed.Value.Value.ShouldBe(expected);
+        parsed.HasSucceeded(out var parsedValue).ShouldBeTrue(parsed.CurrentMessage);
+        parsedValue.Value.ShouldBe(expected);
     }
 
     [Theory]
@@ -40,10 +40,10 @@ public sealed class DocumentPathTests
     [Trait("Category", "CoreFramework")]
     public void NothingIsTheRootAndTheRootHasNoSegments()
     {
-        DocumentPath.Parse(null, NullLogger.Instance).Value.IsRoot.ShouldBeTrue();
-        DocumentPath.Parse(string.Empty, NullLogger.Instance).Value.IsRoot.ShouldBeTrue();
+        DocumentPath.Parse(null, NullLogger.Instance).ShouldHaveSucceeded().IsRoot.ShouldBeTrue();
+        DocumentPath.Parse(string.Empty, NullLogger.Instance).ShouldHaveSucceeded().IsRoot.ShouldBeTrue();
         DocumentPath.Root.Segments.ShouldBeEmpty();
-        DocumentPath.Parse("a/b.pdf", NullLogger.Instance).Value.Name.ShouldBe("b.pdf");
+        DocumentPath.Parse("a/b.pdf", NullLogger.Instance).ShouldHaveSucceeded().Name.ShouldBe("b.pdf");
     }
 
     [Fact]
@@ -51,12 +51,12 @@ public sealed class DocumentPathTests
     [Trait("Category", "Security")]
     public void ASiblingWhoseNameStartsTheSameIsNotWithin()
     {
-        var folder = DocumentPath.Parse("a/b", NullLogger.Instance).Value;
+        var folder = DocumentPath.Parse("a/b", NullLogger.Instance).ShouldHaveSucceeded();
 
-        DocumentPath.Parse("a/b/c", NullLogger.Instance).Value.IsWithin(folder).ShouldBeTrue();
-        DocumentPath.Parse("a/b", NullLogger.Instance).Value.IsWithin(folder).ShouldBeTrue();
-        DocumentPath.Parse("a/bc", NullLogger.Instance).Value.IsWithin(folder).ShouldBeFalse();
-        DocumentPath.Parse("a", NullLogger.Instance).Value.IsWithin(folder).ShouldBeFalse();
+        DocumentPath.Parse("a/b/c", NullLogger.Instance).ShouldHaveSucceeded().IsWithin(folder).ShouldBeTrue();
+        DocumentPath.Parse("a/b", NullLogger.Instance).ShouldHaveSucceeded().IsWithin(folder).ShouldBeTrue();
+        DocumentPath.Parse("a/bc", NullLogger.Instance).ShouldHaveSucceeded().IsWithin(folder).ShouldBeFalse();
+        DocumentPath.Parse("a", NullLogger.Instance).ShouldHaveSucceeded().IsWithin(folder).ShouldBeFalse();
     }
 
     [Fact]
@@ -64,13 +64,13 @@ public sealed class DocumentPathTests
     [Trait("Category", "Security")]
     public void ARelativePathResolvesUnderTheRootOfTheScope()
     {
-        var scope = new DocumentScope(DocumentPath.Parse("tenant-1/org-7", NullLogger.Instance).Value);
+        var scope = new DocumentScope(DocumentPath.Parse("tenant-1/org-7", NullLogger.Instance).ShouldHaveSucceeded());
 
         var resolved = scope.Resolve(@"contracts\a.pdf");
 
-        resolved.IsSuccess.ShouldBeTrue(resolved.CurrentMessage);
-        resolved.Value.Value.ShouldBe("tenant-1/org-7/contracts/a.pdf");
-        scope.Resolve(string.Empty).Value.Value.ShouldBe("tenant-1/org-7");
+        resolved.HasSucceeded(out var resolvedValue).ShouldBeTrue(resolved.CurrentMessage);
+        resolvedValue.Value.ShouldBe("tenant-1/org-7/contracts/a.pdf");
+        scope.Resolve(string.Empty).ShouldHaveSucceeded().Value.ShouldBe("tenant-1/org-7");
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public sealed class DocumentPathTests
     [Trait("Category", "Security")]
     public void APathThatClimbsOutOfTheScopeNeverResolves()
     {
-        var scope = new DocumentScope(DocumentPath.Parse("tenant-1/org-7", NullLogger.Instance).Value);
+        var scope = new DocumentScope(DocumentPath.Parse("tenant-1/org-7", NullLogger.Instance).ShouldHaveSucceeded());
 
         var resolved = scope.Resolve("../org-8/secret.pdf");
 
@@ -90,11 +90,11 @@ public sealed class DocumentPathTests
     [Trait("Category", "Security")]
     public void APathTheStorageReportsOutsideTheScopeIsRefusedAndOneInsideComesBackRelative()
     {
-        var scope = new DocumentScope(DocumentPath.Parse("tenant-1/org-7", NullLogger.Instance).Value);
+        var scope = new DocumentScope(DocumentPath.Parse("tenant-1/org-7", NullLogger.Instance).ShouldHaveSucceeded());
 
-        scope.Relative(DocumentPath.Parse("tenant-1/org-7/contracts/a.pdf", NullLogger.Instance).Value).Value.Value.ShouldBe("contracts/a.pdf");
-        scope.Relative(DocumentPath.Parse("tenant-1/org-70/a.pdf", NullLogger.Instance).Value).IsFailure.ShouldBeTrue();
-        scope.Contains(DocumentPath.Parse("tenant-2/x", NullLogger.Instance).Value).ShouldBeFalse();
+        scope.Relative(DocumentPath.Parse("tenant-1/org-7/contracts/a.pdf", NullLogger.Instance).ShouldHaveSucceeded()).ShouldHaveSucceeded().Value.ShouldBe("contracts/a.pdf");
+        scope.Relative(DocumentPath.Parse("tenant-1/org-70/a.pdf", NullLogger.Instance).ShouldHaveSucceeded()).IsFailure.ShouldBeTrue();
+        scope.Contains(DocumentPath.Parse("tenant-2/x", NullLogger.Instance).ShouldHaveSucceeded()).ShouldBeFalse();
     }
 
     [Fact]
@@ -104,7 +104,7 @@ public sealed class DocumentPathTests
     {
         var scope = new DocumentScope(DocumentPath.Root);
 
-        scope.Resolve("a/b").Value.Value.ShouldBe("a/b");
-        scope.Relative(DocumentPath.Parse("a/b", NullLogger.Instance).Value).Value.Value.ShouldBe("a/b");
+        scope.Resolve("a/b").ShouldHaveSucceeded().Value.ShouldBe("a/b");
+        scope.Relative(DocumentPath.Parse("a/b", NullLogger.Instance).ShouldHaveSucceeded()).ShouldHaveSucceeded().Value.ShouldBe("a/b");
     }
 }

@@ -8,7 +8,7 @@ namespace Fdw.WebMcp.Abstractions;
 /// </summary>
 /// <remarks>
 /// The half of a tool that is decided at declaration time. The other half — route and verb — comes
-/// from the router at the WebMcp registrant's Initialize, which is why this is a separate type from the descriptor
+/// from the router when the host starts, which is why this is a separate type from the descriptor
 /// that is finally served rather than one type with the route left null in between.
 /// </remarks>
 [ExcludeFromCodeCoverage]

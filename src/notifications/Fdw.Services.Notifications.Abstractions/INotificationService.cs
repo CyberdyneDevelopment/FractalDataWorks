@@ -17,7 +17,9 @@ public interface INotificationService : IPlatformNotification
     /// <param name="request">The notification request.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The result of the send operation.</returns>
-    Task<IGenericResult<INotificationResult>> Send(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<INotificationResult>> Send(
         INotificationRequest request,
         CancellationToken cancellationToken = default);
 
@@ -26,5 +28,8 @@ public interface INotificationService : IPlatformNotification
     /// </summary>
     /// <param name="request">The notification request to validate.</param>
     /// <returns>A result indicating whether the request is valid.</returns>
-    IGenericResult Validate(INotificationRequest request);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result Validate(INotificationRequest request);
 }

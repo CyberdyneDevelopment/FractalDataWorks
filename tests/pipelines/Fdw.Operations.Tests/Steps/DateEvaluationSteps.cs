@@ -24,8 +24,8 @@ internal sealed class DateEvaluationSteps
     private readonly Mock<IServiceProvider> _services = new();
     private string _type = string.Empty;
     private string _json = string.Empty;
-    private IGenericResult? _refused;
-    private Func<IEvaluationConfiguration, PipelineRun, Task<IGenericResult<Measurement>>>? _measure;
+    private Result? _refused;
+    private Func<IEvaluationConfiguration, PipelineRun, Task<Result<Measurement>>>? _measure;
     private Measurement? _measured;
 
     private static IEvaluationType TypeOf(string name)
@@ -44,7 +44,7 @@ internal sealed class DateEvaluationSteps
         using var document = JsonDocument.Parse(_json);
         var read = TypeOf(_type).ReadConfiguration(Evaluation, document.RootElement, NullLogger.Instance);
         Assert.True(read.IsSuccess, read.CurrentMessage);
-        var configuration = Assert.IsAssignableFrom<IEvaluationConfiguration>(read.Value);
+        var configuration = Assert.IsAssignableFrom<IEvaluationConfiguration>(read.ShouldHaveSucceeded());
         configuration.Name = Evaluation;
         return configuration;
     }
@@ -87,19 +87,19 @@ internal sealed class DateEvaluationSteps
         var check = await TypeOf(_type).Check(configuration, _services.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
         Assert.True(check.IsSuccess, check.CurrentMessage);
         var subject = new PipelineRun(Guid.NewGuid(), "Nightly", Guid.NewGuid(), Guid.NewGuid(), Moment(at), "Succeeded", null, null, Moment(at), null, null, null, null, null, "Nightly");
-        var measured = await Assert.IsType<Func<IEvaluationConfiguration, PipelineRun, Task<IGenericResult<Measurement>>>>(_measure)(configuration, subject);
+        var measured = await Assert.IsType<Func<IEvaluationConfiguration, PipelineRun, Task<Result<Measurement>>>>(_measure)(configuration, subject);
         Assert.True(measured.IsSuccess, measured.CurrentMessage);
-        _measured = measured.Value;
+        _measured = measured.ShouldHaveSucceeded();
     }
 
-    private static Task<IGenericResult<Measurement>> Window(IEvaluationConfiguration configuration, PipelineRun subject) =>
+    private static Task<Result<Measurement>> Window(IEvaluationConfiguration configuration, PipelineRun subject) =>
         Measure(new DateWindowEvaluatorFactory(NullLogger<DateWindowEvaluatorFactory>.Instance).Create(Assert.IsType<DateWindowEvaluationConfiguration>(configuration)), subject);
 
-    private static async Task<IGenericResult<Measurement>> Measure<TEvaluator>(IGenericResult<TEvaluator> built, PipelineRun subject)
+    private static async Task<Result<Measurement>> Measure<TEvaluator>(Result<TEvaluator> built, PipelineRun subject)
         where TEvaluator : IEvaluator<IEvaluationSubject>
     {
         Assert.True(built.IsSuccess, built.CurrentMessage);
-        return await Assert.IsAssignableFrom<TEvaluator>(built.Value).Measure(subject, TestContext.Current.CancellationToken);
+        return await Assert.IsAssignableFrom<TEvaluator>(built.ShouldHaveSucceeded()).Measure(subject, TestContext.Current.CancellationToken);
     }
 
     [When("it is read and checked")]
@@ -107,9 +107,9 @@ internal sealed class DateEvaluationSteps
     {
         using var document = JsonDocument.Parse(_json);
         var read = TypeOf(_type).ReadConfiguration(Evaluation, document.RootElement, NullLogger.Instance);
-        if (read.IsFailure || read.Value is not { } configuration)
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } configuration)
         {
-            _refused = read;
+            _refused = read.WithoutValue();
             return;
         }
 
@@ -144,7 +144,7 @@ internal sealed class DateEvaluationSteps
     [Then("it is refused with {string}")]
     public void ItIsRefusedWith(string code)
     {
-        var refused = Assert.IsAssignableFrom<IGenericResult>(_refused);
+        var refused = Assert.IsAssignableFrom<Result>(_refused);
         Assert.True(refused.IsFailure, $"the {_type} configuration {_json} was not refused");
         Assert.Equal(code, Assert.IsAssignableFrom<Fdw.Results.Abstractions.IResultCode>(refused.Code).Name);
     }
@@ -154,7 +154,7 @@ internal sealed class DateEvaluationSteps
     {
         var written = TypeOf(_type).WriteConfiguration(Read(), NullLogger.Instance);
         Assert.True(written.IsSuccess, written.CurrentMessage);
-        Assert.Equal(days.Split(", "), Assert.IsAssignableFrom<JsonObject>(written.Value)["days"]!.AsArray().Select(day => day!.GetValue<string>()));
+        Assert.Equal(days.Split(", "), Assert.IsAssignableFrom<JsonObject>(written.ShouldHaveSucceeded())["days"]!.AsArray().Select(day => day!.GetValue<string>()));
     }
 
     [Then("the evaluation type {string} judges every subject and attaches at every kind")]

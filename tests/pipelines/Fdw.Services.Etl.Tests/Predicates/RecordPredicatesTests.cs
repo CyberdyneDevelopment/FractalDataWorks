@@ -73,8 +73,8 @@ public sealed class RecordPredicatesTests
         var parsed = RecordPredicates.Parse(expression, NullLogger.Instance);
 
         // Assert
-        parsed.IsSuccess.ShouldBeTrue(parsed.CurrentMessage);
-        parsed.Value!.Evaluate(Record()).ShouldBe(expected);
+        parsed.HasSucceeded(out var parsedValue).ShouldBeTrue(parsed.CurrentMessage);
+        parsedValue!.Evaluate(Record()).ShouldBe(expected);
     }
 
     [Fact]
@@ -86,8 +86,8 @@ public sealed class RecordPredicatesTests
         var parsed = RecordPredicates.Parse("UnknownField", NullLogger.Instance);
 
         // Assert: it used to pass every record; a field the record lacks is simply not true
-        parsed.IsSuccess.ShouldBeTrue();
-        parsed.Value!.Evaluate(Record()).ShouldBeFalse();
+        parsed.HasSucceeded(out var parsedValue).ShouldBeTrue();
+        parsedValue!.Evaluate(Record()).ShouldBeFalse();
     }
 
     [Fact]
@@ -96,9 +96,9 @@ public sealed class RecordPredicatesTests
     public void AComparisonOnAFieldTheRecordLacksIsFalse()
     {
         // Act
-        var greater = RecordPredicates.Parse("Missing > 1", NullLogger.Instance).Value!;
-        var equal = RecordPredicates.Parse("Missing == 'x'", NullLogger.Instance).Value!;
-        var notEqual = RecordPredicates.Parse("Missing != 'x'", NullLogger.Instance).Value!;
+        var greater = RecordPredicates.Parse("Missing > 1", NullLogger.Instance).ShouldHaveSucceeded()!;
+        var equal = RecordPredicates.Parse("Missing == 'x'", NullLogger.Instance).ShouldHaveSucceeded()!;
+        var notEqual = RecordPredicates.Parse("Missing != 'x'", NullLogger.Instance).ShouldHaveSucceeded()!;
 
         // Assert: a missing value is never greater, less or equal; it is "not equal" to anything
         greater.Evaluate(Record()).ShouldBeFalse();
@@ -115,8 +115,8 @@ public sealed class RecordPredicatesTests
         var parsed = RecordPredicates.Parse("Tag == ''", NullLogger.Instance);
 
         // Assert
-        parsed.IsSuccess.ShouldBeTrue(parsed.CurrentMessage);
-        parsed.Value!.Evaluate(Record()).ShouldBeTrue();
+        parsed.HasSucceeded(out var parsedValue).ShouldBeTrue(parsed.CurrentMessage);
+        parsedValue!.Evaluate(Record()).ShouldBeTrue();
     }
 
     [Fact]
@@ -131,7 +131,7 @@ public sealed class RecordPredicatesTests
         var parsed = RecordPredicates.Parse("Count", NullLogger.Instance);
 
         // Assert: a bare field asks whether the field holds a value, as the Filter stage always did
-        parsed.Value!.Evaluate(record).ShouldBeTrue();
+        parsed.ShouldHaveSucceeded()!.Evaluate(record).ShouldBeTrue();
     }
 
     [Theory]
@@ -190,7 +190,7 @@ public sealed class RecordPredicatesTests
     public void AConditionReadOnceIsAskedOfEveryRecord()
     {
         // Arrange
-        var parsed = RecordPredicates.Parse("Age >= 18", NullLogger.Instance).Value!;
+        var parsed = RecordPredicates.Parse("Age >= 18", NullLogger.Instance).ShouldHaveSucceeded()!;
         var young = new Dictionary<string, object?> { ["Age"] = 10 };
         var old = new Dictionary<string, object?> { ["Age"] = 40 };
 
@@ -228,9 +228,8 @@ public sealed class RecordPredicatesTests
     [InlineData("Joined != 2026-03-01T11:00:00", false)]
     public void AConditionThatWouldMixADateWithAnOffsetAndOneWithoutIsRefused(string expression, bool refused)
     {
-        var predicate = RecordPredicates.Parse(expression, NullLogger.Instance);
-        predicate.IsSuccess.ShouldBeTrue(predicate.CurrentMessage);
+        var predicate = RecordPredicates.Parse(expression, NullLogger<RecordPredicatesTests>.Instance).ShouldHaveSucceeded()!;
 
-        RecordPredicates.Judge(predicate.Value!, Record(), NullLogger.Instance).IsFailure.ShouldBe(refused);
+        RecordPredicates.Judge(predicate, Record(), NullLogger.Instance).IsFailure.ShouldBe(refused);
     }
 }

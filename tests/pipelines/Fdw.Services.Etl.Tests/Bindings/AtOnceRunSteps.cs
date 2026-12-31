@@ -50,9 +50,9 @@ internal sealed class AtOnceRunSteps : IDisposable
     private readonly PipelineAtOnceRuns _runs = new();
     private GraphPipelineConfiguration? _pipeline;
     private PipelineRunTimeAndStepLimits? _parent;
-    private IGenericResult<Guid>? _started;
+    private Result<Guid>? _started;
     private HeldRunCall? _call;
-    private IGenericResult? _stop;
+    private Result? _stop;
 
     // The operational connection is one static that many test classes set. The feature is tagged nonparallelizable, and the value the scenario found
     // is given back after it, as StartUnderAGlobalRunSteps does.
@@ -65,7 +65,7 @@ internal sealed class AtOnceRunSteps : IDisposable
             .Setup(b => b.BroadcastStatusChange(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
         _settings.Setup(s => s.Read<int>(SettingDefinitions.MaxPipelineChainDepth, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(10)));
+            .ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(10)));
     }
 
     /// <inheritdoc />
@@ -99,7 +99,7 @@ internal sealed class AtOnceRunSteps : IDisposable
     [Given("the at-once pipeline {string} states a time limit of {int} seconds and a step limit of {int} steps")]
     public void ThePipelineStatesItsLimits(string name, int runSeconds, int steps) => _pipeline = new GraphPipelineConfiguration
     {
-        Id = PipelineIdentity, Name = name, Implementation = "Interactive", MaxRunSeconds = runSeconds, MaxSteps = steps, ClaimKeyTemplate = "{{conversation}}",
+        Id = PipelineIdentity, Name = name, Implementation = "Interactive", IsEnabled = true, MaxRunSeconds = runSeconds, MaxSteps = steps, ClaimKeyTemplate = "{{conversation}}",
         HalfDoneRule = "End",
     };
 
@@ -111,11 +111,11 @@ internal sealed class AtOnceRunSteps : IDisposable
 
     [Given("the at-once pipeline is a child that states no limits of its own")]
     public void ThePipelineIsAChildWithNoLimits()
-        => _pipeline = new GraphPipelineConfiguration { Id = ChildIdentity, Name = "Report", Implementation = "Graph" };
+        => _pipeline = new GraphPipelineConfiguration { IsEnabled = true, Id = ChildIdentity, Name = "Report", Implementation = "Graph" };
 
     [Given("the at-once pipeline is a child that states a time limit of {int} seconds and a step limit of {int} steps")]
     public void ThePipelineIsAChildWithLimits(int runSeconds, int steps)
-        => _pipeline = new GraphPipelineConfiguration { Id = ChildIdentity, Name = "Report", Implementation = "Graph", MaxRunSeconds = runSeconds, MaxSteps = steps };
+        => _pipeline = new GraphPipelineConfiguration { IsEnabled = true, Id = ChildIdentity, Name = "Report", Implementation = "Graph", MaxRunSeconds = runSeconds, MaxSteps = steps };
 
     [Given("the at-once run is started under a parent run with {int} seconds and {int} steps left")]
     public void TheRunIsStartedUnderAParent(int runSeconds, int steps)
@@ -135,7 +135,7 @@ internal sealed class AtOnceRunSteps : IDisposable
     public async Task RunControlStopsTheRun()
     {
         await TakenCall();
-        _stop = _control.Cancel(_started!.Value);
+        _stop = _control.Cancel(Assert.IsAssignableFrom<Result<Guid>>(_started).ShouldHaveSucceeded());
     }
 
     [When("the at-once run ends")]
@@ -149,12 +149,12 @@ internal sealed class AtOnceRunSteps : IDisposable
     [Then("the at-once start is refused with the code {string}")]
     public void TheStartIsRefusedWith(string code)
     {
-        Assert.True(_started!.IsFailure);
-        Assert.Contains(code, _started.Messages.Select(message => message.Code));
+        Assert.True(Assert.IsAssignableFrom<Result<Guid>>(_started).IsFailure);
+        Assert.Contains(code, Assert.IsAssignableFrom<Result<Guid>>(_started).Messages.Select(message => message.Code));
     }
 
     [Then("the at-once refusal states {string}")]
-    public void TheRefusalStates(string text) => Assert.Contains(text, Assert.IsType<string>(_started!.CurrentMessage), StringComparison.Ordinal);
+    public void TheRefusalStates(string text) => Assert.Contains(text, Assert.IsType<string>(Assert.IsAssignableFrom<Result<Guid>>(_started).CurrentMessage), StringComparison.Ordinal);
 
     [Then("the at-once runner opened nothing and ran nothing")]
     public void OpenedNothingAndRanNothing()
@@ -174,21 +174,19 @@ internal sealed class AtOnceRunSteps : IDisposable
     public void TheRunModeIs(string mode) => Assert.Equal(mode, Sut().RunMode.Name);
 
     [Then("the at-once start succeeds")]
-    public void TheStartSucceeds() => Assert.True(_started!.IsSuccess, _started.CurrentMessage);
+    public void TheStartSucceeds() => Assert.True(Assert.IsAssignableFrom<Result<Guid>>(_started).IsSuccess, Assert.IsAssignableFrom<Result<Guid>>(_started).CurrentMessage);
 
     [Then("the at-once start answers the execution it opened")]
     public void TheStartAnswersTheOpenedExecution()
     {
-        Assert.True(_started!.IsSuccess, _started.CurrentMessage);
-        Assert.Equal(Assert.Single(_acceptance.Items).Id, _started.Value);
+        var started = Assert.IsAssignableFrom<Result<Guid>>(_started);
+        Assert.True(started.IsSuccess, started.CurrentMessage);
+        Assert.Equal(Assert.Single(_acceptance.Items).Id, started.ShouldHaveSucceeded());
     }
 
     [Then("the at-once start answers the execution its caller opened")]
     public void TheStartAnswersTheCallersExecution()
-    {
-        Assert.True(_started!.IsSuccess, _started.CurrentMessage);
-        Assert.Equal(OpenedByItsCaller, _started.Value);
-    }
+        => Assert.Equal(OpenedByItsCaller, Assert.IsAssignableFrom<Result<Guid>>(_started).ShouldHaveSucceeded());
 
     [Then("the run code is running the at-once run, which has not ended")]
     public async Task TheRunCodeIsRunningIt()
@@ -241,13 +239,13 @@ internal sealed class AtOnceRunSteps : IDisposable
     [Then("the stop is taken, and the at-once run and its token are cancelled")]
     public void TheStopIsTaken()
     {
-        Assert.True(_stop!.IsSuccess);
+        Assert.True(Assert.IsAssignableFrom<Result>(_stop).IsSuccess);
         Assert.True(_call!.Run.IsCancelled);
         Assert.True(_call.Run.Token.IsCancellationRequested);
     }
 
     [Then("a stop of the at-once run is refused")]
-    public void AStopIsRefused() => Assert.True(_control.Cancel(_started!.Value).IsFailure);
+    public void AStopIsRefused() => Assert.True(_control.Cancel(Assert.IsAssignableFrom<Result<Guid>>(_started).ShouldHaveSucceeded()).IsFailure);
 
     [Then("the run code's limits end when the parent's do")]
     public async Task TheLimitsEndWhenTheParentsDo() => Assert.Equal(_parent!.Deadline, (await Limits()).Deadline);
@@ -276,7 +274,7 @@ internal sealed class AtOnceRunSteps : IDisposable
 
     private void Ceiling(string setting, int value)
         => _settings.Setup(s => s.Read<int>(setting, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(value)));
+            .ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(value)));
 
     private async Task Starts(PipelineStart start) => _started = await Sut().Start(start, _pipeline!, TestContext.Current.CancellationToken);
 

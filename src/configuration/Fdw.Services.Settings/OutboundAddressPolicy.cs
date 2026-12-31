@@ -37,14 +37,16 @@ public sealed class OutboundAddressPolicy : IOutboundAddressPolicy
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Check(Uri address, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Check(Uri address, CancellationToken cancellationToken = default)
     {
         var read = await _settings.Read<string>(SettingDefinitions.AllowedOutboundAddresses, null, null, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
-            return read;
+        if (read.IsFailure || read.IsCancelled)
+            return read.WithoutValue();
 
         var host = address.Host.Trim('[', ']');
-        if (read.Value is not { } stated || !stated.TryGetValue(out var list))
+        if (!read.HasSucceeded(out var statedValue) || statedValue is not { } stated || !stated.TryGetValue(out var list))
             return NotAllowed(address, host);
 
         var position = 0;
@@ -64,7 +66,7 @@ public sealed class OutboundAddressPolicy : IOutboundAddressPolicy
 
             if (!TryRead(entry, out var entryScheme, out var entryHost, out var entryPort))
             {
-                return GenericResult.Failure(
+                return Failure.From(
                     ServicesResultCodes.ByName("OutboundAddressListMalformed"), _logger,
                     ResultDetails.Create("position", position.ToString(CultureInfo.InvariantCulture), "setting", SettingDefinitions.AllowedOutboundAddresses));
             }
@@ -80,17 +82,19 @@ public sealed class OutboundAddressPolicy : IOutboundAddressPolicy
         if (!listed)
             return NotAllowed(address, host);
 
-        OutboundAddressLog.Allowed(_logger, Describe(address, host), SettingDefinitions.AllowedOutboundAddresses);
-        return GenericResult.Success();
+        OutboundAddressLog<OutboundAddressPolicy>.Allowed(_logger, Describe(address, host), SettingDefinitions.AllowedOutboundAddresses);
+        return Result.Succeeded();
     }
 
-    private IGenericResult NotAllowed(Uri address, string host)
-        => GenericResult.Failure(
+    [ReturnsResultCodes(20190)]
+    private Result NotAllowed(Uri address, string host)
+        => Failure.From(
             ServicesResultCodes.ByName("OutboundAddressNotAllowed"), _logger,
             ResultDetails.Create("address", Describe(address, host), "setting", SettingDefinitions.AllowedOutboundAddresses));
 
     /// <inheritdoc />
-    public IGenericResult CheckBound(Uri connectionAddress, Uri requested)
+    [ReturnsResultCodes(20191)]
+    public Result CheckBound(Uri connectionAddress, Uri requested)
     {
         var connectionHost = connectionAddress.Host.Trim('[', ']');
         var requestedHost = requested.Host.Trim('[', ']');
@@ -98,10 +102,10 @@ public sealed class OutboundAddressPolicy : IOutboundAddressPolicy
             && string.Equals(connectionHost, requestedHost, StringComparison.OrdinalIgnoreCase)
             && connectionAddress.Port == requested.Port)
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
-        return GenericResult.Failure(
+        return Failure.From(
             ServicesResultCodes.ByName("RequestLeavesConnectionAddress"), _logger,
             ResultDetails.Create("requested", Describe(requested, requestedHost), "connection", Describe(connectionAddress, connectionHost)));
     }
@@ -129,7 +133,7 @@ public sealed class OutboundAddressPolicy : IOutboundAddressPolicy
         if (authority.AsSpan().IndexOfAny("/?#@ ") >= 0)
             return false;
 
-        var colon = authority.LastIndexOf(':');
+        var colon = authority.AsSpan().LastIndexOf(':');
         if (colon <= 0 || colon == authority.Length - 1)
             return false;
 

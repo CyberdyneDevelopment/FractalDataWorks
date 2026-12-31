@@ -29,21 +29,23 @@ internal sealed class ConnectionDisablingSteps
     private ConnectionDisablingOption? _option;
     private bool _writeRefused;
     private bool _tenantUnreadable;
-    private IGenericResult? _result;
+    private bool _writeCancelled;
+    private bool _tenantReadCancelled;
+    private Result? _result;
 
     public ConnectionDisablingSteps()
     {
         _states
             .Setup(s => s.Disable(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Callback((Guid connection, Guid tenant, bool others, string reason, string author, CancellationToken _) => _disabled.Add((connection, tenant, others, reason, author)))
-            .ReturnsAsync((Guid connection, Guid _, bool _, string _, string _, CancellationToken _) => _writeRefused
-                ? GenericResult<ConnectionDisabledRecord>.Failure(new Fdw.Messages.GenericMessage("write refused"))
-                : GenericResult<ConnectionDisabledRecord>.Success(new ConnectionDisabledRecord(connection, DateTimeOffset.UnixEpoch, "x", "y")));
+            .ReturnsAsync((Guid connection, Guid _, bool _, string _, string _, CancellationToken _) => _writeCancelled ? Cancels.Of<ConnectionDisabledRecord>() : _writeRefused
+                ? Failure.From(new Fdw.Messages.GenericMessage("write refused"))
+                : Result<ConnectionDisabledRecord>.Succeeded(new ConnectionDisabledRecord(connection, DateTimeOffset.UnixEpoch, "x", "y")));
         _tenants
             .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => _tenantUnreadable
-                ? GenericResult<ITenant>.Failure(new Fdw.Messages.GenericMessage("tenant store down"))
-                : GenericResult<ITenant>.Success(_tenant.Object));
+            .ReturnsAsync(() => _tenantReadCancelled ? Cancels.Of<ITenant>() : _tenantUnreadable
+                ? Failure.From(new Fdw.Messages.GenericMessage("tenant store down"))
+                : Result<ITenant>.Succeeded(_tenant.Object));
     }
 
     // A platform whose declared default lets a global tenant's rule disable another tenant's connection.
@@ -81,6 +83,12 @@ internal sealed class ConnectionDisablingSteps
     [Given("the connection states refuse the write")]
     public void TheStatesRefuse() => _writeRefused = true;
 
+    [Given("the write of the connection state is cancelled")]
+    public void TheWriteIsCancelled() => _writeCancelled = true;
+
+    [Given("the read of the rule's tenant is cancelled")]
+    public void TheTenantReadIsCancelled() => _tenantReadCancelled = true;
+
     [When("the rule {string} {int} fires on a {string} because {string}")]
     public Task TheRuleFires(string evaluation, int rule, string kind, string reason)
     {
@@ -105,7 +113,7 @@ internal sealed class ConnectionDisablingSteps
     [Then("the connection {string} is disabled with the reason {string} by {string}")]
     public void TheConnectionIsDisabled(string connection, string reason, string author)
     {
-        Assert.True(Assert.IsAssignableFrom<IGenericResult>(_result).IsSuccess, _result?.CurrentMessage);
+        Assert.True(Assert.IsAssignableFrom<Result>(_result).IsSuccess, _result?.CurrentMessage);
         Assert.Equal((Guid.Parse(connection), TenantId, reason, author), (Disabled().Connection, Disabled().Tenant, Disabled().Reason, Disabled().Author));
     }
 
@@ -119,12 +127,22 @@ internal sealed class ConnectionDisablingSteps
     public void TheTenantIsNotLookedUp() => _tenants.Verify(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
 
     [Then("the policy fails")]
-    public void ThePolicyFails() => Assert.True(Assert.IsAssignableFrom<IGenericResult>(_result).IsFailure);
+    public void ThePolicyFails() => Assert.True(Assert.IsAssignableFrom<Result>(_result).IsFailure);
 
     [Then("the policy fails, and nothing is disabled")]
     public void ThePolicyFailsAndNothingIsDisabled()
     {
         ThePolicyFails();
+        Assert.Empty(_disabled);
+    }
+
+    [Then("the policy is cancelled")]
+    public void ThePolicyIsCancelled() => Cancels.ShouldBeTheCancel(Assert.IsAssignableFrom<Result>(_result));
+
+    [Then("the policy is cancelled, and nothing is disabled")]
+    public void ThePolicyIsCancelledAndNothingIsDisabled()
+    {
+        ThePolicyIsCancelled();
         Assert.Empty(_disabled);
     }
 }

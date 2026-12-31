@@ -23,7 +23,7 @@ namespace Fdw.Services.Authentication.Abstractions.Security;
 /// - Custom authorization policies
 /// </para>
 /// <para>
-/// All operations return IGenericResult to provide consistent error handling and
+/// All operations return Result to provide consistent error handling and
 /// success/failure semantics across the Fdw framework.
 /// </para>
 /// <para>
@@ -32,6 +32,8 @@ namespace Fdw.Services.Authentication.Abstractions.Security;
 /// performance characteristics.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IFrameworkAuthorizationService
 {
     /// <summary>
@@ -55,7 +57,7 @@ public interface IFrameworkAuthorizationService
     /// </param>
     /// <returns>
     /// A task that represents the asynchronous authorization operation.
-    /// The task result contains an IGenericResult with a boolean value indicating
+    /// The task result contains a Result with a boolean value indicating
     /// whether the user is authorized (true) or not authorized (false) for the specified action.
     /// </returns>
     /// <remarks>
@@ -89,7 +91,7 @@ public interface IFrameworkAuthorizationService
     /// <exception cref="System.InvalidOperationException">
     /// Thrown when <paramref name="context"/> represents an unauthenticated user.
     /// </exception>
-    Task<IGenericResult<bool>> Authorize(IAuthenticationContext context, string resource, string action, CancellationToken cancellationToken = default);
+    Task<Result<bool>> Authorize(IAuthenticationContext context, string resource, string action, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Determines whether the authenticated user has the specified role assigned.
@@ -107,7 +109,7 @@ public interface IFrameworkAuthorizationService
     /// </param>
     /// <returns>
     /// A task that represents the asynchronous role check operation.
-    /// The task result contains an IGenericResult with a boolean value indicating
+    /// The task result contains a Result with a boolean value indicating
     /// whether the user has the specified role (true) or not (false).
     /// </returns>
     /// <remarks>
@@ -138,7 +140,7 @@ public interface IFrameworkAuthorizationService
     /// <exception cref="System.InvalidOperationException">
     /// Thrown when <paramref name="context"/> represents an unauthenticated user.
     /// </exception>
-    Task<IGenericResult<bool>> HasRole(IAuthenticationContext context, string role, CancellationToken cancellationToken = default);
+    Task<Result<bool>> HasRole(IAuthenticationContext context, string role, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Determines whether the authenticated user has the specified permission.
@@ -156,7 +158,7 @@ public interface IFrameworkAuthorizationService
     /// </param>
     /// <returns>
     /// A task that represents the asynchronous permission check operation.
-    /// The task result contains an IGenericResult with a boolean value indicating
+    /// The task result contains a Result with a boolean value indicating
     /// whether the user has the specified permission (true) or not (false).
     /// </returns>
     /// <remarks>
@@ -197,7 +199,7 @@ public interface IFrameworkAuthorizationService
     /// <exception cref="System.InvalidOperationException">
     /// Thrown when <paramref name="context"/> represents an unauthenticated user.
     /// </exception>
-    Task<IGenericResult<bool>> HasPermission(IAuthenticationContext context, string permission, CancellationToken cancellationToken = default);
+    Task<Result<bool>> HasPermission(IAuthenticationContext context, string permission, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Retrieves all roles assigned to the authenticated user.
@@ -211,7 +213,7 @@ public interface IFrameworkAuthorizationService
     /// </param>
     /// <returns>
     /// A task that represents the asynchronous role retrieval operation.
-    /// The task result contains an IGenericResult with an enumerable collection of role names
+    /// The task result contains a Result with an enumerable collection of role names
     /// assigned to the user, or an empty collection if no roles are assigned.
     /// </returns>
     /// <remarks>
@@ -242,5 +244,5 @@ public interface IFrameworkAuthorizationService
     /// <exception cref="System.InvalidOperationException">
     /// Thrown when <paramref name="context"/> represents an unauthenticated user.
     /// </exception>
-    Task<IGenericResult<IEnumerable<string>>> GetRoles(IAuthenticationContext context, CancellationToken cancellationToken = default);
+    Task<Result<IEnumerable<string>>> GetRoles(IAuthenticationContext context, CancellationToken cancellationToken = default);
 }

@@ -42,12 +42,12 @@ public sealed class UserSessionKeysTests : IDisposable
 
         public int Reads => _reads;
 
-        public Func<Guid, Task<IGenericResult<string>>> Answer { get; set; } = _ => Task.FromResult<IGenericResult<string>>(GenericResult<string>.Success(string.Empty));
+        public Func<Guid, Task<Result<string>>> Answer { get; set; } = _ => Task.FromResult<Result<string>>(Result<string>.Succeeded(string.Empty));
 
-        public Task<IGenericResult<string>> ValueOf(Guid userId, Guid? tenantId, CancellationToken cancellationToken = default)
+        public Task<Result<string>> ValueOf(Guid userId, Guid? tenantId, CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref _reads);
-            return Answer(userId);
+            return Answer(userId).WaitAsync(cancellationToken);
         }
     }
 
@@ -80,9 +80,9 @@ public sealed class UserSessionKeysTests : IDisposable
 
     private void InForce(params IUserSessionKey[] keys) => UserSessionKeys.InForce = new UserSessionKeys(keys, _clock);
 
-    private void Says(string value) => _key.Answer = _ => Task.FromResult<IGenericResult<string>>(GenericResult<string>.Success(value));
+    private void Says(string value) => _key.Answer = _ => Task.FromResult<Result<string>>(Result<string>.Succeeded(value));
 
-    private static Task<IGenericResult> Prepare(Guid person) => UserSessionKeys.Prepare(new Person(person), TestContext.Current.CancellationToken);
+    private static Task<Result> Prepare(Guid person) => UserSessionKeys.Prepare(new Person(person), TestContext.Current.CancellationToken);
 
     private static string PartitionOf(Guid person)
     {
@@ -154,7 +154,7 @@ public sealed class UserSessionKeysTests : IDisposable
     public async Task AValueThatCannotBeReadFailsTheCommandAndTheSessionIsNotPlanned()
     {
         InForce(_key);
-        _key.Answer = _ => Task.FromResult<IGenericResult<string>>(GenericResult<string>.Failure(new GenericMessage("the store is down")));
+        _key.Answer = _ => Task.FromResult<Result<string>>(Failure.From(new GenericMessage("the store is down")));
 
         (await Prepare(Ann)).IsFailure.ShouldBeTrue();
         Should.Throw<InvalidOperationException>(() => StatementFor(Ann));
@@ -201,11 +201,11 @@ public sealed class UserSessionKeysTests : IDisposable
     public async Task ManyCommandsAtOnceReadTheValueOnceAndItIsReadAgainAfterTenSeconds()
     {
         InForce(_key);
-        var open = new TaskCompletionSource<IGenericResult<string>>();
+        var open = new TaskCompletionSource<Result<string>>();
         _key.Answer = _ => open.Task;
 
         var commands = Enumerable.Range(0, 20).Select(_ => Prepare(Ann)).ToList();
-        open.SetResult(GenericResult<string>.Success("one"));
+        open.SetResult(Result<string>.Succeeded("one"));
         (await Task.WhenAll(commands)).ShouldAllBe(result => result.IsSuccess);
         await Prepare(Ann);
         _key.Reads.ShouldBe(1);
@@ -224,7 +224,7 @@ public sealed class UserSessionKeysTests : IDisposable
         _key.Answer = async person =>
         {
             var inner = await Prepare(person);
-            return inner.IsFailure ? inner.ToNewResult<string>() : GenericResult<string>.Success("one");
+            return inner.IsFailure ? inner.PassUp<string>() : Result<string>.Succeeded("one");
         };
 
         (await Prepare(Ann).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();

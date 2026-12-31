@@ -20,7 +20,7 @@ public abstract class ListAlertsEndpointBase : Endpoint<ListAlertsEndpointReques
     /// </summary>
     /// <param name="alerts">The alert action service.</param>
     /// <param name="logger">The logger of the concrete endpoint.</param>
-    protected ListAlertsEndpointBase(IAlertActionService alerts, ILogger logger)
+    protected ListAlertsEndpointBase(IAlertActionService alerts, ILogger<ListAlertsEndpointBase> logger)
     {
         Alerts = alerts;
         EndpointLogger = logger;
@@ -30,7 +30,7 @@ public abstract class ListAlertsEndpointBase : Endpoint<ListAlertsEndpointReques
     protected IAlertActionService Alerts { get; }
 
     /// <summary>Gets the logger of the concrete endpoint.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<ListAlertsEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -52,11 +52,11 @@ public abstract class ListAlertsEndpointBase : Endpoint<ListAlertsEndpointReques
     /// <inheritdoc/>
     public override async Task HandleAsync(ListAlertsEndpointRequest req, CancellationToken ct)
     {
-        MessagingEndpointLog.TraceAlertEndpoint(EndpointLogger, "list");
+        MessagingEndpointLog<ListAlertsEndpointBase>.TraceAlertEndpoint(EndpointLogger, "list");
 
         if (req.Alert is not { Count: > 0 } written)
         {
-            await Send.ResultAsync(MessagingFailures.Of(GenericResult.Failure(MessagingEndpointLog.AlertNamesNone(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(MessagingFailures.Of(Failure.From(MessagingEndpointLog<ListAlertsEndpointBase>.AlertNamesNone(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -66,7 +66,7 @@ public abstract class ListAlertsEndpointBase : Endpoint<ListAlertsEndpointReques
             var separator = alert.IndexOf(':', StringComparison.Ordinal);
             if (separator <= 0 || !Guid.TryParse(alert.AsSpan(separator + 1), out var id))
             {
-                await Send.ResultAsync(MessagingFailures.Of(GenericResult.Failure(MessagingEndpointLog.AlertWrittenWrong(EndpointLogger, alert)), HttpContext)).ConfigureAwait(false);
+                await Send.ResultAsync(MessagingFailures.Of(Failure.From(MessagingEndpointLog<ListAlertsEndpointBase>.AlertWrittenWrong(EndpointLogger, alert)), HttpContext)).ConfigureAwait(false);
                 return;
             }
 
@@ -74,9 +74,9 @@ public abstract class ListAlertsEndpointBase : Endpoint<ListAlertsEndpointReques
         }
 
         var listed = await Alerts.List(keys, ct).ConfigureAwait(false);
-        if (!listed.IsSuccess || listed.Value is not { } list)
+        if (!listed.HasSucceeded(out var listedValue) || listedValue is not { } list)
         {
-            await Send.ResultAsync(MessagingFailures.Of(listed, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(MessagingFailures.Of(listed.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 

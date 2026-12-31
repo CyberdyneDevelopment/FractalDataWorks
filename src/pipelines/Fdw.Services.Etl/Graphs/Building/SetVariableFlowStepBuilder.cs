@@ -17,7 +17,8 @@ public sealed class SetVariableFlowStepBuilder : FlowStepBuilderBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context)
+    [ReturnsResultCodeRange(20954, 20955)]
+    public override Result<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context)
     {
         if (component.TransformationName is not null)
         {
@@ -31,16 +32,16 @@ public sealed class SetVariableFlowStepBuilder : FlowStepBuilderBase
 
         if (!GraphValues.TryRead(typeName, component.ConstantText, out var typed))
         {
-            return GenericResult<IFlowStep>.Failure(
-                GraphLog.StepSettingUnreadable(context.Logger, component.Name, "value", component.ConstantText, typeName));
+            return Failure.From(GraphLog<FlowBuildContext>.StepSettingUnreadable(context.Logger, component.Name, "value", component.ConstantText, typeName));
         }
 
-        return GenericResult<IFlowStep>.Success(new FlowSetVariable(component.Name, variable, _ => typed, context.Logger));
+        return Result<IFlowStep>.Succeeded(new FlowSetVariable(component.Name, variable, _ => typed, context.Logger));
     }
 
     // The result of one named field transformation applied to a value of the run (FDW-1957): the value is required, and its type is the
     // transformation's, so a stated type has no meaning here and the design check refuses it.
-    private static IGenericResult<IFlowStep> Calculated(PipelineComponentConfiguration component, FlowBuildContext context)
+    [ReturnsResultCodes(20954)]
+    private static Result<IFlowStep> Calculated(PipelineComponentConfiguration component, FlowBuildContext context)
     {
         if (component.VariableName is not { } variable || component.ConstantText is not { } input || component.TransformationName is not { } transformation)
         {
@@ -54,7 +55,7 @@ public sealed class SetVariableFlowStepBuilder : FlowStepBuilderBase
             parameters.Add(new FlowStepParameter(parameter.ParameterName, variables => VariableText.Render(text, variables)));
         }
 
-        return GenericResult<IFlowStep>.Success(new FlowSetVariable(
+        return Result<IFlowStep>.Succeeded(new FlowSetVariable(
             component.Name, variable, new FlowVariableCalculation(VariableText.Typed(input), transformation, parameters, context.Logger), context.Logger));
     }
 }

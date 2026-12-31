@@ -11,6 +11,7 @@ namespace Fdw.Conventions.Analyzers.Tests;
 /// unless it is a declared default ([PlatformDefault]), a protocol or format fact ([FormatLimit("reason")]) or a cap with a filed story
 /// ([ConfigurationPending("FDW-n")]).
 /// </summary>
+[Collection(ConventionsAnalyzersDeclaredDefaultsCollection.Name)]
 public class NoCodedLimitAnalyzerTests
 {
     private const string Support = """

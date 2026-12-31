@@ -1,4 +1,5 @@
 ﻿using System;
+using Fdw.MessageLogging;
 using Fdw.Services.Abstractions;
 using System.Collections;
 using System.Collections.Generic;
@@ -67,7 +68,7 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
 
     private readonly IAuthenticationContextAccessor? _authenticationContextAccessor;
 
-    private readonly Lazy<IGenericResult<IConnectionType>> _connectionTypeLazy;
+    private readonly Lazy<Result<IConnectionType>> _connectionTypeLazy;
 
     // The reads of the derived-value build running on this async flow, or null when none is. Per flow and not
     // a field of the gateway, which every request shares: a read by another request while a build runs must
@@ -148,7 +149,7 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
         _publisher = publisher;
         _keepsEmptyReads = keepsEmptyReads;
 
-        _connectionTypeLazy = new Lazy<IGenericResult<IConnectionType>>(
+        _connectionTypeLazy = new Lazy<Result<IConnectionType>>(
             ResolveConnectionType,
             LazyThreadSafetyMode.ExecutionAndPublication);
 
@@ -156,7 +157,7 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
             () => builtTree is not null ? builtTree : DeclaredTree(_schema, _logger),
             LazyThreadSafetyMode.ExecutionAndPublication);
 
-        ConfigurationGatewayLog.Initialised(_logger, ConnectionName);
+        ConfigurationGatewayLog<ConfigurationGateway>.Initialised(_logger, ConnectionName);
     }
 
     /// <summary>
@@ -173,15 +174,19 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
     public Guid? ActiveTenant => _authenticationContextAccessor?.Current?.ActiveTenantId;
 
     /// <inheritdoc/>
-    public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
         => Execute<T>(command, target, useCache: true, cancellationToken);
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<T>> Execute<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default)
     {
         // A claim holds rows only inside a unit of work, whose commands run on its own transaction and never come here (FDW-9626).
         var outsideUnit = QueryClaims.OutsideUnit(command, target.Container, _logger);
-        if (outsideUnit.IsFailure) return outsideUnit.ToNewResult<T>();
+        if (!outsideUnit.IsSuccess) return outsideUnit.PassUp<T>();
 
         string? cacheKey = null;
         IReadOnlyList<string> readTags = [];
@@ -193,8 +198,8 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
             // Everything the read reads is a tag its entry is dropped by: its own container and each container it
             // joins (FDW-4782). A join to a container the schema does not declare fails, as the rows read does.
             var tags = RowTags(query, target);
-            if (!tags.IsSuccess || tags.Value is not { } joinedTags)
-                return tags.ToNewResult<T>();
+            if (!tags.HasSucceeded(out var tagsValue) || tagsValue is not { } joinedTags)
+                return tags.PassUp<T>();
 
             readTags = joinedTags;
 
@@ -203,20 +208,20 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
             RecordForDerivedBuild(readTags);
 
             var prepared = await PrepareCaller(cancellationToken).ConfigureAwait(false);
-            if (prepared.IsFailure)
-                return prepared.ToNewResult<T>();
+            if (!prepared.IsSuccess)
+                return prepared.PassUp<T>();
 
             var key = CacheKeyFor(command, target, typeof(T).FullName);
-            if (!key.IsSuccess)
-                return key.ToNewResult<T>();
+            if (!key.HasSucceeded(out var keyValue))
+                return key.PassUp<T>();
 
-            cacheKey = key.Value.Key;
-            cacheCeiling = key.Value.Ceiling;
-            keepsEmpty = key.Value.KeepsEmpty;
+            cacheKey = keyValue.Key;
+            cacheCeiling = keyValue.Ceiling;
+            keepsEmpty = keyValue.KeepsEmpty;
 
-            if (useCache && _cache!.TryGet<T>(cacheKey, out var cached) && cached is not null)
+            if (useCache && _cache!.TryGet<T>(cacheKey, out var cached))
             {
-                ConfigurationGatewayLog.CachedRead(_logger, target.DataStore, target.Path, target.Container);
+                ConfigurationGatewayLog<ConfigurationGateway>.CachedRead(_logger, target.DataStore, target.Path, target.Container);
                 return cached;
             }
         }
@@ -234,7 +239,9 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
         return await ReadAndCache<T>(command, target, cacheKey, readTags, cacheCeiling, keepsEmpty, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult<T>> ReadAndCache<T>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<T>> ReadAndCache<T>(
         IDataCommand command,
         DataStoreTarget target,
         string? cacheKey,
@@ -246,7 +253,7 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
         if (cacheKey is null)
         {
             var written = await ExecuteCore<T>(command, target, cancellationToken).ConfigureAwait(false);
-            ApplyWriteOutcome(command, target, written);
+            ApplyWriteOutcome(command, target, written.WithoutValue());
             return written;
         }
 
@@ -259,122 +266,131 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
     }
 
     // Reads what the host adds to the caller's session, which is part of the caller's partition and of the session of every connection opened for them.
-    private Task<IGenericResult> PrepareCaller(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result> PrepareCaller(CancellationToken cancellationToken)
         => UserSessionKeys.Prepare(_authenticationContextAccessor?.Current, cancellationToken);
 
     // The caller's partition of this configuration connection, the longest the caller may be shown a cached answer,
     // and whether a read of the caller's that found nothing may be kept. The one place these are worked out, so that
     // no entry this gateway keeps, a read or a derived value, is keyed by anything else.
-    private IGenericResult<CallerScope> CallerCacheScope(string commandType, string container)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result<CallerScope> CallerCacheScope(string commandType, string container)
     {
         var connectionTypeResult = _connectionTypeLazy.Value;
-        if (!connectionTypeResult.IsSuccess || connectionTypeResult.Value is null)
-            return connectionTypeResult.ToNewResult<CallerScope>();
+        if (!connectionTypeResult.HasSucceeded(out var connectionType) || connectionType is null)
+            return connectionTypeResult.PassUp<CallerScope>();
 
         var authenticationContext = _authenticationContextAccessor?.Current;
 
         try
         {
-            return GenericResult<CallerScope>.Success(new CallerScope(
-                connectionTypeResult.Value.CachePartition(authenticationContext),
-                connectionTypeResult.Value.MaxCacheDuration(authenticationContext),
-                connectionTypeResult.Value.KeepsEmptyReads(authenticationContext) && _keepsEmptyReads()));
+            return Result<CallerScope>.Succeeded(new CallerScope(
+                connectionType.CachePartition(authenticationContext),
+                connectionType.MaxCacheDuration(authenticationContext),
+                connectionType.KeepsEmptyReads(authenticationContext) && _keepsEmptyReads()));
         }
         catch (Exception ex)
         {
-            return GenericResult<CallerScope>.Failure(
-                DataGatewayCacheLog.KeyComputationFailed(_logger, commandType, container, ex.Message));
+            return Failure.From(DataGatewayCacheLog<ConfigurationGateway>.KeyComputationFailed(_logger, commandType, container, ex.Message));
         }
     }
 
     // The key a read is cached under, and the longest its caller may be shown a cached answer. The key starts
     // with the caller's partition, so what one caller may see is never served to another: every entry this
     // gateway keeps is keyed from CallerCacheScope, and none without the partition.
-    private IGenericResult<(string Key, TimeSpan Ceiling, bool KeepsEmpty)> CacheKeyFor(IDataCommand command, DataStoreTarget target, string? resultType)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result<(string Key, TimeSpan Ceiling, bool KeepsEmpty)> CacheKeyFor(IDataCommand command, DataStoreTarget target, string? resultType)
     {
         var scope = CallerCacheScope(command.CommandType, target.Container);
-        if (!scope.IsSuccess)
-            return scope.ToNewResult<(string Key, TimeSpan Ceiling, bool KeepsEmpty)>();
+        if (!scope.HasSucceeded(out var scopeValue) || scopeValue is not { } callerScope)
+            return scope.PassUp<(string Key, TimeSpan Ceiling, bool KeepsEmpty)>();
 
         try
         {
-            return GenericResult<(string Key, TimeSpan Ceiling, bool KeepsEmpty)>.Success((
+            return Result<(string Key, TimeSpan Ceiling, bool KeepsEmpty)>.Succeeded((
                 string.Concat(
-                    scope.Value!.Partition,
+                    callerScope.Partition,
                     "|_cfg|", CacheKeyBuilder.ComputeCacheKey(command, target), ":", resultType),
-                scope.Value.Ceiling,
-                scope.Value.KeepsEmptyReads));
+                callerScope.Ceiling,
+                callerScope.KeepsEmptyReads));
         }
         catch (Exception ex)
         {
-            return GenericResult<(string Key, TimeSpan Ceiling, bool KeepsEmpty)>.Failure(
-                DataGatewayCacheLog.KeyComputationFailed(_logger, command.CommandType, target.Container, ex.Message));
+            return Failure.From(DataGatewayCacheLog<ConfigurationGateway>.KeyComputationFailed(_logger, command.CommandType, target.Container, ex.Message));
         }
     }
 
     // The key a derived value is kept under: the caller's partition, then what the value is and what kind.
-    private IGenericResult<(string Key, TimeSpan Ceiling, bool KeepsEmpty)> DerivedKeyFor(string name, string? resultType)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result<(string Key, TimeSpan Ceiling, bool KeepsEmpty)> DerivedKeyFor(string name, string? resultType)
     {
         var scope = CallerCacheScope("Derive", name);
-        if (!scope.IsSuccess)
-            return scope.ToNewResult<(string Key, TimeSpan Ceiling, bool KeepsEmpty)>();
+        if (!scope.HasSucceeded(out var scopeValue) || scopeValue is not { } callerScope)
+            return scope.PassUp<(string Key, TimeSpan Ceiling, bool KeepsEmpty)>();
 
-        return GenericResult<(string Key, TimeSpan Ceiling, bool KeepsEmpty)>.Success((
-            string.Concat(scope.Value!.Partition, "|_derived|", name, ":", resultType),
-            scope.Value.Ceiling,
-            scope.Value.KeepsEmptyReads));
+        return Result<(string Key, TimeSpan Ceiling, bool KeepsEmpty)>.Succeeded((
+            string.Concat(callerScope.Partition, "|_derived|", name, ":", resultType),
+            callerScope.Ceiling,
+            callerScope.KeepsEmptyReads));
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<T>> Derive<T>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<T>> Derive<T>(
         string name,
-        Func<Task<IGenericResult<T>>> build,
+        Func<Task<Result<T>>> build,
         Func<T, bool> isWorthKeeping,
         CancellationToken cancellationToken = default)
     {
-        // With the cache off nothing is kept, as for every read this gateway makes.
+        // With the cache off nothing is kept, as for every read this gateway makes. A build's answer passes through no connection, so a list it
+        // found nothing for is answered as an empty list here and in BuildAndKeep (ask feefdc1b).
         if (!CacheEnabled)
-            return await build().ConfigureAwait(false);
+            return (await build().ConfigureAwait(false)).EmptyWhenNone();
 
         var prepared = await PrepareCaller(cancellationToken).ConfigureAwait(false);
-        if (prepared.IsFailure)
-            return prepared.ToNewResult<T>();
+        if (!prepared.IsSuccess)
+            return prepared.PassUp<T>();
 
         var key = DerivedKeyFor(name, typeof(T).FullName);
-        if (!key.IsSuccess)
-            return key.ToNewResult<T>();
+        if (!key.HasSucceeded(out var keyValue))
+            return key.PassUp<T>();
 
-        var cacheKey = key.Value.Key;
-        var ceiling = key.Value.Ceiling;
-        var keepsEmpty = key.Value.KeepsEmpty;
+        var cacheKey = keyValue.Key;
+        var ceiling = keyValue.Ceiling;
+        var keepsEmpty = keyValue.KeepsEmpty;
 
         var arrived = _cache!.Now();
 
         // The call that is to lead looks again first: a build that ended since this call last looked has kept its value (FDW-10477).
-        Task<IGenericResult<DerivedEntry<T>>> Built() => _cache.CoalesceBuild(
+        Task<Result<DerivedEntry<T>>> Built() => _cache.CoalesceBuild(
             cacheKey,
-            () => _cache.TryGet<DerivedEntry<T>>(cacheKey, out var kept) && kept is { Value: { } entry } && !ChangedBeforeArrival(entry.ReadFrom, arrived)
+            () => _cache.TryGet<DerivedEntry<T>>(cacheKey, out var kept) && kept.HasSucceeded(out var keptEntry) && keptEntry is not null && !ChangedBeforeArrival(keptEntry.ReadFrom, arrived)
                 ? Task.FromResult(kept)
-                : BuildAndKeep(name, cacheKey, ceiling, build, value => (keepsEmpty || !IsEmptyResult(value)) && isWorthKeeping(value)),
+                : BuildAndKeep(name, cacheKey, ceiling, build, value => (keepsEmpty || !IsEmptyResult(value)) && isWorthKeeping(value), cancellationToken),
             cancellationToken);
 
-        var derived = _cache.TryGet<DerivedEntry<T>>(cacheKey, out var cached) && cached is not null
+        var derived = _cache.TryGet<DerivedEntry<T>>(cacheKey, out var cached)
             ? cached
             : await Built().ConfigureAwait(false);
 
         // A build this call joined may have begun before a change made before the call arrived, and would answer it with the model from
         // before that change (FDW-10477). The build made now begins after it.
-        if (derived.IsSuccess && derived.Value is { } joined && ChangedBeforeArrival(joined.ReadFrom, arrived))
+        if (derived.HasSucceeded(out var joined) && joined is not null && ChangedBeforeArrival(joined.ReadFrom, arrived))
             derived = await Built().ConfigureAwait(false);
 
-        if (!derived.IsSuccess || derived.Value is not { } entry)
-            return derived.ToNewResult<T>();
+        if (!derived.HasSucceeded(out var derivedValue) || derivedValue is not { } entry)
+            return derived.PassUp<T>();
 
         // Whoever asked, whether it was handed a kept value, joined a build in flight or ran the build, is
         // depending on the reads that built it, and a build it is part of has to be dropped by them too.
         RecordForDerivedBuild([.. entry.ReadFrom.Keys]);
 
-        return GenericResult<T>.Success(entry.Value);
+        return entry.Value is { } value ? Result<T>.Succeeded(value) : Result<T>.NoValue();
     }
 
     // Whether a tag the build read was written after its read began, with that build begun before this call arrived. A write after the call arrived counts too,
@@ -391,12 +407,15 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
             building.Note(tags, _cache!.Now());
     }
 
-    private async Task<IGenericResult<DerivedEntry<T>>> BuildAndKeep<T>(
+    [ReturnsResultCodes(91010)]
+    [ReturnsCodesOfArgument(nameof(build))]
+    private async Task<Result<DerivedEntry<T>>> BuildAndKeep<T>(
         string name,
         string cacheKey,
         TimeSpan ceiling,
-        Func<Task<IGenericResult<T>>> build,
-        Func<T, bool> isWorthKeeping)
+        Func<Task<Result<T>>> build,
+        Func<T, bool> isWorthKeeping,
+        CancellationToken cancellationToken)
     {
         // A scope of this build's own on this async flow, and the flow's previous one put back afterwards. The
         // reads the build makes are recorded in it, including those of tasks it starts; reads by other requests
@@ -405,35 +424,35 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
         var scope = new DerivedScope();
         _derivedScope.Value = scope;
 
-        IGenericResult<T> built;
+        Result<T> built;
         try
         {
-            built = await build().ConfigureAwait(false);
+            built = (await build().WaitAsync(cancellationToken).ConfigureAwait(false)).EmptyWhenNone();
         }
         finally
         {
             _derivedScope.Value = outer;
         }
 
-        if (!built.IsSuccess || built.Value is not { } value)
-            return built.ToNewResult<DerivedEntry<T>>();
+        if (!built.HasSucceeded(out var value) || value is null)
+            return built.PassUp<DerivedEntry<T>>();
 
         var readFrom = scope.ReadFrom();
         var entry = new DerivedEntry<T>(value, readFrom);
-        var result = GenericResult<DerivedEntry<T>>.Success(entry);
+        var result = Result<DerivedEntry<T>>.Succeeded(entry);
 
         // Kept only when something could drop it: a build that read nothing through this gateway has no
         // write that would ever invalidate what it produced.
         if (entry.ReadFrom.Count == 0)
         {
-            ConfigurationGatewayLog.DerivedNotKept(
+            ConfigurationGatewayLog<ConfigurationGateway>.DerivedNotKept(
                 _logger, name, "the build read nothing through this gateway, so no write could drop it");
             return result;
         }
 
         if (!isWorthKeeping(value))
         {
-            ConfigurationGatewayLog.DerivedNotKept(_logger, name, "the value describes nothing worth remembering");
+            ConfigurationGatewayLog<ConfigurationGateway>.DerivedNotKept(_logger, name, "the value describes nothing worth remembering");
             return result;
         }
 
@@ -464,7 +483,7 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
 
     // A command that is not a query and succeeded has changed what it targets: every entry tagged with it is dropped,
     // here and in the other processes. Every write overload comes through here, generic or not.
-    private void ApplyWriteOutcome(IDataCommand command, DataStoreTarget target, IGenericResult result)
+    private void ApplyWriteOutcome(IDataCommand command, DataStoreTarget target, Result result)
     {
         if (command is IQueryCommand || !result.IsSuccess)
             return;
@@ -474,14 +493,14 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
 
     private void KeepRead<T>(
         IDataCommand command,
-        IGenericResult<T> result,
+        Result<T> result,
         string cacheKey,
         IReadOnlyList<string> readTags,
         TimeSpan cacheCeiling,
         bool keepsEmpty,
         long readFrom)
     {
-        if (!result.IsSuccess)
+        if (!result.HasSucceeded(out var resultValue))
             return;
 
         // A read that found nothing is kept like any other: a tenant with no value of its own for a setting, or an owner
@@ -489,7 +508,7 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
         // processes (FDW-4782). The host's setting can turn that off (FDW-9956), and the caller's session context decides too: the
         // deny principal, which a request reads as before its own context is set, sees nothing that says what the request's caller
         // will see, so its empty answer is not kept.
-        if (keepsEmpty || !IsEmptyResult(result.Value))
+        if (keepsEmpty || !IsEmptyResult(resultValue))
         {
             _ = _cache!.Set(
                 cacheKey,
@@ -504,126 +523,132 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
     private static bool IsEmptyResult(object? value)
         => value is IEnumerable enumerable and not string && !enumerable.Cast<object?>().Any();
 
-    private async Task<IGenericResult<T>> ExecuteCore<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<T>> ExecuteCore<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken)
     {
         var resolved = await ResolveTarget(target, cancellationToken).ConfigureAwait(false);
-        if (!resolved.IsSuccess)
-            return resolved.ToNewResult<T>();
+        if (!resolved.HasSucceeded(out var resolvedValue))
+            return resolved.PassUp<T>();
 
-        var (container, connection) = resolved.Value;
-        if (PrivilegedReads.Refusal(command, target.Container, container.Schema, _authenticationContextAccessor?.Current, _options?.PrivilegedReadPermission, _logger) is { } privilegedRefusal)
-            return GenericResult<T>.Failure(privilegedRefusal);
+        var (container, connection) = resolvedValue;
+        if (ContainerReads.StatementRefusal(command, _logger) is { } statementRefusal)
+            return Failure.From(statementRefusal);
+
+        if (PrivilegedReads.Refusal(command, container, new ContainerReader(_authenticationContextAccessor?.Current, null, _options?.PrivilegedReadPermission), _logger) is { } privilegedRefusal)
+            return Failure.From(privilegedRefusal);
 
         return await RunOnContainer(target, ct => connection.Execute<T>(command, container, ct), cancellationToken).ConfigureAwait(false);
     }
 
     // The connection this gateway reaches its stores by, and the container a target names in its schema: what every
     // command run here needs first, a data command and a vectorized one alike.
-    private async Task<IGenericResult<(IDataContainer Container, IDataConnection Connection)>> ResolveTarget(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<(IDataContainer Container, IDataConnection Connection)>> ResolveTarget(
         DataStoreTarget target, CancellationToken cancellationToken)
     {
-        ConfigurationGatewayLog.ExecuteEntry(_logger, target.DataStore, target.Path, target.Container);
+        ConfigurationGatewayLog<ConfigurationGateway>.ExecuteEntry(_logger, target.DataStore, target.Path, target.Container);
 
         if (string.IsNullOrWhiteSpace(target.DataStore))
         {
-            return GenericResult<(IDataContainer, IDataConnection)>.Failure(
-                ConfigurationGatewayLog.ExecuteFailed(_logger, target.Container,
-                    "DataStoreTarget.DataStore is required"));
+            return Failure.From(ConfigurationGatewayLog<ConfigurationGateway>.TargetWithoutDataStore(_logger, target.Container));
         }
 
         var connectionResult = await BuildConnection(cancellationToken).ConfigureAwait(false);
-        if (!connectionResult.IsSuccess || connectionResult.Value is null)
-            return connectionResult.ToNewResult<(IDataContainer, IDataConnection)>();
+        if (!connectionResult.HasSucceeded(out var connection) || connection is null)
+            return connectionResult.PassUp<(IDataContainer, IDataConnection)>();
 
         var containerResult = ResolveContainerResult(target);
 
-        if (!containerResult.IsSuccess)
+        if (!containerResult.HasSucceeded(out var container))
         {
-            ConfigurationGatewayLog.ExecuteFailed(_logger, target.Container,
-                containerResult.FailureReason().Message);
-
-            return containerResult.ToNewResult<(IDataContainer, IDataConnection)>();
+            return containerResult.PassUp<(IDataContainer, IDataConnection)>();
         }
 
-        if (containerResult.Value is null)
+        if (container is null)
         {
-            return GenericResult<(IDataContainer, IDataConnection)>.Failure(
-                ConfigurationGatewayLog.ExecuteFailed(_logger, target.Container,
-                    "Container could not be resolved from the configuration schema"));
+            return Failure.From(ConfigurationGatewayLog<ConfigurationGateway>.ContainerNotDeclared(_logger, target.Container, target.DataStore));
         }
 
-        return GenericResult<(IDataContainer, IDataConnection)>.Success((containerResult.Value, connectionResult.Value));
+        return Result<(IDataContainer, IDataConnection)>.Succeeded((container, connection));
     }
 
     // Runs one command's work on the container: its exit logged, and a throw returned as a failure.
-    private async Task<IGenericResult<T>> RunOnContainer<T>(
-        DataStoreTarget target, Func<CancellationToken, Task<IGenericResult<T>>> run, CancellationToken cancellationToken)
+    [ReturnsResultCodes(91571)]
+    [ReturnsCodesOfArgument(nameof(run))]
+    private async Task<Result<T>> RunOnContainer<T>(
+        DataStoreTarget target, Func<CancellationToken, Task<Result<T>>> run, CancellationToken cancellationToken)
     {
         try
         {
             var mainResult = await run(cancellationToken).ConfigureAwait(false);
-            ConfigurationGatewayLog.ExecuteExit(_logger, target.Container, mainResult.IsSuccess);
+            ConfigurationGatewayLog<ConfigurationGateway>.ExecuteExit(_logger, target.Container, mainResult.HasSucceeded(out _));
             return mainResult;
         }
         catch (Exception ex)
         {
-            return GenericResult<T>.Failure(
-                ConfigurationGatewayLog.ExecuteException(_logger, ex, target.Container));
+            return Failure.From(ConfigurationGatewayLog<ConfigurationGateway>.ExecuteException(_logger, ex, target.Container));
         }
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<DatabaseGenerationReading>> DatabaseGeneration(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<DatabaseGenerationReading>> DatabaseGeneration(CancellationToken cancellationToken = default)
     {
         var connectionResult = await BuildConnection(cancellationToken).ConfigureAwait(false);
-        if (!connectionResult.IsSuccess || connectionResult.Value is null)
-            return connectionResult.ToNewResult<DatabaseGenerationReading>();
+        if (!connectionResult.HasSucceeded(out var connection) || connection is null)
+            return connectionResult.PassUp<DatabaseGenerationReading>();
 
-        if (connectionResult.Value is not IDatabaseGenerationConnection generationConnection)
-            return GenericResult<DatabaseGenerationReading>.Success(DatabaseGenerationReading.CannotTell);
+        if (connection is not IDatabaseGenerationConnection generationConnection)
+            return Result<DatabaseGenerationReading>.Succeeded(DatabaseGenerationReading.CannotTell);
 
         try
         {
             var generation = await generationConnection.DatabaseGeneration(cancellationToken).ConfigureAwait(false);
-            return generation.IsSuccess && generation.Value is { } told
-                ? GenericResult<DatabaseGenerationReading>.Success(DatabaseGenerationReading.Of(told))
-                : generation.ToNewResult<DatabaseGenerationReading>();
+            return generation.HasSucceeded(out var generationValue) && generationValue is { } told
+                ? Result<DatabaseGenerationReading>.Succeeded(DatabaseGenerationReading.Of(told))
+                : generation.PassUp<DatabaseGenerationReading>();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return GenericResult<DatabaseGenerationReading>.Failure(
-                ConfigurationGatewayLog.GenerationNotRead(_logger, ConnectionName, ex.Message));
+            return Failure.From(ConfigurationGatewayLog<ConfigurationGateway>.GenerationNotRead(_logger, ConnectionName, ex.Message));
         }
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IRecordSource<DataRecord>>> OpenRecordSource(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IRecordSource<DataRecord>>> OpenRecordSource(
         IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
     {
         // A claim holds rows only inside a unit of work, whose commands run on its own transaction and never come here (FDW-9626).
         var outsideUnit = QueryClaims.OutsideUnit(command, target.Container, _logger);
-        if (outsideUnit.IsFailure) return outsideUnit.ToNewResult<IRecordSource<DataRecord>>();
+        if (!outsideUnit.IsSuccess) return outsideUnit.PassUp<IRecordSource<DataRecord>>();
 
         if (string.IsNullOrWhiteSpace(target.DataStore))
         {
-            return GenericResult<IRecordSource<DataRecord>>.Failure(
-                ConfigurationGatewayLog.ExecuteFailed(_logger, target.Container, "DataStoreTarget.DataStore is required"));
+            return Failure.From(ConfigurationGatewayLog<ConfigurationGateway>.TargetWithoutDataStore(_logger, target.Container));
         }
 
         var connectionResult = await BuildConnection(cancellationToken).ConfigureAwait(false);
-        if (!connectionResult.IsSuccess || connectionResult.Value is null)
-            return connectionResult.ToNewResult<IRecordSource<DataRecord>>();
+        if (!connectionResult.HasSucceeded(out var connectionResultValue) || connectionResultValue is null)
+            return connectionResult.PassUp<IRecordSource<DataRecord>>();
 
         var containerResult = ResolveContainerResult(target);
-        if (!containerResult.IsSuccess || containerResult.Value is null)
+        if (!containerResult.HasSucceeded(out var containerResultValue))
         {
-            return GenericResult<IRecordSource<DataRecord>>.Failure(
-                ConfigurationGatewayLog.ExecuteFailed(_logger, target.Container,
-                    containerResult.NoValueReason().Message));
+            return containerResult.PassUp<IRecordSource<DataRecord>>();
         }
 
-        var container = containerResult.Value;
-        var connection = connectionResult.Value;
+        if (containerResultValue is null)
+        {
+            return Failure.From(ConfigurationGatewayLog<ConfigurationGateway>.ContainerNotDeclared(_logger, target.Container, target.DataStore));
+        }
+
+        var container = containerResultValue;
+        var connection = connectionResultValue;
 
         // The same choice every gateway makes (FDW-4911): a cursor, keyset pages by the declared primary key, or a refusal.
         try
@@ -639,29 +664,29 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
         }
         catch (Exception ex)
         {
-            return GenericResult<IRecordSource<DataRecord>>.Failure(
-                ConfigurationGatewayLog.ExecuteException(_logger, ex, target.Container));
+            return Failure.From(ConfigurationGatewayLog<ConfigurationGateway>.ExecuteException(_logger, ex, target.Container));
         }
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IEnumerable<object>>> Execute(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IEnumerable<object>>> Execute(
         IDataCommand command, DataStoreTarget target, Type rowType, CancellationToken cancellationToken = default)
     {
         // A claim holds rows only inside a unit of work, whose commands run on its own transaction and never come here (FDW-9626).
         var outsideUnit = QueryClaims.OutsideUnit(command, target.Container, _logger);
-        if (outsideUnit.IsFailure) return outsideUnit.ToNewResult<IEnumerable<object>>();
+        if (!outsideUnit.IsSuccess) return outsideUnit.PassUp<IEnumerable<object>>();
 
         if (string.IsNullOrWhiteSpace(target.DataStore))
         {
-            return GenericResult<IEnumerable<object>>.Failure(
-                ConfigurationGatewayLog.ExecuteFailed(_logger, target.Container, "DataStoreTarget.DataStore is required"));
+            return Failure.From(ConfigurationGatewayLog<ConfigurationGateway>.TargetWithoutDataStore(_logger, target.Container));
         }
 
         if (command is not IQueryCommand query)
         {
             var written = await ReadRows(command, target, rowType, cancellationToken).ConfigureAwait(false);
-            ApplyWriteOutcome(command, target, written);
+            ApplyWriteOutcome(command, target, written.WithoutValue());
             return written;
         }
 
@@ -671,24 +696,24 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
         // The typed-list child read a configuration aggregate makes once per owner row: cached like every other
         // read here, under the caller's partition, and dropped by a write to ANY container the read touches.
         var tags = RowTags(query, target);
-        if (!tags.IsSuccess || tags.Value is not { } rowTags)
-            return tags.ToNewResult<IEnumerable<object>>();
+        if (!tags.HasSucceeded(out var tagsValue) || tagsValue is not { } rowTags)
+            return tags.PassUp<IEnumerable<object>>();
 
         // Recorded before the cache is asked, for the reason given on the typed read: a cached answer is a read too.
         RecordForDerivedBuild(rowTags);
 
         var prepared = await PrepareCaller(cancellationToken).ConfigureAwait(false);
-        if (prepared.IsFailure)
-            return prepared.ToNewResult<IEnumerable<object>>();
+        if (!prepared.IsSuccess)
+            return prepared.PassUp<IEnumerable<object>>();
 
         var key = CacheKeyFor(command, target, string.Concat(rowType.FullName, ":rows"));
-        if (!key.IsSuccess)
-            return key.ToNewResult<IEnumerable<object>>();
+        if (!key.HasSucceeded(out var keyValue))
+            return key.PassUp<IEnumerable<object>>();
 
-        var cacheKey = key.Value.Key;
-        if (cache.TryGet<IEnumerable<object>>(cacheKey, out var cached) && cached is not null)
+        var cacheKey = keyValue.Key;
+        if (cache.TryGet<IEnumerable<object>>(cacheKey, out var cached))
         {
-            ConfigurationGatewayLog.CachedRead(_logger, target.DataStore, target.Path, target.Container);
+            ConfigurationGatewayLog<ConfigurationGateway>.CachedRead(_logger, target.DataStore, target.Path, target.Container);
             return cached;
         }
 
@@ -702,9 +727,9 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
 
                 // Empty is kept as the typed read keeps it (see KeepRead): an owner with no children of a kind is a fact about
                 // an owner that was just read, and a write to the child table drops it.
-                if (read.IsSuccess && (key.Value.KeepsEmpty || !IsEmptyResult(read.Value)))
+                if (read.HasSucceeded(out var readValue) && (keyValue.KeepsEmpty || !IsEmptyResult(readValue)))
                 {
-                    _ = cache.Set(cacheKey, read, rowTags, CachePolicy.GetDuration(command, key.Value.Ceiling), readFrom);
+                    _ = cache.Set(cacheKey, read, rowTags, CachePolicy.GetDuration(command, keyValue.Ceiling), readFrom);
                 }
 
                 return read;
@@ -712,31 +737,35 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
             cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult<IEnumerable<object>>> ReadRows(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IEnumerable<object>>> ReadRows(
         IDataCommand command, DataStoreTarget target, Type rowType, CancellationToken cancellationToken)
     {
         var connectionResult = await BuildConnection(cancellationToken).ConfigureAwait(false);
-        if (!connectionResult.IsSuccess || connectionResult.Value is null)
-            return connectionResult.ToNewResult<IEnumerable<object>>();
+        if (!connectionResult.HasSucceeded(out var connection) || connection is null)
+            return connectionResult.PassUp<IEnumerable<object>>();
 
         var containerResult = ResolveContainerResult(target);
-        if (!containerResult.IsSuccess || containerResult.Value is null)
+        if (!containerResult.HasSucceeded(out var containerResultValue))
         {
-            return GenericResult<IEnumerable<object>>.Failure(
-                ConfigurationGatewayLog.ExecuteFailed(_logger, target.Container,
-                    containerResult.NoValueReason().Message));
+            return containerResult.PassUp<IEnumerable<object>>();
         }
 
-        var container = containerResult.Value;
+        if (containerResultValue is null)
+        {
+            return Failure.From(ConfigurationGatewayLog<ConfigurationGateway>.ContainerNotDeclared(_logger, target.Container, target.DataStore));
+        }
+
+        var container = containerResultValue;
 
         try
         {
-            return await connectionResult.Value.Execute(command, container, rowType, cancellationToken).ConfigureAwait(false);
+            return await connection.Execute(command, container, rowType, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            return GenericResult<IEnumerable<object>>.Failure(
-                ConfigurationGatewayLog.ExecuteException(_logger, ex, target.Container));
+            return Failure.From(ConfigurationGatewayLog<ConfigurationGateway>.ExecuteException(_logger, ex, target.Container));
         }
     }
 
@@ -744,7 +773,8 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
     // and each container it joins to (the owner row, and above it the domain row, decide which children are
     // current). A container the schema does not declare cannot be tagged, so the read fails rather than being
     // kept under a tag nothing will ever drop.
-    private IGenericResult<IReadOnlyList<string>> RowTags(IQueryCommand command, DataStoreTarget target)
+    [ReturnsResultCodes(61963)]
+    private Result<IReadOnlyList<string>> RowTags(IQueryCommand command, DataStoreTarget target)
     {
         var tags = new List<string>(CacheKeyBuilder.GetInvalidationTags(command, target));
 
@@ -753,13 +783,12 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
         {
             var held = TagsOf(target.DataStore, container);
             if (held.Count == 0)
-                return GenericResult<IReadOnlyList<string>>.Failure(ConfigurationGatewayLog.ExecuteFailed(
-                    _logger, target.Container, $"Container '{container}', which the query also reads, is not declared in data store '{target.DataStore}'"));
+                return Failure.From(ConfigurationGatewayLog<ConfigurationGateway>.ContainerNotDeclared(_logger, container, target.DataStore));
 
             tags.AddRange(held);
         }
 
-        return GenericResult<IReadOnlyList<string>>.Success(tags);
+        return Result<IReadOnlyList<string>>.Succeeded(tags);
     }
 
     // The invalidation tags of the containers of this name: each one's path and its name. Two paths may hold a container of one name (FDW-8880), and a query that
@@ -779,43 +808,46 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
     {
         // A claim holds rows only inside a unit of work, whose commands run on its own transaction and never come here (FDW-9626).
         var outsideUnit = QueryClaims.OutsideUnit(command, target.Container, _logger);
-        if (outsideUnit.IsFailure) return outsideUnit;
+        if (!outsideUnit.IsSuccess) return outsideUnit;
 
         if (string.IsNullOrWhiteSpace(target.DataStore))
         {
-            return GenericResult.Failure(
-                ConfigurationGatewayLog.ExecuteFailed(_logger, target.Container, "DataStoreTarget.DataStore is required"));
+            return Failure.From(ConfigurationGatewayLog<ConfigurationGateway>.TargetWithoutDataStore(_logger, target.Container));
         }
 
         var connectionResult = await BuildConnection(cancellationToken).ConfigureAwait(false);
-        if (!connectionResult.IsSuccess || connectionResult.Value is null)
-            return connectionResult;
+        if (!connectionResult.HasSucceeded(out var connectionResultValue) || connectionResultValue is null)
+            return connectionResult.PassUp();
 
-        var connection = connectionResult.Value;
+        var connection = connectionResultValue;
 
         var containerResult = ResolveContainerResult(target);
-        if (!containerResult.IsSuccess || containerResult.Value is null)
+        if (!containerResult.HasSucceeded(out var containerResultValue))
         {
-            return GenericResult.Failure(
-                ConfigurationGatewayLog.ExecuteFailed(_logger, target.Container,
-                    containerResult.NoValueReason().Message));
+            return containerResult.PassUp();
         }
 
-        var container = containerResult.Value;
+        if (containerResultValue is null)
+        {
+            return Failure.From(ConfigurationGatewayLog<ConfigurationGateway>.ContainerNotDeclared(_logger, target.Container, target.DataStore));
+        }
 
-        IGenericResult result;
+        var container = containerResultValue;
+
+        Result result;
         try
         {
             result = await connection.Execute(command, container, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            return GenericResult.Failure(
-                ConfigurationGatewayLog.ExecuteException(_logger, ex, target.Container));
+            return Failure.From(ConfigurationGatewayLog<ConfigurationGateway>.ExecuteException(_logger, ex, target.Container));
         }
 
         ApplyWriteOutcome(command, target, result);
@@ -823,18 +855,18 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(61004)]
+    public Task<Result<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
     {
-        return Task.FromResult(GenericResult<T>.Failure(
-            ConfigurationGatewayLog.DataSetTargetNotSupported(_logger, target.DataSet)));
+        return Task.FromResult<Result<T>>(Failure.From(ConfigurationGatewayLog<ConfigurationGateway>.DataSetTargetNotSupported(_logger, target.DataSet)));
     }
 
     /// <inheritdoc/>
     /// <remarks>Refused as <see cref="Execute{T}(IDataCommand, DataSetTarget, CancellationToken)"/> refuses: configuration has no data sets.</remarks>
-    public Task<IGenericResult<IRecordSource<DataRecord>>> OpenRecordSource(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(61004)]
+    public Task<Result<IRecordSource<DataRecord>>> OpenRecordSource(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
     {
-        return Task.FromResult(GenericResult<IRecordSource<DataRecord>>.Failure(
-            ConfigurationGatewayLog.DataSetTargetNotSupported(_logger, target.DataSet)));
+        return Task.FromResult<Result<IRecordSource<DataRecord>>>(Failure.From(ConfigurationGatewayLog<ConfigurationGateway>.DataSetTargetNotSupported(_logger, target.DataSet)));
     }
 
     /// <inheritdoc/>
@@ -843,49 +875,54 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
     /// container this gateway could resolve but would run on the wrong connection. A commit drops the kept reads of the tables written,
     /// here and in the other processes, as a write outside a transaction does (FDW-10424).
     /// </remarks>
-    public async Task<IGenericResult<IDataGatewayTransaction>> BeginTransaction(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IDataGatewayTransaction>> BeginTransaction(
         string connectionName,
         CancellationToken cancellationToken = default)
     {
         if (!string.Equals(connectionName, ConnectionName, StringComparison.OrdinalIgnoreCase))
         {
-            return GenericResult<IDataGatewayTransaction>.Failure(
-                ConfigurationGatewayLog.TransactionOnAnotherConnection(_logger, ConnectionName, connectionName));
+            return Failure.From(
+                ConfigurationGatewayLog<ConfigurationGateway>.TransactionOnAnotherConnection(_logger, ConnectionName, connectionName));
         }
 
         var connectionResult = await BuildConnection(cancellationToken).ConfigureAwait(false);
-        if (!connectionResult.IsSuccess || connectionResult.Value is null)
-            return connectionResult.ToNewResult<IDataGatewayTransaction>();
+        if (!connectionResult.HasSucceeded(out var connection) || connection is null)
+            return connectionResult.PassUp<IDataGatewayTransaction>();
 
-        if (connectionResult.Value is not ITransactionalDataConnection transactional)
+        if (connection is not ITransactionalDataConnection transactional)
         {
-            return GenericResult<IDataGatewayTransaction>.Failure(
-                DataGatewayLogger.TransactionNotSupported(_logger, connectionName));
+            return Failure.From(DataGatewayLogger<ConfigurationGateway>.TransactionNotSupported(_logger, connectionName));
         }
 
         var txnResult = await transactional.BeginTransaction(cancellationToken).ConfigureAwait(false);
-        if (!txnResult.IsSuccess || txnResult.Value == null)
+        if (!txnResult.HasSucceeded(out var txn))
         {
-            return GenericResult<IDataGatewayTransaction>.Failure(
-                DataGatewayLogger.BeginTransactionFailed(_logger, connectionName,
-                    txnResult.NoValueReason().Message));
+            return txnResult.Caused(DataGatewayLogger<ConfigurationGateway>.BeginTransactionFailed(_logger, connectionName, txnResult.NoValueReason().Message)).WithoutValue().PassUp<IDataGatewayTransaction>();
+        }
+
+        if (txn == null)
+        {
+            return Failure.From(DataGatewayLogger<ConfigurationGateway>.BeginTransactionFailed(_logger, connectionName, txnResult.NoValueReason().Message));
         }
 
         IDataGatewayTransaction scope = new DataGatewayTransaction(
-            txnResult.Value,
+            txn,
             connectionName,
             (_, target, _) => Task.FromResult(ResolveContainerResult(target)),
-            _logger,
+            _logger.ForOwner<DataGatewayTransaction>(),
             Invalidated);
 
-        return GenericResult<IDataGatewayTransaction>.Success(scope);
+        return Result<IDataGatewayTransaction>.Succeeded(scope);
     }
 
     // =========================================================================
     // Connection building
     // =========================================================================
 
-    private IGenericResult<IConnectionType> ResolveConnectionType()
+    [ReturnsResultCodes(91003)]
+    private Result<IConnectionType> ResolveConnectionType()
     {
         for (var i = 0; i < _schema.Connections.Count; i++)
         {
@@ -894,36 +931,34 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
 
             if (string.IsNullOrWhiteSpace(_schema.Connections[i].Implementation))
             {
-                return GenericResult<IConnectionType>.Failure(
-                    DataGatewayCacheLog.CachePartitionUnavailable(
+                return Failure.From(DataGatewayCacheLog<ConfigurationGateway>.CachePartitionUnavailable(
                         _logger, ConnectionName, "the connection names no implementation"));
             }
 
             if (ReferenceEquals(ConnectionTypes.ByName(_schema.Connections[i].Implementation), ConnectionTypes.NotFound))
             {
-                return GenericResult<IConnectionType>.Failure(
-                    DataGatewayCacheLog.CachePartitionUnavailable(
+                return Failure.From(DataGatewayCacheLog<ConfigurationGateway>.CachePartitionUnavailable(
                         _logger,
                         ConnectionName,
                         $"connection type '{_schema.Connections[i].Implementation}' is not registered"));
             }
 
-            return GenericResult<IConnectionType>.Success(
-                ConnectionTypes.ByName(_schema.Connections[i].Implementation));
+            return Result<IConnectionType>.Succeeded(ConnectionTypes.ByName(_schema.Connections[i].Implementation));
         }
 
-        return GenericResult<IConnectionType>.Failure(
-            DataGatewayCacheLog.CachePartitionUnavailable(
+        return Failure.From(DataGatewayCacheLog<ConfigurationGateway>.CachePartitionUnavailable(
                 _logger, ConnectionName, "the connection is not declared in configurationSchema.json"));
     }
 
-    private async Task<IGenericResult<IDataConnection>> BuildConnection(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IDataConnection>> BuildConnection(CancellationToken cancellationToken)
     {
-        ConfigurationGatewayLog.BuildConnectionEntry(_logger, ConnectionName);
+        ConfigurationGatewayLog<ConfigurationGateway>.BuildConnectionEntry(_logger, ConnectionName);
 
         var prepared = await PrepareCaller(cancellationToken).ConfigureAwait(false);
-        if (prepared.IsFailure)
-            return prepared.ToNewResult<IDataConnection>();
+        if (!prepared.IsSuccess)
+            return prepared.PassUp<IDataConnection>();
 
         IConnectionImplementationConfiguration? configDbEntry = null;
 
@@ -938,31 +973,33 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
 
         if (configDbEntry is null)
         {
-            return GenericResult<IDataConnection>.Failure(
-                ConfigurationGatewayLog.ConnectionNotFound(_logger, ConnectionName));
+            return Failure.From(ConfigurationGatewayLog<ConfigurationGateway>.ConnectionNotFound(_logger, ConnectionName));
         }
 
         var factoryResult = await _connectionProvider
             .Create(configDbEntry, cancellationToken)
             .ConfigureAwait(false);
-        if (!factoryResult.IsSuccess || factoryResult.Value is null)
+        if (!factoryResult.HasSucceeded(out var factory))
         {
-            var reason = factoryResult.CurrentMessage?.ToString() ?? string.Empty;
-            return GenericResult<IDataConnection>.Failure(
-                ConfigurationGatewayLog.ConnectionCreationFailed(_logger, ConnectionName, reason));
+            return factoryResult.Caused(ConfigurationGatewayLog<ConfigurationGateway>.ConnectionCreationFailed(_logger, ConnectionName, factoryResult.CurrentMessage?.ToString() ?? string.Empty)).WithoutValue()
+                .PassUp<IDataConnection>();
         }
 
-        if (factoryResult.Value is not IDataConnection dataConnection)
+        if (factory is null)
         {
-            return GenericResult<IDataConnection>.Failure(
-                ConfigurationGatewayLog.ConnectionCreationFailed(
+            return Failure.From(ConfigurationGatewayLog<ConfigurationGateway>.ConnectionCreationFailed(_logger, ConnectionName, string.Empty));
+        }
+
+        if (factory is not IDataConnection dataConnection)
+        {
+            return Failure.From(ConfigurationGatewayLog<ConfigurationGateway>.ConnectionCreationFailed(
                     _logger,
                     ConnectionName,
-                    $"factory returned {factoryResult.Value.GetType().Name} which does not implement IDataConnection"));
+                    $"factory returned {factory.GetType().Name} which does not implement IDataConnection"));
         }
 
-        ConfigurationGatewayLog.BuildConnectionExit(_logger, ConnectionName, success: true);
-        return GenericResult<IDataConnection>.Success(dataConnection);
+        ConfigurationGatewayLog<ConfigurationGateway>.BuildConnectionExit(_logger, ConnectionName, success: true);
+        return Result<IDataConnection>.Succeeded(dataConnection);
     }
 
     // =========================================================================
@@ -973,28 +1010,28 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
     // Builds the tree of every store the host declares, once, schema only (no connection, secret, file or HTTP). A declared store is the host's own
     // statement, so one that does not build is a failure and never a smaller tree: every store that fails adds its own coded messages to the result, in one pass,
     // each carrying the refusal of the builder that stopped (the container named) (FDW-6433).
-    internal static IGenericResult<IReadOnlyList<IDataStore>> BuildFromSchema(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static Result<IReadOnlyList<IDataStore>> BuildFromSchema<TOwner>(
         ConfigurationSchema schema,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         if (schema.DataStores.Count == 0)
         {
-            ConfigurationGatewayLog.SchemaEmpty(logger);
-            return GenericResult<IReadOnlyList<IDataStore>>.Success([]);
+            ConfigurationGatewayLog<TOwner>.SchemaEmpty(logger);
+            return Result<IReadOnlyList<IDataStore>>.Succeeded([]);
         }
 
         var builtStores = new List<IDataStore>(schema.DataStores.Count);
-        var refusals = new List<IGenericMessage>();
+        var refusals = new List<Result>();
         var totalContainers = 0;
 
         foreach (var storeCfg in schema.DataStores)
         {
             var built = BuildStore(storeCfg, logger);
-            if (built.IsFailure || built.Value is not { } store)
+            if (!built.HasSucceeded(out var builtValue) || builtValue is not { } store)
             {
-                foreach (var failure in built.FailureMessages())
-                    refusals.Add(failure.Message);
-
+                refusals.Add(built.PassUp());
                 continue;
             }
 
@@ -1004,27 +1041,30 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
         }
 
         if (refusals.Count > 0)
-            return GenericResult<IReadOnlyList<IDataStore>>.Failure(refusals);
+            return Failure.Combine(refusals);
 
-        ConfigurationGatewayLog.TreeBuiltFromSchema(logger, builtStores.Count, totalContainers);
-        return GenericResult<IReadOnlyList<IDataStore>>.Success(builtStores);
+        ConfigurationGatewayLog<TOwner>.TreeBuiltFromSchema(logger, builtStores.Count, totalContainers);
+        return Result<IReadOnlyList<IDataStore>>.Succeeded(builtStores);
     }
 
     // The tree of a gateway made by a direct `new`: a declared store that does not build stops the first read with its coded messages, never an empty or partial
     // list (FDW-6433). The better shape, a Create that answers a result in place of the constructor, is later.
-    private static IReadOnlyList<IDataStore> DeclaredTree(ConfigurationSchema schema, ILogger logger)
+    private static IReadOnlyList<IDataStore> DeclaredTree(ConfigurationSchema schema, ILogger<ConfigurationGateway> logger)
     {
         var tree = BuildFromSchema(schema, logger);
-        if (tree.IsSuccess && tree.Value is { } stores)
+        if (tree.HasSucceeded(out var treeValue) && treeValue is { } stores)
             return stores;
 
         throw new InvalidOperationException(
-            string.Join(" | ", tree.FailureMessages().Select(failure => string.Concat(failure.Message.Code, ": ", failure.Message.Message))));
+            string.Join(" | ", tree.FailureMessages().Select(failure => string.Concat(failure.Message.Code, ": ", failure.Message.Message))),
+            new UnsuccessfulResultException(tree.PassUp()));
     }
 
     // One declared store. A failure carries a message of this gateway that names the store, then the builder's own failure messages (the container and the
     // reason), so the host that stops prints each with its code.
-    private static IGenericResult<IDataStore> BuildStore(DataStoreImplementationConfiguration storeCfg, ILogger logger)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static Result<IDataStore> BuildStore<TOwner>(DataStoreImplementationConfiguration storeCfg, ILogger<TOwner> logger)
     {
         var storeType = string.IsNullOrEmpty(storeCfg.Implementation)
             ? null
@@ -1033,8 +1073,7 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
 
         if (storeType is null)
         {
-            return GenericResult<IDataStore>.Failure(
-                ConfigurationGatewayProviderLog.DeclaredStoreImplementationNotRegistered(logger, storeCfg.Name, storeCfg.Implementation));
+            return Failure.From(ConfigurationGatewayProviderLog<TOwner>.DeclaredStoreImplementationNotRegistered(logger, storeCfg.Name, storeCfg.Implementation));
         }
 
         var builder = storeType.SupplyBuilder(logger);
@@ -1043,7 +1082,7 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
         if (!configureResult.IsSuccess)
         {
             return StoreRefused(
-                ConfigurationGatewayProviderLog.DeclaredStoreNotConfigured(logger, storeCfg.Name, configureResult.CurrentMessage ?? string.Empty),
+                ConfigurationGatewayProviderLog<TOwner>.DeclaredStoreNotConfigured(logger, storeCfg.Name, configureResult.CurrentMessage ?? string.Empty),
                 configureResult);
         }
 
@@ -1054,34 +1093,36 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
 #pragma warning disable VSTHRD002
         var buildResult = builder.Build().GetAwaiter().GetResult();
 #pragma warning restore VSTHRD002
-        if (!buildResult.IsSuccess || buildResult.Value is null)
+        if (!buildResult.HasSucceeded(out var build) || build is null)
         {
             return StoreRefused(
-                ConfigurationGatewayProviderLog.DeclaredStoreNotBuilt(logger, storeCfg.Name, buildResult.CurrentMessage ?? string.Empty),
-                buildResult);
+                ConfigurationGatewayProviderLog<TOwner>.DeclaredStoreNotBuilt(logger, storeCfg.Name, buildResult.CurrentMessage ?? string.Empty),
+                buildResult.WithoutValue());
         }
 
-        return GenericResult<IDataStore>.Success(buildResult.Value);
+        return Result<IDataStore>.Succeeded(build);
     }
 
-    // The message of this gateway that names the store, then each failure message the builder's own result carries.
-    private static IGenericResult<IDataStore> StoreRefused(IGenericMessage naming, IGenericResult builderResult)
-    {
-        var messages = new List<IGenericMessage> { naming };
-        foreach (var failure in builderResult.FailureMessages())
-            messages.Add(failure.Message);
-
-        return GenericResult<IDataStore>.Failure(messages);
-    }
+    // The builder's own result passed up whole with the message of this gateway that names the store after it; a builder that succeeded with no store
+    // has nothing to pass up, so the failure is the naming message alone.
+    [ReturnsResultCodes(91010)]
+    [ReturnsCodesOfArgument(nameof(naming), nameof(builderResult))]
+    private static Result<IDataStore> StoreRefused(IGenericMessage naming, Result builderResult) =>
+        builderResult.IsSuccess
+            ? Failure.From(naming)
+            : builderResult.Caused(naming).PassUp<IDataStore>();
 
     // =========================================================================
     // Container resolution
     // =========================================================================
 
-    private IGenericResult<IDataContainer> ResolveContainerResult(DataStoreTarget target)
+    [ReturnsResultCodes(21470, 21802)]
+    [ReturnsResultCodeRange(30000, 39999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<IDataContainer> ResolveContainerResult(DataStoreTarget target)
     {
         if (string.IsNullOrWhiteSpace(target.Container))
-            return GenericResult<IDataContainer>.Failure(ConfigurationGatewayLog.ResolveContainerEmpty(_logger));
+            return Failure.From(ConfigurationGatewayLog<ConfigurationGateway>.ResolveContainerEmpty(_logger));
 
         var stores = _dataStores.Value;
         var dataStoreName = target.DataStore;
@@ -1098,43 +1139,50 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
 
         if (store is null)
         {
-            return GenericResult<IDataContainer>.Failure(ConfigurationGatewayLog.ResolveContainerStoreNotFound(
+            return Failure.From(ConfigurationGatewayLog<ConfigurationGateway>.ResolveContainerStoreNotFound(
                 _logger, dataStoreName, stores.Count, string.Join(", ", stores.Select(s => $"'{s.Name}'"))));
         }
 
         if (!string.IsNullOrWhiteSpace(target.Path))
         {
             var pathResult = store.Path(target.Path);
-            if (!pathResult.IsSuccess)
-                return pathResult.ToNewResult<IDataContainer>();
+            if (!pathResult.HasSucceeded(out var path))
+                return pathResult.PassUp<IDataContainer>();
 
-            return pathResult.Value!.Container(target.Container);
+            return path!.Container(target.Container);
         }
 
         return ResolveByName(store, target.Container);
     }
 
     // No path is stated, so the name alone must find one container: a name that two paths hold is not answered with the first of them (FDW-8880).
-    private IGenericResult<IDataContainer> ResolveByName(IDataStore store, string containerName)
+    // A path that failed for another reason than not holding the container passes its failure up.
+    [ReturnsResultCodes(21470, 31576)]
+    [ReturnsResultCodeRange(30000, 39999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<IDataContainer> ResolveByName(IDataStore store, string containerName)
     {
         var holders = new List<IDataContainer>();
         for (var i = 0; i < store.Paths.Count; i++)
         {
             var candidateResult = store.Paths[i].Container(containerName);
-            if (candidateResult.IsSuccess && candidateResult.Value is not null)
-                holders.Add(candidateResult.Value);
+            if (candidateResult.IsCancelled || (candidateResult.IsFailure && !FailureCategory.IsMissing(candidateResult)))
+                return candidateResult;
+
+            if (candidateResult.HasSucceeded(out var candidate) && candidate is not null)
+                holders.Add(candidate);
         }
 
         if (holders.Count > 1)
         {
-            return GenericResult<IDataContainer>.Failure(ConfigurationGatewayLog.ResolveContainerInSeveralPaths(
+            return Failure.From(ConfigurationGatewayLog<ConfigurationGateway>.ResolveContainerInSeveralPaths(
                 _logger, containerName, store.Name, string.Join(", ", holders.Select(holder => holder.Parent.Name))));
         }
 
         return holders.Count == 1
-            ? GenericResult<IDataContainer>.Success(holders[0])
-            : GenericResult<IDataContainer>.Failure(
-                ConfigurationGatewayLog.ResolveContainerNotFoundInAnyPath(_logger, containerName, store.Name));
+            ? Result<IDataContainer>.Succeeded(holders[0])
+            : Failure.From(
+                ConfigurationGatewayLog<ConfigurationGateway>.ResolveContainerNotFoundInAnyPath(_logger, containerName, store.Name));
     }
 
     // Why these are explicit and refuse: a data gateway routes a command to a connection using an
@@ -1146,12 +1194,12 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
 
     bool IPlatformService.IsAvailable => true;
 
-    Task<IGenericResult<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
-        => Task.FromResult(GenericResult<T>.Failure(
-            DataGatewayProviderLog.CommandCarriesNoAddress(_logger)));
+    [ReturnsResultCodes(61034)]
+    Task<Result<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
+        => Task.FromResult<Result<T>>(Failure.From(DataGatewayProviderLog<ConfigurationGateway>.CommandCarriesNoAddress(_logger)));
 
-    Task<IGenericResult> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
-        => Task.FromResult<IGenericResult>(GenericResult.Failure(
-            DataGatewayProviderLog.CommandCarriesNoAddress(_logger)));
+    [ReturnsResultCodes(61034)]
+    Task<Result> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
+        => Task.FromResult<Result>(Failure.From(DataGatewayProviderLog<ConfigurationGateway>.CommandCarriesNoAddress(_logger)));
 
 }

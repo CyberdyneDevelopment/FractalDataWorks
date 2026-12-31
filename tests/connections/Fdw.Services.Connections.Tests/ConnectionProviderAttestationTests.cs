@@ -124,8 +124,8 @@ public sealed class ConnectionProviderAttestationTests
 
         var result = await fixture.Provider.Get(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Select(c => c.Name).ShouldBe(["stamped", "stored"]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Select(c => c.Name).ShouldBe(["stamped", "stored"]);
         fixture.Built.ShouldBe(["stamped", "stored"]);
     }
 
@@ -163,20 +163,20 @@ public sealed class ConnectionProviderAttestationTests
 
             var store = new Mock<IDomainConfigurationProvider<IConnectionImplementationConfiguration>>();
             store.Setup(s => s.Get(It.IsAny<string>(), ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((string name, int _, ConfigurationReadOptions _, CancellationToken _) => GenericResult<IConnectionImplementationConfiguration>.Success(
+                .ReturnsAsync((string name, int _, ConfigurationReadOptions _, CancellationToken _) => Result<IConnectionImplementationConfiguration>.Succeeded(
                     all.Single(c => string.Equals(c.Name, name, StringComparison.Ordinal))));
             store.Setup(s => s.Get(It.IsAny<Guid>(), ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((Guid id, int _, ConfigurationReadOptions _, CancellationToken _) => GenericResult<IConnectionImplementationConfiguration>.Success(
+                .ReturnsAsync((Guid id, int _, ConfigurationReadOptions _, CancellationToken _) => Result<IConnectionImplementationConfiguration>.Succeeded(
                     all.Single(c => c.Id == id)));
             store.Setup(s => s.Get(ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>.Success(all));
+                .ReturnsAsync(Result<IReadOnlyList<IConnectionImplementationConfiguration>>.Succeeded(all));
 
             var implementation = new Mock<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>>();
             implementation.Setup(i => i.Create(It.IsAny<IConnectionImplementationConfiguration>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((IConnectionImplementationConfiguration configuration, CancellationToken _) =>
                 {
                     Built.Add(configuration.Name);
-                    return GenericResult<IGenericConnection>.Success(Mock.Of<IGenericConnection>(connection => connection.Name == configuration.Name));
+                    return Result<IGenericConnection>.Succeeded(Mock.Of<IGenericConnection>(connection => connection.Name == configuration.Name));
                 });
 
             Provider = new ConnectionProvider(new DisabledStatesDouble(), new PurposeGateDouble(), NullLogger<ConnectionProvider>.Instance);

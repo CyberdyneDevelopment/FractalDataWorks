@@ -5,8 +5,9 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Sql.Commands.Logging;
 
 /// <summary>Message logging for <see cref="Fdw.Sql.Commands.Search.Translators.SearchSymbolsTranslator"/>.</summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("SQL")]
-public static partial class SearchSymbolsTranslatorLog
+public static partial class SearchSymbolsTranslatorLog<T>
 {
     /// <summary>Logs translator entry.</summary>
     [MessageLogging(
@@ -14,7 +15,7 @@ public static partial class SearchSymbolsTranslatorLog
         Level = LogLevel.Trace,
         Message = "SearchSymbolsTranslator translating {commandType}")]
     public static partial IGenericMessage Translating(
-        ILogger logger,
+        ILogger<T> logger,
         string commandType);
 
     /// <summary>Logs that the translator is registered but its implementation is not yet written.</summary>
@@ -23,6 +24,6 @@ public static partial class SearchSymbolsTranslatorLog
         Level = LogLevel.Error,
         Message = "SearchSymbolsTranslator for {commandType} is registered but not yet implemented")]
     public static partial IGenericMessage NotYetImplemented(
-        ILogger logger,
+        ILogger<T> logger,
         string commandType);
 }

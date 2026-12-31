@@ -38,23 +38,23 @@ internal sealed class TriggerEndpointRunTenantSteps
         var item = new Mock<IExecutionItem>();
         item.SetupGet(i => i.Id).Returns(Guid.NewGuid());
         item.SetupGet(i => i.State).Returns(state.Object);
-        TrackerAnswers(GenericResult<IExecutionItem>.Success(item.Object));
+        TrackerAnswers(Result<IExecutionItem>.Succeeded(item.Object));
         _tracker
             .Setup(t => t.TransitionState(It.IsAny<Guid>(), It.IsAny<IExecutionStateType>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
     }
 
     [Given("a trigger that states no run tenant")]
     public void ATriggerThatStatesNoRunTenant()
-        => _trigger = caller => Factory.Create<PlainTrigger>(caller, NullLogger.Instance, _tracker.Object);
+        => _trigger = caller => Factory.Create<PlainTrigger>(caller, NullLogger<PlainTrigger>.Instance, _tracker.Object);
 
     [Given("an event trigger whose run belongs to the tenant {string}")]
     public void AnEventTriggerWhoseRunBelongsTo(string tenant)
-        => _trigger = caller => Factory.Create<EventTrigger>(caller, NullLogger.Instance, _tracker.Object, Guid.Parse(tenant));
+        => _trigger = caller => Factory.Create<EventTrigger>(caller, NullLogger<EventTrigger>.Instance, _tracker.Object, Guid.Parse(tenant));
 
     [Given("the tracker refuses the item with the code {string} and the text {string}")]
     public void TheTrackerRefusesTheItem(string code, string text)
-        => TrackerAnswers(GenericResult<IExecutionItem>.Failure(Mock.Of<IGenericMessage>(m => m.Code == code && m.Message == text)));
+        => TrackerAnswers(Failure.From(Mock.Of<IGenericMessage>(m => m.Code == code && m.Message == text)));
 
     [When("a caller of the tenant {string} fires it")]
     public Task ACallerOfTheTenantFiresIt(string tenant) => Fire(As(tenant));
@@ -74,7 +74,7 @@ internal sealed class TriggerEndpointRunTenantSteps
         await _fired.HandleAsync(new TriggerOperationRequest { Name = "OnArrival", CorrelationId = "arrival-1", TriggerSource = "Event" }, TestContext.Current.CancellationToken);
     }
 
-    private void TrackerAnswers(IGenericResult<IExecutionItem> answer)
+    private void TrackerAnswers(Result<IExecutionItem> answer)
         => _tracker
             .Setup(t => t.CreateItem(
                 It.IsAny<IExecutionItemType>(), It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(),
@@ -92,7 +92,7 @@ internal sealed class TriggerEndpointRunTenantSteps
         context.User = new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer"));
     };
 
-    private sealed class PlainTrigger(ILogger logger, IExecutionTracker tracker)
+    private sealed class PlainTrigger(ILogger<PlainTrigger> logger, IExecutionTracker tracker)
         : TriggerEndpointBase<TriggerOperationRequest>(logger, tracker)
     {
         protected override string ResourceName => "events";
@@ -101,7 +101,7 @@ internal sealed class TriggerEndpointRunTenantSteps
     }
 
     // An event trigger whose run belongs to the tenant it was given, called by a workload whose token may state no tenant.
-    private sealed class EventTrigger(ILogger logger, IExecutionTracker tracker, Guid runTenant)
+    private sealed class EventTrigger(ILogger<EventTrigger> logger, IExecutionTracker tracker, Guid runTenant)
         : TriggerEndpointBase<TriggerOperationRequest>(logger, tracker)
     {
         protected override string ResourceName => "events";

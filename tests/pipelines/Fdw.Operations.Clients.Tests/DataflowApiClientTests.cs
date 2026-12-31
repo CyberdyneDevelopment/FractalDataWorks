@@ -35,11 +35,11 @@ public sealed class DataflowApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/dataflow/graph");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Get);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Nodes.Count.ShouldBe(1);
-        result.Value.Edges.Count.ShouldBe(1);
-        result.Value.Stats.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Nodes.Count.ShouldBe(1);
+        resultValue.Edges.Count.ShouldBe(1);
+        resultValue.Stats.ShouldNotBeNull();
     }
 
     [Fact]
@@ -62,9 +62,9 @@ public sealed class DataflowApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/dataflow/lineage/TestDataSet");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Get);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.DataSetName.ShouldBe("TestDataSet");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.DataSetName.ShouldBe("TestDataSet");
     }
 
     [Fact]
@@ -107,12 +107,12 @@ public sealed class DataflowApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/dataflow/impact");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Post);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.TargetType.ShouldBe("Connection");
-        result.Value.TargetName.ShouldBe("MyConn");
-        result.Value.TotalImpactedCount.ShouldBe(3);
-        result.Value.HighImpactCount.ShouldBe(1);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.TargetType.ShouldBe("Connection");
+        resultValue.TargetName.ShouldBe("MyConn");
+        resultValue.TotalImpactedCount.ShouldBe(3);
+        resultValue.HighImpactCount.ShouldBe(1);
     }
 
     [Fact]

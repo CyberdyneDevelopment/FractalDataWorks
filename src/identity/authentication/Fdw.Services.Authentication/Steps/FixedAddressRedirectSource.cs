@@ -1,5 +1,6 @@
 using System;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions;
 using Fdw.Services.Authentication.Logging;
@@ -27,16 +28,17 @@ public sealed class FixedAddressRedirectSource : OidcRedirectAddressSourceBase
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<OidcRedirectAddress> CheckRow(string authority, string? redirectUri, string? allowedOrigins, ILogger logger)
+    [ReturnsResultCodeRange(61017, 61018)]
+    protected override Result<OidcRedirectAddress> CheckRow(string authority, string? redirectUri, string? allowedOrigins, ILogger logger)
     {
         if (!string.IsNullOrWhiteSpace(allowedOrigins))
         {
-            return GenericResult<OidcRedirectAddress>.Failure(RedirectAddressLog.OriginsNotRead(logger, authority, allowedOrigins));
+            return Failure.From(RedirectAddressLog<FixedAddressRedirectSource>.OriginsNotRead(logger.ForOwner<FixedAddressRedirectSource>(), authority, allowedOrigins));
         }
 
         return Uri.TryCreate(redirectUri, UriKind.Absolute, out var address) && OidcRedirectOrigins.IsHttp(address)
-            ? GenericResult<OidcRedirectAddress>.Success(new OidcRedirectAddress { Source = Name, RedirectUri = address, AllowedOrigins = [] })
-            : GenericResult<OidcRedirectAddress>.Failure(RedirectAddressLog.FixedAddressInvalid(logger, authority, redirectUri ?? string.Empty));
+            ? Result<OidcRedirectAddress>.Succeeded(new OidcRedirectAddress { Source = Name, RedirectUri = address, AllowedOrigins = [] })
+            : Failure.From(RedirectAddressLog<FixedAddressRedirectSource>.FixedAddressInvalid(logger.ForOwner<FixedAddressRedirectSource>(), authority, redirectUri ?? string.Empty));
     }
 
     /// <inheritdoc/>
@@ -44,8 +46,9 @@ public sealed class FixedAddressRedirectSource : OidcRedirectAddressSourceBase
     /// The request is not read: the address is the row's whatever host the person came in on. The address was
     /// checked when the row was read; one that is not absolute did not come from this source's check.
     /// </remarks>
-    protected override IGenericResult<Uri> ResolveAddress(IOidcAuthorityConfiguration configuration, HttpContext? context, ILogger logger)
+    [ReturnsResultCodes(61017)]
+    protected override Result<Uri> ResolveAddress(IOidcAuthorityConfiguration configuration, HttpContext? context, ILogger logger)
         => configuration.RedirectUri.IsAbsoluteUri
-            ? GenericResult<Uri>.Success(configuration.RedirectUri)
-            : GenericResult<Uri>.Failure(RedirectAddressLog.FixedAddressInvalid(logger, configuration.Name, configuration.RedirectUri.OriginalString));
+            ? Result<Uri>.Succeeded(configuration.RedirectUri)
+            : Failure.From(RedirectAddressLog<FixedAddressRedirectSource>.FixedAddressInvalid(logger.ForOwner<FixedAddressRedirectSource>(), configuration.Name, configuration.RedirectUri.OriginalString));
 }

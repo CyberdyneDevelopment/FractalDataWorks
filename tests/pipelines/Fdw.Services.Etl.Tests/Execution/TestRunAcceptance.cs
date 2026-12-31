@@ -31,16 +31,16 @@ internal sealed class TestRunAcceptance
     {
         _unit.Setup(u => u.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback((IDataCommand command, DataStoreTarget _, CancellationToken _) => Written.Add(command))
-            .ReturnsAsync(GenericResult<int>.Success(1));
+            .ReturnsAsync(Result<int>.Succeeded(1));
         _transactions
-            .Setup(t => t.Write(It.IsAny<ExecutionItemWrite>(), It.IsAny<Func<IDataGatewayTransaction, CancellationToken, Task<IGenericResult>>>(), It.IsAny<CancellationToken>()))
-            .Returns(async (ExecutionItemWrite item, Func<IDataGatewayTransaction, CancellationToken, Task<IGenericResult>> rows, CancellationToken token) =>
+            .Setup(t => t.Write(It.IsAny<ExecutionItemWrite>(), It.IsAny<Func<IDataGatewayTransaction, CancellationToken, Task<Result>>>(), It.IsAny<CancellationToken>()))
+            .Returns(async (ExecutionItemWrite item, Func<IDataGatewayTransaction, CancellationToken, Task<Result>> rows, CancellationToken token) =>
             {
                 Items.Add(item);
                 var written = await rows(_unit.Object, token);
-                return written.IsFailure
-                    ? written.ToNewResult<HeldExecutionItem>()
-                    : GenericResult<HeldExecutionItem>.Success(new HeldExecutionItem(Mock.Of<IExecutionItem>(), Guid.Empty, null));
+                return !written.IsSuccess
+                    ? written.PassUp<HeldExecutionItem>()
+                    : Result<HeldExecutionItem>.Succeeded(new HeldExecutionItem(Mock.Of<IExecutionItem>(), Guid.Empty, null));
             });
     }
 
@@ -65,7 +65,7 @@ internal sealed class TestRunAcceptance
         environment.SetupGet(e => e.ApplicationName).Returns(pipelineRuns.HostName);
         var hosts = new Mock<IHostConfigurationProvider>();
         hosts.Setup(h => h.Get(pipelineRuns.HostName, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IHostImplementationConfiguration>.Success(new HostImplementationConfiguration { Id = Guid.NewGuid(), Name = pipelineRuns.HostName }));
+            .ReturnsAsync(Result<IHostImplementationConfiguration>.Succeeded(new HostImplementationConfiguration { Id = Guid.NewGuid(), Name = pipelineRuns.HostName }));
         return new PipelineRunAcceptance(
             tracker, _transactions.Object, gateways, pipelineRuns, hosts.Object, accessor.Object, environment.Object, TestRunOrigins.Create(pipelineRuns.HostName, slot),
             TestRunOrigins.Role(slot), Mock.Of<IEffectiveSettingsProvider>(), inHand, TimeProvider.System);

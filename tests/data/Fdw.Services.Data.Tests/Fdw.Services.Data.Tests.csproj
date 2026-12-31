@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <OutputType>Exe</OutputType>
@@ -38,6 +37,7 @@
     <ProjectReference Include="..\..\..\src\pipelines\Fdw.Operations\Fdw.Operations.csproj" />
     <ProjectReference Include="..\..\..\src\pipelines\Fdw.Services.Etl\Fdw.Services.Etl.csproj" />
     <ProjectReference Include="..\..\..\src\connections\Fdw.Services.Connections.Http\Fdw.Services.Connections.Http.csproj" />
+    <ProjectReference Include="..\..\..\src\schema\Fdw.Schema.Ddl\Fdw.Schema.Ddl.csproj" />
   </ItemGroup>
 
   <ItemGroup>

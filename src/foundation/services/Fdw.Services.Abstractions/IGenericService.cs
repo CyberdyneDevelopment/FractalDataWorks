@@ -17,6 +17,8 @@ namespace Fdw.Services.Abstractions;
 /// Use this interface for services that require specific configuration objects
 /// to function properly. The configuration should be provided via constructor.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IGenericService<TCommand> : IGenericService
     where TCommand : IGenericCommand
 {
@@ -26,8 +28,9 @@ public interface IGenericService<TCommand> : IGenericService
     /// Executes a command using the service.
     /// </summary>
     /// <param name="command">The command to execute.</param>
+    /// <param name="cancellationToken">Cancellation token for the operation.</param>
     /// <returns>A task containing the execution result.</returns>
-    Task<IGenericResult> Execute(TCommand command);
+    Task<Result> Execute(TCommand command, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -41,6 +44,8 @@ public interface IGenericService<TCommand> : IGenericService
 /// and access to strongly-typed configuration objects. It represents the contract
 /// that most service base classes implement.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IGenericService<TCommand, TConfiguration> : IGenericService<TCommand>
     where TCommand : IGenericCommand
     where TConfiguration : IGenericConfiguration
@@ -66,29 +71,13 @@ public interface IGenericService<TCommand, TConfiguration> : IGenericService<TCo
     TConfiguration Configuration { get; }
 
     /// <summary>
-    /// Executes a command with generic return type.
-    /// </summary>
-    /// <typeparam name="T">The expected return type.</typeparam>
-    /// <param name="command">The command to execute.</param>
-    /// <returns>A task containing the execution result.</returns>
-    Task<IGenericResult<T>> Execute<T>(TCommand command);
-
-    /// <summary>
     /// Executes a command with generic return type and cancellation support.
     /// </summary>
     /// <typeparam name="TOut">The expected return type.</typeparam>
     /// <param name="command">The command to execute.</param>
     /// <param name="cancellationToken">Cancellation token for the operation.</param>
     /// <returns>A task containing the execution result.</returns>
-    Task<IGenericResult<TOut>> Execute<TOut>(TCommand command, CancellationToken cancellationToken);
-
-    /// <summary>
-    /// Executes a command with cancellation support.
-    /// </summary>
-    /// <param name="command">The command to execute.</param>
-    /// <param name="cancellationToken">Cancellation token for the operation.</param>
-    /// <returns>A task containing the execution result.</returns>
-    Task<IGenericResult> Execute(TCommand command, CancellationToken cancellationToken);
+    Task<Result<TOut>> Execute<TOut>(TCommand command, CancellationToken cancellationToken = default);
 }
 
 /// <summary>

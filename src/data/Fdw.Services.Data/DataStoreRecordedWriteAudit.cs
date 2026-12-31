@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Abstractions;
 using Fdw.Operations.Abstractions.Audit;
 using Fdw.Results;
 using Fdw.Services.Data.Logging;
@@ -30,39 +31,42 @@ namespace Fdw.Services.Data;
 internal sealed class DataStoreRecordedWriteAudit
 {
     private readonly IAdministrativeAudit _audit;
-    private readonly ILogger _logger;
+    private readonly ILogger<DataStoreRecordedWriteAudit> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="DataStoreRecordedWriteAudit"/> class.</summary>
     /// <param name="audit">The administrative audit.</param>
     /// <param name="logger">The logger.</param>
-    internal DataStoreRecordedWriteAudit(IAdministrativeAudit audit, ILogger? logger)
+    internal DataStoreRecordedWriteAudit(IAdministrativeAudit audit, ILogger<DataStoreRecordedWriteAudit>? logger)
     {
         _audit = audit;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<DataStoreRecordedWriteAudit>.Instance;
     }
 
     /// <summary>Records what a write is about to change past an owner, all or none.</summary>
     /// <param name="writes">One for each path or container to record; none when the write has nothing to record.</param>
     /// <param name="cancellationToken">Cancels the record, and with it the write.</param>
     /// <returns>Success when the record is kept or there is nothing to record; otherwise why it was not, and the write must not be made.</returns>
-    internal async Task<IGenericResult> Record(IReadOnlyList<DataStoreRecordedWrite> writes, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal async Task<Result> Record(IReadOnlyList<DataStoreRecordedWrite> writes, CancellationToken cancellationToken = default)
     {
-        if (writes.Count == 0) return GenericResult.Success();
+        if (writes.Count == 0) return Result.Succeeded();
 
         var recorded = await _audit.RecordAll(
             [.. writes.Select(write => Entry(write, write.ChangeKind, null))], cancellationToken).ConfigureAwait(false);
-        if (!recorded.IsSuccess)
+        // A cancelled record passes up as it is: it is not a record that could not be kept.
+        if (recorded.IsCancelled) return recorded;
+        if (recorded.IsFailure)
         {
-            return GenericResult.Caused(recorded, DataStoreItemOwnershipLog.WriteNotRecorded(
+            return recorded.Caused(DataStoreItemOwnershipLog<DataStoreRecordedWriteAudit>.WriteNotRecorded(
                 _logger, writes[0].UserId, Describe(writes), recorded.FailureReason().Message));
         }
 
-        DataStoreItemOwnershipLog.WriteRecorded(_logger, writes[0].UserId, Describe(writes));
+        DataStoreItemOwnershipLog<DataStoreRecordedWriteAudit>.WriteRecorded(_logger, writes[0].UserId, Describe(writes));
         return recorded;
     }
 
     /// <summary>Marks the record of a write that failed after it was recorded.</summary>
-    /// <typeparam name="TResult">What the write answers.</typeparam>
     /// <param name="writes">What was recorded for the write.</param>
     /// <param name="written">What the write answered.</param>
     /// <returns><paramref name="written"/>, as it is.</returns>
@@ -70,22 +74,56 @@ internal sealed class DataStoreRecordedWriteAudit
     /// Takes no cancellation token: the write has already ended, a canceled one included, and the entry that says it failed must still be kept.
     /// An entry that cannot be kept is logged at Error, and the first entry stands.
     /// </remarks>
-    internal async Task<TResult> Settle<TResult>(IReadOnlyList<DataStoreRecordedWrite> writes, TResult written)
-        where TResult : IGenericResult
+    [RunsToCompletion("The write is made or has failed; a stop would leave its record wrong.")]
+    [ReturnsResultCodes]
+    [ReturnsCodesOfArgument(nameof(written))]
+    internal async Task<Result> Settle(IReadOnlyList<DataStoreRecordedWrite> writes, Result written)
     {
-        if (written.IsSuccess || writes.Count == 0) return written;
+        if (written.IsFailure || written.IsCancelled)
+        {
+            await MarkFailed(writes, written.IsFailure ? written.FailureReason().Message : written.CurrentMessage ?? string.Empty).ConfigureAwait(false);
+        }
 
-        DataStoreItemOwnershipLog.RecordedWriteFailed(_logger, writes[0].UserId, Describe(writes), written.FailureReason().Message);
+        return written;
+    }
+
+    /// <summary>Marks the record of a write that failed after it was recorded.</summary>
+    /// <typeparam name="T">The type of the value the write answers.</typeparam>
+    /// <param name="writes">What was recorded for the write.</param>
+    /// <param name="written">What the write answered.</param>
+    /// <returns><paramref name="written"/>, as it is.</returns>
+    /// <remarks>
+    /// Why a failure or a cancel and not "not a success": a write that answered None did not fail, as a 1.x success holding null did not
+    /// (FDW-8212). Takes no cancellation token, as <see cref="Settle(IReadOnlyList{DataStoreRecordedWrite}, Result)"/> takes none.
+    /// </remarks>
+    [RunsToCompletion("The write is made or has failed; a stop would leave its record wrong.")]
+    [ReturnsResultCodes]
+    [ReturnsCodesOfArgument(nameof(written))]
+    internal async Task<Result<T>> Settle<T>(IReadOnlyList<DataStoreRecordedWrite> writes, Result<T> written)
+    {
+        if (written.IsFailure || written.IsCancelled)
+        {
+            await MarkFailed(writes, written.IsFailure ? written.FailureReason().Message : written.CurrentMessage ?? string.Empty).ConfigureAwait(false);
+        }
+
+        return written;
+    }
+
+    // Why one marking for both: the unions share no type a constraint could take (FDW-8212), and the marking reads only why the write failed.
+    [RunsToCompletion("The write has failed; a stop would leave its record saying it succeeded.")]
+    private async Task MarkFailed(IReadOnlyList<DataStoreRecordedWrite> writes, string reason)
+    {
+        if (writes.Count == 0) return;
+
+        DataStoreItemOwnershipLog<DataStoreRecordedWriteAudit>.RecordedWriteFailed(_logger, writes[0].UserId, Describe(writes), reason);
         var marked = await _audit.RecordAll(
             [.. writes.Select(write => Entry(
                 write, string.Concat(write.ChangeKind, DataStoreRecordedActions.FailedSuffix), DataStoreRecordedActions.FailedReason))],
             CancellationToken.None).ConfigureAwait(false);
-        if (!marked.IsSuccess)
-        {
-            DataStoreItemOwnershipLog.WriteFailureNotRecorded(_logger, writes[0].UserId, Describe(writes), marked.FailureReason().Message);
-        }
 
-        return written;
+        // The write's own failure is the caller's answer, and this mark only adds to its record.
+        marked.LogAndEnd(notMarked => DataStoreItemOwnershipLog<DataStoreRecordedWriteAudit>.WriteFailureNotRecorded(
+            _logger, writes[0].UserId, Describe(writes), notMarked.Message));
     }
 
     // Filed at the level of what allowed the write; who, when and the tenant acted in are the audit's to take from the caller.

@@ -20,17 +20,19 @@ public sealed class ReplaceFunction : SqlScalarFunctionBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<object?> Run(SqlFunctionCall call)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<object?> Run(SqlFunctionCall call)
     {
         var text = call.Text(0);
         var find = call.Text(1);
         var with = call.Text(2);
-        if (text.IsFailure || find.IsFailure || with.IsFailure)
+        if (!text.HasSucceeded(out var textValue) || !find.HasSucceeded(out var findValue) || !with.HasSucceeded(out var withValue))
             return FirstFailure.Of(text, find, with);
 
-        if (text.Value is null || find.Value is null || with.Value is null)
+        if (textValue is null || findValue is null || withValue is null)
             return SqlFunctionCall.Ok(null);
 
-        return SqlFunctionCall.Ok(find.Value.Length == 0 ? text.Value : text.Value.Replace(find.Value, with.Value, StringComparison.OrdinalIgnoreCase));
+        return SqlFunctionCall.Ok(findValue.Length == 0 ? textValue : textValue.Replace(findValue, withValue, StringComparison.OrdinalIgnoreCase));
     }
 }

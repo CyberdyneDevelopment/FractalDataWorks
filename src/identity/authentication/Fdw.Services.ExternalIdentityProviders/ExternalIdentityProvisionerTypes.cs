@@ -94,21 +94,23 @@ public partial class ExternalIdentityProvisionerTypes : ServiceTypeCollectionBas
 
                 var stLogger = sp.GetService<ILoggerFactory>()?.CreateLogger<ExternalIdentityProvisionerTypes>()
                     ?? NullLogger<ExternalIdentityProvisionerTypes>.Instance;
-                ServiceTypeLog.DomainProviderConstructing(stLogger, nameof(ExternalIdentityProvisionerTypes), provider.GetType().Name);
+                ServiceTypeLog<ExternalIdentityProvisionerTypes>.DomainProviderConstructing(stLogger, nameof(ExternalIdentityProvisionerTypes), provider.GetType().Name);
                 var cfgProvider = sp.GetService<IExternalIdentityProvisionerConfigurationProvider>();
                 try
                 {
                     if (cfgProvider is not null)
                     {
                         var domainResult = provider.Register(cfgProvider);
-                        if (domainResult.IsSuccess)
-                            ServiceTypeLog.DomainConfigurationSourceAttached(stLogger, nameof(ExternalIdentityProvisionerTypes), provider.GetType().Name, cfgProvider.GetType().Name);
-                        else
-                            ServiceTypeLog.DomainConfigurationSourceRejected(stLogger, nameof(ExternalIdentityProvisionerTypes), provider.GetType().Name, cfgProvider.GetType().Name, domainResult.CurrentMessage);
+                        if (!domainResult.IsSuccess)
+                        {
+                            throw new UnsuccessfulResultException(domainResult);
+                        }
+
+                        ServiceTypeLog<ExternalIdentityProvisionerTypes>.DomainConfigurationSourceAttached(stLogger, nameof(ExternalIdentityProvisionerTypes), provider.GetType().Name, cfgProvider.GetType().Name);
                     }
                     else
                     {
-                        ServiceTypeLog.DomainHasNoConfigurationSource(
+                        ServiceTypeLog<ExternalIdentityProvisionerTypes>.DomainHasNoConfigurationSource(
                             stLogger,
                             nameof(ExternalIdentityProvisionerTypes),
                             provider.GetType().Name,
@@ -117,7 +119,7 @@ public partial class ExternalIdentityProvisionerTypes : ServiceTypeCollectionBas
                 }
                 catch (Exception ex)
                 {
-                    ServiceTypeLog.FactoryRegistrationException(stLogger, ex, nameof(ExternalIdentityProvisionerTypes));
+                    ServiceTypeLog<ExternalIdentityProvisionerTypes>.FactoryRegistrationException(stLogger, ex, nameof(ExternalIdentityProvisionerTypes));
                     throw;
                 }
 
@@ -137,22 +139,22 @@ public partial class ExternalIdentityProvisionerTypes : ServiceTypeCollectionBas
             foreach (var option in Options)
             {
                 var optionRegistered = option.Register(builder, loggerFactory);
-                if (optionRegistered.IsFailure)
+                if (!optionRegistered.HasSucceeded(out _))
                     return optionRegistered;
             }
 
             var declaredOptions = Options;
             var optionNames = string.Join(", ", declaredOptions.Select(option => option.Name));
 
-            ServiceTypeLog.DomainOptionsCollected(log, nameof(ExternalIdentityProvisionerTypes), declaredOptions.Length, optionNames);
-            ServiceTypeLog.DomainProviderDeclared(log, nameof(ExternalIdentityProvisionerTypes), providerService);
+            ServiceTypeLog<ExternalIdentityProvisionerTypes>.DomainOptionsCollected(log, nameof(ExternalIdentityProvisionerTypes), declaredOptions.Length, optionNames);
+            ServiceTypeLog<ExternalIdentityProvisionerTypes>.DomainProviderDeclared(log, nameof(ExternalIdentityProvisionerTypes), providerService);
 
             if (declaredOptions.Length == 0)
-                ServiceTypeLog.DomainRegisteredWithNoOptions(log, nameof(ExternalIdentityProvisionerTypes), providerService);
+                ServiceTypeLog<ExternalIdentityProvisionerTypes>.DomainRegisteredWithNoOptions(log, nameof(ExternalIdentityProvisionerTypes), providerService);
             else
-                ServiceTypeLog.DomainRegistered(log, nameof(ExternalIdentityProvisionerTypes), declaredOptions.Length, optionNames, providerService);
+                ServiceTypeLog<ExternalIdentityProvisionerTypes>.DomainRegistered(log, nameof(ExternalIdentityProvisionerTypes), declaredOptions.Length, optionNames, providerService);
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
     }
 }

@@ -37,11 +37,12 @@ public static class WorkspaceNoteSubjects
     /// <param name="subjectKind">The subject kind the note names.</param>
     /// <param name="logger">The logger the refusal is recorded with.</param>
     /// <returns>Success, or <c>WorkspaceNoteSubjectKindUnknown</c> naming the kinds a note may be about.</returns>
-    public static IGenericResult Validate(string workspaceName, string? subjectKind, ILogger logger)
+    [ReturnsResultCodes(20015)]
+    public static Result Validate(string workspaceName, string? subjectKind, ILogger logger)
     {
         return Admits(subjectKind)
-            ? GenericResult.Success()
-            : GenericResult.Failure(
+            ? Result.Succeeded()
+            : Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceNoteSubjectKindUnknown"), logger,
                 ResultDetails.Create("name", workspaceName, "subjectKind", subjectKind ?? string.Empty, "kinds", KindNames()));
     }

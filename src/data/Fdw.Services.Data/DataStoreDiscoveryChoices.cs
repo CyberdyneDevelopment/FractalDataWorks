@@ -18,6 +18,7 @@ namespace Fdw.Services.Data;
 public static class DataStoreDiscoveryChoices
 {
     /// <summary>Builds the options, or the failure naming every choice the request leaves out.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="excludedSchemas">The schemas to leave out.</param>
     /// <param name="includeOnlySchemas">The only schemas to read; null reads every schema not excluded.</param>
     /// <param name="discoverViews">Whether views are read.</param>
@@ -27,7 +28,8 @@ public static class DataStoreDiscoveryChoices
     /// <param name="owner">What is discovered, named in a failure.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The options, or the refusal.</returns>
-    public static IGenericResult<DataStoreDiscoveryOptions> FromRequest(
+    [ReturnsResultCodes(21102)]
+    public static Result<DataStoreDiscoveryOptions> FromRequest<TOwner>(
         IEnumerable<string>? excludedSchemas,
         IEnumerable<string>? includeOnlySchemas,
         bool? discoverViews,
@@ -35,7 +37,7 @@ public static class DataStoreDiscoveryChoices
         bool? discoverForeignKeys,
         bool? discoverDescriptions,
         string owner,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         var missing = new List<string>();
         if (excludedSchemas is null)
@@ -49,9 +51,9 @@ public static class DataStoreDiscoveryChoices
         if (discoverDescriptions is null)
             missing.Add("DiscoverDescriptions");
         if (missing.Count > 0)
-            return GenericResult<DataStoreDiscoveryOptions>.Failure(SchemaDiscoveryLog.DiscoveryChoiceNotStated(logger, owner, string.Join(", ", missing)));
+            return Failure.From(SchemaDiscoveryLog<TOwner>.DiscoveryChoiceNotStated(logger, owner, string.Join(", ", missing)));
 
-        return GenericResult<DataStoreDiscoveryOptions>.Success(new DataStoreDiscoveryOptions
+        return Result<DataStoreDiscoveryOptions>.Succeeded(new DataStoreDiscoveryOptions
         {
             ExcludedSchemas = [.. excludedSchemas!],
             IncludeOnlySchemas = includeOnlySchemas?.ToList(),

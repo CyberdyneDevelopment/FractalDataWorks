@@ -85,8 +85,7 @@ public class IEtlPipelineTests
         var result = await pipeline.Execute(cts.Token);
 
         // Assert
-        result.ShouldNotBeNull();
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
     }
 
     [Fact]
@@ -101,8 +100,7 @@ public class IEtlPipelineTests
         var result = await pipeline.Execute(TestContext.Current.CancellationToken);
 
         // Assert
-        result.ShouldNotBeNull();
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
     }
 
     [Fact]
@@ -117,7 +115,6 @@ public class IEtlPipelineTests
         var result = pipeline.Validate();
 
         // Assert
-        result.ShouldNotBeNull();
         result.IsSuccess.ShouldBeTrue();
     }
 
@@ -148,31 +145,31 @@ public class IEtlPipelineTests
         public bool IsExecuting { get; set; }
         public bool IsDisposed { get; private set; }
 
-        public Task<IGenericResult<IEtlPipelineExecutionResult>> Execute(CancellationToken cancellationToken = default)
+        public Task<Result<IEtlPipelineExecutionResult>> Execute(CancellationToken cancellationToken = default)
         {
             var result = Mock.Of<IEtlPipelineExecutionResult>();
-            return Task.FromResult(GenericResult<IEtlPipelineExecutionResult>.Success(result));
+            return Task.FromResult(Result<IEtlPipelineExecutionResult>.Succeeded(result));
         }
 
-        public Task<IGenericResult<IEtlPipelineExecutionResult>> Execute(
+        public Task<Result<IEtlPipelineExecutionResult>> Execute(
             Fdw.Services.Etl.Abstractions.Execution.PipelineExecutionOptions options,
             CancellationToken cancellationToken = default)
         {
             var result = Mock.Of<IEtlPipelineExecutionResult>();
-            return Task.FromResult(GenericResult<IEtlPipelineExecutionResult>.Success(result));
+            return Task.FromResult(Result<IEtlPipelineExecutionResult>.Succeeded(result));
         }
 
-        public Task<IGenericResult<Evaluated<IEtlPipelineExecutionResult>>> Evaluate(
+        public Task<Evaluated<IEtlPipelineExecutionResult>> Evaluate(
             Fdw.Services.Etl.Abstractions.Execution.PipelineExecutionOptions options,
             CancellationToken cancellationToken = default)
         {
-            var evaluated = new Evaluated<IEtlPipelineExecutionResult>(Mock.Of<IEtlPipelineExecutionResult>(), [], [], []);
-            return Task.FromResult(GenericResult<Evaluated<IEtlPipelineExecutionResult>>.Success(evaluated));
+            var ran = Result<IEtlPipelineExecutionResult>.Succeeded(Mock.Of<IEtlPipelineExecutionResult>());
+            return Task.FromResult(Evaluated<IEtlPipelineExecutionResult>.Of(ran, new EvaluationFindings([], [], [])));
         }
 
-        public IGenericResult Validate()
+        public Result Validate()
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         public void Dispose()
@@ -184,12 +181,12 @@ public class IEtlPipelineTests
         string IPlatformService.ServiceType => PipelineType;
         bool IPlatformService.IsAvailable => !IsExecuting;
 
-        Task<IGenericResult<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
+        Task<Result<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
         {
             throw new NotSupportedException();
         }
 
-        Task<IGenericResult> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
+        Task<Result> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
         {
             throw new NotSupportedException();
         }

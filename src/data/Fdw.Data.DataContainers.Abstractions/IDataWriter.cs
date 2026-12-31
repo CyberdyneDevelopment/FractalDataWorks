@@ -18,6 +18,8 @@ namespace Fdw.Data.DataContainers.Abstractions;
 /// JSON documents, or any other supported format. The writer handles format-specific
 /// serialization and validation while presenting a uniform API.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IDataWriter : IDisposable
 {
     /// <summary>
@@ -67,7 +69,7 @@ public interface IDataWriter : IDisposable
     /// compile-time knowledge of the record structure. Field values should match
     /// the types specified in the writer's schema.
     /// </remarks>
-    Task<IGenericResult> WriteRecord(
+    Task<Result> WriteRecord(
         IReadOnlyDictionary<string, object> record,
         CancellationToken cancellationToken = default);
 
@@ -82,7 +84,7 @@ public interface IDataWriter : IDisposable
     /// This method provides strongly-typed writing with automatic serialization
     /// and validation. Properties are mapped to schema fields based on name and type.
     /// </remarks>
-    Task<IGenericResult> WriteRecord<T>(
+    Task<Result> WriteRecord<T>(
         T record,
         CancellationToken cancellationToken = default) where T : class;
 
@@ -97,7 +99,7 @@ public interface IDataWriter : IDisposable
     /// efficient than calling WriteRecord repeatedly for large datasets.
     /// If any record fails validation, the operation may stop early.
     /// </remarks>
-    Task<IGenericResult<long>> WriteRecords(
+    Task<Result<long>> WriteRecords(
         IEnumerable<IReadOnlyDictionary<string, object>> records,
         CancellationToken cancellationToken = default);
 
@@ -113,7 +115,7 @@ public interface IDataWriter : IDisposable
     /// It provides better performance than individual record writing for large datasets.
     /// If any record fails validation, the operation may stop early.
     /// </remarks>
-    Task<IGenericResult<long>> WriteRecords<T>(
+    Task<Result<long>> WriteRecords<T>(
         IEnumerable<T> records,
         CancellationToken cancellationToken = default) where T : class;
 
@@ -127,7 +129,7 @@ public interface IDataWriter : IDisposable
     /// Some container types may buffer writes for performance, so explicit flushing
     /// may be necessary to ensure data persistence.
     /// </remarks>
-    Task<IGenericResult> Flush(CancellationToken cancellationToken = default);
+    Task<Result> Flush(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Finalizes the writing operation and closes the writer.
@@ -139,7 +141,7 @@ public interface IDataWriter : IDisposable
     /// It should be called when all writing is complete. After calling this method,
     /// the writer should not be used for further write operations.
     /// </remarks>
-    Task<IGenericResult<IWriterStatistics>> Finalize(CancellationToken cancellationToken = default);
+    Task<Result<IWriterStatistics>> Finalize(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Begins a transaction for atomic write operations.
@@ -150,7 +152,7 @@ public interface IDataWriter : IDisposable
     /// This method is only supported if SupportsTransactions returns true.
     /// Transactions ensure that either all writes succeed or none do.
     /// </remarks>
-    Task<IGenericResult<IWriteTransaction>> BeginTransaction(CancellationToken cancellationToken = default);
+    Task<Result<IWriteTransaction>> BeginTransaction(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Gets statistics about the writing operation so far.

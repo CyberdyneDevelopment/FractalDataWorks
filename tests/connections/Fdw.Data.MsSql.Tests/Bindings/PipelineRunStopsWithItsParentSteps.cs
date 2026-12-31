@@ -239,16 +239,14 @@ internal sealed class PipelineRunStopsWithItsParentSteps(IUnitTestRuntimeProvide
         _host = await NewHost();
         var fireTime = DateTimeOffset.UtcNow.AddMinutes(-1);
         var accepted = await Host.Accept(new PipelineFireKey(_tenant, $"{Guid.NewGuid():D}:{fireTime:O}", fireTime), runMode);
-        accepted.IsSuccess.ShouldBeTrue(accepted.CurrentMessage);
-        _runs[name] = new Run(accepted.Value.Run, Host);
+        _runs[name] = new Run(accepted.ShouldHaveSucceeded().Run, Host);
         await Start(name);
     }
 
     private async Task Accept(string name, string parent, string triggerSource)
     {
         var accepted = await Host.AcceptUnder(_runs[parent].Id, _tenant, triggerSource);
-        accepted.IsSuccess.ShouldBeTrue(accepted.CurrentMessage);
-        _runs[name] = new Run(accepted.Value, Host);
+        _runs[name] = new Run(accepted.ShouldHaveSucceeded(), Host);
     }
 
     private async Task Start(string name)

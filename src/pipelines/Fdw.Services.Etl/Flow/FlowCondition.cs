@@ -12,18 +12,20 @@ namespace Fdw.Services.Etl.Flow;
 public static class FlowCondition
 {
     /// <summary>Reads a condition such as <c>Attempt &lt; 5 AND Status != 'Done'</c>.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="expression">The expression.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The condition, or the failure that says why the expression cannot be read.</returns>
-    public static IGenericResult<Func<FlowVariables, IGenericResult<bool>>> FromExpression(string expression, ILogger logger)
+    [ReturnsResultCodes(20911, 21800, 91010, 21000)]
+    public static Result<Func<FlowVariables, Result<bool>>> FromExpression<TOwner>(string expression, ILogger<TOwner> logger)
     {
         var predicate = FlowPredicate.FromExpression(expression, logger);
-        if (predicate.IsFailure || predicate.Value is null)
+        if (!predicate.HasSucceeded(out var predicateValue) || predicateValue is null)
         {
-            return predicate.ToNewResult<Func<FlowVariables, IGenericResult<bool>>>();
+            return predicate.PassUp<Func<FlowVariables, Result<bool>>>();
         }
 
-        var filter = predicate.Value;
-        return GenericResult<Func<FlowVariables, IGenericResult<bool>>>.Success(variables => filter(variables.Snapshot()));
+        var filter = predicateValue;
+        return Result<Func<FlowVariables, Result<bool>>>.Succeeded(variables => filter(variables.Snapshot()));
     }
 }

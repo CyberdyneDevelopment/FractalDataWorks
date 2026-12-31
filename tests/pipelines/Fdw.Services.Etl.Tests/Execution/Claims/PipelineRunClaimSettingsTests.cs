@@ -17,10 +17,10 @@ public sealed class PipelineRunClaimSettingsTests
     private static Mock<IEffectiveSettingsProvider> Settings(int lease, int renewal, int poll, int lockMilliseconds)
     {
         var settings = new Mock<IEffectiveSettingsProvider>(MockBehavior.Strict);
-        settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineRunClaimLeaseSeconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(lease)));
-        settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineRunClaimRenewalSeconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(renewal)));
-        settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineRunClaimWaitingPollSeconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(poll)));
-        settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineRunClaimLockTimeoutMilliseconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(lockMilliseconds)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineRunClaimLeaseSeconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(lease)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineRunClaimRenewalSeconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(renewal)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineRunClaimWaitingPollSeconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(poll)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineRunClaimLockTimeoutMilliseconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(lockMilliseconds)));
         return settings;
     }
 
@@ -29,10 +29,10 @@ public sealed class PipelineRunClaimSettingsTests
     [Trait("Category", "Configuration")]
     public async Task TheFourSettingsAreRead()
     {
-        var read = await PipelineRunClaimSettings.Read(Settings(60, 20, 5, 30000).Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var read = await PipelineRunClaimSettings.Read(Settings(60, 20, 5, 30000).Object, NullLogger<PipelineRunClaimSettingsTests>.Instance, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldBe(new PipelineRunClaimSettings(60, 20, 5, 30000));
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue.ShouldBe(new PipelineRunClaimSettings(60, 20, 5, 30000));
     }
 
     [Theory]
@@ -44,7 +44,7 @@ public sealed class PipelineRunClaimSettingsTests
     [InlineData(60, 20, 5, -1, nameof(SettingDefinitions.PipelineRunClaimLockTimeoutMilliseconds))]
     public async Task ASettingThatIsNotSetOrNotUsableFailsTheReadNamingIt(int lease, int renewal, int poll, int lockMilliseconds, string named)
     {
-        var read = await PipelineRunClaimSettings.Read(Settings(lease, renewal, poll, lockMilliseconds).Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var read = await PipelineRunClaimSettings.Read(Settings(lease, renewal, poll, lockMilliseconds).Object, NullLogger<PipelineRunClaimSettingsTests>.Instance, TestContext.Current.CancellationToken);
 
         read.IsFailure.ShouldBeTrue();
         read.Messages.Select(message => message.Code).ShouldContain("PIPELINERUNCLAIM-60860");
@@ -56,7 +56,7 @@ public sealed class PipelineRunClaimSettingsTests
     [Trait("Category", "Configuration")]
     public async Task ARenewalNotShorterThanTheLeaseFailsTheReadBecauseTheLeaseWouldLapseBeforeItIsRenewed()
     {
-        var read = await PipelineRunClaimSettings.Read(Settings(60, 60, 5, 30000).Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var read = await PipelineRunClaimSettings.Read(Settings(60, 60, 5, 30000).Object, NullLogger<PipelineRunClaimSettingsTests>.Instance, TestContext.Current.CancellationToken);
 
         read.IsFailure.ShouldBeTrue();
         read.Messages.Select(message => message.Code).ShouldContain("PIPELINERUNCLAIM-60860");

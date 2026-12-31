@@ -22,7 +22,7 @@ public sealed class OrganizationConfigurationProvider
       IOrganizationConfigurationProvider,
       IDomainRecordProvider<OrganizationDomainConfiguration>
 {
-    private readonly ILogger _logger;
+    private readonly ILogger<OrganizationConfigurationProvider> _logger;
 
     /// <summary>Initializes the provider.</summary>
     /// <param name="logger">Logger for this provider instance.</param>
@@ -57,15 +57,17 @@ public sealed class OrganizationConfigurationProvider
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IOrganizationImplementationConfiguration>> GetDefault(Guid tenantId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IOrganizationImplementationConfiguration>> GetDefault(Guid tenantId, CancellationToken cancellationToken = default)
     {
         var page = await Get(new DomainQuery(DefaultOf(tenantId), null, 0, 1, false, null), cancellationToken).ConfigureAwait(false);
-        if (page.IsFailure || page.Value is not { } read)
-            return page.ToNewResult<IOrganizationImplementationConfiguration>();
+        if (!page.HasSucceeded(out var pageValue) || pageValue is not { } read)
+            return page.PassUp<IOrganizationImplementationConfiguration>();
 
         var found = await read.Items.FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        if (read.Outcome.IsFailure)
-            return read.Outcome.ToNewResult<IOrganizationImplementationConfiguration>();
+        if (!read.Outcome.IsSuccess)
+            return read.Outcome.PassUp<IOrganizationImplementationConfiguration>();
 
         if (found is null)
             return NoDefault(tenantId);
@@ -74,12 +76,15 @@ public sealed class OrganizationConfigurationProvider
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<IOrganizationImplementationConfiguration>> Change(
-        Guid id, Func<IOrganizationImplementationConfiguration, IGenericResult> change, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IOrganizationImplementationConfiguration>> Change(
+        Guid id, Func<IOrganizationImplementationConfiguration, Result> change, CancellationToken cancellationToken = default)
         => ChangeStored(id, change, cancellationToken);
 
-    private IGenericResult<IOrganizationImplementationConfiguration> NoDefault(Guid tenantId)
-        => GenericResult<IOrganizationImplementationConfiguration>.Failure(OrganizationLookupLog.NoDefaultOrganization(_logger, tenantId));
+    [ReturnsResultCodes(30002)]
+    private Result<IOrganizationImplementationConfiguration> NoDefault(Guid tenantId)
+        => Failure.From(OrganizationLookupLog<OrganizationConfigurationProvider>.NoDefaultOrganization(_logger, tenantId));
 
     // A tenant has one default organization at most: the store's unique index holds that.
     private static FilterExpression DefaultOf(Guid tenantId) => new()

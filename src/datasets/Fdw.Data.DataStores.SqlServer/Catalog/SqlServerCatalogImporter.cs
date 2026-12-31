@@ -39,77 +39,81 @@ public sealed class SqlServerCatalogImporter
     /// <param name="options">The import options; the schema filters and SkipStoredProcedures apply, as the SqlClient importer applied them.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The discovered data store, or the failure of the first read that failed.</returns>
-    public async Task<IGenericResult<DataStoreImplementationConfiguration>> Import(SchemaImporterOptions options, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<DataStoreImplementationConfiguration>> Import(SchemaImporterOptions options, CancellationToken cancellationToken = default)
     {
         var database = await _reader.ReadDatabaseName(cancellationToken).ConfigureAwait(false);
-        if (database.IsFailure)
+        if (!database.HasSucceeded(out var databaseValue))
         {
-            return database.ToNewResult<DataStoreImplementationConfiguration>();
+            return database.PassUp<DataStoreImplementationConfiguration>();
         }
 
-        SqlServerCatalogLog.ImportStarted(_logger, database.Value ?? string.Empty);
-        var dataStore = new DataStoreImplementationConfiguration { Name = database.Value ?? string.Empty, Implementation = "MsSql" };
+        SqlServerCatalogLog<SqlServerCatalogImporter>.ImportStarted(_logger, databaseValue ?? string.Empty);
+        var dataStore = new DataStoreImplementationConfiguration { Name = databaseValue ?? string.Empty, Implementation = "MsSql" };
         var count = 0;
 
         var tables = await _reader.ReadTables(cancellationToken).ConfigureAwait(false);
-        if (tables.IsFailure)
+        if (!tables.HasSucceeded(out var tablesValue) || tablesValue is null)
         {
-            return tables.ToNewResult<DataStoreImplementationConfiguration>();
+            return tables.PassUp<DataStoreImplementationConfiguration>();
         }
 
-        var added = await AddObjects(dataStore, Filter(tables.Value ?? [], options), "Table", cancellationToken).ConfigureAwait(false);
-        if (added.IsFailure)
+        var added = await AddObjects(dataStore, Filter(tablesValue, options), "Table", cancellationToken).ConfigureAwait(false);
+        if (!added.HasSucceeded(out var tablesAdded))
         {
-            return added.ToNewResult<DataStoreImplementationConfiguration>();
+            return added.PassUp<DataStoreImplementationConfiguration>();
         }
 
-        count += added.Value;
+        count += tablesAdded;
 
         var views = await _reader.ReadViews(cancellationToken).ConfigureAwait(false);
-        if (views.IsFailure)
+        if (!views.HasSucceeded(out var viewsValue) || viewsValue is null)
         {
-            return views.ToNewResult<DataStoreImplementationConfiguration>();
+            return views.PassUp<DataStoreImplementationConfiguration>();
         }
 
-        added = await AddObjects(dataStore, Filter(views.Value ?? [], options), "View", cancellationToken).ConfigureAwait(false);
-        if (added.IsFailure)
+        added = await AddObjects(dataStore, Filter(viewsValue, options), "View", cancellationToken).ConfigureAwait(false);
+        if (!added.HasSucceeded(out var viewsAdded))
         {
-            return added.ToNewResult<DataStoreImplementationConfiguration>();
+            return added.PassUp<DataStoreImplementationConfiguration>();
         }
 
-        count += added.Value;
+        count += viewsAdded;
 
         // Why: the SqlClient importer made no container for a procedure when SkipStoredProcedures was set; reading the list to throw it away is not needed.
         if (!options.SkipStoredProcedures)
         {
             var procedures = await _reader.ReadProcedures(cancellationToken).ConfigureAwait(false);
-            if (procedures.IsFailure)
+            if (!procedures.HasSucceeded(out var proceduresValue) || proceduresValue is null)
             {
-                return procedures.ToNewResult<DataStoreImplementationConfiguration>();
+                return procedures.PassUp<DataStoreImplementationConfiguration>();
             }
 
-            added = await AddObjects(dataStore, Filter(procedures.Value ?? [], options), "StoredProcedure", cancellationToken).ConfigureAwait(false);
-            if (added.IsFailure)
+            added = await AddObjects(dataStore, Filter(proceduresValue, options), "StoredProcedure", cancellationToken).ConfigureAwait(false);
+            if (!added.HasSucceeded(out var proceduresAdded))
             {
-                return added.ToNewResult<DataStoreImplementationConfiguration>();
+                return added.PassUp<DataStoreImplementationConfiguration>();
             }
 
-            count += added.Value;
+            count += proceduresAdded;
         }
 
-        SqlServerCatalogLog.ImportCompleted(_logger, dataStore.Name, count);
-        return GenericResult<DataStoreImplementationConfiguration>.Success(dataStore);
+        SqlServerCatalogLog<SqlServerCatalogImporter>.ImportCompleted(_logger, dataStore.Name, count);
+        return Result<DataStoreImplementationConfiguration>.Succeeded(dataStore);
     }
 
     /// <summary>Checks that the catalog of the reader's connection can be read, by reading the database name.</summary>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>True when it can, or the failure of the read.</returns>
-    public async Task<IGenericResult<bool>> Validate(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<bool>> Validate(CancellationToken cancellationToken = default)
     {
         var database = await _reader.ReadDatabaseName(cancellationToken).ConfigureAwait(false);
-        return database.IsFailure
-            ? database.ToNewResult<bool>()
-            : GenericResult<bool>.Success(true);
+        return !database.HasSucceeded(out _)
+            ? database.PassUp<bool>()
+            : Result<bool>.Succeeded(true);
     }
 
     // The schema filters of the options, as the SqlClient importer applied them to each list: an include list keeps only the schemas in it,
@@ -124,7 +128,9 @@ public sealed class SqlServerCatalogImporter
 
     // One container per object, in the path named for its schema (made when the first object of that schema comes), its fields the object's
     // columns, or for a procedure its parameters.
-    private async Task<IGenericResult<int>> AddObjects(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<int>> AddObjects(
         DataStoreImplementationConfiguration dataStore,
         List<CatalogObject> objects,
         string containerTypeId,
@@ -135,9 +141,9 @@ public sealed class SqlServerCatalogImporter
             var columns = await (string.Equals(containerTypeId, "StoredProcedure", StringComparison.Ordinal)
                 ? _reader.ReadParameters(item.SchemaName, item.ObjectName, cancellationToken)
                 : _reader.ReadColumns(item.SchemaName, item.ObjectName, cancellationToken)).ConfigureAwait(false);
-            if (columns.IsFailure)
+            if (!columns.HasSucceeded(out var columnsValue) || columnsValue is null)
             {
-                return columns.ToNewResult<int>();
+                return columns.PassUp<int>();
             }
 
             var path = dataStore.Paths.FirstOrDefault(p => string.Equals(p.Name, item.SchemaName, StringComparison.Ordinal));
@@ -147,17 +153,17 @@ public sealed class SqlServerCatalogImporter
                 {
                     Id = Guid.NewGuid(),
                     Name = item.SchemaName,
-                    PathValue = string.Empty,
+                    PathValue = item.SchemaName,
                     PathType = "DatabasePath",
                     SourceDescription = null,
                 };
                 dataStore.Paths.Add(path);
             }
 
-            path.Containers.Add(BuildContainer(item.ObjectName, containerTypeId, columns.Value ?? []));
+            path.Containers.Add(BuildContainer(item.ObjectName, containerTypeId, columnsValue));
         }
 
-        return GenericResult<int>.Success(objects.Count);
+        return Result<int>.Succeeded(objects.Count);
     }
 
     private static DataContainerConfiguration BuildContainer(string objectName, string containerTypeId, IReadOnlyList<CatalogColumn> columns)

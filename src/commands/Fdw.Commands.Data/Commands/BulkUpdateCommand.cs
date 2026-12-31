@@ -33,7 +33,7 @@ public sealed class BulkUpdateCommand<T> : DataCommandBase<int, IEnumerable<T>>,
         : base("BulkUpdate", data)
     {
         Options = options;
-        BulkUpdateCommandLog.CommandCreated(NullLogger<BulkUpdateCommand<T>>.Instance, typeof(T).Name);
+        BulkUpdateCommandLog<BulkUpdateCommand<T>>.CommandCreated(NullLogger<BulkUpdateCommand<T>>.Instance, typeof(T).Name);
     }
 
     /// <summary>Gets the key columns that select the row each source row updates, and the columns written.</summary>
@@ -56,19 +56,20 @@ public sealed class BulkUpdateCommand<T> : DataCommandBase<int, IEnumerable<T>>,
     public int RowCount => Data.Count();
 
     /// <inheritdoc/>
-    public IGenericResult<IReadOnlyList<ExpandedCommand>> Expand(IStorageContainer container)
+    [ReturnsResultCodes(20000, 91010)]
+    public Result<IReadOnlyList<ExpandedCommand>> Expand(IStorageContainer container)
     {
         var commands = new List<ExpandedCommand>();
         foreach (var row in Data)
         {
             var filter = KeyFilters.ForRow(CommandType, Options.KeyColumns, row);
-            if (filter.IsFailure)
-                return filter.ToNewResult<IReadOnlyList<ExpandedCommand>>();
+            if (!filter.HasSucceeded(out var filterValue))
+                return filter.PassUp<IReadOnlyList<ExpandedCommand>>();
 
-            commands.Add(new ExpandedCommand(new UpdateCommand<T>(row) { Filter = filter.Value, SoftDelete = SoftDelete, Sets = Options.Selection is null ? Options.SetColumns : null, Selection = Options.Selection }));
+            commands.Add(new ExpandedCommand(new UpdateCommand<T>(row) { Filter = filterValue, SoftDelete = SoftDelete, Sets = Options.Selection is null ? Options.SetColumns : null, Selection = Options.Selection }));
         }
 
-        CommandExpansionLog.Expanded(NullLogger<BulkUpdateCommand<T>>.Instance, CommandType, commands.Count);
-        return GenericResult<IReadOnlyList<ExpandedCommand>>.Success(commands);
+        CommandExpansionLog<BulkUpdateCommand<T>>.Expanded(NullLogger<BulkUpdateCommand<T>>.Instance, CommandType, commands.Count);
+        return Result<IReadOnlyList<ExpandedCommand>>.Succeeded(commands);
     }
 }

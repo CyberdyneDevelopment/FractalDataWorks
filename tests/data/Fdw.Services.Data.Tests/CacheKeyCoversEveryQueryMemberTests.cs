@@ -13,7 +13,7 @@ namespace Fdw.Services.Data.Tests;
 
 /// <summary>
 /// FDW-3620: a cached read's key covers every member of a query that can change its answer. Two queries that differ only in a
-/// projection, an aggregation, an Include flag or a Metadata entry a connection reads shared one entry, so one caller got the
+/// projection, an aggregation, a datum type list or a Metadata entry a connection reads shared one entry, so one caller got the
 /// other's rows. Every property of <see cref="IQueryCommand"/> must either change the key or be named here as left out, so a member
 /// added later without a key entry fails.
 /// </summary>
@@ -76,10 +76,8 @@ public sealed class CacheKeyCoversEveryQueryMemberTests
         },
         [nameof(IQueryCommand.ReadsForWrite)] = query => query with { ReadsForWrite = true },
         [nameof(IQueryCommand.ClaimsRows)] = query => query with { ClaimsRows = true },
-        [nameof(IQueryCommand.IncludeMetadata)] = query => query with { IncludeMetadata = true },
-        [nameof(IQueryCommand.IncludeDescriptions)] = query => query with { IncludeDescriptions = true },
-        [nameof(IQueryCommand.IncludeKeys)] = query => query with { IncludeKeys = true },
-        [nameof(IQueryCommand.IncludePrivileged)] = query => query with { IncludePrivileged = true },
+        [nameof(IQueryCommand.ReturnedDatumTypes)] = query => query with { ReturnedDatumTypes = [Fdw.Schema.DatumTypes.Metadata] },
+        [nameof(IQueryCommand.LeftOutDatumTypes)] = query => query with { LeftOutDatumTypes = [Fdw.Schema.DatumTypes.Descriptive] },
     };
 
     // The members that identify one command instance and not the question it asks: keying them would make every read miss.
@@ -262,12 +260,8 @@ public sealed class CacheKeyCoversEveryQueryMemberTests
 
         public bool ClaimsRows { get; init; }
 
-        public bool IncludeMetadata { get; init; }
+        public IReadOnlyList<Fdw.Schema.IDatumType> ReturnedDatumTypes { get; init; } = [];
 
-        public bool IncludeDescriptions { get; init; }
-
-        public bool IncludeKeys { get; init; }
-
-        public bool IncludePrivileged { get; init; }
+        public IReadOnlyList<Fdw.Schema.IDatumType> LeftOutDatumTypes { get; init; } = [];
     }
 }

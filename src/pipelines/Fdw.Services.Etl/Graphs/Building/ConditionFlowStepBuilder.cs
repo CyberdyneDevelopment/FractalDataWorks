@@ -18,7 +18,8 @@ public sealed class ConditionFlowStepBuilder : FlowStepBuilderBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context)
+    [ReturnsResultCodes(20911, 20954, 21800, 91010, 21000)]
+    public override Result<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context)
     {
         if (component.ConditionExpression is not { } expression)
         {
@@ -26,8 +27,8 @@ public sealed class ConditionFlowStepBuilder : FlowStepBuilderBase
         }
 
         var condition = FlowCondition.FromExpression(expression, context.Logger);
-        return condition.IsFailure || condition.Value is null
-            ? condition.ToNewResult<IFlowStep>()
-            : GenericResult<IFlowStep>.Success(new FlowConditionStep(component.Name, condition.Value));
+        return !condition.HasSucceeded(out var conditionValue) || conditionValue is null
+            ? condition.PassUp<IFlowStep>()
+            : Result<IFlowStep>.Succeeded(new FlowConditionStep(component.Name, conditionValue));
     }
 }

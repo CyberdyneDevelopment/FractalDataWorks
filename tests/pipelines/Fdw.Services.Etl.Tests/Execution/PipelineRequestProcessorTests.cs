@@ -1,8 +1,15 @@
 using System;
+using System.Collections.Concurrent;
+using System.Threading;
+using System.Threading.Tasks;
+using Fdw.Messages;
+using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Etl.Abstractions.Evaluations;
 using Fdw.Services.Etl.Execution;
+using Fdw.Services.Pipelines.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -157,5 +164,88 @@ public sealed class PipelineRequestProcessorTests
 
         options.ExecutionId.ShouldBe(request.ExecutionId);
         options.RunRoles.ShouldBe(request.RunRoles);
+    }
+
+    // FDW-7829: a cancelled result inside a run (its identity, its execution) ends the run the way the run's catches expect a cancel: an
+    // OperationCanceledException on the run's own token when a person cancelled it, on the host's stop token otherwise.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public void ACancelledResultEndsARunAPersonCancelledOnTheRunsOwnToken()
+    {
+        using var run = new PipelineRunHandle(Guid.NewGuid(), new ConcurrentDictionary<Guid, PipelineRunHandle>(), CancellationToken.None);
+        run.Cancel();
+
+        var thrown = Should.Throw<OperationCanceledException>(() =>
+            PipelineRequestProcessor.ThrowIfCancelled(Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult(), run, CancellationToken.None));
+
+        thrown.CancellationToken.ShouldBe(run.Token);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public void ACancelledResultEndsARunNoPersonCancelledOnTheHostsStopToken()
+    {
+        using var stopping = new CancellationTokenSource();
+        using var run = new PipelineRunHandle(Guid.NewGuid(), new ConcurrentDictionary<Guid, PipelineRunHandle>(), CancellationToken.None);
+
+        var thrown = Should.Throw<OperationCanceledException>(() =>
+            PipelineRequestProcessor.ThrowIfCancelled(Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult(), run, stopping.Token));
+
+        thrown.CancellationToken.ShouldBe(stopping.Token);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public void ASuccessOrAFailureIsNotACancelAndDoesNotEndTheRun()
+    {
+        using var run = new PipelineRunHandle(Guid.NewGuid(), new ConcurrentDictionary<Guid, PipelineRunHandle>(), CancellationToken.None);
+
+        Should.NotThrow(() => PipelineRequestProcessor.ThrowIfCancelled(Result.Succeeded(), run, CancellationToken.None));
+        Should.NotThrow(() => PipelineRequestProcessor.ThrowIfCancelled(Failure.From(new GenericMessage("refused")), run, CancellationToken.None));
+    }
+
+    // FDW-7829: the owning organization's read answers the read's cancel as a cancel (its callers end the run on it); a failed read is logged and
+    // answers no owner, as before.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task ACancelledReadOfTheOwningOrgIsPassedUpAsACancel()
+    {
+        var owner = await CreateSut().ResolveOwningOrg(
+            PipelinesAnswering(Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult<IPipelineImplementationConfiguration>()),
+            CreateRequest(Guid.NewGuid()),
+            TestContext.Current.CancellationToken);
+
+        owner.HasSucceeded(out _).ShouldBeFalse();
+        owner.IsFailure.ShouldBeFalse();
+        owner.ResultCode().ShouldBe(CancelledResult.ResultCode);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Etl")]
+    public async Task AFailedReadOfTheOwningOrgAnswersNoOwnerAsBefore()
+    {
+        var owner = await CreateSut().ResolveOwningOrg(
+            PipelinesAnswering(Failure.From(new GenericMessage("not read"))),
+            CreateRequest(Guid.NewGuid()),
+            TestContext.Current.CancellationToken);
+
+        owner.HasSucceeded(out var ownerValue).ShouldBeTrue();
+        ownerValue.ShouldBeNull();
+    }
+
+    private static ServiceProvider PipelinesAnswering(Result<IPipelineImplementationConfiguration> read)
+    {
+        var pipelines = new Mock<IPipelineConfigurationProvider>();
+        pipelines
+            .Setup(p => p.Get(It.IsAny<Guid>(), ConfigurationLevels.WholeAggregate, It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(read);
+        var services = new ServiceCollection();
+        services.AddSingleton(pipelines.Object);
+        return services.BuildServiceProvider();
     }
 }

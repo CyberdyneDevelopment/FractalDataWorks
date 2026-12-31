@@ -152,8 +152,8 @@ public class SchemaFieldTests
         var result = field.ConvertValue(42, NullLogger.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(42);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(42);
     }
 
     [Fact]
@@ -168,8 +168,8 @@ public class SchemaFieldTests
         var result = field.ConvertValue("42", NullLogger.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(42);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(42);
     }
 
     [Fact]
@@ -204,8 +204,8 @@ public class SchemaFieldTests
         var result = field.ConvertValue(null, NullLogger.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeNull();
     }
 
     [Fact]
@@ -240,8 +240,8 @@ public class SchemaFieldTests
         var result = field.ConvertValue(42.5, NullLogger.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(42.5m);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(42.5m);
     }
 
     [Fact]
@@ -256,7 +256,7 @@ public class SchemaFieldTests
         var result = field.ConvertValue(true, NullLogger.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe("True");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe("True");
     }
 }

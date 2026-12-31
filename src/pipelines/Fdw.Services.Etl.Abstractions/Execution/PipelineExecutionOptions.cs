@@ -1,3 +1,4 @@
+using Fdw.Services.Pipelines.Abstractions.Content;
 using System;
 using System.Collections.Generic;
 
@@ -73,6 +74,9 @@ public sealed record PipelineExecutionOptions
     /// acts with the same roles.
     /// </summary>
     public Guid? PersonId { get; init; }
+
+    /// <summary>The content the run's rights were given for.</summary>
+    public IReadOnlyList<RunContentEntry>? Content { get; init; }
 
     /// <summary>Gets the first run of the chain of restarts the run belongs to (FDW-6139), or null for a run that is not a restart.</summary>
     public Guid? ContinuesRun { get; init; }

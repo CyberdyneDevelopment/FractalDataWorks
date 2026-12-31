@@ -16,7 +16,7 @@ public abstract class GetLineageNeighbourhoodEndpointBase : LineageEndpointBase<
 {
     /// <summary>Initializes a new instance of the <see cref="GetLineageNeighbourhoodEndpointBase"/> class.</summary>
     protected GetLineageNeighbourhoodEndpointBase(
-        ILogger logger,
+        ILogger<GetLineageNeighbourhoodEndpointBase> logger,
         IDataSetConfigurationProvider dataSets,
         IDataStoreConfigurationProvider dataStores,
         PipelineServiceConfigurationProvider pipelines,
@@ -41,28 +41,31 @@ public abstract class GetLineageNeighbourhoodEndpointBase : LineageEndpointBase<
     public override async Task HandleAsync(LineageNeighbourhoodRequest req, CancellationToken ct)
         => await Reply(await Walk(req, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
 
-    private async Task<IGenericResult<LineageNeighbourhoodResponse>> Walk(LineageNeighbourhoodRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<LineageNeighbourhoodResponse>> Walk(LineageNeighbourhoodRequest request, CancellationToken ct)
     {
         var limits = Resolve<WorkspaceLimits>();
         var query = LineageRequests.Neighbourhood(request, limits, LineageLogger);
-        if (query.IsFailure) return query.ToNewResult<LineageNeighbourhoodResponse>();
+        if (!query.HasSucceeded(out var queryValue)) return query.PassUp<LineageNeighbourhoodResponse>();
 
         var graph = await Reader.Read(request.Workspace, User, readCategories: false, ct).ConfigureAwait(false);
-        if (graph.IsFailure) return graph.ToNewResult<LineageNeighbourhoodResponse>();
+        if (!graph.HasSucceeded(out var graphValue)) return graph.PassUp<LineageNeighbourhoodResponse>();
 
-        var focus = graph.Value!.Node(query.Value!.Node);
+        var focus = graphValue!.Node(queryValue!.Node);
         return focus is null
-            ? MapRequestRefusals.NodeNotFound<LineageNeighbourhoodResponse>(LineageLogger, query.Value!.Node)
-            : Answer(graph.Value!, focus, query.Value!, limits.LineageMaxNodes);
+            ? MapRequestRefusals.NodeNotFound<LineageNeighbourhoodResponse>(LineageLogger, queryValue!.Node)
+            : Answer(graphValue!, focus, queryValue!, limits.LineageMaxNodes);
     }
 
-    private IGenericResult<LineageNeighbourhoodResponse> Answer(LineageGraph graph, LineageNode focus, LineageNeighbourhoodQuery query, int maxNodes)
+    [ReturnsResultCodes]
+    private Result<LineageNeighbourhoodResponse> Answer(LineageGraph graph, LineageNode focus, LineageNeighbourhoodQuery query, int maxNodes)
     {
         var walk = graph.Neighbourhood(focus.Id, query.Direction, query.Depth, query.Kinds, maxNodes);
         var vias = LineageResponses.Vias(graph, walk.Flows, query.Kinds.Pipelines);
 
-        WorkspaceLineageLog.NeighbourhoodWalked(
+        WorkspaceLineageLog<LineageEndpointBase<LineageNeighbourhoodRequest, LineageNeighbourhoodResponse>>.NeighbourhoodWalked(
             LineageLogger, focus.Id, query.Direction.Wire, query.Depth, walk.Nodes.Count, walk.Flows.Count, walk.Truncated);
-        return GenericResult<LineageNeighbourhoodResponse>.Success(LineageResponses.Neighbourhood(focus, walk, query.Kinds, vias, maxNodes));
+        return Result<LineageNeighbourhoodResponse>.Succeeded(LineageResponses.Neighbourhood(focus, walk, query.Kinds, vias, maxNodes));
     }
 }

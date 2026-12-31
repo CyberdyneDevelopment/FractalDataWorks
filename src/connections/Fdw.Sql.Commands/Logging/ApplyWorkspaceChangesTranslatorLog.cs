@@ -5,8 +5,9 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Sql.Commands.Logging;
 
 /// <summary>Message logging for <see cref="Fdw.Sql.Commands.Workspace.Translators.ApplyWorkspaceChangesTranslator"/>.</summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("SQL")]
-public static partial class ApplyWorkspaceChangesTranslatorLog
+public static partial class ApplyWorkspaceChangesTranslatorLog<T>
 {
     /// <summary>Logs translator entry.</summary>
     [MessageLogging(
@@ -14,7 +15,7 @@ public static partial class ApplyWorkspaceChangesTranslatorLog
         Level = LogLevel.Trace,
         Message = "ApplyWorkspaceChangesTranslator translating ApplyWorkspaceChangesCommand")]
     public static partial IGenericMessage Translating(
-        ILogger logger);
+        ILogger<T> logger);
 
     /// <summary>Logs that writing pending edits to disk failed.</summary>
     [MessageLogging(
@@ -22,7 +23,7 @@ public static partial class ApplyWorkspaceChangesTranslatorLog
         Level = LogLevel.Error,
         Message = "ApplyWorkspaceChangesTranslator: apply failed: {reason}")]
     public static partial IGenericMessage ApplyFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string reason);
 
     /// <summary>Logs a successful write of pending edits to disk.</summary>
@@ -31,6 +32,6 @@ public static partial class ApplyWorkspaceChangesTranslatorLog
         Level = LogLevel.Information,
         Message = "ApplyWorkspaceChangesTranslator wrote {count} script(s) to disk")]
     public static partial IGenericMessage ChangesApplied(
-        ILogger logger,
+        ILogger<T> logger,
         int count);
 }

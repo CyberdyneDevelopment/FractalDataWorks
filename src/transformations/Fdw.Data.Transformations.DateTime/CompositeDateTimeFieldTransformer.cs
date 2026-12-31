@@ -71,7 +71,8 @@ public sealed class CompositeDateTimeFieldTransformer : FieldTransformationBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<object?>> Transform(
+    [ReturnsResultCodes]
+    public override Task<Result<object?>> Transform(
         object? input,
         TransformationContext context,
         CancellationToken cancellationToken = default)
@@ -80,12 +81,12 @@ public sealed class CompositeDateTimeFieldTransformer : FieldTransformationBase
 
         if (!TryReadDate(context, dateFieldName, out var date))
         {
-            return Task.FromResult(GenericResult<object?>.Success(null));
+            return Task.FromResult(Result<object?>.NoValue());
         }
 
         if (!TryReadHour(context, hourFieldName, out var hour))
         {
-            return Task.FromResult(GenericResult<object?>.Success(null));
+            return Task.FromResult(Result<object?>.NoValue());
         }
 
         var additionalMinutes = CalculateIntervalMinutes(context.Parameters, context);
@@ -93,7 +94,7 @@ public sealed class CompositeDateTimeFieldTransformer : FieldTransformationBase
         var offset = timeZone.GetUtcOffset(dateTime);
         var result = new DateTimeOffset(dateTime, offset);
 
-        return Task.FromResult(GenericResult<object?>.Success(result));
+        return Task.FromResult(Result<object?>.Succeeded(result));
     }
 
     private static (string DateFieldName, string HourFieldName, TimeZoneInfo TimeZone) ValidateRequiredParameters(

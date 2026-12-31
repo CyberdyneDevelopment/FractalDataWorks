@@ -26,7 +26,7 @@ public sealed class MsSqlBulkUpdateSelectionTests
         new() { ["Code"] = "B", ["Name"] = null, ["Status"] = "open" },
     ];
 
-    private async Task<IGenericResult<SqlCommand>> Run(BulkUpdateOptions options, params TestContainers.Column[] columns)
+    private async Task<Result<SqlCommand>> Run(BulkUpdateOptions options, params TestContainers.Column[] columns)
     {
         var container = TestContainers.Table("Customers", columns.Length == 0 ? TestContainers.Columns("Code", "Name", "Status") : columns);
         container.Setup(c => c.Keys).Returns(TestPrimaryKeys.On("Code"));
@@ -40,8 +40,8 @@ public sealed class MsSqlBulkUpdateSelectionTests
     {
         var result = await Run(new BulkUpdateOptions(["Code"], UpdateFieldSelection.OfAll(UpdateNullHandlings.ByName("Write"))));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var sql = resultValue!.CommandText;
         sql.ShouldContain("t.[Name] = s.[Name]");
         sql.ShouldContain("t.[Status] = s.[Status]");
         sql.ShouldNotContain("SET t.[Code]");
@@ -58,8 +58,8 @@ public sealed class MsSqlBulkUpdateSelectionTests
             new BulkUpdateOptions(["Code"], UpdateFieldSelection.OfAll(UpdateNullHandlings.ByName("Write"))),
             new TestContainers.Column("Code"), new TestContainers.Column("Name"), new TestContainers.Column("Status", IsSystemProvided: true));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var sql = resultValue!.CommandText;
         sql.ShouldContain("t.[Name] = s.[Name]");
         sql.ShouldNotContain("t.[Status]");
     }
@@ -73,8 +73,8 @@ public sealed class MsSqlBulkUpdateSelectionTests
             new BulkUpdateOptions(["Code"], UpdateFieldSelection.OfDatumTypes(UpdateNullHandlings.ByName("Write"), "Descriptive")),
             new TestContainers.Column("Code"), new TestContainers.Column("Name", DatumType: "Descriptive"), new TestContainers.Column("Status"));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var sql = resultValue!.CommandText;
         sql.ShouldContain("t.[Name] = s.[Name]");
         sql.ShouldNotContain("t.[Status]");
     }
@@ -86,8 +86,8 @@ public sealed class MsSqlBulkUpdateSelectionTests
     {
         var result = await Run(new BulkUpdateOptions(["Code"], UpdateFieldSelection.OfColumns(UpdateNullHandlings.ByName("Skip"), "Name")));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.CommandText.ShouldContain("t.[Name] = COALESCE(s.[Name], t.[Name])");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.CommandText.ShouldContain("t.[Name] = COALESCE(s.[Name], t.[Name])");
     }
 
     [Fact]

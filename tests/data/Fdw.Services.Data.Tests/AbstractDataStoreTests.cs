@@ -59,7 +59,7 @@ public sealed class AbstractDataStoreTests
     [Trait("Category", "DataStores.FDW8723")]
     public void AnAbstractStoresConnectionIsRefusedByNameBeforeAnythingIsLookedUp()
     {
-        var reached = DataStoreConnection.Of("Plan", null, AbstractDataStoreType.OptionName, NullLogger.Instance);
+        var reached = DataStoreConnection.Of("Plan", null, AbstractDataStoreType.OptionName, NullLogger<AbstractDataStoreTests>.Instance);
 
         reached.IsFailure.ShouldBeTrue();
         reached.Code.ShouldBeOfType<DataStoreNotConnectedCode>();
@@ -70,7 +70,7 @@ public sealed class AbstractDataStoreTests
     [Trait("Category", "DataStores.FDW8723")]
     public void ARealStoreWithNoConnectionIsABrokenRowNotAnAbstractOne()
     {
-        var reached = DataStoreConnection.Of("Orders", null, "NoSuchStoreType", NullLogger.Instance);
+        var reached = DataStoreConnection.Of("Orders", null, "NoSuchStoreType", NullLogger<AbstractDataStoreTests>.Instance);
 
         reached.IsFailure.ShouldBeTrue();
         reached.Code.ShouldNotBeOfType<DataStoreNotConnectedCode>();
@@ -84,10 +84,10 @@ public sealed class AbstractDataStoreTests
     {
         var connectionId = Guid.NewGuid();
 
-        var reached = DataStoreConnection.Of("Orders", connectionId, "NoSuchStoreType", NullLogger.Instance);
+        var reached = DataStoreConnection.Of("Orders", connectionId, "NoSuchStoreType", NullLogger<AbstractDataStoreTests>.Instance);
 
         reached.IsSuccess.ShouldBeTrue();
-        reached.Value.ShouldBe(connectionId);
+        reached.ShouldHaveSucceeded().ShouldBe(connectionId);
     }
 
     [Fact]
@@ -95,9 +95,8 @@ public sealed class AbstractDataStoreTests
     [Trait("Category", "DataStores.FDW8723")]
     public void ShowingAnAbstractStoreStatesNoConnectionAndIsNotARefusal()
     {
-        var stated = DataStoreConnection.Stated("Plan", null, AbstractDataStoreType.OptionName, NullLogger.Instance);
+        var stated = DataStoreConnection.Stated("Plan", null, AbstractDataStoreType.OptionName, NullLogger<AbstractDataStoreTests>.Instance);
 
-        stated.IsSuccess.ShouldBeTrue();
-        stated.Value.ShouldBeNull();
+        stated.IsNone.ShouldBeTrue(stated.CurrentMessage);
     }
 }

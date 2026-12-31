@@ -37,13 +37,14 @@ public sealed class ConstantFieldTransformer : FieldTransformationBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<object?>> Transform(
+    [ReturnsResultCodes]
+    public override Task<Result<object?>> Transform(
         object? input,
         TransformationContext context,
         CancellationToken cancellationToken = default)
     {
         context.Parameters.TryGetValue("value", out var value);
 
-        return Task.FromResult(GenericResult<object?>.Success(value));
+        return Task.FromResult(value is null ? Result<object?>.NoValue() : Result<object?>.Succeeded(value));
     }
 }

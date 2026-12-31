@@ -39,14 +39,14 @@ public sealed class OrchestrationOwningOrgTests
             configuration.SetupGet(c => c.OrganizationId).Returns(org);
             provider
                 .Setup(p => p.Get(id,ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(configuration.Object));
+                .ReturnsAsync(Result<IPipelineImplementationConfiguration>.Succeeded(configuration.Object));
         }
 
         return provider;
     }
 
     private static Task<Guid?> Of(IOrchestrationNodeImplementationConfiguration node, Mock<IPipelineConfigurationProvider> provider) =>
-        OrchestrationOwningOrg.Of(node, provider.Object, NullLogger.Instance, Run, TestContext.Current.CancellationToken);
+        OrchestrationOwningOrg.Of(node, provider.Object, NullLogger<OrchestrationNodeOrchestrator>.Instance, Run, TestContext.Current.CancellationToken);
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -139,7 +139,7 @@ public sealed class OrchestrationOwningOrgTests
         var provider = Provider((P1, OrgA));
         provider
             .Setup(p => p.Get(P3,ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Failure(Mock.Of<IGenericMessage>()));
+            .ReturnsAsync(Failure.From(Mock.Of<IGenericMessage>()));
 
         var org = await Of(Node("Step", null, P1, P3), provider);
 

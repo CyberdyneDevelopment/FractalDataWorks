@@ -16,30 +16,30 @@ internal sealed class BuilderScenario
 
     public DataSetFieldConfigurationBuilder Field { get; set; } = new();
 
-    public IGenericResult<SimpleDataSetConfiguration>? DataSetResult { get; private set; }
+    public Result<SimpleDataSetConfiguration>? DataSetResult { get; private set; }
 
-    public IGenericResult<DataSetFieldConfiguration>? FieldResult { get; private set; }
+    public Result<DataSetFieldConfiguration>? FieldResult { get; private set; }
 
     /// <summary>The result of the last build, whichever builder made it; the shared refusal steps read this one.</summary>
-    public IGenericResult? Last { get; private set; }
+    public Result? Last { get; private set; }
 
     /// <summary>The fields built from a table, by the field's name.</summary>
-    public Dictionary<string, IGenericResult<DataSetFieldConfiguration>> BuiltFields { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, Result<DataSetFieldConfiguration>> BuiltFields { get; } = new(StringComparer.Ordinal);
 
 
     public IReadOnlyList<IResultCode> Codes { get; set; } = [];
 
     public string Message { get; set; } = string.Empty;
 
-    public void Record(IGenericResult<SimpleDataSetConfiguration> result)
+    public void Record(Result<SimpleDataSetConfiguration> result)
     {
         DataSetResult = result;
-        Last = result;
+        Last = result.WithoutValue();
     }
 
-    public void Record(IGenericResult<DataSetFieldConfiguration> result)
+    public void Record(Result<DataSetFieldConfiguration> result)
     {
         FieldResult = result;
-        Last = result;
+        Last = result.WithoutValue();
     }
 }

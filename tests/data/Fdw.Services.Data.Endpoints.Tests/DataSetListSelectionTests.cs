@@ -55,15 +55,14 @@ public sealed class DataSetListSelectionTests
     private void Selects(List<Guid> ids) =>
         _records
             .Setup(r => r.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DomainQuery query, CancellationToken _) => GenericResult<ConfigurationPage<DataSetDomainConfiguration>>.Success(
-                new ConfigurationPage<DataSetDomainConfiguration>(query.Skip, query.Take, false, _ => Stream(ids.Select(id => new DataSetDomainConfiguration { Id = id, Name = id.ToString("N") }).ToList()))));
+            .ReturnsAsync((DomainQuery query, CancellationToken _) => Result<ConfigurationPage<DataSetDomainConfiguration>>.Succeeded(new ConfigurationPage<DataSetDomainConfiguration>(query.Skip, query.Take, false, _ => Stream(ids.Select(id => new DataSetDomainConfiguration { Id = id, Name = id.ToString("N") }).ToList()))));
 
     // The set read of the categories answers the data sets that have an implementation row: never the damaged one.
     private void CategoriesRead() =>
         _dataSets
             .Setup(p => p.Get(It.IsAny<IReadOnlyCollection<Guid>>(), ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, int _, ConfigurationReadOptions _, CancellationToken _) =>
-                GenericResult<IReadOnlyList<IDataSetImplementationConfiguration>>.Success([.. Known().Where(dataSet => ids.Contains(dataSet.Id))]));
+                Result<IReadOnlyList<IDataSetImplementationConfiguration>>.Succeeded([.. Known().Where(dataSet => ids.Contains(dataSet.Id))]));
 
     // The page read composes the data sets asked for; a damaged one on the page fails it, as the member page read does (SERVICES-91006).
     private void PagesCompose(List<IDataSetImplementationConfiguration> gone)
@@ -76,8 +75,8 @@ public sealed class DataSetListSelectionTests
                 _composedWith.Add(options);
             })
             .ReturnsAsync((DomainQuery query, int _, ConfigurationReadOptions _, CancellationToken _) => Asked(query).Contains(Damaged)
-                ? GenericResult<ConfigurationPage<IDataSetImplementationConfiguration>>.Failure(new Fdw.Messages.GenericMessage("A listed member has no implementation row"))
-                : GenericResult<ConfigurationPage<IDataSetImplementationConfiguration>>.Success(new ConfigurationPage<IDataSetImplementationConfiguration>(
+                ? Failure.From(new Fdw.Messages.GenericMessage("A listed member has no implementation row"))
+                : Result<ConfigurationPage<IDataSetImplementationConfiguration>>.Succeeded(new ConfigurationPage<IDataSetImplementationConfiguration>(
                     query.Skip, query.Take, false, _ => Stream(Known().Where(dataSet => Asked(query).Contains(dataSet.Id) && !gone.Contains(dataSet)).ToList()))));
     }
 
@@ -86,7 +85,7 @@ public sealed class DataSetListSelectionTests
     private static List<Guid> Asked(DomainQuery query) =>
         query.Filter?.Root is FilterCondition { Value: IEnumerable<object?> values } ? [.. values.OfType<Guid>()] : [];
 
-    private DataSetListSelection Selector() => new(_dataSets.Object, _records.Object, NullLogger.Instance);
+    private DataSetListSelection Selector() => new(_dataSets.Object, _records.Object, NullLogger<DataSetListSelection>.Instance);
 
     private static async Task<List<Guid>> Ids(ConfigurationPage<IDataSetImplementationConfiguration> page)
     {
@@ -104,10 +103,10 @@ public sealed class DataSetListSelectionTests
 
         var page = await Selector().Page(EveryMatch(), null, 0, 2, ConfigurationReadOptions.Whole, TestContext.Current.CancellationToken);
 
-        page.IsSuccess.ShouldBeTrue(page.CurrentMessage);
-        (await Ids(page.Value.ShouldNotBeNull())).ShouldBe([Alpha.Id, Beta.Id]);
-        page.Value.Total.ShouldBe(3);
-        page.Value.HasMore.ShouldBeTrue();
+        page.HasSucceeded(out var pageValue).ShouldBeTrue(page.CurrentMessage);
+        (await Ids(pageValue.ShouldNotBeNull())).ShouldBe([Alpha.Id, Beta.Id]);
+        pageValue.Total.ShouldBe(3);
+        pageValue.HasMore.ShouldBeTrue();
         _composed.ShouldHaveSingleItem().ShouldBe([Alpha.Id, Beta.Id]);
         _dataSets.Verify(p => p.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -132,9 +131,9 @@ public sealed class DataSetListSelectionTests
 
         var page = await Selector().Page(EveryMatch(), null, 1, 5, ConfigurationReadOptions.WithoutFilledMembers, TestContext.Current.CancellationToken);
 
-        page.IsSuccess.ShouldBeTrue(page.CurrentMessage);
-        (await Ids(page.Value.ShouldNotBeNull())).ShouldBe([Beta.Id]);
-        page.Value.HasMore.ShouldBeFalse();
+        page.HasSucceeded(out var pageValue).ShouldBeTrue(page.CurrentMessage);
+        (await Ids(pageValue.ShouldNotBeNull())).ShouldBe([Beta.Id]);
+        pageValue.HasMore.ShouldBeFalse();
         _composed.ShouldHaveSingleItem().ShouldBe([Beta.Id]);
         _composedWith.ShouldHaveSingleItem().ShouldBeSameAs(ConfigurationReadOptions.WithoutFilledMembers);
     }
@@ -148,10 +147,10 @@ public sealed class DataSetListSelectionTests
 
         var page = await Selector().Page(EveryMatch(), [Finance], 0, 1, ConfigurationReadOptions.Whole, TestContext.Current.CancellationToken);
 
-        page.IsSuccess.ShouldBeTrue(page.CurrentMessage);
-        (await Ids(page.Value.ShouldNotBeNull())).ShouldBe([Alpha.Id]);
-        page.Value.Total.ShouldBe(2);
-        page.Value.HasMore.ShouldBeTrue();
+        page.HasSucceeded(out var pageValue).ShouldBeTrue(page.CurrentMessage);
+        (await Ids(pageValue.ShouldNotBeNull())).ShouldBe([Alpha.Id]);
+        pageValue.Total.ShouldBe(2);
+        pageValue.HasMore.ShouldBeTrue();
     }
 
     [Fact]
@@ -175,9 +174,9 @@ public sealed class DataSetListSelectionTests
 
         var page = await Selector().Page(EveryMatch(), null, 0, 5, ConfigurationReadOptions.Whole, TestContext.Current.CancellationToken);
 
-        page.IsSuccess.ShouldBeTrue(page.CurrentMessage);
-        (await Ids(page.Value.ShouldNotBeNull())).ShouldBe([Alpha.Id]);
-        page.Value.Total.ShouldBe(1);
+        page.HasSucceeded(out var pageValue).ShouldBeTrue(page.CurrentMessage);
+        (await Ids(pageValue.ShouldNotBeNull())).ShouldBe([Alpha.Id]);
+        pageValue.Total.ShouldBe(1);
     }
 
     [Fact]
@@ -187,10 +186,10 @@ public sealed class DataSetListSelectionTests
 
         var page = await Selector().Page(EveryMatch(), null, 5, 5, ConfigurationReadOptions.Whole, TestContext.Current.CancellationToken);
 
-        page.IsSuccess.ShouldBeTrue(page.CurrentMessage);
-        (await Ids(page.Value.ShouldNotBeNull())).ShouldBeEmpty();
-        page.Value.Total.ShouldBe(1);
-        page.Value.HasMore.ShouldBeFalse();
+        page.HasSucceeded(out var pageValue).ShouldBeTrue(page.CurrentMessage);
+        (await Ids(pageValue.ShouldNotBeNull())).ShouldBeEmpty();
+        pageValue.Total.ShouldBe(1);
+        pageValue.HasMore.ShouldBeFalse();
     }
 
     [Fact]
@@ -201,7 +200,9 @@ public sealed class DataSetListSelectionTests
 
         var page = await Selector().Page(EveryMatch(), null, 0, 5, ConfigurationReadOptions.Whole, source.Token);
 
-        page.IsFailure.ShouldBeTrue();
+        // FDW-6067: the cancel is built as a cancel, so it answers IsCancelled and not IsFailure.
+        page.IsCancelled.ShouldBeTrue();
+        page.IsFailure.ShouldBeFalse();
         page.Messages[^1].Code.ShouldBe("DATASETS-10010");
         _records.Verify(r => r.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -216,12 +217,36 @@ public sealed class DataSetListSelectionTests
             {
                 await source.CancelAsync();
                 token.ThrowIfCancellationRequested();
-                return GenericResult<ConfigurationPage<DataSetDomainConfiguration>>.Failure(new Fdw.Messages.GenericMessage("not reached"));
+                return Failure.From(new Fdw.Messages.GenericMessage("not reached"));
             });
 
         var page = await Selector().Page(EveryMatch(), null, 0, 5, ConfigurationReadOptions.Whole, source.Token);
 
-        page.IsFailure.ShouldBeTrue();
+        // FDW-6067: the cancel is built as a cancel, so it answers IsCancelled and not IsFailure.
+        page.IsCancelled.ShouldBeTrue();
+        page.IsFailure.ShouldBeFalse();
         page.Messages[^1].Code.ShouldBe("DATASETS-10010");
+    }
+
+    // FDW-7070: a selection whose reading ends in a cancel (the store's, not the caller's token) passes that cancel up, and is not taken for every id.
+    [Fact]
+    public async Task ASelectionWhoseReadEndsInACancelPassesUpTheCancel()
+    {
+        _records
+            .Setup(r => r.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<ConfigurationPage<DataSetDomainConfiguration>>.Succeeded(new ConfigurationPage<DataSetDomainConfiguration>(0, 10, false, EndsInACancel)));
+
+        var page = await Selector().Page(EveryMatch(), null, 0, 5, ConfigurationReadOptions.Whole, TestContext.Current.CancellationToken);
+
+        page.IsCancelled.ShouldBeTrue();
+        page.ResultCode().ShouldBe(CancelledResult.ResultCode);
+        _composed.ShouldBeEmpty();
+    }
+
+    private static async IAsyncEnumerable<DataSetDomainConfiguration> EndsInACancel(Action<Result> end)
+    {
+        await Task.Yield();
+        end(Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult());
+        yield break;
     }
 }

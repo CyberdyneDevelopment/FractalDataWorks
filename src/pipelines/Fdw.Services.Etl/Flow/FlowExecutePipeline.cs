@@ -46,7 +46,7 @@ public sealed class FlowExecutePipeline : IFlowStep, IFlowFailureHook
     private readonly FlowNotifyRun? _run;
     private readonly Func<long>? _loaded;
     private readonly IReadOnlyList<KeyValuePair<string, string>> _outputs;
-    private readonly ILogger _logger;
+    private readonly ILogger<FlowExecutePipeline> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="FlowExecutePipeline"/> class.</summary>
     /// <param name="name">The step's name.</param>
@@ -66,7 +66,7 @@ public sealed class FlowExecutePipeline : IFlowStep, IFlowFailureHook
         bool awaitCompletion,
         string? resultVariable,
         bool failOnChildFailure,
-        ILogger? logger = null,
+        ILogger<FlowExecutePipeline>? logger = null,
         IRunPoint? runPoint = null,
         FlowNotifyRun? run = null,
         Func<long>? loaded = null)
@@ -93,7 +93,7 @@ public sealed class FlowExecutePipeline : IFlowStep, IFlowFailureHook
         bool awaitCompletion,
         string? resultVariable,
         bool failOnChildFailure,
-        ILogger? logger = null,
+        ILogger<FlowExecutePipeline>? logger = null,
         IRunPoint? runPoint = null,
         FlowNotifyRun? run = null,
         Func<long>? loaded = null,
@@ -125,51 +125,57 @@ public sealed class FlowExecutePipeline : IFlowStep, IFlowFailureHook
         _runPoint = runPoint;
         _run = run;
         _loaded = loaded;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<FlowExecutePipeline>.Instance;
     }
 
     /// <inheritdoc />
     public string Name { get; }
 
     /// <inheritdoc />
-    public Task<IGenericResult> Run(FlowStepContext context, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Run(FlowStepContext context, CancellationToken cancellationToken = default)
     {
         return _runPoint is { FiresOnFailure: true }
-            ? Task.FromResult<IGenericResult>(GenericResult.Success())
+            ? Task.FromResult<Result>(Result.Succeeded())
             : Start(context, "Succeeded", cancellationToken);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> OnFailure(FlowStepContext context, IGenericResult failure, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> OnFailure(FlowStepContext context, Result failure, CancellationToken cancellationToken = default)
     {
         return _runPoint is { FiresOnFailure: true }
             ? await Start(context, "Failed", cancellationToken).ConfigureAwait(false)
-            : GenericResult.Success();
+            : Result.Succeeded();
     }
 
-    private async Task<IGenericResult> Start(FlowStepContext context, string outcome, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Start(FlowStepContext context, string outcome, CancellationToken cancellationToken)
     {
         if (context.Starter is null)
         {
-            return GenericResult.Failure(FlowLog.ExecuteUnavailable(_logger, Name, _target.Label, "run starter"));
+            return Failure.From(FlowLog<FlowExecutePipeline>.ExecuteUnavailable(_logger, Name, _target.Label, "run starter"));
         }
 
         if (context.Identity is null)
         {
-            return GenericResult.Failure(FlowLog.ExecuteUnavailable(_logger, Name, _target.Label, "tracked execution"));
+            return Failure.From(FlowLog<FlowExecutePipeline>.ExecuteUnavailable(_logger, Name, _target.Label, "tracked execution"));
         }
 
         // Why resolved first (FDW-6135): a name a variable gives is judged against the list before anything else is read or started.
         var resolved = _target.Resolve(context.Variables, Name, _logger);
-        if (resolved.IsFailure || resolved.Value is not { } pipeline)
+        if (!resolved.HasSucceeded(out var resolvedValue) || resolvedValue is not { } pipeline)
         {
-            return resolved;
+            return resolved.PassUp();
         }
 
         if (_resultVariable is not null)
         {
             var target = FlowVariableTarget.Check(context.Variables, Name, _resultVariable, _logger);
-            if (target.IsFailure)
+            if (!target.IsSuccess)
             {
                 return target;
             }
@@ -178,50 +184,51 @@ public sealed class FlowExecutePipeline : IFlowStep, IFlowFailureHook
         foreach (var pair in _outputs)
         {
             var kept = FlowVariableTarget.Check(context.Variables, Name, pair.Value, _logger);
-            if (kept.IsFailure)
+            if (!kept.IsSuccess)
             {
                 return kept;
             }
         }
 
         var scope = ParameterScope(context, outcome, pipeline);
-        if (scope.IsFailure || scope.Value is null)
+        if (!scope.HasSucceeded(out var scopeValue) || scopeValue is null)
         {
-            return scope;
+            return scope.PassUp();
         }
 
         PipelineRunStart request;
         try
         {
-            request = StartRequest(context, scope.Value, pipeline);
+            request = StartRequest(context, scopeValue, pipeline);
         }
         catch (InvalidOperationException ex) when (VariableListNotWritable.TryRead(ex, out var listName))
         {
-            return GenericResult.Failure(FlowDataOptionsLog.ListNotWritable(_logger, Name, "parameters", listName));
+            return Failure.From(FlowDataOptionsLog<FlowExecutePipeline>.ListNotWritable(_logger, Name, "parameters", listName));
         }
 
         var started = await context.Starter.Start(request, cancellationToken).ConfigureAwait(false);
-        if (started.IsFailure)
+        if (!started.HasSucceeded(out var startedValue))
         {
-            return started;
+            return started.PassUp();
         }
 
         return _awaitCompletion
-            ? await Finish(context, started.Value, pipeline, cancellationToken).ConfigureAwait(false)
-            : GenericResult.Success();
+            ? await Finish(context, startedValue, pipeline, cancellationToken).ConfigureAwait(false)
+            : Result.Succeeded();
     }
 
     // The variables the parameter values are made from: the step's own, and with a run point the run's facts as they are now (FDW-2043).
-    private IGenericResult<FlowVariables> ParameterScope(FlowStepContext context, string outcome, string pipeline)
+    [ReturnsResultCodes(20922)]
+    private Result<FlowVariables> ParameterScope(FlowStepContext context, string outcome, string pipeline)
     {
         if (_run is null || _loaded is null)
         {
-            return GenericResult<FlowVariables>.Success(context.Variables);
+            return Result<FlowVariables>.Succeeded(context.Variables);
         }
 
         if (context.Executor is not IFlowRunCounts counts)
         {
-            return GenericResult<FlowVariables>.Failure(FlowLog.ExecuteUnavailable(_logger, Name, pipeline, "count of the rows of the run"));
+            return Failure.From(FlowLog<FlowExecutePipeline>.ExecuteUnavailable(_logger, Name, pipeline, "count of the rows of the run"));
         }
 
         var facts = new NotifyRunFacts(
@@ -233,7 +240,7 @@ public sealed class FlowExecutePipeline : IFlowStep, IFlowFailureHook
             scope.Declare(variable.Name, variable.ValueOf(facts));
         }
 
-        return GenericResult<FlowVariables>.Success(scope);
+        return Result<FlowVariables>.Succeeded(scope);
     }
 
     private static int Saturate(long value) => value > int.MaxValue ? int.MaxValue : (int)value;
@@ -248,56 +255,71 @@ public sealed class FlowExecutePipeline : IFlowStep, IFlowFailureHook
         Parameters = [.. _parameters.Select(p => new KeyValuePair<string, string>(p.Name, p.Value(variables)))],
         AwaitCompletion = _awaitCompletion,
         PersonId = context.Identity.PersonId,
+        Content = context.Identity.Content,
         RequiresOffer = _target.NamedByVariable
     };
 
-    private async Task<IGenericResult> Finish(FlowStepContext context, Guid executionId, string pipeline, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Finish(FlowStepContext context, Guid executionId, string pipeline, CancellationToken cancellationToken)
     {
-        var succeeded = await context.Starter!.Await(executionId, cancellationToken).ConfigureAwait(false);
+        var ended = await context.Starter!.Await(executionId, cancellationToken).ConfigureAwait(false);
         if (_resultVariable is not null)
         {
-            context.Variables.TrySet(_resultVariable, succeeded);
+            context.Variables.TrySet(_resultVariable, ended.IsSuccess);
         }
 
-        if (!succeeded)
+        // Only a failure is the child's failure (FDW-6065). A child that was cancelled is passed up whole: a cancelled child reaches its parent as
+        // cancelled, never as a failure and never as a success.
+        if (ended.IsFailure)
         {
-            return _failOnChildFailure ? GenericResult.Failure(FlowLog.ChildPipelineFailed(_logger, Name, pipeline)) : GenericResult.Success();
+            // A step that goes on after its child failed keeps the child's messages.
+            var childFailed = ended.Caused(FlowLog<FlowExecutePipeline>.ChildPipelineFailed(_logger, Name, pipeline));
+            return _failOnChildFailure ? childFailed : Result.Succeeded([.. childFailed.Messages]);
         }
 
-        return _outputs.Count == 0 ? GenericResult.Success() : await ReadOutputs(context, executionId, pipeline, cancellationToken).ConfigureAwait(false);
+        if (!ended.IsSuccess)
+        {
+            return ended;
+        }
+
+        // A child that succeeded gives back the outputs the step reads from it (FDW-6136).
+        return _outputs.Count == 0 ? ended : await ReadOutputs(context, executionId, pipeline, cancellationToken).ConfigureAwait(false);
     }
 
     // The outputs of the pipeline that ended (FDW-6136): each named output must be one the run recorded, and its stated type the type its variable is declared with; the value is kept as that type, never as text.
-    private async Task<IGenericResult> ReadOutputs(FlowStepContext context, Guid executionId, string pipeline, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> ReadOutputs(FlowStepContext context, Guid executionId, string pipeline, CancellationToken cancellationToken)
     {
         var read = await context.Starter!.Outputs(executionId, context.Identity!.TenantId, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is null)
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
         {
-            return read;
+            return read.PassUp();
         }
 
         foreach (var pair in _outputs)
         {
-            var found = read.Value.FirstOrDefault(output => string.Equals(output.Name, pair.Key, StringComparison.OrdinalIgnoreCase));
+            var found = readValue.FirstOrDefault(output => string.Equals(output.Name, pair.Key, StringComparison.OrdinalIgnoreCase));
             if (found is null)
             {
-                return GenericResult.Failure(PipelineOutputLog.OutputMissing(_logger, Name, pair.Key, pipeline));
+                return Failure.From(PipelineOutputLog<FlowExecutePipeline>.OutputMissing(_logger, Name, pair.Key, pipeline));
             }
 
             var declared = context.Variables.TypeOf(pair.Value);
             if (!string.Equals(declared, found.DataType, StringComparison.OrdinalIgnoreCase))
             {
-                return GenericResult.Failure(PipelineOutputLog.OutputTypeMismatch(_logger, pipeline, pair.Key, found.DataType, pair.Value, declared is null ? "not declared with a type" : declared));
+                return Failure.From(PipelineOutputLog<FlowExecutePipeline>.OutputTypeMismatch(_logger, pipeline, pair.Key, found.DataType, pair.Value, declared is null ? "not declared with a type" : declared));
             }
 
             if (!GraphRunOutputs.TryRead(found, out var typed))
             {
-                return GenericResult.Failure(PipelineOutputLog.OutputInvalid(_logger, pipeline, pair.Key, found.DataType));
+                return Failure.From(PipelineOutputLog<FlowExecutePipeline>.OutputInvalid(_logger, pipeline, pair.Key, found.DataType));
             }
 
             context.Variables.TrySet(pair.Value, typed);
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

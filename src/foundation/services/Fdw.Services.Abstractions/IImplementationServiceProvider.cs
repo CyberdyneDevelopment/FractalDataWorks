@@ -9,13 +9,15 @@ namespace Fdw.Services.Abstractions;
 /// The erased surface of an implementation service provider: what a caller holding no type argument
 /// can ask.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IImplementationServiceProvider
 {
     /// <summary>Builds the service this implementation provides, from its implementation configuration.</summary>
     /// <param name="configuration">The implementation configuration the domain provider read and dispatched.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The service, or a structured failure.</returns>
-    Task<IGenericResult<global::Fdw.Abstractions.IGenericService>> Create(
+    Task<Result<global::Fdw.Abstractions.IGenericService>> Create(
         IImplementationConfiguration configuration,
         CancellationToken cancellationToken = default);
 }
@@ -42,6 +44,8 @@ public interface IImplementationServiceProvider
 /// concrete class, so one constraint accepts every provider a domain has.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IImplementationServiceProvider<TService, TConfiguration> : IImplementationServiceProvider
     where TService : global::Fdw.Abstractions.IGenericService
     where TConfiguration : IImplementationConfiguration
@@ -50,7 +54,7 @@ public interface IImplementationServiceProvider<TService, TConfiguration> : IImp
     /// <param name="configuration">The implementation configuration the domain provider dispatched.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The service, or a structured failure.</returns>
-    Task<IGenericResult<TService>> Create(
+    Task<Result<TService>> Create(
         TConfiguration configuration,
         CancellationToken cancellationToken = default);
 }

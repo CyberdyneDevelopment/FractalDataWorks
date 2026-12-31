@@ -53,8 +53,8 @@ public class BinaryType
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var mutation = result.Value.ShouldBeOfType<MutationResult<MoveTypeToProjectData>>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var mutation = resultValue.ShouldBeOfType<MutationResult<MoveTypeToProjectData>>();
 
         mutation.Data.SourceProject.ShouldBe("Fdw.Services.Connections.MsSql");
         mutation.Data.TargetProject.ShouldBe("Fdw.Data.MsSql");
@@ -108,8 +108,8 @@ public class BinaryType
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var data = result.Value.ShouldBeOfType<QueryResult<MoveTypeToProjectData>>().Data;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var data = resultValue.ShouldBeOfType<QueryResult<MoveTypeToProjectData>>().Data;
 
         data.RequiredReferences.ShouldContain(r => r.Assembly == "Fdw.Collections");
         data.RequiredReferences.First(r => r.Assembly == "Fdw.Collections").BecauseOf.ShouldNotBeNullOrEmpty();
@@ -154,8 +154,8 @@ public class Stays
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var data = result.Value.ShouldBeOfType<QueryResult<MoveTypeToProjectData>>().Data;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var data = resultValue.ShouldBeOfType<QueryResult<MoveTypeToProjectData>>().Data;
 
         // Guard: prove the scanner actually bound the symbol, so an empty droppable list means
         // "nothing became droppable" rather than "nothing resolved".
@@ -179,8 +179,8 @@ public class Stays
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var data = result.Value.ShouldBeOfType<QueryResult<MoveTypeToProjectData>>().Data;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var data = resultValue.ShouldBeOfType<QueryResult<MoveTypeToProjectData>>().Data;
 
         data.Breaks.ShouldContain(b => b.Kind == "TypeOptionRegistrationMoves");
         data.Breaks.First(b => b.Kind == "TypeOptionRegistrationMoves").Detail
@@ -218,8 +218,8 @@ public class Stays
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var preview = result.Value.ShouldBeOfType<QueryResult<MoveTypeToProjectData>>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var preview = resultValue.ShouldBeOfType<QueryResult<MoveTypeToProjectData>>();
 
         preview.IsMutation.ShouldBeFalse();
         preview.NewSolution.ShouldBeNull();
@@ -240,8 +240,8 @@ public class Stays
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var mutation = result.Value.ShouldBeOfType<MutationResult<MoveTypeToProjectData>>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var mutation = resultValue.ShouldBeOfType<MutationResult<MoveTypeToProjectData>>();
 
         // The mutation exists only as a new Solution. The translator never writes; persistence is
         // ApplyWorkspaceChanges' job, driven by the handler.

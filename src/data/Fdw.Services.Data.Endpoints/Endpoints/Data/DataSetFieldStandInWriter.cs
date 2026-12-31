@@ -27,7 +27,9 @@ namespace Fdw.Services.Data.Endpoints;
 /// </remarks>
 internal static class DataSetFieldStandInWriter
 {
-    public static async Task<IGenericResult<DataSetFieldStandInResponse>> Write(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<DataSetFieldStandInResponse>> Write(
         IDataGateway gateway, string dataStoreName, string pathName,
         Guid dataSetFieldId, string fieldName, SetDataSetFieldStandInRequest request, ILogger logger, CancellationToken ct)
     {
@@ -35,7 +37,7 @@ internal static class DataSetFieldStandInWriter
         var standInTarget = new DataStoreTarget(dataStoreName, pathName, "DataSetFieldStandIn");
 
         var retired = await RetireCurrent(gateway, standInTarget, dataSetFieldId, now, markDeleted: false, ct).ConfigureAwait(false);
-        if (retired.IsFailure) return retired.ToNewResult<DataSetFieldStandInResponse>();
+        if (!retired.HasSucceeded(out _)) return retired.PassUp<DataSetFieldStandInResponse>();
 
         var standIn = new DataSetFieldStandInConfiguration
         {
@@ -49,30 +51,32 @@ internal static class DataSetFieldStandInWriter
 
         var standInResult = await gateway.Execute<ConfigurationWriteResult>(
             new ConfigurationSaveCommand<DataSetFieldStandInConfiguration>(standIn, replacesCurrent: true), standInTarget, ct).ConfigureAwait(false);
-        if (standInResult.IsFailure) return standInResult.ToNewResult<DataSetFieldStandInResponse>();
+        if (!standInResult.HasSucceeded(out _)) return standInResult.PassUp<DataSetFieldStandInResponse>();
 
         var childResult = await WriteChild(gateway, dataStoreName, pathName, standIn, request, now, logger, ct).ConfigureAwait(false);
-        if (childResult.IsFailure) return childResult.ToNewResult<DataSetFieldStandInResponse>();
+        if (!childResult.HasSucceeded(out var child)) return childResult.PassUp<DataSetFieldStandInResponse>();
 
-        return GenericResult<DataSetFieldStandInResponse>.Success(new DataSetFieldStandInResponse
+        return Result<DataSetFieldStandInResponse>.Succeeded(new DataSetFieldStandInResponse
         {
             FieldId = dataSetFieldId,
             Field = fieldName,
             Strategy = request.Strategy,
             NullPercent = standIn.NullPercent,
             Seed = standIn.Seed,
-            Parameters = childResult.Value!,
+            Parameters = child!,
         });
     }
 
-    private static async Task<IGenericResult<Dictionary<string, object?>>> WriteChild(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<Dictionary<string, object?>>> WriteChild(
         IDataGateway gateway, string dataStoreName, string pathName,
         DataSetFieldStandInConfiguration standIn, SetDataSetFieldStandInRequest request, DateTimeOffset now, ILogger logger, CancellationToken ct)
     {
         var handler = StandInHandlers.For(request.Name, request.Field, request.Strategy, logger);
-        return handler.IsFailure
-            ? handler.ToNewResult<Dictionary<string, object?>>()
-            : await handler.Value!.Write(gateway, dataStoreName, pathName, standIn, request, now, ct).ConfigureAwait(false);
+        return !handler.HasSucceeded(out var handlerValue)
+            ? handler.PassUp<Dictionary<string, object?>>()
+            : await handlerValue!.Write(gateway, dataStoreName, pathName, standIn, request, now, ct).ConfigureAwait(false);
     }
 
     /// <summary>Clears a field's stand-in: its current row is retired and marked deleted (FDW-982).</summary>
@@ -83,14 +87,18 @@ internal static class DataSetFieldStandInWriter
     /// retired the field reads as having no stand-in, and its strategy row is unreachable, just as a
     /// replaced stand-in's is. The row stays as history.
     /// </remarks>
-    public static Task<IGenericResult<bool>> Clear(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Task<Result<bool>> Clear(
         IDataGateway gateway, string dataStoreName, string pathName, Guid dataSetFieldId, CancellationToken ct)
         => RetireCurrent(gateway, new DataStoreTarget(dataStoreName, pathName, "DataSetFieldStandIn"), dataSetFieldId,
             DateTimeOffset.UtcNow, markDeleted: true, ct);
 
     // Retires the field's current stand-in row, if it has one. A replace retires it; a clear also marks
     // it deleted. The answer is whether there was a row to retire.
-    private static async Task<IGenericResult<bool>> RetireCurrent(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<bool>> RetireCurrent(
         IDataGateway gateway, DataStoreTarget standInTarget, Guid dataSetFieldId, DateTimeOffset now, bool markDeleted, CancellationToken ct)
     {
         var existingCommand = new QueryCommand<DataSetFieldStandInConfiguration>
@@ -111,10 +119,10 @@ internal static class DataSetFieldStandInWriter
         };
 
         var existing = await gateway.Execute<IEnumerable<DataSetFieldStandInConfiguration>>(existingCommand, standInTarget, ct).ConfigureAwait(false);
-        if (existing.IsFailure) return existing.ToNewResult<bool>();
+        if (!existing.HasSucceeded(out var existingValue)) return existing.PassUp<bool>();
 
-        var current = existing.Value?.FirstOrDefault();
-        if (current is null) return GenericResult<bool>.Success(false);
+        var current = existingValue?.FirstOrDefault();
+        if (current is null) return Result<bool>.Succeeded(false);
 
         current.IsCurrent = false;
         current.IsDeleted = markDeleted;
@@ -133,6 +141,6 @@ internal static class DataSetFieldStandInWriter
         };
 
         var retired = await gateway.Execute<int>(updateCommand, standInTarget, ct).ConfigureAwait(false);
-        return retired.IsFailure ? retired.ToNewResult<bool>() : GenericResult<bool>.Success(true);
+        return !retired.HasSucceeded(out _) ? retired.PassUp<bool>() : Result<bool>.Succeeded(true);
     }
 }

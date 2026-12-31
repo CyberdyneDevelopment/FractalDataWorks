@@ -10,7 +10,7 @@ namespace Fdw.Documents.Abstractions.Tests;
 /// <summary>Tests for the document command family, the capabilities and the result codes (FDW-1497, FDW-1499, FDW-1500).</summary>
 public sealed class DocumentCommandTests
 {
-    private static DocumentPath Path(string text) => DocumentPath.Parse(text, NullLogger.Instance).Value;
+    private static DocumentPath Path(string text) => DocumentPath.Parse(text, NullLogger.Instance).ShouldHaveSucceeded();
 
     [Fact]
     [Trait("Priority", "P0")]

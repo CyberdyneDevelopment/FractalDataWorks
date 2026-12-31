@@ -31,8 +31,8 @@ public sealed class HealthMonitorProviderGetAllTests
 
         var result = await provider.Get(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe([first, second]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe([first, second]);
     }
 
     [Fact]
@@ -59,14 +59,14 @@ public sealed class HealthMonitorProviderGetAllTests
 
         var store = new Mock<IDomainConfigurationProvider<IHealthMonitorImplementationConfiguration>>();
         store.Setup(s => s.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IHealthMonitorImplementationConfiguration>>.Success(configurations));
+            .ReturnsAsync(Result<IReadOnlyList<IHealthMonitorImplementationConfiguration>>.Succeeded(configurations));
 
         var implementation = new Mock<IImplementationServiceProvider<IHealthMonitorService, IHealthMonitorImplementationConfiguration>>();
         implementation.Setup(i => i.Create(It.IsAny<IHealthMonitorImplementationConfiguration>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IHealthMonitorImplementationConfiguration configuration, CancellationToken _) =>
                 members.Single(m => string.Equals(m.Name, configuration.Name, StringComparison.Ordinal)).Service is { } service
-                    ? GenericResult<IHealthMonitorService>.Success(service)
-                    : GenericResult<IHealthMonitorService>.Failure(new Fdw.Messages.GenericMessage("cannot build")));
+                    ? Result<IHealthMonitorService>.Succeeded(service)
+                    : Failure.From(new Fdw.Messages.GenericMessage("cannot build")));
 
         var provider = new HealthMonitorProvider(NullLogger<HealthMonitorProvider>.Instance);
         provider.Register(store.Object).IsSuccess.ShouldBeTrue();

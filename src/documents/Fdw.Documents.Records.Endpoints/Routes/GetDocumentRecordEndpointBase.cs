@@ -42,20 +42,19 @@ public abstract class GetDocumentRecordEndpointBase : Endpoint<DocumentRecordReq
     public override async Task HandleAsync(DocumentRecordRequest req, CancellationToken ct)
     {
         var found = await _stores.For(req.OrganizationId, ct).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is null)
+        if (!found.HasSucceeded(out var store) || store is null)
         {
             await Send.ResultAsync(DocumentRecordsProblem.Of(found, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var store = found.Value;
         var read = await store.Records.Get(req.OrganizationId, req.DocumentId, ct).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is null)
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
         {
             await Send.ResultAsync(DocumentRecordsProblem.Of(read, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(DocumentRecordResponse.From(read.Value), ct).ConfigureAwait(false);
+        await Send.OkAsync(DocumentRecordResponse.From(readValue), ct).ConfigureAwait(false);
     }
 }

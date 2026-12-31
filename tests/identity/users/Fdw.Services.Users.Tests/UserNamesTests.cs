@@ -18,18 +18,18 @@ public sealed class UserNamesTests
 {
     private static readonly Guid Person = Guid.Parse("0c000000-0000-0000-0000-00000000000c");
 
-    private static UserNames Names(IGenericResult<IUserImplementationConfiguration> answer)
+    private static UserNames Names(Result<IUserImplementationConfiguration> answer)
     {
         var users = new Mock<IUserConfigurationProvider>();
         users.Setup(u => u.Get(Person, It.IsAny<CancellationToken>())).ReturnsAsync(answer);
         return new UserNames(users.Object, NullLogger<UserNames>.Instance);
     }
 
-    private static IGenericResult<IUserImplementationConfiguration> Account(string? name)
+    private static Result<IUserImplementationConfiguration> Account(string? name)
     {
         var account = new Mock<IUserImplementationConfiguration>();
         account.SetupGet(a => a.Name).Returns(name!);
-        return GenericResult<IUserImplementationConfiguration>.Success(account.Object);
+        return Result<IUserImplementationConfiguration>.Succeeded(account.Object);
     }
 
     [Fact]
@@ -39,8 +39,8 @@ public sealed class UserNamesTests
     {
         var result = await Names(Account("admin")).Get(Person, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe("admin");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe("admin");
     }
 
     [Fact]
@@ -48,10 +48,10 @@ public sealed class UserNamesTests
     [Trait("Category", "DataIntegrity")]
     public async Task APersonWithNoAccountIsAFailureAndNotTheirId()
     {
-        var result = await Names(GenericResult<IUserImplementationConfiguration>.Success(default!)).Get(Person, TestContext.Current.CancellationToken);
+        var result = await Names(Result<IUserImplementationConfiguration>.NoValue()).Get(Person, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
-        result.Messages.ShouldContain(m => m.Code == "USERS-51100");
+        result.Messages.ShouldContain(m => m.Code == "USERS-32737");
     }
 
     [Theory]
@@ -73,7 +73,7 @@ public sealed class UserNamesTests
     [Trait("Category", "DataIntegrity")]
     public async Task AnAccountThatCannotBeReadIsReportedAsItsOwnFailure()
     {
-        var failed = GenericResult<IUserImplementationConfiguration>.Failure(new GenericMessage("the store is down"));
+        var failed = Failure.From(new GenericMessage("the store is down"));
 
         var result = await Names(failed).Get(Person, TestContext.Current.CancellationToken);
 

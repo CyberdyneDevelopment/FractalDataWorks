@@ -9,6 +9,8 @@ namespace Fdw.Services.Scheduling.Abstractions;
 /// <summary>
 /// Defines the contract for tasks that can be scheduled and executed within the Fdw framework.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IScheduledTask
 {
     /// <summary>
@@ -60,7 +62,7 @@ public interface IScheduledTask
     /// Validates that the task can be executed with the current configuration.
     /// </summary>
     /// <returns>A result indicating whether the task is valid and can be executed.</returns>
-    IGenericResult Validate();
+    Result Validate();
 
     /// <summary>
     /// Executes the task within the provided execution context.
@@ -68,5 +70,5 @@ public interface IScheduledTask
     /// <param name="context">The task execution context.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A task representing the execution operation.</returns>
-    Task<IGenericResult> Execute(ITaskExecutionContext context, CancellationToken cancellationToken = default);
+    Task<Result> Execute(ITaskExecutionContext context, CancellationToken cancellationToken = default);
 }

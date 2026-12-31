@@ -18,7 +18,7 @@ public sealed class SqliteErrorHandlersTests
     private static IGenericMessage MessageOf(Exception exception) => SqliteErrorHandlers.FailureMessage(NullLogger.Instance, exception, "Local");
 
     private static IResultCategory CategoryOf(string code) =>
-        ResultCategories.ById(int.Parse(code[(code.LastIndexOf('-') + 1)..], NumberStyles.None, CultureInfo.InvariantCulture) / 10000);
+        ResultCategories.ById(int.Parse(code[(code.AsSpan().LastIndexOf('-') + 1)..], NumberStyles.None, CultureInfo.InvariantCulture) / 10000);
 
     [Theory]
     [InlineData(2067, "SQLITE-40001", 409)]

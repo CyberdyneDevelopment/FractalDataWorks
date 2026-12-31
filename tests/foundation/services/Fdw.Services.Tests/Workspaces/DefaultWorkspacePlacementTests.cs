@@ -70,23 +70,23 @@ public sealed class DefaultWorkspacePlacementTests
                 : [];
             Transaction.Setup(t => t.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
                 .Callback((IDataCommand command, DataStoreTarget target, CancellationToken token) => ReadContainers.Add(target.Container))
-                .ReturnsAsync((IDataCommand _, DataStoreTarget target, CancellationToken _) => GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(
+                .ReturnsAsync((IDataCommand _, DataStoreTarget target, CancellationToken _) => Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(
                     string.Equals(target.Container, "WorkspaceItemType", StringComparison.Ordinal)
                         ? holdsType ? [.. DataWorkspaceContents.ItemTypes().Select(type => new Dictionary<string, object?>(StringComparer.Ordinal) { ["Name"] = type.Name })] : []
                         : parent));
             Transaction.Setup(t => t.Execute<ConfigurationWriteResult>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
                 .Callback((IDataCommand command, DataStoreTarget target, CancellationToken token) => Inserts.Add(command))
-                .ReturnsAsync(GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], null)));
+                .ReturnsAsync(Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult([], null)));
 
             // A real transaction answers its commit and its rollback; a mock left without them answers null, which the unit reads as a result.
-            Transaction.Setup(t => t.Commit(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-            Transaction.Setup(t => t.Rollback(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+            Transaction.Setup(t => t.Commit(It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
+            Transaction.Setup(t => t.Rollback(It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         }
 
         // What tenant.Organization holds as the tenant's default organization: the placement reads it in the unit, not through a provider.
         public void DefaultOrganizations(IEnumerable<DefaultOrganizationRow> rows) =>
             Transaction.Setup(t => t.Execute<IEnumerable<DefaultOrganizationRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IEnumerable<DefaultOrganizationRow>>.Success(rows));
+                .ReturnsAsync(Result<IEnumerable<DefaultOrganizationRow>>.Succeeded(rows));
 
         public DefaultWorkspacePlacement Placement() =>
             new(Authentication, Store, "workspace", "tenant", NullLogger<DefaultWorkspacePlacement>.Instance);
@@ -106,9 +106,9 @@ public sealed class DefaultWorkspacePlacementTests
             var gateway = new Mock<IConfigurationGateway>();
             gateway.SetupGet(g => g.DataStores).Returns([WorkspaceStore()]);
             gateway.Setup(g => g.BeginTransaction(Store, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IDataGatewayTransaction>.Success(Transaction.Object));
-            var begun = await ConfigurationWriteScope.Begin(gateway.Object, Store, NullLogger.Instance, TestContext.Current.CancellationToken);
-            return begun.Value ?? throw new InvalidOperationException("the test unit could not be opened");
+                .ReturnsAsync(Result<IDataGatewayTransaction>.Succeeded(Transaction.Object));
+            var begun = await ConfigurationWriteScope.Begin(gateway.Object, Store, NullLogger<Rig>.Instance, TestContext.Current.CancellationToken);
+            return begun.ShouldHaveSucceeded() ?? throw new InvalidOperationException("the test unit could not be opened");
         }
     }
 
@@ -128,11 +128,11 @@ public sealed class DefaultWorkspacePlacementTests
         path.Setup(p => p.Containers).Returns(containers);
         path.Setup(p => p.Container(It.IsAny<string>())).Returns((string name) =>
             containers.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.Ordinal)) is { } found
-                ? GenericResult<IDataContainer>.Success(found)
-                : GenericResult<IDataContainer>.Failure(new GenericMessage($"No container '{name}'")));
+                ? Result<IDataContainer>.Succeeded(found)
+                : Failure.From(new GenericMessage($"No container '{name}'")));
         var store = new Mock<IDataStore>();
         store.Setup(s => s.Name).Returns(Store);
-        store.Setup(s => s.Path(It.IsAny<string>())).Returns(GenericResult<IDataNodePath>.Success(path.Object));
+        store.Setup(s => s.Path(It.IsAny<string>())).Returns(Result<IDataNodePath>.Succeeded(path.Object));
         return store.Object;
     }
 
@@ -141,7 +141,7 @@ public sealed class DefaultWorkspacePlacementTests
         var container = new Mock<IDataContainer>();
         container.Setup(c => c.Name).Returns(name);
         container.Setup(c => c.Keys).Returns(keys);
-        container.Setup(c => c.ReferencingKeys).Returns(GenericResult<IReadOnlyList<ReferencingKeyBinding>>.Success(referencing));
+        container.Setup(c => c.ReferencingKeys).Returns(Result<IReadOnlyList<ReferencingKeyBinding>>.Succeeded(referencing));
         return container.Object;
     }
 
@@ -233,6 +233,7 @@ public sealed class DefaultWorkspacePlacementTests
 
         placed.IsFailure.ShouldBeTrue();
         placed.Code.ShouldBeOfType<PlacementTenantUnknownCode>();
+        ResultCategories.ById(placed.FailureResultCode().ShouldNotBeNull() / 10000).HttpStatus.ShouldBe(403);
         rig.Inserts.ShouldBeEmpty();
     }
 
@@ -251,6 +252,7 @@ public sealed class DefaultWorkspacePlacementTests
 
         placed.IsFailure.ShouldBeTrue();
         placed.Code.ShouldBeOfType<PlacementUserUnknownCode>();
+        ResultCategories.ById(placed.FailureResultCode().ShouldNotBeNull() / 10000).HttpStatus.ShouldBe(403);
         rig.Inserts.ShouldBeEmpty();
     }
 
@@ -301,8 +303,7 @@ public sealed class DefaultWorkspacePlacementTests
     // What workspace.WorkspaceResource holds as the current links of one thing: the unplacement reads them in the unit, then retires each.
     private static void Links(Rig rig, params object?[] ids) =>
         rig.Transaction.Setup(t => t.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(
-                ids.Select(id => new Dictionary<string, object?>(StringComparer.Ordinal) { ["Id"] = id }).ToList()));
+            .ReturnsAsync(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(ids.Select(id => new Dictionary<string, object?>(StringComparer.Ordinal) { ["Id"] = id }).ToList()));
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -388,7 +389,7 @@ public sealed class DefaultWorkspacePlacementTests
     {
         var rig = new Rig();
         rig.Transaction.Setup(t => t.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Failure(new GenericMessage("the links cannot be read")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the links cannot be read")));
 
         var unplaced = await rig.Placement().Unplace(Request(), await rig.Unit(), TestContext.Current.CancellationToken);
 
@@ -454,10 +455,10 @@ public sealed class DefaultWorkspacePlacementTests
     public async Task AFailedPlatformRetireAfterTheCommitAnswersAFailureThatSaysTheDeleteStands()
     {
         var rig = new Rig();
-        var answers = new Queue<IGenericResult<IEnumerable<Dictionary<string, object?>>>>(
+        var answers = new Queue<Result<IEnumerable<Dictionary<string, object?>>>>(
         [
-            GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(new List<Dictionary<string, object?>>()),
-            GenericResult<IEnumerable<Dictionary<string, object?>>>.Failure(new GenericMessage("the links cannot be read")),
+            Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(new List<Dictionary<string, object?>>()),
+            Failure.From(new GenericMessage("the links cannot be read")),
         ]);
         rig.Transaction.Setup(t => t.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Returns(() => Task.FromResult(answers.Dequeue()));
@@ -473,17 +474,17 @@ public sealed class DefaultWorkspacePlacementTests
     }
 
     // The links as one read answers them, noting whose session the read was made under.
-    private static Task<IGenericResult<IEnumerable<Dictionary<string, object?>>>> LinkRows(Rig rig, List<IAuthenticationContext?> reads, Guid id)
+    private static Task<Result<IEnumerable<Dictionary<string, object?>>>> LinkRows(Rig rig, List<IAuthenticationContext?> reads, Guid id)
     {
         reads.Add(rig.Authentication.Current);
-        return Task.FromResult(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(
+        return Task.FromResult(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(
             [new Dictionary<string, object?>(StringComparer.Ordinal) { ["Id"] = id }]));
     }
 
     // What workspace.WorkspaceResource holds as one thing's current Owns links, each under the workspace it states.
     private static void OwningLinks(Rig rig, params (Guid Id, Guid Workspace)[] links) =>
         rig.Transaction.Setup(t => t.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(
+            .ReturnsAsync(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(
                 links.Select(link => new Dictionary<string, object?>(StringComparer.Ordinal) { ["Id"] = link.Id, ["WorkspaceConfigurationId"] = link.Workspace }).ToList()));
 
     [Fact]
@@ -517,12 +518,65 @@ public sealed class DefaultWorkspacePlacementTests
         rig.Inserts.ShouldBeEmpty();
     }
 
+    // FDW-11068: the owning link under the workspace that owned the thing ends; one under another workspace stays.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Workspaces")]
+    public async Task DisowningAThingRetiresTheOwningLinkOfThatWorkspaceOnlyAndPlacesItNowhere()
+    {
+        var rig = new Rig();
+        var ended = Guid.NewGuid();
+        var former = Guid.NewGuid();
+        OwningLinks(rig, (Guid.NewGuid(), DefaultWorkspace), (ended, former));
+
+        var disowned = await rig.Placement().Disown(Request("DataSet"), former, await rig.Unit(), TestContext.Current.CancellationToken);
+
+        disowned.IsSuccess.ShouldBeTrue(disowned.CurrentMessage);
+        rig.Inserts.Select(command => command.ShouldBeAssignableTo<IConfigurationRetireCommand>().KeyValues.ShouldHaveSingleItem()).ShouldBe([ended]);
+    }
+
+    // An attachment is a link of another relationship: the read asks for the owning links alone, so it is never among those that end.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Workspaces")]
+    public async Task DisowningAThingReadsItsOwningLinksOnly()
+    {
+        var rig = new Rig();
+        IDataCommand? read = null;
+        rig.Transaction.Setup(t => t.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .Callback<IDataCommand, DataStoreTarget, CancellationToken>((command, _, _) => read = command)
+            .ReturnsAsync(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded([]));
+
+        var disowned = await rig.Placement().Disown(Request("DataSet"), Guid.NewGuid(), await rig.Unit(), TestContext.Current.CancellationToken);
+
+        disowned.IsSuccess.ShouldBeTrue(disowned.CurrentMessage);
+        var filter = read.ShouldBeAssignableTo<IQueryCommand>().ShouldNotBeNull().Filter.ShouldNotBeNull().Root.ShouldBeOfType<FilterGroup>();
+        filter.Nodes.OfType<FilterCondition>().Single(condition => string.Equals(condition.PropertyName, "Relationship", StringComparison.Ordinal)).Value.ShouldBe("Owns");
+        rig.Inserts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Workspaces")]
+    public async Task AReadOfTheLinksThatFailsFailsTheDisownAndNothingIsWritten()
+    {
+        var rig = new Rig();
+        rig.Transaction.Setup(t => t.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Failure.From(new GenericMessage("the links cannot be read")));
+
+        var disowned = await rig.Placement().Disown(Request("DataSet"), Guid.NewGuid(), await rig.Unit(), TestContext.Current.CancellationToken);
+
+        disowned.IsFailure.ShouldBeTrue();
+        disowned.CurrentMessage.ShouldNotBeNull().ShouldContain("the links cannot be read");
+        rig.Inserts.ShouldBeEmpty();
+    }
+
     // FDW-9475: the workspace a create states, read and judged as the caller.
-    private static (Mock<IWorkspaceConfigurationProvider> Workspaces, Mock<IWorkspaceAccessPolicy> Access) Stated(IWorkspaceImplementationConfiguration? workspace, IGenericResult mayWrite)
+    private static (Mock<IWorkspaceConfigurationProvider> Workspaces, Mock<IWorkspaceAccessPolicy> Access) Stated(IWorkspaceImplementationConfiguration? workspace, Result mayWrite)
     {
         var workspaces = new Mock<IWorkspaceConfigurationProvider>();
         workspaces.Setup(w => w.Get("Team", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(workspace!));
+            .ReturnsAsync(workspace is null ? Result<IWorkspaceImplementationConfiguration>.NoValue() : Result<IWorkspaceImplementationConfiguration>.Succeeded(workspace));
         var access = new Mock<IWorkspaceAccessPolicy>();
         access.Setup(a => a.MayAddItems(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(mayWrite);
         return (workspaces, access);
@@ -535,17 +589,16 @@ public sealed class DefaultWorkspacePlacementTests
     {
         var rig = new Rig();
         var team = new WorkspaceConfiguration { Id = DefaultWorkspace, Name = "Team" }.WithDataContents();
-        var (workspaces, access) = Stated(team, GenericResult.Success());
+        var (workspaces, access) = Stated(team, Result.Succeeded());
         var request = Request("DataStore");
 
         var placement = rig.Placement(workspaces.Object, access.Object);
 
         // Read and judged before the unit opens (scn4), then written in it with nothing read outside it.
         var resolved = await placement.ResolvePlace(request, "Team", TestContext.Current.CancellationToken);
-        resolved.IsSuccess.ShouldBeTrue(resolved.CurrentMessage);
-        resolved.Value.ShouldBe(DefaultWorkspace);
+        resolved.ShouldHaveSucceeded().ShouldBe(DefaultWorkspace);
         rig.Inserts.ShouldBeEmpty();
-        var placed = await placement.PlaceIn(request, resolved.Value, await rig.Unit(), TestContext.Current.CancellationToken);
+        var placed = await placement.PlaceIn(request, resolved.ShouldHaveSucceeded(), await rig.Unit(), TestContext.Current.CancellationToken);
 
         placed.IsSuccess.ShouldBeTrue(placed.CurrentMessage);
         var insert = rig.Inserts.ShouldHaveSingleItem().ShouldBeAssignableTo<IConfigurationSaveCommand>();
@@ -565,7 +618,7 @@ public sealed class DefaultWorkspacePlacementTests
     {
         var rig = new Rig();
         var team = new WorkspaceConfiguration { Id = DefaultWorkspace, Name = "Team" }.WithDataContents();
-        var (workspaces, access) = Stated(team, GenericResult.Failure(new GenericMessage("may not change Team")));
+        var (workspaces, access) = Stated(team, Failure.From(new GenericMessage("may not change Team")));
 
         var placed = await rig.Placement(workspaces.Object, access.Object).ResolvePlace(Request(), "Team", TestContext.Current.CancellationToken);
 
@@ -580,7 +633,7 @@ public sealed class DefaultWorkspacePlacementTests
     public async Task AStatedWorkspaceThatIsNotThereIsRefusedAsNotVisibleAndNothingIsWritten()
     {
         var rig = new Rig();
-        var (workspaces, access) = Stated(null, GenericResult.Success());
+        var (workspaces, access) = Stated(null, Result.Succeeded());
 
         var placed = await rig.Placement(workspaces.Object, access.Object).ResolvePlace(Request(), "Team", TestContext.Current.CancellationToken);
 
@@ -610,13 +663,12 @@ public sealed class DefaultWorkspacePlacementTests
     public async Task TheMembersOfAWorkspaceTheCallerMayViewAreThoseItLinksToUnderTheirKinds()
     {
         var team = new WorkspaceConfiguration { Id = DefaultWorkspace, Name = "Team" }.WithDataContents();
-        var (workspaces, access) = Stated(team, GenericResult.Failure(new GenericMessage("may not change Team")));
-        access.Setup(a => a.MayViewItems(team, It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        var (workspaces, access) = Stated(team, Failure.From(new GenericMessage("may not change Team")));
+        access.Setup(a => a.MayViewItems(team, It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
         var members = await new Rig().Placement(workspaces.Object, access.Object).InWorkspace(["DataSet", "DataView"], "Team", TestContext.Current.CancellationToken);
 
-        members.IsSuccess.ShouldBeTrue(members.CurrentMessage);
-        var links = members.Value.ShouldBeOfType<RelatedRowsFilter>();
+        var links = members.ShouldHaveSucceeded().ShouldBeOfType<RelatedRowsFilter>();
         links.TargetContainerName.ShouldBe("WorkspaceResource");
         links.KeyConditions.ShouldBe([("Id", "ResourceId")]);
         var conditions = links.TargetFilter.ShouldBeOfType<FilterGroup>().Nodes.Cast<FilterCondition>().ToDictionary(c => c.PropertyName, StringComparer.Ordinal);
@@ -633,8 +685,8 @@ public sealed class DefaultWorkspacePlacementTests
     public async Task TheMembersOfAWorkspaceTheCallerMayNotViewAreRefused()
     {
         var team = new WorkspaceConfiguration { Id = DefaultWorkspace, Name = "Team" }.WithDataContents();
-        var (workspaces, access) = Stated(team, GenericResult.Success());
-        access.Setup(a => a.MayViewItems(team, It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Failure(new GenericMessage("may not view Team")));
+        var (workspaces, access) = Stated(team, Result.Succeeded());
+        access.Setup(a => a.MayViewItems(team, It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Failure.From(new GenericMessage("may not view Team")));
 
         var members = await new Rig().Placement(workspaces.Object, access.Object).InWorkspace(["DataSet"], "Team", TestContext.Current.CancellationToken);
 
@@ -647,7 +699,7 @@ public sealed class DefaultWorkspacePlacementTests
     [Trait("Category", "Workspaces")]
     public async Task TheMembersOfAWorkspaceThatIsNotThereAreRefusedAsNotVisible()
     {
-        var (workspaces, access) = Stated(null, GenericResult.Success());
+        var (workspaces, access) = Stated(null, Result.Succeeded());
 
         var members = await new Rig().Placement(workspaces.Object, access.Object).InWorkspace(["DataSet"], "Team", TestContext.Current.CancellationToken);
 

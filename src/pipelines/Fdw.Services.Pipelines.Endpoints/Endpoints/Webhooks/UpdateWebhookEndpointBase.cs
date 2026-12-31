@@ -1,5 +1,6 @@
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization.Abstractions;
@@ -28,7 +29,7 @@ public abstract class UpdateWebhookEndpointBase : CrudUpdateEndpointBase<Webhook
         IPipelineConfigurationProvider pipelines,
         IRoleGrants grants) : base(logger)
     {
-        _triggers = new WebhookTriggers(provider, pipelines, new RunRoleAuthority(grants), logger);
+        _triggers = new WebhookTriggers(provider, pipelines, new RunRoleAuthority(grants), logger.ForOwner<WebhookTriggers>());
     }
 
     /// <inheritdoc />
@@ -49,10 +50,14 @@ public abstract class UpdateWebhookEndpointBase : CrudUpdateEndpointBase<Webhook
     protected override string GetResourceIdentifier(WebhookPayload request) => request.Name;
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<WebhookPayload?>> FindForUpdate(WebhookPayload request, CancellationToken ct) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<WebhookPayload?>> FindForUpdate(WebhookPayload request, CancellationToken ct) =>
         _triggers.FindPayload(request.Name, ct);
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<WebhookPayload>> Update(WebhookPayload request, WebhookPayload existing, CancellationToken ct) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<WebhookPayload>> Update(WebhookPayload request, WebhookPayload existing, CancellationToken ct) =>
         _triggers.Replace(new ClaimsPrincipalAuthenticationContext(User), request, ct);
 }

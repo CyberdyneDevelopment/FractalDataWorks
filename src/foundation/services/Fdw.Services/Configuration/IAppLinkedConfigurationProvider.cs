@@ -15,6 +15,8 @@ namespace Fdw.Services.Configuration;
 /// A member can be in several apps, so an app holds links and the member's own rows say nothing about it. The delete of a member releases its links
 /// (<see cref="IConfigurationAppLinks.Release"/>) in the unit that deletes it.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IAppLinkedConfigurationProvider<in TImplementationConfiguration>
     where TImplementationConfiguration : IImplementationConfiguration
 {
@@ -29,6 +31,6 @@ public interface IAppLinkedConfigurationProvider<in TImplementationConfiguration
     /// <param name="write">The write, given the member's durable id, its stored name and the unit that holds it.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The member's durable id; null when no member has the name, and nothing is written; otherwise why the write was not made.</returns>
-    Task<IGenericResult<Guid?>> WriteHolding(
-        string name, Func<Guid, string, ConfigurationWriteScope, Task<IGenericResult>> write, CancellationToken cancellationToken = default);
+    Task<Result<Guid?>> WriteHolding(
+        string name, Func<Guid, string, ConfigurationWriteScope, Task<Result>> write, CancellationToken cancellationToken = default);
 }

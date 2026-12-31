@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data;
 using Fdw.Commands.Data.Extensions;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Authorization.Configuration;
 using Fdw.Services.Authorization.Logging;
@@ -26,7 +27,7 @@ public class TenantOrgAccessConfigurationProvider
     private const string ContainerName = "TenantOrgAccess";
 
     private readonly IConfigurationGatewayProvider _gatewayProvider;
-    private readonly ILogger _logger;
+    private readonly ILogger<TenantOrgAccessConfigurationProvider> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TenantOrgAccessConfigurationProvider"/> class.
@@ -47,7 +48,9 @@ public class TenantOrgAccessConfigurationProvider
     }
 
     /// <summary>The gateway over this provider's store.</summary>
-    private IGenericResult<IConfigurationGateway> Gateway() => _gatewayProvider.Get(DataStoreName);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result<IConfigurationGateway> Gateway() => _gatewayProvider.Get(DataStoreName);
 
     /// <summary>
     /// Queries org-tier access grants for a specific user within a tenant and org.
@@ -57,13 +60,15 @@ public class TenantOrgAccessConfigurationProvider
     /// <param name="orgId">The org to scope the query to.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>All matching grant rows, or a failure result.</returns>
-    public virtual async Task<IGenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>> Get(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual async Task<Result<IReadOnlyList<TenantOrgAccessConfiguration>>> Get(
         Guid userId,
         Guid tenantId,
         Guid orgId,
         CancellationToken cancellationToken = default)
     {
-        TenantOrgAccessConfigurationProviderLog.GetTrace(_logger, userId, tenantId, orgId);
+        TenantOrgAccessConfigurationProviderLog<TenantOrgAccessConfigurationProvider>.GetTrace(_logger, userId, tenantId, orgId);
 
         var command = Query.From<TenantOrgAccessConfiguration>(DataStoreName, PathName, ContainerName)
             .Where("UserId", userId)
@@ -72,24 +77,28 @@ public class TenantOrgAccessConfigurationProvider
             .Build();
 
         var gateway = Gateway();
-        if (gateway.IsFailure || gateway.Value is not { } resolved)
-            return UpstreamFailure.Of(gateway, TenantOrgAccessConfigurationProviderLog.GetFailed(_logger, userId, orgId,
+        if (!gateway.HasSucceeded(out var gatewayValue) || gatewayValue is not { } resolved)
+            return UpstreamFailure.Of(gateway.WithoutValue(), TenantOrgAccessConfigurationProviderLog<TenantOrgAccessConfigurationProvider>.GetFailed(_logger, userId, orgId,
                     new InvalidOperationException(gateway.CurrentMessage)))
-                .ToNewResult<IReadOnlyList<TenantOrgAccessConfiguration>>();
+                .PassUp<IReadOnlyList<TenantOrgAccessConfiguration>>();
 
         var result = await resolved.Execute<IEnumerable<TenantOrgAccessConfiguration>>(command, cancellationToken)
             .ConfigureAwait(false);
 
-        if (!result.IsSuccess)
+        // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+        if (result.IsCancelled)
+            return result.PassUp<IReadOnlyList<TenantOrgAccessConfiguration>>();
+
+        if (!result.HasSucceeded(out var resultValue))
         {
-            return GenericResult.Caused(result, TenantOrgAccessConfigurationProviderLog.GetFailed(_logger, userId, orgId,
-                    new InvalidOperationException(result.CurrentMessage)))
-                .ToNewResult<IReadOnlyList<TenantOrgAccessConfiguration>>();
+            return result.Caused(TenantOrgAccessConfigurationProviderLog<TenantOrgAccessConfigurationProvider>.GetFailed(_logger, userId, orgId,
+                    new InvalidOperationException(result.CurrentMessage))).WithoutValue()
+                .PassUp<IReadOnlyList<TenantOrgAccessConfiguration>>();
         }
 
-        var grants = result.Value?.ToList() ?? [];
-        TenantOrgAccessConfigurationProviderLog.GetLoaded(_logger, userId, orgId, grants.Count);
-        return GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Success(grants);
+        var grants = resultValue?.ToList() ?? [];
+        TenantOrgAccessConfigurationProviderLog<TenantOrgAccessConfigurationProvider>.GetLoaded(_logger, userId, orgId, grants.Count);
+        return Result<IReadOnlyList<TenantOrgAccessConfiguration>>.Succeeded(grants);
     }
 
     /// <summary>
@@ -106,35 +115,41 @@ public class TenantOrgAccessConfigurationProvider
     /// answerable at all; the same query against a tenant-scoped table would silently return only
     /// the active tenant and read as "this user belongs to one tenant".
     /// </remarks>
-    public virtual async Task<IGenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>> Get(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual async Task<Result<IReadOnlyList<TenantOrgAccessConfiguration>>> Get(
         Guid userId,
         CancellationToken cancellationToken = default)
     {
-        TenantOrgAccessConfigurationProviderLog.GetByUserTrace(_logger, userId);
+        TenantOrgAccessConfigurationProviderLog<TenantOrgAccessConfigurationProvider>.GetByUserTrace(_logger, userId);
 
         var command = Query.From<TenantOrgAccessConfiguration>(DataStoreName, PathName, ContainerName)
             .Where("UserId", userId)
             .Build();
 
         var gateway = Gateway();
-        if (gateway.IsFailure || gateway.Value is not { } resolved)
-            return UpstreamFailure.Of(gateway, TenantOrgAccessConfigurationProviderLog.GetByUserFailed(_logger, userId,
+        if (!gateway.HasSucceeded(out var gatewayValue) || gatewayValue is not { } resolved)
+            return UpstreamFailure.Of(gateway.WithoutValue(), TenantOrgAccessConfigurationProviderLog<TenantOrgAccessConfigurationProvider>.GetByUserFailed(_logger, userId,
                     new InvalidOperationException(gateway.CurrentMessage)))
-                .ToNewResult<IReadOnlyList<TenantOrgAccessConfiguration>>();
+                .PassUp<IReadOnlyList<TenantOrgAccessConfiguration>>();
 
         var result = await resolved.Execute<IEnumerable<TenantOrgAccessConfiguration>>(command, cancellationToken)
             .ConfigureAwait(false);
 
-        if (!result.IsSuccess)
+        // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+        if (result.IsCancelled)
+            return result.PassUp<IReadOnlyList<TenantOrgAccessConfiguration>>();
+
+        if (!result.HasSucceeded(out var resultValue))
         {
-            return GenericResult.Caused(result, TenantOrgAccessConfigurationProviderLog.GetByUserFailed(_logger, userId,
-                    new InvalidOperationException(result.CurrentMessage)))
-                .ToNewResult<IReadOnlyList<TenantOrgAccessConfiguration>>();
+            return result.Caused(TenantOrgAccessConfigurationProviderLog<TenantOrgAccessConfigurationProvider>.GetByUserFailed(_logger, userId,
+                    new InvalidOperationException(result.CurrentMessage))).WithoutValue()
+                .PassUp<IReadOnlyList<TenantOrgAccessConfiguration>>();
         }
 
-        var grants = result.Value?.ToList() ?? [];
-        TenantOrgAccessConfigurationProviderLog.GetByUserLoaded(_logger, userId, grants.Count);
-        return GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Success(grants);
+        var grants = resultValue?.ToList() ?? [];
+        TenantOrgAccessConfigurationProviderLog<TenantOrgAccessConfigurationProvider>.GetByUserLoaded(_logger, userId, grants.Count);
+        return Result<IReadOnlyList<TenantOrgAccessConfiguration>>.Succeeded(grants);
     }
 
     /// <summary>
@@ -144,15 +159,17 @@ public class TenantOrgAccessConfigurationProvider
     /// <param name="orgId">The organization.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The rows, or a failure result.</returns>
-    public virtual async Task<IGenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>> Members(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual async Task<Result<IReadOnlyList<TenantOrgAccessConfiguration>>> Members(
         Guid tenantId,
         Guid orgId,
         CancellationToken cancellationToken = default)
     {
         var gateway = Gateway();
-        if (gateway.IsFailure || gateway.Value is not { } resolved)
-            return UpstreamFailure.Of(gateway, OrganizationAccessLog.ReadFailed(_logger, $"The access rows of organization '{orgId}'", gateway.CurrentMessage))
-                .ToNewResult<IReadOnlyList<TenantOrgAccessConfiguration>>();
+        if (!gateway.HasSucceeded(out var gatewayValue) || gatewayValue is not { } resolved)
+            return UpstreamFailure.Of(gateway.WithoutValue(), OrganizationAccessLog<TenantOrgAccessConfigurationProvider>.ReadFailed(_logger, $"The access rows of organization '{orgId}'", gateway.CurrentMessage))
+                .PassUp<IReadOnlyList<TenantOrgAccessConfiguration>>();
 
         var read = await resolved.Execute<IEnumerable<TenantOrgAccessConfiguration>>(
             Query.From<TenantOrgAccessConfiguration>(DataStoreName, PathName, ContainerName)
@@ -160,16 +177,20 @@ public class TenantOrgAccessConfigurationProvider
                 .Where("OrgId", orgId)
                 .Build(),
             cancellationToken).ConfigureAwait(false);
-        return read.IsSuccess && read.Value is { } rows
-            ? GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Success([.. rows])
-            : UpstreamFailure.Of(read, OrganizationAccessLog.ReadFailed(_logger, $"The access rows of organization '{orgId}'", read.CurrentMessage))
-                .ToNewResult<IReadOnlyList<TenantOrgAccessConfiguration>>();
+        // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+        if (read.IsCancelled)
+            return read.PassUp<IReadOnlyList<TenantOrgAccessConfiguration>>();
+
+        return read.HasSucceeded(out var readValue) && readValue is { } rows
+            ? Result<IReadOnlyList<TenantOrgAccessConfiguration>>.Succeeded([.. rows])
+            : UpstreamFailure.Of(read.WithoutValue(), OrganizationAccessLog<TenantOrgAccessConfigurationProvider>.ReadFailed(_logger, $"The access rows of organization '{orgId}'", read.CurrentMessage))
+                .PassUp<IReadOnlyList<TenantOrgAccessConfiguration>>();
     }
 
     /// <summary>Gives a reader of the access rows, for a read a page at a time.</summary>
     /// <returns>The reader.</returns>
     public virtual ConfigurationRowReader Rows()
-        => new(_gatewayProvider, DataStoreName, PathName, ContainerName, _logger);
+        => new(_gatewayProvider, DataStoreName, PathName, ContainerName, _logger.ForOwner<ConfigurationRowReader>());
 
     /// <summary>
     /// Gives a person exactly the permissions of a role in an organization (FDW-1593): their rows there are removed and one row per
@@ -187,7 +208,9 @@ public class TenantOrgAccessConfigurationProvider
     /// marked: a marked row would still be read. There is no transaction across the writes; the order (remove, then write) is the one
     /// whose failure grants nothing the role does not.
     /// </remarks>
-    public virtual async Task<IGenericResult> Replace(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual async Task<Result> Replace(
         Guid userId,
         Guid tenantId,
         Guid orgId,
@@ -196,12 +219,16 @@ public class TenantOrgAccessConfigurationProvider
         CancellationToken cancellationToken = default)
     {
         var cleared = await Clear(userId, tenantId, orgId, cancellationToken).ConfigureAwait(false);
-        if (cleared.IsFailure)
+        if (!cleared.IsSuccess)
             return cleared;
 
         var gateway = Gateway();
-        if (gateway.IsFailure || gateway.Value is not { } resolved)
-            return UpstreamFailure.Of(gateway, OrganizationAccessLog.WriteFailed(_logger, $"The access rows of user '{userId}'", gateway.CurrentMessage));
+        // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+        if (gateway.IsCancelled)
+            return gateway.WithoutValue();
+
+        if (!gateway.HasSucceeded(out var gatewayValue) || gatewayValue is not { } resolved)
+            return UpstreamFailure.Of(gateway.WithoutValue(), OrganizationAccessLog<TenantOrgAccessConfigurationProvider>.WriteFailed(_logger, $"The access rows of user '{userId}'", gateway.CurrentMessage));
 
         foreach (var permission in permissions)
         {
@@ -214,11 +241,15 @@ public class TenantOrgAccessConfigurationProvider
                         UserId = userId, TenantId = tenantId, OrgId = orgId, RoleName = roleName, PermissionName = permission,
                     }),
                 cancellationToken).ConfigureAwait(false);
-            if (written.IsFailure)
-                return GenericResult.Caused(written, OrganizationAccessLog.WriteFailed(_logger, $"The access row '{permission}' of user '{userId}'", written.CurrentMessage));
+            // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+            if (written.IsCancelled)
+                return written.WithoutValue();
+
+            if (!written.HasSucceeded(out _))
+                return written.Caused(OrganizationAccessLog<TenantOrgAccessConfigurationProvider>.WriteFailed(_logger, $"The access row '{permission}' of user '{userId}'", written.CurrentMessage)).WithoutValue();
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>
@@ -229,15 +260,21 @@ public class TenantOrgAccessConfigurationProvider
     /// <param name="orgId">The organization.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Success (also when they held none), or a failure result.</returns>
-    public virtual async Task<IGenericResult> Clear(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual async Task<Result> Clear(
         Guid userId,
         Guid tenantId,
         Guid orgId,
         CancellationToken cancellationToken = default)
     {
         var gateway = Gateway();
-        if (gateway.IsFailure || gateway.Value is not { } resolved)
-            return UpstreamFailure.Of(gateway, OrganizationAccessLog.WriteFailed(_logger, $"The access rows of user '{userId}'", gateway.CurrentMessage));
+        // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+        if (gateway.IsCancelled)
+            return gateway.WithoutValue();
+
+        if (!gateway.HasSucceeded(out var gatewayValue) || gatewayValue is not { } resolved)
+            return UpstreamFailure.Of(gateway.WithoutValue(), OrganizationAccessLog<TenantOrgAccessConfigurationProvider>.WriteFailed(_logger, $"The access rows of user '{userId}'", gateway.CurrentMessage));
 
         var removed = await resolved.Execute<int>(
             Delete.From(ContainerName)
@@ -248,8 +285,12 @@ public class TenantOrgAccessConfigurationProvider
                 .Where("OrgId", orgId)
                 .Build(),
             cancellationToken).ConfigureAwait(false);
-        return removed.IsSuccess
-            ? GenericResult.Success()
-            : GenericResult.Caused(removed, OrganizationAccessLog.WriteFailed(_logger, $"The access rows of user '{userId}'", removed.CurrentMessage));
+        // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+        if (removed.IsCancelled)
+            return removed.WithoutValue();
+
+        return removed.HasSucceeded(out _)
+            ? Result.Succeeded()
+            : removed.Caused(OrganizationAccessLog<TenantOrgAccessConfigurationProvider>.WriteFailed(_logger, $"The access rows of user '{userId}'", removed.CurrentMessage)).WithoutValue();
     }
 }

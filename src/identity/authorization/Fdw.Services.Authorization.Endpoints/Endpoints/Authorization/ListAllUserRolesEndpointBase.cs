@@ -35,14 +35,14 @@ public abstract class ListAllUserRolesEndpointBase : EndpointWithoutRequest<AllU
     private readonly IUserRoleConfigurationProvider _userRoleProvider;
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<ListAllUserRolesEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="ListAllUserRolesEndpointBase"/> class.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="roleProvider">Resolves role ids to names.</param>
     /// <param name="userRoleProvider">Reads the assignments.</param>
     protected ListAllUserRolesEndpointBase(
-        ILogger logger,
+        ILogger<ListAllUserRolesEndpointBase> logger,
         IRoleConfigurationProvider roleProvider,
         IUserRoleConfigurationProvider userRoleProvider)
     {
@@ -72,47 +72,47 @@ public abstract class ListAllUserRolesEndpointBase : EndpointWithoutRequest<AllU
     public override async Task HandleAsync(CancellationToken ct)
     {
         var assignments = await _userRoleProvider.Get(ct).ConfigureAwait(false);
-        if (assignments.IsFailure)
+        if (!assignments.HasSucceeded(out var assignmentsValue))
         {
             // Why this refuses: an empty list would say "nobody holds any role", which is what the
             // Users screen printed for a year while every user held one. A read that failed and a
             // store that is genuinely empty are opposite facts.
-            AuthorizationEndpointLog.UserRoleAssignmentsUnreadable(
+            AuthorizationEndpointLog<ListAllUserRolesEndpointBase>.UserRoleAssignmentsUnreadable(
                 EndpointLogger, assignments.NoValueReason().Message);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(assignments, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (assignments.Value is null)
+        if (assignmentsValue is null)
         {
             // Why this refuses: an empty list would say "nobody holds any role", which is what the
             // Users screen printed for a year while every user held one. A read that failed and a
             // store that is genuinely empty are opposite facts.
-            AuthorizationEndpointLog.UserRoleAssignmentsUnreadable(
+            AuthorizationEndpointLog<ListAllUserRolesEndpointBase>.UserRoleAssignmentsUnreadable(
                 EndpointLogger, assignments.NoValueReason().Message);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthorizationEndpointLog.ListAllUserRolesAssignmentsReturnedNothing(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthorizationEndpointLog<ListAllUserRolesEndpointBase>.ListAllUserRolesAssignmentsReturnedNothing(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var rolesResult = await _roleProvider.Get(ct).ConfigureAwait(false);
-        if (rolesResult.IsFailure)
+        if (!rolesResult.HasSucceeded(out var rolesResultValue))
         {
-            AuthorizationEndpointLog.AuthorizationReadFailed(
+            AuthorizationEndpointLog<ListAllUserRolesEndpointBase>.AuthorizationReadFailed(
                 EndpointLogger, "user-roles", rolesResult.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(rolesResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (rolesResult.Value is null)
+        if (rolesResultValue is null)
         {
-            AuthorizationEndpointLog.AuthorizationReadFailed(
+            AuthorizationEndpointLog<ListAllUserRolesEndpointBase>.AuthorizationReadFailed(
                 EndpointLogger, "user-roles", rolesResult.CurrentMessage);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthorizationEndpointLog.ListAllUserRolesRolesReturnedNothing(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthorizationEndpointLog<ListAllUserRolesEndpointBase>.ListAllUserRolesRolesReturnedNothing(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
-        var roles = rolesResult.Value;
+        var roles = rolesResultValue;
 
-        var items = assignments.Value
+        var items = assignmentsValue
             .Where(a => a.IsCurrent && !a.IsDeleted)
             .GroupBy(a => a.UserId, StringComparer.OrdinalIgnoreCase)
             .Select(g => new
@@ -131,7 +131,7 @@ public abstract class ListAllUserRolesEndpointBase : EndpointWithoutRequest<AllU
             .Select(x => new UserRolesResponse { UserId = Guid.Parse(x.Key), Roles = x.Names })
             .ToList();
 
-        AuthorizationEndpointLog.UserRoleAssignmentsListed(EndpointLogger, items.Count, roles.Count);
+        AuthorizationEndpointLog<ListAllUserRolesEndpointBase>.UserRoleAssignmentsListed(EndpointLogger, items.Count, roles.Count);
 
         await Send.OkAsync(new AllUserRolesResponse { Items = items }, ct).ConfigureAwait(false);
     }

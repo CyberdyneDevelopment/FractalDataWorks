@@ -22,14 +22,16 @@ public sealed class OpenQuestionsWorkspaceReadinessCount : WorkspaceReadinessCou
     }
 
     /// <inheritdoc />
-    public override async Task<IGenericResult> Count(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result> Count(
         IWorkspaceImplementationConfiguration workspace, WorkspaceReadinessResponse response, IServiceProvider services, ILogger logger,
         CancellationToken cancellationToken = default)
     {
         var questions = await services.GetRequiredService<IWorkspaceOpenQuestions>().RaisedIn(workspace.Id, cancellationToken).ConfigureAwait(false);
-        if (questions.IsFailure) return questions;
+        if (!questions.HasSucceeded(out var questionsValue)) return questions.PassUp();
 
-        response.OpenQuestions = questions.Value!.Count;
-        return GenericResult.Success();
+        response.OpenQuestions = questionsValue!.Count;
+        return Result.Succeeded();
     }
 }

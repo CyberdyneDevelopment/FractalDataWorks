@@ -29,7 +29,7 @@ public class WebMcpHostSettingsReaderTests
     public WebMcpHostSettingsReaderTests()
     {
         _settings.Setup(s => s.Read<int>(SettingDefinitions.WebMcpToolSchemaMaxDepth, null, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(WebMcpCompositeCatalog.MaxDepth)));
+            .ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(WebMcpCompositeCatalog.MaxDepth)));
     }
 
     [Fact]
@@ -39,11 +39,11 @@ public class WebMcpHostSettingsReaderTests
     {
         var result = await Reader(new WebMcpRow()).Read(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.ApiKeyHeader.ShouldBe("X-Webmcp-Key");
-        result.Value.ClientApiKey.ShouldBeNull();
-        result.Value.SelfAddressSource.ShouldBeNull();
-        result.Value.SelfBaseAddress.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.ApiKeyHeader.ShouldBe("X-Webmcp-Key");
+        resultValue.ClientApiKey.ShouldBeNull();
+        resultValue.SelfAddressSource.ShouldBeNull();
+        resultValue.SelfBaseAddress.ShouldBeNull();
     }
 
     [Fact]
@@ -53,15 +53,15 @@ public class WebMcpHostSettingsReaderTests
     {
         var manager = new Mock<ISecretManager>();
         manager.Setup(m => m.Execute(It.IsAny<ISecretManagerCommand<SecretValue>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<SecretValue>.Success(new SecretValue("webmcp-client-key", "the-key")));
+            .ReturnsAsync(Result<SecretValue>.Succeeded(new SecretValue("webmcp-client-key", "the-key")));
         _secretManagers.Setup(p => p.Get("Main", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ISecretManager>.Success(manager.Object));
+            .ReturnsAsync(Result<ISecretManager>.Succeeded(manager.Object));
 
         var result = await Reader(new WebMcpRow { SecretManagerName = "Main", SecretKeyName = "webmcp-client-key" })
             .Read(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.ClientApiKey.ShouldBe("the-key");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.ClientApiKey.ShouldBe("the-key");
     }
 
     [Fact]
@@ -77,10 +77,10 @@ public class WebMcpHostSettingsReaderTests
         var manager = new Mock<ISecretManager>();
         manager.Setup(m => m.Execute(It.IsAny<ISecretManagerCommand<SecretValue>>(), It.IsAny<CancellationToken>()))
             .Callback(() => sawSystemOnRead = _accessor.Current?.IsSystemContext ?? false)
-            .ReturnsAsync(GenericResult<SecretValue>.Success(new SecretValue("webmcp-client-key", "the-key")));
+            .ReturnsAsync(Result<SecretValue>.Succeeded(new SecretValue("webmcp-client-key", "the-key")));
         _secretManagers.Setup(p => p.Get("Main", It.IsAny<CancellationToken>()))
             .Callback(() => sawSystem = _accessor.Current?.IsSystemContext ?? false)
-            .ReturnsAsync(GenericResult<ISecretManager>.Success(manager.Object));
+            .ReturnsAsync(Result<ISecretManager>.Succeeded(manager.Object));
 
         var result = await Reader(new WebMcpRow { SecretManagerName = "Main", SecretKeyName = "webmcp-client-key" })
             .Read(TestContext.Current.CancellationToken);
@@ -98,7 +98,7 @@ public class WebMcpHostSettingsReaderTests
     {
         var result = await Reader(new WebMcpRow { SecretManagerName = "Main" }).Read(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("SecretKeyName");
         _secretManagers.Verify(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -110,7 +110,7 @@ public class WebMcpHostSettingsReaderTests
     {
         var result = await Reader(new WebMcpRow { ApiKeyHeader = "" }).Read(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("ApiKeyHeader");
     }
 
@@ -125,23 +125,38 @@ public class WebMcpHostSettingsReaderTests
         var result = await Reader(new WebMcpRow { SelfAddressSource = "FixedAddress", SelfBaseAddress = address })
             .Read(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("is not an absolute http or https address");
     }
 
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Api")]
-    public async Task ARowThatCannotBeReadIsRefused()
+    public async Task ARowThatIsNotThereIsNotConfigured()
     {
         _configurations.Setup(p => p.Get(WebMcpHosting.ConfigurationName, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IWebMcpImplementationConfiguration>.Failure(new GenericMessage("no row")));
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, "no row", "TEST-31001")));
         var reader = new WebMcpHostSettingsReader(_configurations.Object, _secretManagers.Object, _accessor, _settings.Object, NullLogger<WebMcpHostSettingsReader>.Instance);
 
         var result = await reader.Read(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("not configured");
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Api")]
+    public async Task ARowThatCannotBeReadKeepsTheReadsFailure()
+    {
+        _configurations.Setup(p => p.Get(WebMcpHosting.ConfigurationName, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Failure.From(new GenericMessage("the store is down")));
+        var reader = new WebMcpHostSettingsReader(_configurations.Object, _secretManagers.Object, _accessor, _settings.Object, NullLogger<WebMcpHostSettingsReader>.Instance);
+
+        var result = await reader.Read(TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.CurrentMessage.ShouldBe("the store is down");
     }
 
     [Fact]
@@ -154,7 +169,7 @@ public class WebMcpHostSettingsReaderTests
         (await reader.Read(TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
         var second = await reader.Read(TestContext.Current.CancellationToken);
 
-        second.Value!.SelfBaseAddress.ShouldBe(new Uri("http://127.0.0.1:5510"));
+        second.ShouldHaveSucceeded()!.SelfBaseAddress.ShouldBe(new Uri("http://127.0.0.1:5510"));
         _configurations.Verify(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -165,9 +180,9 @@ public class WebMcpHostSettingsReaderTests
     {
         var result = await Reader(new WebMcpRow { SelfAddressSource = "ListeningAddress" }).Read(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.SelfAddressSource.ShouldBeOfType<ListeningAddressSource>();
-        result.Value.SelfBaseAddress.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.SelfAddressSource.ShouldBeOfType<ListeningAddressSource>();
+        resultValue.SelfBaseAddress.ShouldBeNull();
     }
 
     [Fact]
@@ -178,9 +193,9 @@ public class WebMcpHostSettingsReaderTests
         var result = await Reader(new WebMcpRow { SelfAddressSource = "FixedAddress", SelfBaseAddress = "http://10.0.0.5:8080" })
             .Read(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.SelfAddressSource.ShouldBeOfType<FixedAddressSource>();
-        result.Value.SelfBaseAddress.ShouldBe(new Uri("http://10.0.0.5:8080"));
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.SelfAddressSource.ShouldBeOfType<FixedAddressSource>();
+        resultValue.SelfBaseAddress.ShouldBe(new Uri("http://10.0.0.5:8080"));
     }
 
     [Fact]
@@ -191,7 +206,7 @@ public class WebMcpHostSettingsReaderTests
         // Today's rows say only SelfBaseAddress; the row has to say where the address comes from.
         var result = await Reader(new WebMcpRow { SelfBaseAddress = "http://127.0.0.1:5510" }).Read(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("and no SelfAddressSource");
     }
 
@@ -207,7 +222,7 @@ public class WebMcpHostSettingsReaderTests
         // There is no source that reads the request's Host header: the caller controls it.
         var result = await Reader(new WebMcpRow { SelfAddressSource = source }).Read(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("no source answers to it");
     }
 
@@ -218,7 +233,7 @@ public class WebMcpHostSettingsReaderTests
     {
         var result = await Reader(new WebMcpRow { SelfAddressSource = "FixedAddress" }).Read(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("the fixed address it chose is missing");
     }
 
@@ -231,7 +246,7 @@ public class WebMcpHostSettingsReaderTests
         var result = await Reader(new WebMcpRow { SelfAddressSource = "ListeningAddress", SelfBaseAddress = "http://127.0.0.1:5510" })
             .Read(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("which does not read SelfBaseAddress");
     }
 
@@ -242,8 +257,8 @@ public class WebMcpHostSettingsReaderTests
     {
         var result = await Reader(new WebMcpRow()).Read(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldNotBeNull().SchemaMaxDepth.ShouldBe(WebMcpCompositeCatalog.MaxDepth);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldNotBeNull().SchemaMaxDepth.ShouldBe(WebMcpCompositeCatalog.MaxDepth);
     }
 
     [Fact]
@@ -252,11 +267,11 @@ public class WebMcpHostSettingsReaderTests
     public async Task ADepthThatIsNotSetIsRefusedNamingTheSettingNotReadAsNoLimit()
     {
         _settings.Setup(s => s.Read<int>(SettingDefinitions.WebMcpToolSchemaMaxDepth, null, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Nothing));
+            .ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Nothing));
 
         var result = await Reader(new WebMcpRow()).Read(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages[^1].Code.ShouldNotBeNull().ShouldEndWith("-61017");
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("WebMcpToolSchemaMaxDepth");
     }
@@ -269,18 +284,18 @@ public class WebMcpHostSettingsReaderTests
     public async Task ADepthThatIsNotPositiveIsRefused(int stated)
     {
         _settings.Setup(s => s.Read<int>(SettingDefinitions.WebMcpToolSchemaMaxDepth, null, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(stated)));
+            .ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(stated)));
 
         var result = await Reader(new WebMcpRow()).Read(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages[^1].Code.ShouldNotBeNull().ShouldEndWith("-61017");
     }
 
     private WebMcpHostSettingsReader Reader(WebMcpRow row)
     {
         _configurations.Setup(p => p.Get(WebMcpHosting.ConfigurationName, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IWebMcpImplementationConfiguration>.Success(row));
+            .ReturnsAsync(Result<IWebMcpImplementationConfiguration>.Succeeded(row));
         return new WebMcpHostSettingsReader(_configurations.Object, _secretManagers.Object, _accessor, _settings.Object, NullLogger<WebMcpHostSettingsReader>.Instance);
     }
 }

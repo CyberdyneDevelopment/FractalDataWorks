@@ -17,10 +17,10 @@ public abstract class SaveTenantHomePageDraftEndpointBase : Endpoint<SaveTenantH
     private readonly IAdministrativeAudit _audit;
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<SaveTenantHomePageDraftEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="SaveTenantHomePageDraftEndpointBase"/> class.</summary>
-    protected SaveTenantHomePageDraftEndpointBase(IHomePages pages, IScopeAuthority authority, IAdministrativeAudit audit, ILogger logger)
+    protected SaveTenantHomePageDraftEndpointBase(IHomePages pages, IScopeAuthority authority, IAdministrativeAudit audit, ILogger<SaveTenantHomePageDraftEndpointBase> logger)
     {
         _pages = pages;
         _authority = authority;
@@ -42,16 +42,16 @@ public abstract class SaveTenantHomePageDraftEndpointBase : Endpoint<SaveTenantH
     public override async Task HandleAsync(SaveTenantHomePageDraftRequest req, CancellationToken ct)
     {
         var scope = await TenantHomePageAccess.Check(_authority, req.TenantId, OrganizationHomePageAccess.Write, ct).ConfigureAwait(false);
-        if (scope.IsFailure || scope.Value is not { } held)
+        if (!scope.HasSucceeded(out var scopeValue) || scopeValue is not { } held)
         {
-            await Send.ResultAsync(InheritedSettingProblem.Of(scope, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(InheritedSettingProblem.Of(scope.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var saved = await HomePageChange.Save(_pages, _audit, EndpointLogger, held, req.Page, ct).ConfigureAwait(false);
-        if (saved.IsFailure || saved.Value is not { } response)
+        if (!saved.HasSucceeded(out var savedValue) || savedValue is not { } response)
         {
-            await Send.ResultAsync(InheritedSettingProblem.Of(saved, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(InheritedSettingProblem.Of(saved.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 

@@ -1,5 +1,5 @@
 -- FDW-1636. A value supplied for one target column of a destination component instead of, or as well as, the column the rows carry. Ordinal keeps the order the
--- columns were stated in. SourceKind (ValueSourceKinds): Column (SourceField names the source field), NextSequenceValue (SequenceName names the sequence, with its optional SequenceSchema and SequenceDatabase; the ordering columns are
+-- columns were stated in. SourceKind (ValueSourceKinds): NextSequenceValue (SequenceName names the sequence, with its optional SequenceSchema and SequenceDatabase; the ordering columns are
 -- the rows of pipe.PipelineComponentValueSourceColumn, so a batch is numbered in a stated order), CurrentTimestamp, or Constant (ConstantValue as text, ConstantDataType the DataTypes option that reads it back). The CHECKs state the
 -- constant pair and the sequence qualifiers; the other per-kind rules are validated from the kind's flags.
 CREATE TABLE pipe.PipelineComponentValueSource
@@ -10,7 +10,6 @@ CREATE TABLE pipe.PipelineComponentValueSource
         ,Ordinal                                INT                    NOT NULL
         ,ColumnName                             VARCHAR(200)           NOT NULL
         ,SourceKind                             VARCHAR(50)            NOT NULL
-        ,SourceField                            VARCHAR(200)           NULL
         ,SequenceName                           VARCHAR(200)           NULL
         ,SequenceSchema                         VARCHAR(200)           NULL
         ,SequenceDatabase                       VARCHAR(200)           NULL

@@ -34,21 +34,21 @@ public sealed class RevertToBaselineTranslator
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<MutationResult<BaselineData>>> Translate(
+    [ReturnsResultCodes(40000)]
+    public override Task<Result<MutationResult<BaselineData>>> Translate(
         RevertToBaselineCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        RevertToBaselineTranslatorLog.Reverting(Logger);
+        RevertToBaselineTranslatorLog<RoslynCommandTranslatorBase>.Reverting(Logger);
 
         // Handler provides baseline via command property
         var baseline = command.BaselineSolution;
 
         if (baseline is null)
         {
-            return Task.FromResult<IGenericResult<MutationResult<BaselineData>>>(
-                GenericResult<MutationResult<BaselineData>>.Failure(
-                    RoslynResultCodes.ByName("NoBaselineSet"), Logger));
+            return Task.FromResult<Result<MutationResult<BaselineData>>>(
+                Failure.From(RoslynResultCodes.ByName("NoBaselineSet"), Logger));
         }
 
         var projectCount = baseline.Projects.Count();
@@ -67,9 +67,9 @@ public sealed class RevertToBaselineTranslator
             baseline,
             data);
 
-        RevertToBaselineTranslatorLog.Reverted(Logger, projectCount);
+        RevertToBaselineTranslatorLog<RoslynCommandTranslatorBase>.Reverted(Logger, projectCount);
 
-        return Task.FromResult<IGenericResult<MutationResult<BaselineData>>>(
-            GenericResult<MutationResult<BaselineData>>.Success(result));
+        return Task.FromResult<Result<MutationResult<BaselineData>>>(
+            Result<MutationResult<BaselineData>>.Succeeded(result));
     }
 }

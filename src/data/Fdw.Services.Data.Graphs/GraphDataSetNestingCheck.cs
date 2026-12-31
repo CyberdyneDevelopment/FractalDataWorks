@@ -30,13 +30,13 @@ public sealed class GraphDataSetNestingCheck : IDataSetNestingCheck
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Check(string dataSetName, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Check(string dataSetName, CancellationToken cancellationToken = default)
     {
         if (_options.MaxDepth < 1)
         {
-            return GenericResult.Failure(
-                DataServiceResultCodes.ByName("GraphDataSetLimitNotStated"), _logger,
-                ResultDetails.Create("dataSet", dataSetName, "limit", nameof(GraphDataSetNestingOptions.MaxDepth), "value", _options.MaxDepth));
+            return Failure.From(DataServiceResultCodes.ByName("GraphDataSetLimitNotStated"), _logger, ResultDetails.Create("dataSet", dataSetName, "limit", nameof(GraphDataSetNestingOptions.MaxDepth), "value", _options.MaxDepth));
         }
 
         return await GraphDataSetNesting.Check(dataSetName, _sources, _options.MaxDepth, _logger, cancellationToken).ConfigureAwait(false);

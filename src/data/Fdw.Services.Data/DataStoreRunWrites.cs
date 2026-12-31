@@ -55,19 +55,21 @@ public sealed class DataStoreRunWrites : IDataStoreRunWrites
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Admit(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Admit(
         IAuthenticationContext runner, string pipelineName, IReadOnlyList<DataStoreRunTarget> targets, CancellationToken cancellationToken = default)
     {
-        if (targets.Count == 0) return GenericResult.Success();
+        if (targets.Count == 0) return Result.Succeeded();
 
         var previous = _accessor.Current;
         _accessor.Current = runner;
         try
         {
             var records = await Decide(runner, pipelineName, targets, cancellationToken).ConfigureAwait(false);
-            return !records.IsSuccess || records.Value is null
-                ? records
-                : await _recorded.Record(records.Value, cancellationToken).ConfigureAwait(false);
+            return !records.HasSucceeded(out var recordsValue) || recordsValue is null
+                ? records.PassUp()
+                : await _recorded.Record(recordsValue, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -76,19 +78,21 @@ public sealed class DataStoreRunWrites : IDataStoreRunWrites
     }
 
     // Every owned item the run writes, then one decision for each store and owner among them; answers what is to be recorded, or the first refusal.
-    private async Task<IGenericResult<IReadOnlyList<DataStoreRecordedWrite>>> Decide(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<DataStoreRecordedWrite>>> Decide(
         IAuthenticationContext runner, string pipelineName, IReadOnlyList<DataStoreRunTarget> targets, CancellationToken cancellationToken)
     {
         var owned = new List<DataStoreRunItem>();
         foreach (var store in targets.GroupBy(target => target.StoreName, StringComparer.OrdinalIgnoreCase))
         {
             var found = await Owned(store.Key, [.. store], cancellationToken).ConfigureAwait(false);
-            if (!found.IsSuccess || found.Value is null) return found.ToNewResult<IReadOnlyList<DataStoreRecordedWrite>>();
+            if (!found.HasSucceeded(out var foundValue) || foundValue is null) return found.PassUp<IReadOnlyList<DataStoreRecordedWrite>>();
 
-            owned.AddRange(found.Value);
+            owned.AddRange(foundValue);
         }
 
-        DataStoreRunWritesLog.Judging(_logger, pipelineName, runner.UserId, targets.Count, owned.Count);
+        DataStoreRunWritesLog<DataStoreRunWrites>.Judging(_logger, pipelineName, runner.UserId, targets.Count, owned.Count);
 
         var records = new List<DataStoreRecordedWrite>();
         // One decision for each store and owning workspace: the decision reads the store's own facts (its tenant, the cross-tenant check of an override), so
@@ -96,42 +100,44 @@ public sealed class DataStoreRunWrites : IDataStoreRunWrites
         foreach (var scope in owned.GroupBy(item => (item.StoreId, item.Owner.WorkspaceId)))
         {
             var permit = await Permit(scope.First(), cancellationToken).ConfigureAwait(false);
-            if (!permit.IsSuccess || permit.Value is null) return permit.ToNewResult<IReadOnlyList<DataStoreRecordedWrite>>();
+            if (!permit.HasSucceeded(out var permitValue) || permitValue is null) return permit.PassUp<IReadOnlyList<DataStoreRecordedWrite>>();
 
-            if (permit.Value.Recorded is not { } bypass) continue;
+            if (permitValue.Recorded is not { } bypass) continue;
 
             records.AddRange(scope.Select(item => DataStoreRecordedWrite.OfRun(
-                permit.Value.UserId, bypass with { Owner = item.Owner }, item, pipelineName, [.. runner.Roles])));
+                permitValue.UserId, bypass with { Owner = item.Owner }, item, pipelineName, [.. runner.Roles])));
         }
 
-        return GenericResult<IReadOnlyList<DataStoreRecordedWrite>>.Success(records);
+        return Result<IReadOnlyList<DataStoreRecordedWrite>>.Succeeded(records);
     }
 
     // The one place a run's write is permitted at an owner's scope: the decision a change of the item asks, as a run asks it (FDW-8482).
-    private Task<IGenericResult<DataStoreWritePermit>> Permit(DataStoreRunItem item, CancellationToken cancellationToken) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result<DataStoreWritePermit>> Permit(DataStoreRunItem item, CancellationToken cancellationToken) =>
         _ownership.MayWriteAsRun(item.StoreId, item.Address, item.Owner, cancellationToken);
 
     // The owned items among what the run writes in one store, each once.
-    private async Task<IGenericResult<IReadOnlyList<DataStoreRunItem>>> Owned(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<DataStoreRunItem>>> Owned(
         string storeName, IReadOnlyList<DataStoreRunTarget> targets, CancellationToken cancellationToken)
     {
         var narrowed = new ChildNarrowing(
             typeof(DataContainerConfiguration), nameof(DataContainerConfiguration.Name),
             [.. targets.Select(target => target.ContainerName).Distinct(StringComparer.OrdinalIgnoreCase)]);
         var read = await _stores.Get(storeName, ConfigurationLevels.WholeAggregate, narrowed, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure) return read.ToNewResult<IReadOnlyList<DataStoreRunItem>>();
+        if (!read.HasSucceeded(out var readValue)) return read.PassUp<IReadOnlyList<DataStoreRunItem>>();
 
-        if (read.Value is not { } store)
+        if (readValue is not { } store)
         {
-            return GenericResult<IReadOnlyList<DataStoreRunItem>>.Failure(
-                DataStoreItemOwnershipLog.StoreNotFoundForWrite(_logger, storeName));
+            return Failure.From(DataStoreItemOwnershipLog<DataStoreRunWrites>.StoreNotFoundForWrite(_logger, storeName));
         }
 
         var owners = await _ownership.Owners(store.Id, cancellationToken).ConfigureAwait(false);
-        if (!owners.IsSuccess || owners.Value is null) return owners.ToNewResult<IReadOnlyList<DataStoreRunItem>>();
+        if (!owners.HasSucceeded(out var ownersValue) || ownersValue is null) return owners.PassUp<IReadOnlyList<DataStoreRunItem>>();
 
-        return GenericResult<IReadOnlyList<DataStoreRunItem>>.Success(
-            [.. targets.SelectMany(target => Items(store, owners.Value, target))
+        return Result<IReadOnlyList<DataStoreRunItem>>.Succeeded([.. targets.SelectMany(target => Items(store, ownersValue, target))
                 .DistinctBy(item => (item.Target.Path.Id, item.Address.ContainerName?.ToUpperInvariant()))]);
     }
 

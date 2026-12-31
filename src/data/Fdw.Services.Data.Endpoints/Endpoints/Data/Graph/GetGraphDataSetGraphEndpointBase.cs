@@ -57,43 +57,44 @@ public abstract class GetGraphDataSetGraphEndpointBase : CrudGetEndpointBase<Dat
     protected override string GetResourceIdentifier(DataSetNameRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<GraphDataSetGraphPayload?>> FindByIdentifier(DataSetNameRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<GraphDataSetGraphPayload?>> FindByIdentifier(DataSetNameRequest request, CancellationToken ct)
     {
-        DataSetEndpointLog.LoadingDataSet(Logger, request.Name, string.Empty);
+        DataSetEndpointLog<CrudGetEndpointBase<DataSetNameRequest, GraphDataSetGraphPayload>>.LoadingDataSet(Logger, request.Name, string.Empty);
 
         var loaded = await _dataSetProvider.Get(request.Name, ConfigurationLevels.WholeAggregate, ct).ConfigureAwait(false);
-        if (loaded.IsFailure) return loaded.ToNewResult<GraphDataSetGraphPayload?>();
+        if (!loaded.HasSucceeded(out var loadedValue)) return loaded.PassUp<GraphDataSetGraphPayload?>();
 
-        if (loaded.Value is null)
+        if (loadedValue is null)
         {
-            DataSetEndpointLog.DataSetNotFound(Logger, request.Name);
-            return GenericResult<GraphDataSetGraphPayload?>.Success((GraphDataSetGraphPayload?)null);
+            DataSetEndpointLog<CrudGetEndpointBase<DataSetNameRequest, GraphDataSetGraphPayload>>.DataSetNotFound(Logger, request.Name);
+            return Result<GraphDataSetGraphPayload?>.NoValue();
         }
 
-        if (loaded.Value is not IGraphDataSetConfiguration graph)
+        if (loadedValue is not IGraphDataSetConfiguration graph)
         {
-            return GenericResult<GraphDataSetGraphPayload?>.Failure(
-                DataServiceResultCodes.ByName("GraphDataSetNotGraph"), Logger,
-                ResultDetails.Create("dataSet", request.Name, "implementation", loaded.Value.Implementation));
+            return Failure.From(DataServiceResultCodes.ByName("GraphDataSetNotGraph"), Logger, ResultDetails.Create("dataSet", request.Name, "implementation", loadedValue.Implementation));
         }
 
         var header = await HeaderOf(graph, ct).ConfigureAwait(false);
-        if (header.IsFailure || header.Value is null) return header.ToNewResult<GraphDataSetGraphPayload?>();
+        if (!header.HasSucceeded(out var headerValue) || headerValue is null) return header.PassUp<GraphDataSetGraphPayload?>();
 
         var mayRead = await _access.MayReadEvery(graph, new ClaimsPrincipalAuthenticationContext(User), ct).ConfigureAwait(false);
-        if (mayRead.IsFailure) return mayRead.ToNewResult<GraphDataSetGraphPayload?>();
+        if (!mayRead.HasSucceeded(out var mayReadValue)) return mayRead.PassUp<GraphDataSetGraphPayload?>();
 
-        return GenericResult<GraphDataSetGraphPayload?>.Success(
-            mayRead.Value ? GraphDataSetGraphPayloads.Open(graph, header.Value) : Restricted(graph, header.Value));
+        return Result<GraphDataSetGraphPayload?>.Succeeded(mayReadValue ? GraphDataSetGraphPayloads.Open(graph, headerValue) : Restricted(graph, headerValue));
     }
 
     // The header members are those every other read of a data set answers, mapped by the one mapper, with the category named from the tree.
-    private async Task<IGenericResult<DataSetDetailResponse>> HeaderOf(IGraphDataSetConfiguration graph, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<DataSetDetailResponse>> HeaderOf(IGraphDataSetConfiguration graph, CancellationToken ct)
     {
         var tree = await DataSetCategoryLinks.Tree(_categories, Logger, ct).ConfigureAwait(false);
-        return tree.IsFailure || tree.Value is null
-            ? tree.ToNewResult<DataSetDetailResponse>()
-            : DataSetCategoryLinks.Describe(DataSetQueryHelper.MapToDetail(graph), tree.Value, graph.CategoryId, Logger);
+        return !tree.HasSucceeded(out var treeValue) || treeValue is null
+            ? tree.PassUp<DataSetDetailResponse>()
+            : DataSetCategoryLinks.Describe(DataSetQueryHelper.MapToDetail(graph), treeValue, graph.CategoryId, Logger);
     }
 
     private GraphDataSetGraphPayload Restricted(IGraphDataSetConfiguration graph, DataSetDetailResponse header)

@@ -70,12 +70,12 @@ public sealed class NotifyVariablesTests
         var everyVariable = string.Join(' ', NotifyVariables.All().Select(variable => "{{" + variable.Name + "}}"));
 
         // Act
-        var accepted = NotifyTemplate.Expand("Alert", everyVariable, Facts(), NullLogger.Instance);
-        var refused = NotifyTemplate.Expand("Alert", "{{PipelineName}} {{Mood}}", Facts(), NullLogger.Instance);
+        var accepted = NotifyTemplate.Expand("Alert", everyVariable, Facts(), NullLogger<Etl.Graphs.Building.FlowBuildContext>.Instance);
+        var refused = NotifyTemplate.Expand("Alert", "{{PipelineName}} {{Mood}}", Facts(), NullLogger<Etl.Graphs.Building.FlowBuildContext>.Instance);
 
         // Assert
         NotifyTemplate.Unknown(everyVariable).ShouldBeEmpty();
-        accepted.IsSuccess.ShouldBeTrue(accepted.CurrentMessage);
+        accepted.HasSucceeded(out _).ShouldBeTrue(accepted.CurrentMessage);
         refused.IsFailure.ShouldBeTrue();
         refused.CurrentMessage.ShouldNotBeNull().ShouldContain("Mood");
     }
@@ -86,7 +86,7 @@ public sealed class NotifyVariablesTests
     public void TheRefusalNamesTheVariablesTheCollectionListsAsTheOnesARunHas()
     {
         // Act
-        var refused = NotifyTemplate.Expand("Alert", "{{Mood}}", Facts(), NullLogger.Instance);
+        var refused = NotifyTemplate.Expand("Alert", "{{Mood}}", Facts(), NullLogger<Etl.Graphs.Building.FlowBuildContext>.Instance);
 
         // Assert
         foreach (var variable in NotifyVariables.All())

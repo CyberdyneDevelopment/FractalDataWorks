@@ -21,21 +21,22 @@ public static class ConnectionPurposeDeclaration
     /// <param name="hostName">The host that is starting.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>Success, or one message for each connection that is listed wrongly.</returns>
-    public static IGenericResult Check(ConfigurationSchema schema, string hostName, ILogger logger)
+    [ReturnsResultCodeRange(61151, 61152)]
+    public static Result Check<TOwner>(ConfigurationSchema schema, string hostName, ILogger<TOwner> logger)
     {
         if (schema.ConnectionPurposes?.DocumentRecords is not { } listed)
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         var refusals = new List<IGenericMessage>();
         foreach (var connectionName in listed)
         {
             if (!Declares(schema, connectionName))
-                refusals.Add(ConnectionPurposeDeclarationLog.UndeclaredConnection(logger, hostName, connectionName));
+                refusals.Add(ConnectionPurposeDeclarationLog<TOwner>.UndeclaredConnection(logger, hostName, connectionName));
             else if (string.Equals(schema.ConnectionRoles?.Auth, connectionName, StringComparison.OrdinalIgnoreCase))
-                refusals.Add(ConnectionPurposeDeclarationLog.AuthConnection(logger, hostName, connectionName));
+                refusals.Add(ConnectionPurposeDeclarationLog<TOwner>.AuthConnection(logger, hostName, connectionName));
         }
 
-        return refusals.Count > 0 ? GenericResult.Failure(refusals) : GenericResult.Success();
+        return refusals.Count > 0 ? Failure.From(refusals) : Result.Succeeded();
     }
 
     /// <summary>Whether the file declares a connection of this name.</summary>

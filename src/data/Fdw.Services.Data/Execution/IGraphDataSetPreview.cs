@@ -16,6 +16,8 @@ namespace Fdw.Services.Data.Execution;
 /// is stored and no run record is kept. A run that cannot finish answers a named failure and never the rows read so far. It is separate from
 /// <see cref="IGraphDataSetRunner"/>, which the gateway holds for a stored data set.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IGraphDataSetPreview
 {
     /// <summary>Reads the rows of a draft.</summary>
@@ -24,6 +26,6 @@ public interface IGraphDataSetPreview
     /// <param name="request">The cap on the rows each source gives and where to read.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The rows, or the named failure that says why the preview cannot be answered.</returns>
-    Task<IGenericResult<IReadOnlyList<IDictionary<string, object?>>>> Preview(
+    Task<Result<IReadOnlyList<IDictionary<string, object?>>>> Preview(
         IDataGateway gateway, IGraphDataSetConfiguration draft, GraphPreviewRequest request, CancellationToken cancellationToken = default);
 }

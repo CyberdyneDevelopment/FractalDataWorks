@@ -56,7 +56,7 @@ public class DivisionByZeroOperationTests
             new Dictionary<string, object?> { ["Left"] = 9m, ["Right"] = 4m },
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(2.25m);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(2.25m);
     }
 }

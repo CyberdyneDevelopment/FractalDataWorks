@@ -18,6 +18,8 @@ public sealed class BooleanBinaryExpressionPushdownHandler : PushdownConditionHa
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<QueryFilterNode> Handle(BooleanBinaryExpression condition, SqlTable table, string qualifier, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected override Result<QueryFilterNode> Handle(BooleanBinaryExpression condition, SqlTable table, string qualifier, SqlScope scope)
         => PushdownFilter.Logical(condition, table, qualifier, scope);
 }

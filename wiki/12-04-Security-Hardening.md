@@ -321,7 +321,7 @@ var jwtConfig = builder.Configuration.GetSection("Authentication:Jwt")
 
 if (jwtConfig is null)
 {
-    ProgramLog.JwtConfigurationMissing(startupLogger);  // FDW-NNNN (Critical)
+    ProgramLog<Program>.JwtConfigurationMissing(startupLogger);  // FDW-NNNN (Critical)
     return 1;
 }
 ```

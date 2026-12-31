@@ -1,3 +1,4 @@
+using Fdw.Services.Pipelines.Abstractions.Content;
 using Fdw.Services.Abstractions;
 using System;
 using System.Collections.Concurrent;
@@ -42,6 +43,7 @@ public sealed class PipelineRuns : IPipelineRuns
     private readonly IExecutionTracker _tracker;
     private readonly IAuthenticationContextAccessor _authentication;
     private readonly IGrantedRunPerson? _grantedPerson;
+    private readonly IPipelineClosures? _closures;
     private readonly ConcurrentDictionary<Guid, IPipelineRunner> _awaitable = new();
     private readonly ILogger<PipelineRuns> _logger;
 
@@ -55,6 +57,7 @@ public sealed class PipelineRuns : IPipelineRuns
     /// <param name="grantedPerson">
     /// Judges the stored grant a start names (<see cref="PipelineStart.RunGrantId"/>); none in a host that registers no pipeline execution services, which refuses such a start.
     /// </param>
+    /// <param name="closures">Reads the content a run that carries rights is started with; null in a host that runs no pipelines, and the executor then refuses such a run.</param>
     public PipelineRuns(
         IPipelineConfigurationProvider pipelines,
         IEnumerable<IPipelineRunner> runners,
@@ -62,7 +65,8 @@ public sealed class PipelineRuns : IPipelineRuns
         IExecutionTracker tracker,
         IAuthenticationContextAccessor authentication,
         ILogger<PipelineRuns>? logger = null,
-        IGrantedRunPerson? grantedPerson = null)
+        IGrantedRunPerson? grantedPerson = null,
+        IPipelineClosures? closures = null)
     {
         _pipelines = pipelines;
         _runners = [.. runners];
@@ -70,96 +74,134 @@ public sealed class PipelineRuns : IPipelineRuns
         _tracker = tracker;
         _authentication = authentication;
         _grantedPerson = grantedPerson;
+        _closures = closures;
         _logger = logger ?? NullLogger<PipelineRuns>.Instance;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<Guid>> Start(PipelineStart start, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<Guid>> Start(PipelineStart start, CancellationToken cancellationToken = default)
     {
         var found = await Find(start, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is not { } pipeline)
-            return found.ToNewResult<Guid>();
+        if (!found.HasSucceeded(out var foundValue) || foundValue is not { } pipeline)
+            return found.PassUp<Guid>();
 
         // An abstract pipeline (FDW-8724) is refused here by name, by the check a host's trigger asks before it records a run. A type no option names is refused by the
         // runner's lookup below.
         if (AbstractPipelineStart.Refusal(pipeline, _logger) is { } abstractStart)
-            return abstractStart.ToNewResult<Guid>();
+            return abstractStart.PassUp<Guid>();
+
+        // Why here (FDW-11088): every start passes this place, so no caller of a pipeline that is off has to ask.
+        if (DisabledPipelineStart.Refusal(pipeline, start.TestRowsPerSource, _logger) is { } turnedOff)
+            return turnedOff.PassUp<Guid>();
 
         var runner = RunnerOf(pipeline, start.RequiredRunMode);
-        if (runner.IsFailure || runner.Value is not { } chosen)
-            return runner.ToNewResult<Guid>();
+        if (!runner.HasSucceeded(out var runnerValue) || runnerValue is not { } chosen)
+            return runner.PassUp<Guid>();
 
         var person = await PersonOf(start, pipeline, cancellationToken).ConfigureAwait(false);
-        if (person.IsFailure)
-            return person.ToNewResult<Guid>();
+        if (!person.HasSucceeded(out var personValue))
+            return person.PassUp<Guid>();
 
-        var required = PersonRequired(pipeline, person.Value);
-        if (required.IsFailure)
-            return required.ToNewResult<Guid>();
+        var required = PersonRequired(pipeline, personValue);
+        if (!required.IsSuccess)
+            return required.PassUp<Guid>();
 
-        var started = await chosen.Start(start with { PersonId = person.Value }, pipeline, cancellationToken).ConfigureAwait(false);
-        if (started.IsSuccess && start.AwaitCompletion)
-            _awaitable[started.Value] = chosen;
+        var stated = await Stated(start with { PersonId = personValue }, pipeline, cancellationToken).ConfigureAwait(false);
+        if (!stated.HasSucceeded(out var statedValue) || statedValue is not { } carried)
+            return stated.PassUp<Guid>();
+
+        var started = await chosen.Start(carried, pipeline, cancellationToken).ConfigureAwait(false);
+        if (started.HasSucceeded(out var startedValue) && start.AwaitCompletion)
+            _awaitable[startedValue] = chosen;
 
         return started;
     }
 
+    // Why here (FDW-11040): the content a run's rights are given for is the content as this start reads it. A released or restored run, and a run a run starts, keep the
+    // list they already carry.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<PipelineStart>> Stated(PipelineStart start, IPipelineImplementationConfiguration pipeline, CancellationToken cancellationToken)
+    {
+        if (_closures is null || start.Content is not null || start.Opened is not null || (start.RunRoles.Count == 0 && start.PersonId is null))
+            return Result<PipelineStart>.Succeeded(start);
+
+        var closure = await _closures.Of(pipeline, cancellationToken).ConfigureAwait(false);
+        return !closure.HasSucceeded(out var closureValue) || closureValue is not { } read
+            ? closure.PassUp<PipelineStart>()
+            : Result<PipelineStart>.Succeeded(start with { Content = read.Content });
+    }
+
     /// <inheritdoc />
-    public async Task<IGenericResult<bool>> Await(Guid executionId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Await(Guid executionId, CancellationToken cancellationToken = default)
     {
         if (!_awaitable.TryRemove(executionId, out var runner))
-            return GenericResult<bool>.Failure(PipelineRunsLog.RunNotAwaitable(_logger, executionId));
+            return Failure.From(PipelineRunsLog<PipelineRuns>.RunNotAwaitable(_logger, executionId));
 
         return await runner.Await(executionId, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public IGenericResult Stop(Guid executionId, string reason)
+    [ReturnsResultCodeRange(20000, 59999)]
+    [ReturnsResultCodeRange(70000, 119999)]
+    public Result Stop(Guid executionId, string reason)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
-        PipelineRunsLog.RunStopAsked(_logger, executionId, reason);
+        PipelineRunsLog<PipelineRuns>.RunStopAsked(_logger, executionId, reason);
         return _runControl.Cancel(executionId);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<PipelineRunFollow>> Follow(Guid executionId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<PipelineRunFollow>> Follow(Guid executionId, CancellationToken cancellationToken = default)
     {
-        var read = await _tracker.GetItem(executionId, cancellationToken).ConfigureAwait(false);
+        var read = (await _tracker.GetItem(executionId, cancellationToken).ConfigureAwait(false)).NoValueWhenMissing();
 
         // A run that could not be read is not one that is not there (FDW-8038).
-        if (read.IsFailure && !FailureCategory.IsMissing(read))
-            return read.ToNewResult<PipelineRunFollow>();
+        if (!read.HasSucceeded(out var item))
+            return read.PassUp<PipelineRunFollow>();
 
-        return read.IsFailure || read.Value is not { } item
-            ? GenericResult<PipelineRunFollow>.Failure(PipelineRunsLog.RunNotReadable(_logger, executionId, read.CurrentMessage))
-            : GenericResult<PipelineRunFollow>.Success(new PipelineRunFollow(
+        return item is null
+            ? Failure.From(PipelineRunsLog<PipelineRuns>.RunNotReadable(_logger, executionId, read.CurrentMessage))
+            : Result<PipelineRunFollow>.Succeeded(new PipelineRunFollow(
                 executionId, LiveGroupPrefix + executionId.ToString("D", CultureInfo.InvariantCulture), item.State.Name));
     }
 
     // By id or by name, never both and never neither: which of them the caller named is part of what it asked for.
-    private async Task<IGenericResult<IPipelineImplementationConfiguration>> Find(PipelineStart start, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IPipelineImplementationConfiguration>> Find(PipelineStart start, CancellationToken cancellationToken)
     {
         if (start.PipelineId is { } id)
         {
             return string.IsNullOrWhiteSpace(start.PipelineName)
                 ? Found(await _pipelines.Get(id, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false), id.ToString("D", CultureInfo.InvariantCulture))
-                : GenericResult<IPipelineImplementationConfiguration>.Failure(PipelineRunsLog.PipelineNotNamed(_logger, "both"));
+                : Failure.From(PipelineRunsLog<PipelineRuns>.PipelineNotNamed(_logger, "both"));
         }
 
         return string.IsNullOrWhiteSpace(start.PipelineName)
-            ? GenericResult<IPipelineImplementationConfiguration>.Failure(PipelineRunsLog.PipelineNotNamed(_logger, "neither"))
+            ? Failure.From(PipelineRunsLog<PipelineRuns>.PipelineNotNamed(_logger, "neither"))
             : Found(await _pipelines.Get(start.PipelineName, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false), start.PipelineName);
     }
 
     // A failed read is passed up with its own code; only a pipeline that is not there answers PipelineNotFound (FDW-8952).
-    private IGenericResult<IPipelineImplementationConfiguration> Found(IGenericResult<IPipelineImplementationConfiguration> read, string label) =>
-        read.WhenAbsent(() => GenericResult<IPipelineImplementationConfiguration>.Failure(PipelineRunsLog.PipelineNotFound(_logger, label, null)));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result<IPipelineImplementationConfiguration> Found(Result<IPipelineImplementationConfiguration> read, string label) =>
+        read.WhenAbsent(() => Failure.From(PipelineRunsLog<PipelineRuns>.PipelineNotFound(_logger, label, null)));
 
     // The person the run acts as (FDW-6137). A start that releases a held run acts as the person who asked for it, kept by the server with the run's request,
     // never as the caller releasing it. A schedule's fire acts as the person its stored grant names, once the server judged the grant (FDW-6144). A start that names a
     // stored grant acts as the person the grant names, judged here. Any other start acts as its caller, and only its caller: a start that names a person (a start a run makes names its
     // run's) must name its caller, and a caller that is no person (the system, a run acting as no person, a machine client) starts a run that acts as none.
-    private async Task<IGenericResult<Guid?>> PersonOf(PipelineStart start, IPipelineImplementationConfiguration pipeline, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<Guid?>> PersonOf(PipelineStart start, IPipelineImplementationConfiguration pipeline, CancellationToken cancellationToken)
     {
         if (start.RunGrantId is { } grantId)
             return await GrantedPersonOf(start, pipeline, grantId, cancellationToken).ConfigureAwait(false);
@@ -173,88 +215,94 @@ public sealed class PipelineRuns : IPipelineRuns
                 : (RunPerson.Of(_authentication.Current), "its caller");
         if (!released && !granted && start.PersonId is { } named && named != person)
         {
-            return GenericResult<Guid?>.Failure(PipelineRunsLog.RunPersonMismatch(
+            return Failure.From(PipelineRunsLog<PipelineRuns>.RunPersonMismatch(
                 _logger, pipeline.Name, named, person is { } acting ? $"{source}, person '{acting}'" : $"{source}, no person"));
         }
 
         if (person is { } runAs)
-            PipelineRunsLog.RunActsAsPerson(_logger, pipeline.Name, runAs, source);
+            PipelineRunsLog<PipelineRuns>.RunActsAsPerson(_logger, pipeline.Name, runAs, source);
 
-        return GenericResult<Guid?>.Success(person);
+        return person is null ? Result<Guid?>.NoValue() : Result<Guid?>.Succeeded(person);
     }
 
     // The person of the stored grant a start names: the grant is the one source of the person, so a start that also releases a held run or carries a schedule's grant is
     // refused, and so is one whose caller, or whose named person, is another person than the grant's.
-    private async Task<IGenericResult<Guid?>> GrantedPersonOf(PipelineStart start, IPipelineImplementationConfiguration pipeline, Guid grantId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<Guid?>> GrantedPersonOf(PipelineStart start, IPipelineImplementationConfiguration pipeline, Guid grantId, CancellationToken cancellationToken)
     {
         if (start.Opened is { ReleasesHeldRun: true } || start.Opened is { ActsAsGrantedPerson: true })
         {
             var other = start.Opened.ReleasesHeldRun ? "releases a held run" : "carries the grant of a schedule's fire";
-            return GenericResult<Guid?>.Failure(PipelineRunsLog.RunGrantNotAlone(_logger, pipeline.Name, grantId, other));
+            return Failure.From(PipelineRunsLog<PipelineRuns>.RunGrantNotAlone(_logger, pipeline.Name, grantId, other));
         }
 
         if (_grantedPerson is not { } judge)
-            return GenericResult<Guid?>.Failure(PipelineRunsLog.RunGrantCannotBeJudged(_logger, pipeline.Name, grantId));
+            return Failure.From(PipelineRunsLog<PipelineRuns>.RunGrantCannotBeJudged(_logger, pipeline.Name, grantId));
 
         var judged = await judge.Judge(new GrantedRunStart(grantId, pipeline.Name, start.TenantId, start.RunRoles), cancellationToken).ConfigureAwait(false);
-        if (judged.IsFailure)
-            return judged.ToNewResult<Guid?>();
+        if (!judged.HasSucceeded(out var judgedValue))
+            return judged.PassUp<Guid?>();
 
-        var person = judged.Value;
+        var person = judgedValue;
         var source = $"the person of the stored grant {grantId:D}, person '{person}'";
         if (RunPerson.Of(_authentication.Current) is { } caller && caller != person)
-            return GenericResult<Guid?>.Failure(PipelineRunsLog.RunPersonMismatch(_logger, pipeline.Name, caller, source));
+            return Failure.From(PipelineRunsLog<PipelineRuns>.RunPersonMismatch(_logger, pipeline.Name, caller, source));
 
         if (start.PersonId is { } named && named != person)
-            return GenericResult<Guid?>.Failure(PipelineRunsLog.RunPersonMismatch(_logger, pipeline.Name, named, source));
+            return Failure.From(PipelineRunsLog<PipelineRuns>.RunPersonMismatch(_logger, pipeline.Name, named, source));
 
-        PipelineRunsLog.RunActsAsPerson(_logger, pipeline.Name, person, $"the person of the stored grant {grantId:D}");
-        return GenericResult<Guid?>.Success(person);
+        PipelineRunsLog<PipelineRuns>.RunActsAsPerson(_logger, pipeline.Name, person, $"the person of the stored grant {grantId:D}");
+        return Result<Guid?>.Succeeded(person);
     }
 
     // A type that runs for a person (FDW-6137) is not started by anything that acts as none. A type no option names was refused by the runner's lookup before this is read.
-    private IGenericResult PersonRequired(IPipelineImplementationConfiguration pipeline, Guid? person)
+    [ReturnsResultCodes(20832)]
+    private Result PersonRequired(IPipelineImplementationConfiguration pipeline, Guid? person)
     {
         var type = PipelineTypes.ByName(pipeline.Implementation);
         return person is null && !ReferenceEquals(type, PipelineTypes.NotFound) && type.RequiresPerson
-            ? GenericResult.Failure(PipelineRunsLog.RunPersonMissing(_logger, pipeline.Name, type.Name))
-            : GenericResult.Success();
+            ? Failure.From(PipelineRunsLog<PipelineRuns>.RunPersonMissing(_logger, pipeline.Name, type.Name))
+            : Result.Succeeded();
     }
 
     // The pipeline type is the PipelineTypes option the domain row's implementation names (FDW-6244); the type names its run mode; the runner is the one
     // registered for that mode.
     // A start that requires a run mode (FDW-6701: the start an at-once run makes) is carried out by the runner of that mode whatever the type says; one that requires none is
     // carried out by the runner of its type's mode.
-    private IGenericResult<IPipelineRunner> RunnerOf(IPipelineImplementationConfiguration pipeline, string? requiredRunMode)
+    [ReturnsResultCodeRange(60830, 60832)]
+    [ReturnsResultCodeRange(60851, 60852)]
+    private Result<IPipelineRunner> RunnerOf(IPipelineImplementationConfiguration pipeline, string? requiredRunMode)
     {
         if (requiredRunMode is not null)
             return RunnerOfRequired(pipeline, requiredRunMode);
 
         var type = PipelineTypes.ByName(pipeline.Implementation);
         if (ReferenceEquals(type, PipelineTypes.NotFound))
-            return GenericResult<IPipelineRunner>.Failure(PipelineRunsLog.PipelineTypeUnknown(_logger, pipeline.Name, pipeline.Implementation));
+            return Failure.From(PipelineRunsLog<PipelineRuns>.PipelineTypeUnknown(_logger, pipeline.Name, pipeline.Implementation));
 
         var mode = PipelineRunModes.ByName(type.RunModeName);
         if (ReferenceEquals(mode, PipelineRunModes.NotFound))
-            return GenericResult<IPipelineRunner>.Failure(PipelineRunsLog.PipelineTypeRunModeUnknown(_logger, pipeline.Name, type.Name, type.RunModeName));
+            return Failure.From(PipelineRunsLog<PipelineRuns>.PipelineTypeRunModeUnknown(_logger, pipeline.Name, type.Name, type.RunModeName));
 
         if (_runners.FirstOrDefault(runner => string.Equals(runner.RunMode.Name, mode.Name, StringComparison.Ordinal)) is not { } chosen)
-            return GenericResult<IPipelineRunner>.Failure(PipelineRunsLog.PipelineRunModeUnsupported(_logger, pipeline.Name, type.Name, mode.Name));
+            return Failure.From(PipelineRunsLog<PipelineRuns>.PipelineRunModeUnsupported(_logger, pipeline.Name, type.Name, mode.Name));
 
-        PipelineRunsLog.RunHandedToRunner(_logger, pipeline.Name, type.Name, mode.Name);
-        return GenericResult<IPipelineRunner>.Success(chosen);
+        PipelineRunsLog<PipelineRuns>.RunHandedToRunner(_logger, pipeline.Name, type.Name, mode.Name);
+        return Result<IPipelineRunner>.Succeeded(chosen);
     }
 
-    private IGenericResult<IPipelineRunner> RunnerOfRequired(IPipelineImplementationConfiguration pipeline, string requiredRunMode)
+    [ReturnsResultCodeRange(60851, 60852)]
+    private Result<IPipelineRunner> RunnerOfRequired(IPipelineImplementationConfiguration pipeline, string requiredRunMode)
     {
         var mode = PipelineRunModes.ByName(requiredRunMode);
         if (ReferenceEquals(mode, PipelineRunModes.NotFound))
-            return GenericResult<IPipelineRunner>.Failure(PipelineRunsLog.RequiredRunModeUnknown(_logger, pipeline.Name, requiredRunMode));
+            return Failure.From(PipelineRunsLog<PipelineRuns>.RequiredRunModeUnknown(_logger, pipeline.Name, requiredRunMode));
 
         if (_runners.FirstOrDefault(runner => string.Equals(runner.RunMode.Name, mode.Name, StringComparison.Ordinal)) is not { } chosen)
-            return GenericResult<IPipelineRunner>.Failure(PipelineRunsLog.RequiredRunModeUnsupported(_logger, pipeline.Name, mode.Name));
+            return Failure.From(PipelineRunsLog<PipelineRuns>.RequiredRunModeUnsupported(_logger, pipeline.Name, mode.Name));
 
-        PipelineRunsLog.RunHandedToRunner(_logger, pipeline.Name, pipeline.Implementation, mode.Name);
-        return GenericResult<IPipelineRunner>.Success(chosen);
+        PipelineRunsLog<PipelineRuns>.RunHandedToRunner(_logger, pipeline.Name, pipeline.Implementation, mode.Name);
+        return Result<IPipelineRunner>.Succeeded(chosen);
     }
 }

@@ -1,3 +1,4 @@
+using Fdw.Abstractions;
 using System;
 using System.Threading.Tasks;
 
@@ -6,6 +7,7 @@ namespace Fdw.Services.Pipelines.Hubs;
 /// <summary>
 /// Client interface for Pipeline Status Hub notifications.
 /// </summary>
+[HubClientContract]
 public interface IPipelineStatusHubClient
 {
     /// <summary>

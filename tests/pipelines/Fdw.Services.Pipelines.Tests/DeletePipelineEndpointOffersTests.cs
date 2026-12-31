@@ -31,9 +31,9 @@ public sealed class DeletePipelineEndpointOffersTests
         IPipelineConfigurationProvider provider, IConfigurationGatewayProvider gateways, IPipelineOfferService offers)
         : DeletePipelineEndpointBase<IPipelineImplementationConfiguration>(NullLogger<DeletePipelineEndpointBase<IPipelineImplementationConfiguration>>.Instance, provider, gateways, offers)
     {
-        public Task<IGenericResult> Run(string name, CancellationToken ct) => Delete(new PipelineNameRequest { Name = name }, ct);
+        public Task<Result> Run(string name, CancellationToken ct) => Delete(new PipelineNameRequest { Name = name }, ct);
 
-        public Task<IGenericResult<bool>> Exists(string name, CancellationToken ct) => CheckExistsForDelete(new PipelineNameRequest { Name = name }, ct);
+        public Task<Result<bool>> Exists(string name, CancellationToken ct) => CheckExistsForDelete(new PipelineNameRequest { Name = name }, ct);
     }
 
     private readonly Mock<IPipelineConfigurationProvider> _provider = new(MockBehavior.Strict);
@@ -44,17 +44,18 @@ public sealed class DeletePipelineEndpointOffersTests
     {
         var existing = new Mock<IPipelineImplementationConfiguration>();
         existing.SetupGet(e => e.Id).Returns(PipelineId);
-        _provider.Setup(p => p.Get("Consolidate",ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(existing.Object));
+        _provider.Setup(p => p.Get("Consolidate",ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>())).ReturnsAsync(Result<IPipelineImplementationConfiguration>.Succeeded(existing.Object));
+        _provider.Setup(p => p.MayDelete(existing.Object, It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         _provider.Setup(p => p.Delete(PipelineId, It.IsAny<CancellationToken>())).Returns(() =>
         {
             _order.Add("delete");
-            return Task.FromResult<IGenericResult>(GenericResult.Success());
+            return Task.FromResult<Result>(Result.Succeeded());
         });
         var gateway = new Mock<IConfigurationGateway>(MockBehavior.Strict);
         gateway.Setup(g => g.Execute<IEnumerable<WaitEvaluationLevelRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<WaitEvaluationLevelRecord>>.Success([]));
+            .ReturnsAsync(Result<IEnumerable<WaitEvaluationLevelRecord>>.Succeeded([]));
         var gateways = new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict);
-        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         return new Probe(_provider.Object, gateways.Object, _offers.Object);
     }
 
@@ -66,7 +67,7 @@ public sealed class DeletePipelineEndpointOffersTests
         _offers.Setup(o => o.RemoveAll(PipelineId, It.IsAny<CancellationToken>())).Returns(() =>
         {
             _order.Add("offers");
-            return Task.FromResult<IGenericResult>(GenericResult.Success());
+            return Task.FromResult<Result>(Result.Succeeded());
         });
 
         var deleted = await Sut().Run("Consolidate", TestContext.Current.CancellationToken);
@@ -81,7 +82,7 @@ public sealed class DeletePipelineEndpointOffersTests
     public async Task OffersThatCannotBeRetiredStopTheDeleteAndThePipelineStays()
     {
         _offers.Setup(o => o.RemoveAll(PipelineId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new GenericMessage("the store is down")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the store is down")));
 
         var deleted = await Sut().Run("Consolidate", TestContext.Current.CancellationToken);
 
@@ -96,7 +97,7 @@ public sealed class DeletePipelineEndpointOffersTests
     public async Task AFailedReadStopsTheDeleteAndIsNotAnsweredAsNoPipeline()
     {
         _provider.Setup(p => p.Get("Consolidate", ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Failure(new GenericMessage("the store is down")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the store is down")));
         var sut = new Probe(_provider.Object, new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict).Object, _offers.Object);
 
         var exists = await sut.Exists("Consolidate", TestContext.Current.CancellationToken);

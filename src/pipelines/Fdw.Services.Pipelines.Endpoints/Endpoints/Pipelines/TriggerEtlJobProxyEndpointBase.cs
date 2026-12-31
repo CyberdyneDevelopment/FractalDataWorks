@@ -19,10 +19,10 @@ public abstract class TriggerEtlJobProxyEndpointBase : Endpoint<ProxyTriggerEtlR
     /// <summary>
     /// Gets the logger instance.
     /// </summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<TriggerEtlJobProxyEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="TriggerEtlJobProxyEndpointBase"/> class.</summary>
-    protected TriggerEtlJobProxyEndpointBase(ILogger logger, IPipelineJobClient client)
+    protected TriggerEtlJobProxyEndpointBase(ILogger<TriggerEtlJobProxyEndpointBase> logger, IPipelineJobClient client)
     {
         EndpointLogger = logger;
         _client = client;
@@ -50,7 +50,7 @@ public abstract class TriggerEtlJobProxyEndpointBase : Endpoint<ProxyTriggerEtlR
     public override async Task HandleAsync(ProxyTriggerEtlRequest req, CancellationToken ct)
     {
         
-        ProxyEndpointLog.ProxyRequest(EndpointLogger, "POST", "Etl", "etl/trigger");
+        ProxyEndpointLog<TriggerEtlJobProxyEndpointBase>.ProxyRequest(EndpointLogger, "POST", "Etl", "etl/trigger");
 
         var request = new TriggerPipelineRequest
         {
@@ -63,15 +63,21 @@ public abstract class TriggerEtlJobProxyEndpointBase : Endpoint<ProxyTriggerEtlR
 
         var result = await _client.Trigger(request, ct).ConfigureAwait(false);
 
-        if (!result.IsSuccess)
+        if (result.IsCancelled)
         {
-            var errorMessage = result.FailureReason().Message;
-            ProxyEndpointLog.ProxyFailed(EndpointLogger, "Etl", errorMessage);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(ProxyEndpointLog.TriggerEtlJobProxyFailedToProxyRequestTo(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        ProxyEndpointLog.ProxyResponse(EndpointLogger, "Etl", 202);
-        await Send.ResponseAsync(result.Value!, 202, ct).ConfigureAwait(false);
+        if (!result.HasSucceeded(out var resultValue))
+        {
+            var errorMessage = result.FailureReason().Message;
+            ProxyEndpointLog<TriggerEtlJobProxyEndpointBase>.ProxyFailed(EndpointLogger, "Etl", errorMessage);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(result.Caused(ProxyEndpointLog<TriggerEtlJobProxyEndpointBase>.TriggerEtlJobProxyFailedToProxyRequestTo(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        ProxyEndpointLog<TriggerEtlJobProxyEndpointBase>.ProxyResponse(EndpointLogger, "Etl", 202);
+        await Send.ResponseAsync(resultValue!, 202, ct).ConfigureAwait(false);
     }
 }

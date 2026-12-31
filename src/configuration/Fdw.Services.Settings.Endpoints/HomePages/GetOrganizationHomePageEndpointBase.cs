@@ -34,16 +34,16 @@ public abstract class GetOrganizationHomePageEndpointBase : Endpoint<Organizatio
     public override async Task HandleAsync(OrganizationHomePageRequest req, CancellationToken ct)
     {
         var scope = await OrganizationHomePageAccess.Check(_organizations, req.OrganizationId, OrganizationHomePageAccess.Read, ct).ConfigureAwait(false);
-        if (scope.IsFailure || scope.Value is not { } held)
+        if (!scope.HasSucceeded(out var scopeValue) || scopeValue is not { } held)
         {
-            await Send.ResultAsync(InheritedSettingProblem.Of(scope, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(InheritedSettingProblem.Of(scope.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var read = await HomePageChange.Read(_pages, held, ct).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } response)
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } response)
         {
-            await Send.ResultAsync(InheritedSettingProblem.Of(read, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(InheritedSettingProblem.Of(read.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 

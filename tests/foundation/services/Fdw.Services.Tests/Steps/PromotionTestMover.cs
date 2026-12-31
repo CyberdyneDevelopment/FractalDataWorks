@@ -26,11 +26,11 @@ internal sealed class PromotionTestMover(
     public IWorkspaceItemType Kind => kind;
 
     /// <inheritdoc />
-    public Task<IGenericResult<IPreparedMove>> Prepare(PromotionMoveRequest request, CancellationToken cancellationToken = default)
+    public Task<Result<IPreparedMove>> Prepare(PromotionMoveRequest request, CancellationToken cancellationToken = default)
     {
         var spec = items[request.ItemId];
         store.Destination(spec.Id, request.Target.Id, kind.Name);
-        return Task.FromResult(GenericResult<IPreparedMove>.Success(new Prepared(spec)));
+        return Task.FromResult(Result<IPreparedMove>.Succeeded(new Prepared(spec)));
     }
 
     private sealed class Prepared(PromotionItemSpec spec) : IPreparedMove
@@ -39,9 +39,9 @@ internal sealed class PromotionTestMover(
 
         public IReadOnlyList<PromotionDependency> Reaches => spec.Reaches;
 
-        public IReadOnlyList<IGenericResult> Refusals => spec.Refusals;
+        public IReadOnlyList<Result> Refusals => spec.Refusals;
 
-        public async Task<IGenericResult> Move(ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+        public async Task<Result> Move(ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         {
             if (spec.MoveFailure is { } failure)
                 return failure;
@@ -50,7 +50,7 @@ internal sealed class PromotionTestMover(
                 new ConfigurationRetireCommand((KeyTypeBase)KeyTypes.ByName("Logical"), [spec.Id], markDeleted: false),
                 new DataStoreTarget(WorkspacePromotionScenario.Store, WorkspacePromotionScenario.Path, PromotionUnitStore.MovedContainer),
                 cancellationToken).ConfigureAwait(false);
-            return written.IsFailure ? written : GenericResult.Success();
+            return written.IsFailure ? written.WithoutValue() : Result.Succeeded();
         }
     }
 }

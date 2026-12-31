@@ -16,11 +16,12 @@ public sealed class GetCompilationOptionsTranslator : SqlCommandTranslatorBase<G
 {
     public GetCompilationOptionsTranslator() : base("GetCompilationOptions", "Stub. Full implementation pending.") { }
 
-    public override Task<IGenericResult<QueryResult<string>>> Translate(GetCompilationOptionsCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(90005)]
+    public override Task<Result<QueryResult<string>>> Translate(GetCompilationOptionsCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<GetCompilationOptionsTranslator>.Instance;
-        GetCompilationOptionsTranslatorLog.Translating(logger, nameof(GetCompilationOptionsCommand));
-        return Task.FromResult<IGenericResult<QueryResult<string>>>(
-            GenericResult<QueryResult<string>>.Failure(GetCompilationOptionsTranslatorLog.NotYetImplemented(logger, nameof(GetCompilationOptionsCommand))));
+        GetCompilationOptionsTranslatorLog<GetCompilationOptionsTranslator>.Translating(logger, nameof(GetCompilationOptionsCommand));
+        return Task.FromResult<Result<QueryResult<string>>>(
+            Failure.From(GetCompilationOptionsTranslatorLog<GetCompilationOptionsTranslator>.NotYetImplemented(logger, nameof(GetCompilationOptionsCommand))));
     }
 }

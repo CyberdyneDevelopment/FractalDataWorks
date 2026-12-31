@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data;
 using Fdw.Data;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Operations.Execution;
 using Fdw.Results;
@@ -77,7 +78,7 @@ public sealed class MessageService : IMessageService, IAlertSource
         _hubContext = hubContext;
         _authContext = authContext;
         _scopes = scopes;
-        _alerts = new AlertStore(_logger, dataGateways, messaging);
+        _alerts = new AlertStore(_logger.ForOwner<AlertStore>(), dataGateways, messaging);
     }
 
     /// <summary>Resolves the store and path this deployment keeps its messages in.</summary>
@@ -87,99 +88,110 @@ public sealed class MessageService : IMessageService, IAlertSource
     /// require a restart. <see cref="MessagingConfigurationProvider"/> caches the underlying read
     /// at the gateway layer, so this is not a query per call.
     /// </remarks>
-    private async Task<IGenericResult<(string DataStoreName, string PathName)>> ResolveLocation(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<(string DataStoreName, string PathName)>> ResolveLocation(
         CancellationToken cancellationToken)
     {
         // Record-only: dispatch uses the messaging data store and path, not the description; it needs no DescriptionLanguage (FDW-10803). The level and caller are unchanged.
         var messaging = await _messaging.Get(MessagingServiceName, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-        if (!messaging.IsSuccess)
-            return messaging.ToNewResult<(string, string)>();
 
-        // Success with no value is its own state, not a failure to convert. Folding it into the
-        // branch above called ToNewResult on a SUCCESSFUL result, which throws "Cannot convert a
+        // Success with no value is its own state, not a failure to convert. Passing it up as a
+        // failure would call PassUp on a SUCCESSFUL result, which throws "Cannot convert a
         // successful result without providing a value" -- so a missing Messaging row surfaced as a
         // complaint about result plumbing and said nothing about the row.
-        if (messaging.Value is null)
-            return GenericResult<(string, string)>.Failure(
-                MessagingLog.LocationNotConfigured(
+        if (messaging.IsNone)
+            return Failure.From(
+                MessagingLog<MessageService>.LocationNotConfigured(
                     _logger, $"no Messaging row named '{MessagingServiceName}' exists"));
 
-        if (string.IsNullOrWhiteSpace(messaging.Value.DataStoreName) || string.IsNullOrWhiteSpace(messaging.Value.PathName))
+        if (!messaging.HasSucceeded(out var messagingValue))
+            return messaging.PassUp<(string, string)>();
+
+        if (string.IsNullOrWhiteSpace(messagingValue!.DataStoreName) || string.IsNullOrWhiteSpace(messagingValue.PathName))
         {
-            return GenericResult<(string, string)>.Failure(
-                MessagingLog.LocationNotConfigured(_logger, "DataStoreName or PathName is unset on the Messaging row"));
+            return Failure.From(
+                MessagingLog<MessageService>.LocationNotConfigured(_logger, "DataStoreName or PathName is unset on the Messaging row"));
         }
 
-        return GenericResult<(string, string)>.Success((messaging.Value.DataStoreName, messaging.Value.PathName));
+        return Result<(string, string)>.Succeeded((messagingValue.DataStoreName, messagingValue.PathName));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<MessagePayload>> CreateMessage(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<MessagePayload>> CreateMessage(
         CreateMessageRequest request,
         CancellationToken cancellationToken = default)
     {
-        MessagingLog.TraceCreateMessageEntry(_logger);
+        MessagingLog<MessageService>.TraceCreateMessageEntry(_logger);
 
         try
         {
             var location = await ResolveLocation(cancellationToken).ConfigureAwait(false);
-            if (!location.IsSuccess)
-                return location.ToNewResult<MessagePayload>();
+            if (!location.HasSucceeded(out var locationValue))
+                return location.PassUp<MessagePayload>();
 
             var messageId = Guid.NewGuid();
             var now = DateTime.UtcNow;
 
             var command = CmdBuilders.Insert.Into<MessageInsertRecord>(MessageContainer)
-                .DataStore(location.Value.DataStoreName).Path(location.Value.PathName)
+                .DataStore(locationValue.DataStoreName).Path(locationValue.PathName)
                 .Value(BuildInsertRecord(request, messageId, now));
 
             var insertResult = await Gateway.Execute<int>(command, cancellationToken).ConfigureAwait(false);
 
             if (!insertResult.IsSuccess)
             {
-                return insertResult.Messages.Any()
-                    ? insertResult.ToNewResult<MessagePayload>()
-                    : GenericResult<MessagePayload>.Failure(
-                        MessagingLog.MessageCreationFailed(_logger, "Insert command failed"));
+                if (insertResult.IsCancelled)
+                    return insertResult.PassUp<MessagePayload>();
+
+                return insertResult.Messages.Count > 0
+                    ? insertResult.PassUp<MessagePayload>()
+                    : Failure.From(
+                        MessagingLog<MessageService>.MessageCreationFailed(_logger, "Insert command failed"));
             }
 
             var payload = BuildMessageDto(request, messageId, now);
 
-            await InsertRecipientIfDirect(request, messageId, now, location.Value, cancellationToken).ConfigureAwait(false);
-            await NotifyRecipientViaSignalR(payload).ConfigureAwait(false);
+            // No token: the message is stored, and without its recipient row it reaches no one.
+            var recipient = await InsertRecipientIfDirect(request, messageId, now, locationValue, CancellationToken.None).ConfigureAwait(false);
+            await NotifyRecipientViaSignalR(payload, cancellationToken).ConfigureAwait(false);
 
             var recipientId = request.RecipientUserId?.ToString("D") ?? LogPlaceholders.Broadcast;
-            MessagingLog.MessageCreated(_logger, request.Subject, recipientId);
+            MessagingLog<MessageService>.MessageCreated(_logger, request.Subject, recipientId);
 
-            return GenericResult<MessagePayload>.Success(payload);
+            return Created(payload, recipient);
         }
         catch (Exception ex)
         {
-            return GenericResult<MessagePayload>.Failure(
-                MessagingLog.MessageCreationFailed(_logger, ex.Message));
+            return Failure.From(
+                MessagingLog<MessageService>.MessageCreationFailed(_logger, ex.Message));
         }
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<MessagePayload>>> GetMessages(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<MessagePayload>>> GetMessages(
         MessageQuery query,
         CancellationToken cancellationToken = default)
     {
-        MessagingLog.TraceGetMessagesEntry(_logger);
+        MessagingLog<MessageService>.TraceGetMessagesEntry(_logger);
 
         if (WindowRefusal(query) is { } refusal)
         {
-            return GenericResult<IReadOnlyList<MessagePayload>>.Failure(refusal);
+            return Failure.From(refusal);
         }
 
         try
         {
             var location = await ResolveLocation(cancellationToken).ConfigureAwait(false);
-            if (!location.IsSuccess)
-                return location.ToNewResult<IReadOnlyList<MessagePayload>>();
+            if (!location.HasSucceeded(out var locationValue))
+                return location.PassUp<IReadOnlyList<MessagePayload>>();
 
             var builder = ApplyFilters(
-                Query.From<MessagePayload>(location.Value.DataStoreName, location.Value.PathName, MessageContainer),
+                Query.From<MessagePayload>(locationValue.DataStoreName, locationValue.PathName, MessageContainer),
                 query);
 
             // Why the cursor row is read first: a keyset window is a predicate over the SORT KEY,
@@ -193,128 +205,140 @@ public sealed class MessageService : IMessageService, IAlertSource
             if (cursorId.HasValue)
             {
                 var cursorResult = await GetMessage(cursorId.Value, cancellationToken).ConfigureAwait(false);
-                if (cursorResult.IsFailure)
+                // Why Caused: the read passes up whole, so a cancel stays cancelled, never this not-found (FDW-6830).
+                if (!cursorResult.HasSucceeded(out var cursorValue))
                 {
-                    return GenericResult<IReadOnlyList<MessagePayload>>.Failure(
-                        MessagingLog.PagingCursorNotFound(_logger, cursorId.Value.ToString("D")));
+                    return cursorResult.Caused(MessagingLog<MessageService>.PagingCursorNotFound(_logger, cursorId.Value.ToString("D"))).WithoutValue()
+                        .PassUp<IReadOnlyList<MessagePayload>>();
                 }
 
-                cursor = cursorResult.Value;
+                cursor = cursorValue;
             }
 
             var result = await Gateway
                 .Execute<IEnumerable<MessagePayload>>(BuildWindow(builder, query, cursor), cancellationToken)
                 .ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            if (!result.HasSucceeded(out var resultValue))
             {
-                return result.Messages.Any()
-                    ? result.ToNewResult<IReadOnlyList<MessagePayload>>()
-                    : GenericResult<IReadOnlyList<MessagePayload>>.Failure(
-                        MessagingLog.MessageQueryFailed(_logger, "Query command failed"));
+                if (result.IsCancelled)
+                    return result.PassUp<IReadOnlyList<MessagePayload>>();
+
+                return result.Messages.Count > 0
+                    ? result.PassUp<IReadOnlyList<MessagePayload>>()
+                    : Failure.From(
+                        MessagingLog<MessageService>.MessageQueryFailed(_logger, "Query command failed"));
             }
 
-            if (result.Value is null)
+            if (resultValue is null)
             {
-                return GenericResult<IReadOnlyList<MessagePayload>>.Failure(
-                    MessagingLog.MessageQueryFailed(_logger, "Query returned null value"));
+                return Failure.From(
+                    MessagingLog<MessageService>.MessageQueryFailed(_logger, "Query returned null value"));
             }
 
             // Scrollback is read backwards from the cursor so the store returns the LAST page rather
             // than the first, then flipped so callers always receive one chronological order. The
             // reversal spans at most Take rows, not the set.
             var items = query.Before.HasValue
-                ? (IReadOnlyList<MessagePayload>)[.. result.Value.Reverse()]
-                : [.. result.Value];
+                ? (IReadOnlyList<MessagePayload>)[.. resultValue.Reverse()]
+                : [.. resultValue];
 
             var dismissed = await ApplyDismissals(items, cancellationToken).ConfigureAwait(false);
             if (!dismissed.IsSuccess)
-                return dismissed.ToNewResult<IReadOnlyList<MessagePayload>>();
+                return dismissed.PassUp<IReadOnlyList<MessagePayload>>();
 
             var userId = query.UserId.ToString("D");
-            MessagingLog.MessagesQueried(_logger, userId, items.Count);
+            MessagingLog<MessageService>.MessagesQueried(_logger, userId, items.Count);
 
-            return GenericResult<IReadOnlyList<MessagePayload>>.Success(items);
+            return Result<IReadOnlyList<MessagePayload>>.Succeeded(items);
         }
         catch (Exception ex)
         {
-            return GenericResult<IReadOnlyList<MessagePayload>>.Failure(
-                MessagingLog.MessageQueryFailed(_logger, ex.Message));
+            return Failure.From(
+                MessagingLog<MessageService>.MessageQueryFailed(_logger, ex.Message));
         }
     }
 
     // Why a query's window cannot be read, or null when it can: both cursors name a direction, and an order would name a second one.
+    [ReturnsResultCodes(21003, 31003)]
     private IGenericMessage? WindowRefusal(MessageQuery query)
     {
         if (query.After.HasValue && query.Before.HasValue)
-            return MessagingLog.PagingCursorsConflict(_logger);
+            return MessagingLog<MessageService>.PagingCursorsConflict(_logger);
 
         return query.NewestFirst && (query.After.HasValue || query.Before.HasValue)
-            ? MessagingLog.PagingOrderWithCursor(_logger)
+            ? MessagingLog<MessageService>.PagingOrderWithCursor(_logger)
             : null;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<int>> CountMessages(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<int>> CountMessages(
         MessageQuery query,
         CancellationToken cancellationToken = default)
     {
-        MessagingLog.TraceGetMessagesEntry(_logger);
+        MessagingLog<MessageService>.TraceGetMessagesEntry(_logger);
 
         try
         {
             var location = await ResolveLocation(cancellationToken).ConfigureAwait(false);
-            if (!location.IsSuccess)
-                return location.ToNewResult<int>();
+            if (!location.HasSucceeded(out var locationValue))
+                return location.PassUp<int>();
 
             var command = ApplyFilters(
-                Query.From<MessagePayload>(location.Value.DataStoreName, location.Value.PathName, MessageContainer),
+                Query.From<MessagePayload>(locationValue.DataStoreName, locationValue.PathName, MessageContainer),
                 query).Build();
 
             var result = await Gateway.Execute<IEnumerable<MessagePayload>>(command, cancellationToken).ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            if (!result.HasSucceeded(out var resultValue))
             {
-                return result.Messages.Any()
-                    ? result.ToNewResult<int>()
-                    : GenericResult<int>.Failure(MessagingLog.MessageQueryFailed(_logger, "Message count query failed"));
+                if (result.IsCancelled)
+                    return result.PassUp<int>();
+
+                return result.Messages.Count > 0
+                    ? result.PassUp<int>()
+                    : Failure.From(MessagingLog<MessageService>.MessageQueryFailed(_logger, "Message count query failed"));
             }
 
-            return result.Value is null
-                ? GenericResult<int>.Failure(MessagingLog.MessageQueryFailed(_logger, "Message count query returned null value"))
-                : GenericResult<int>.Success(result.Value.Count());
+            return resultValue is null
+                ? Failure.From(MessagingLog<MessageService>.MessageQueryFailed(_logger, "Message count query returned null value"))
+                : Result<int>.Succeeded(resultValue.Count());
         }
         catch (Exception ex)
         {
-            return GenericResult<int>.Failure(
-                MessagingLog.MessageQueryFailed(_logger, ex.Message));
+            return Failure.From(
+                MessagingLog<MessageService>.MessageQueryFailed(_logger, ex.Message));
         }
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<MessagePayload>> GetMessage(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<MessagePayload>> GetMessage(
         Guid messageId,
         CancellationToken cancellationToken = default)
     {
-        MessagingLog.TraceGetMessageEntry(_logger);
+        MessagingLog<MessageService>.TraceGetMessageEntry(_logger);
 
         try
         {
             var reached = await Reached(messageId, "read", cancellationToken).ConfigureAwait(false);
-            if (!reached.IsSuccess)
+            if (!reached.HasSucceeded(out var reachedValue))
                 return reached;
 
-            var message = reached.Value!;
+            var message = reachedValue!;
             var dismissed = await ApplyDismissals([message], cancellationToken).ConfigureAwait(false);
             if (!dismissed.IsSuccess)
-                return dismissed.ToNewResult<MessagePayload>();
+                return dismissed.PassUp<MessagePayload>();
 
-            return GenericResult<MessagePayload>.Success(message);
+            return Result<MessagePayload>.Succeeded(message);
         }
         catch (Exception ex)
         {
-            return GenericResult<MessagePayload>.Failure(
-                MessagingLog.MessageQueryFailed(_logger, ex.Message));
+            return Failure.From(
+                MessagingLog<MessageService>.MessageQueryFailed(_logger, ex.Message));
         }
     }
 
@@ -323,48 +347,53 @@ public sealed class MessageService : IMessageService, IAlertSource
 
     // The signed-in person and the tenants they reach, the way every operations read takes them (IExecutionTenantScopes.ToReachRows). A caller with no signed-in person or no tenant is
     // refused with a coded failure: there is no recipient or tenant to read a message for, and a read without them would answer every message.
-    private async Task<IGenericResult<MessageCaller>> Caller(string operation, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<MessageCaller>> Caller(string operation, CancellationToken cancellationToken)
     {
         if (_authContext.Current is not { IsAuthenticated: true } context
             || !Guid.TryParse(context.UserId, out var userId)
             || context.ActiveTenantId is null)
-            return GenericResult<MessageCaller>.Failure(MessagingLog.MessageCallerRequired(_logger, operation));
+            return Failure.From(MessagingLog<MessageService>.MessageCallerRequired(_logger, operation));
 
         var reach = await _scopes.ToReachRows(context, cancellationToken).ConfigureAwait(false);
-        return reach.IsSuccess
-            ? GenericResult<MessageCaller>.Success(new MessageCaller(userId, reach.Value!))
-            : reach.ToNewResult<MessageCaller>();
+        return reach.HasSucceeded(out var reachValue)
+            ? Result<MessageCaller>.Succeeded(new MessageCaller(userId, reachValue!))
+            : reach.PassUp<MessageCaller>();
     }
 
     // The message the caller may read, or the same failure a message that does not exist answers: one path for every by-id read and change, so a message addressed to someone
     // else, or in a tenant the caller does not reach, cannot be told from one that is not there.
-    private async Task<IGenericResult<MessagePayload>> Reached(Guid messageId, string operation, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<MessagePayload>> Reached(Guid messageId, string operation, CancellationToken cancellationToken)
     {
         var caller = await Caller(operation, cancellationToken).ConfigureAwait(false);
-        if (!caller.IsSuccess)
-            return caller.ToNewResult<MessagePayload>();
+        if (!caller.HasSucceeded(out var callerValue))
+            return caller.PassUp<MessagePayload>();
 
-        var found = await FindMessage(messageId, caller.Value, cancellationToken).ConfigureAwait(false);
-        if (!found.IsSuccess)
-            return found.ToNewResult<MessagePayload>();
+        var found = (await FindMessage(messageId, callerValue, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+            () => Failure.From(MessagingLog<MessageService>.MessageNotFound(_logger, messageId.ToString("D"))));
+        if (!found.HasSucceeded(out var foundValue) || foundValue is null)
+            return found.PassUp<MessagePayload>();
 
-        return found.Value is { } message
-            ? GenericResult<MessagePayload>.Success(message)
-            : GenericResult<MessagePayload>.Failure(MessagingLog.MessageNotFound(_logger, messageId.ToString("D")));
+        return Result<MessagePayload>.Succeeded(foundValue);
     }
 
     // One message by its identifier that is addressed to the caller in a tenant they reach, or success with no value when there is none: the question Reached answers with a failure and
     // Find with "not found". The recipient and the tenant are written into the query, so a row the caller does not reach is never read.
-    private async Task<IGenericResult<MessagePayload?>> FindMessage(Guid messageId, MessageCaller caller, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<MessagePayload?>> FindMessage(Guid messageId, MessageCaller caller, CancellationToken cancellationToken)
     {
         if (caller.Scope.ReachesNothing)
-            return GenericResult<MessagePayload?>.Success(null);
+            return Result<MessagePayload?>.NoValue();
 
         var location = await ResolveLocation(cancellationToken).ConfigureAwait(false);
-        if (!location.IsSuccess)
-            return location.ToNewResult<MessagePayload?>();
+        if (!location.HasSucceeded(out var locationValue))
+            return location.PassUp<MessagePayload?>();
 
-        var builder = Query.From<MessagePayload>(location.Value.DataStoreName, location.Value.PathName, MessageContainer)
+        var builder = Query.From<MessagePayload>(locationValue.DataStoreName, locationValue.PathName, MessageContainer)
             .Where(m => m.Id).Equal(messageId)
             .Where(m => m.RecipientUserId).Equal(caller.UserId);
 
@@ -376,20 +405,27 @@ public sealed class MessageService : IMessageService, IAlertSource
         var result = await Gateway.Execute<IEnumerable<MessagePayload>>(command, cancellationToken)
             .ConfigureAwait(false);
 
-        if (!result.IsSuccess)
+        if (!result.HasSucceeded(out var resultValue))
         {
-            return result.Messages.Any()
-                ? result.ToNewResult<MessagePayload?>()
-                : GenericResult<MessagePayload?>.Failure(
-                    MessagingLog.MessageQueryFailed(_logger, "Query command failed"));
+            if (result.IsCancelled)
+                return result.PassUp<MessagePayload?>();
+
+            return result.Messages.Count > 0
+                ? result.PassUp<MessagePayload?>()
+                : Failure.From(
+                    MessagingLog<MessageService>.MessageQueryFailed(_logger, "Query command failed"));
         }
 
-        return GenericResult<MessagePayload?>.Success(result.Value?.FirstOrDefault());
+        return resultValue?.FirstOrDefault() is { } message
+            ? Result<MessagePayload?>.Succeeded(message)
+            : Result<MessagePayload?>.NoValue();
     }
 
     // The time each person dismissed their messages is the Dismiss action of the message's alert, not a column of the message: the page is given the time of
     // the Dismiss row of its recipient, and none for a message that person has not dismissed.
-    private async Task<IGenericResult> ApplyDismissals(IReadOnlyList<MessagePayload> messages, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> ApplyDismissals(IReadOnlyList<MessagePayload> messages, CancellationToken cancellationToken)
     {
         foreach (var message in messages)
             message.DismissedAt = null;
@@ -397,10 +433,10 @@ public sealed class MessageService : IMessageService, IAlertSource
         foreach (var person in messages.Where(m => m.RecipientUserId.HasValue).GroupBy(m => m.RecipientUserId!.Value))
         {
             var actions = await _alerts.FindActions(MessageAlert.Kind, [.. person.Select(m => m.Id)], person.Key, cancellationToken).ConfigureAwait(false);
-            if (!actions.IsSuccess)
-                return (IGenericResult)actions;
+            if (!actions.HasSucceeded(out var actionsValue))
+                return actions.PassUp();
 
-            foreach (var action in actions.Value!.Where(a => string.Equals(a.Action, MessageAlert.DismissAction, StringComparison.OrdinalIgnoreCase)))
+            foreach (var action in actionsValue!.Where(a => string.Equals(a.Action, MessageAlert.DismissAction, StringComparison.OrdinalIgnoreCase)))
             {
                 var dismissed = person.FirstOrDefault(m => m.Id == action.AlertId);
                 if (dismissed is not null)
@@ -408,23 +444,25 @@ public sealed class MessageService : IMessageService, IAlertSource
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<int>> GetUnreadCount(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<int>> GetUnreadCount(
         Guid userId,
         CancellationToken cancellationToken = default)
     {
-        MessagingLog.TraceGetUnreadCountEntry(_logger);
+        MessagingLog<MessageService>.TraceGetUnreadCountEntry(_logger);
 
         try
         {
             var location = await ResolveLocation(cancellationToken).ConfigureAwait(false);
-            if (!location.IsSuccess)
-                return location.ToNewResult<int>();
+            if (!location.HasSucceeded(out var locationValue))
+                return location.PassUp<int>();
 
-            var command = Query.From<MessagePayload>(location.Value.DataStoreName, location.Value.PathName, MessageContainer)
+            var command = Query.From<MessagePayload>(locationValue.DataStoreName, locationValue.PathName, MessageContainer)
                 .Where(m => m.RecipientUserId).Equal(userId)
                 .Where(m => m.ReadAt).IsNull()
                 .Build();
@@ -432,46 +470,51 @@ public sealed class MessageService : IMessageService, IAlertSource
             var result = await Gateway.Execute<IEnumerable<MessagePayload>>(command, cancellationToken)
                 .ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            if (!result.HasSucceeded(out var resultValue))
             {
-                return result.Messages.Any()
-                    ? result.ToNewResult<int>()
-                    : GenericResult<int>.Failure(
-                        MessagingLog.MessageQueryFailed(_logger, "Unread count query failed"));
+                if (result.IsCancelled)
+                    return result.PassUp<int>();
+
+                return result.Messages.Count > 0
+                    ? result.PassUp<int>()
+                    : Failure.From(
+                        MessagingLog<MessageService>.MessageQueryFailed(_logger, "Unread count query failed"));
             }
 
-            if (result.Value is null)
+            if (resultValue is null)
             {
-                return GenericResult<int>.Failure(
-                    MessagingLog.MessageQueryFailed(_logger, "Unread count query returned no rows"));
+                return Failure.From(
+                    MessagingLog<MessageService>.MessageQueryFailed(_logger, "Unread count query returned no rows"));
             }
 
-            return GenericResult<int>.Success(result.Value.Count());
+            return Result<int>.Succeeded(resultValue.Count());
         }
         catch (Exception ex)
         {
-            return GenericResult<int>.Failure(
-                MessagingLog.MessageQueryFailed(_logger, ex.Message));
+            return Failure.From(
+                MessagingLog<MessageService>.MessageQueryFailed(_logger, ex.Message));
         }
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> MarkDelivered(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> MarkDelivered(
         Guid messageId,
         CancellationToken cancellationToken = default)
     {
-        MessagingLog.TraceMarkDeliveredEntry(_logger);
+        MessagingLog<MessageService>.TraceMarkDeliveredEntry(_logger);
 
         try
         {
             var messageIdStr = messageId.ToString("D");
 
             var location = await ResolveLocation(cancellationToken).ConfigureAwait(false);
-            if (!location.IsSuccess)
-                return (IGenericResult)location;
+            if (!location.HasSucceeded(out var locationValue))
+                return location.PassUp();
 
             var command = CmdBuilders.Update.In<MessageDeliveredUpdate>(MessageContainer)
-                .DataStore(location.Value.DataStoreName).Path(location.Value.PathName)
+                .DataStore(locationValue.DataStoreName).Path(locationValue.PathName)
                 .Where(nameof(MessagePayload.Id), messageId)
                 .Value(new MessageDeliveredUpdate
                 {
@@ -484,28 +527,33 @@ public sealed class MessageService : IMessageService, IAlertSource
 
             if (!result.IsSuccess)
             {
-                return result.Messages.Any()
-                    ? (IGenericResult)result
-                    : GenericResult.Failure(
-                        MessagingLog.MessageUpdateFailed(_logger, messageIdStr, "Update command failed"));
+                if (result.IsCancelled)
+                    return result.PassUp();
+
+                return result.Messages.Count > 0
+                    ? result.PassUp()
+                    : Failure.From(
+                        MessagingLog<MessageService>.MessageUpdateFailed(_logger, messageIdStr, "Update command failed"));
             }
 
-            MessagingLog.MessageDelivered(_logger, messageIdStr);
-            return GenericResult.Success();
+            MessagingLog<MessageService>.MessageDelivered(_logger, messageIdStr);
+            return Result.Succeeded();
         }
         catch (Exception ex)
         {
-            return GenericResult.Failure(
-                MessagingLog.MessageUpdateFailed(_logger, messageId.ToString("D"), ex.Message));
+            return Failure.From(
+                MessagingLog<MessageService>.MessageUpdateFailed(_logger, messageId.ToString("D"), ex.Message));
         }
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> MarkRead(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> MarkRead(
         Guid messageId,
         CancellationToken cancellationToken = default)
     {
-        MessagingLog.TraceMarkReadEntry(_logger);
+        MessagingLog<MessageService>.TraceMarkReadEntry(_logger);
 
         try
         {
@@ -513,14 +561,14 @@ public sealed class MessageService : IMessageService, IAlertSource
 
             var reached = await Reached(messageId, "mark read", cancellationToken).ConfigureAwait(false);
             if (!reached.IsSuccess)
-                return (IGenericResult)reached;
+                return reached.PassUp();
 
             var location = await ResolveLocation(cancellationToken).ConfigureAwait(false);
-            if (!location.IsSuccess)
-                return (IGenericResult)location;
+            if (!location.HasSucceeded(out var locationValue))
+                return location.PassUp();
 
             var command = CmdBuilders.Update.In<MessageReadUpdate>(MessageContainer)
-                .DataStore(location.Value.DataStoreName).Path(location.Value.PathName)
+                .DataStore(locationValue.DataStoreName).Path(locationValue.PathName)
                 .Where(nameof(MessagePayload.Id), messageId)
                 .Value(new MessageReadUpdate
                 {
@@ -533,31 +581,36 @@ public sealed class MessageService : IMessageService, IAlertSource
 
             if (!result.IsSuccess)
             {
-                return result.Messages.Any()
-                    ? (IGenericResult)result
-                    : GenericResult.Failure(
-                        MessagingLog.MessageUpdateFailed(_logger, messageIdStr, "Update command failed"));
+                if (result.IsCancelled)
+                    return result.PassUp();
+
+                return result.Messages.Count > 0
+                    ? result.PassUp()
+                    : Failure.From(
+                        MessagingLog<MessageService>.MessageUpdateFailed(_logger, messageIdStr, "Update command failed"));
             }
 
-            MessagingLog.MessageRead(_logger, messageIdStr);
+            MessagingLog<MessageService>.MessageRead(_logger, messageIdStr);
 
             await NotifyMessageReadViaSignalR(messageId, cancellationToken).ConfigureAwait(false);
 
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
         catch (Exception ex)
         {
-            return GenericResult.Failure(
-                MessagingLog.MessageUpdateFailed(_logger, messageId.ToString("D"), ex.Message));
+            return Failure.From(
+                MessagingLog<MessageService>.MessageUpdateFailed(_logger, messageId.ToString("D"), ex.Message));
         }
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Archive(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Archive(
         Guid messageId,
         CancellationToken cancellationToken = default)
     {
-        MessagingLog.TraceArchiveEntry(_logger);
+        MessagingLog<MessageService>.TraceArchiveEntry(_logger);
 
         try
         {
@@ -565,14 +618,14 @@ public sealed class MessageService : IMessageService, IAlertSource
 
             var reached = await Reached(messageId, "archive", cancellationToken).ConfigureAwait(false);
             if (!reached.IsSuccess)
-                return (IGenericResult)reached;
+                return reached.PassUp();
 
             var location = await ResolveLocation(cancellationToken).ConfigureAwait(false);
-            if (!location.IsSuccess)
-                return (IGenericResult)location;
+            if (!location.HasSucceeded(out var locationValue))
+                return location.PassUp();
 
             var command = CmdBuilders.Update.In<MessageArchivedUpdate>(MessageContainer)
-                .DataStore(location.Value.DataStoreName).Path(location.Value.PathName)
+                .DataStore(locationValue.DataStoreName).Path(locationValue.PathName)
                 .Where(nameof(MessagePayload.Id), messageId)
                 .Value(new MessageArchivedUpdate
                 {
@@ -583,35 +636,40 @@ public sealed class MessageService : IMessageService, IAlertSource
 
             var result = await Gateway.Execute<int>(command, cancellationToken).ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            if (!result.HasSucceeded(out var resultValue))
             {
-                return result.Messages.Any()
-                    ? (IGenericResult)result
-                    : GenericResult.Failure(
-                        MessagingLog.MessageUpdateFailed(_logger, messageIdStr, "Update command failed"));
+                if (result.IsCancelled)
+                    return result.PassUp();
+
+                return result.Messages.Count > 0
+                    ? result.PassUp()
+                    : Failure.From(
+                        MessagingLog<MessageService>.MessageUpdateFailed(_logger, messageIdStr, "Update command failed"));
             }
 
-            if (result.Value == 0)
+            if (resultValue == 0)
             {
-                return GenericResult.Failure(MessagingLog.MessageNotFound(_logger, messageIdStr));
+                return Failure.From(MessagingLog<MessageService>.MessageNotFound(_logger, messageIdStr));
             }
 
-            MessagingLog.MessageArchived(_logger, messageIdStr);
-            return GenericResult.Success();
+            MessagingLog<MessageService>.MessageArchived(_logger, messageIdStr);
+            return Result.Succeeded();
         }
         catch (Exception ex)
         {
-            return GenericResult.Failure(
-                MessagingLog.MessageUpdateFailed(_logger, messageId.ToString("D"), ex.Message));
+            return Failure.From(
+                MessagingLog<MessageService>.MessageUpdateFailed(_logger, messageId.ToString("D"), ex.Message));
         }
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> MarkAllRead(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> MarkAllRead(
         Guid userId,
         CancellationToken cancellationToken = default)
     {
-        MessagingLog.TraceMarkAllReadEntry(_logger);
+        MessagingLog<MessageService>.TraceMarkAllReadEntry(_logger);
 
         try
         {
@@ -619,11 +677,11 @@ public sealed class MessageService : IMessageService, IAlertSource
             var now = DateTime.UtcNow;
 
             var location = await ResolveLocation(cancellationToken).ConfigureAwait(false);
-            if (!location.IsSuccess)
-                return (IGenericResult)location;
+            if (!location.HasSucceeded(out var locationValue))
+                return location.PassUp();
 
             var command = CmdBuilders.Update.In<MessageReadUpdate>(MessageContainer)
-                .DataStore(location.Value.DataStoreName).Path(location.Value.PathName)
+                .DataStore(locationValue.DataStoreName).Path(locationValue.PathName)
                 .Where(nameof(MessagePayload.RecipientUserId), userId)
                 .Where(nameof(MessagePayload.ReadAt), new IsNullOperator(), null)
                 .Value(new MessageReadUpdate
@@ -637,19 +695,22 @@ public sealed class MessageService : IMessageService, IAlertSource
 
             if (!result.IsSuccess)
             {
-                return result.Messages.Any()
-                    ? (IGenericResult)result
-                    : GenericResult.Failure(
-                        MessagingLog.MessageUpdateFailed(_logger, userIdStr, "Bulk update command failed"));
+                if (result.IsCancelled)
+                    return result.PassUp();
+
+                return result.Messages.Count > 0
+                    ? result.PassUp()
+                    : Failure.From(
+                        MessagingLog<MessageService>.MessageUpdateFailed(_logger, userIdStr, "Bulk update command failed"));
             }
 
-            MessagingLog.AllMessagesRead(_logger, userIdStr);
-            return GenericResult.Success();
+            MessagingLog<MessageService>.AllMessagesRead(_logger, userIdStr);
+            return Result.Succeeded();
         }
         catch (Exception ex)
         {
-            return GenericResult.Failure(
-                MessagingLog.MessageQueryFailed(_logger, ex.Message));
+            return Failure.From(
+                MessagingLog<MessageService>.MessageQueryFailed(_logger, ex.Message));
         }
     }
 
@@ -662,59 +723,65 @@ public sealed class MessageService : IMessageService, IAlertSource
 
     /// <inheritdoc />
     // Why only the recipient's: an alert is shown to one person, so a message addressed to someone else, or to nobody, does not exist for the caller.
-    public async Task<IGenericResult<AlertSubject?>> Find(Guid id, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<AlertSubject?>> Find(Guid id, CancellationToken cancellationToken = default)
     {
-        MessagingLog.TraceAlertEntry(_logger, "Find an alert of a message");
+        MessagingLog<MessageService>.TraceAlertEntry(_logger, "Find an alert of a message");
 
         try
         {
             if (_authContext.Current is not { IsAuthenticated: true } context || !Guid.TryParse(context.UserId, out _))
-                return GenericResult<AlertSubject?>.Failure(MessagingLog.AlertCallerRequired(_logger, "find an alert of a message"));
+                return Failure.From(MessagingLog<MessageService>.AlertCallerRequired(_logger, "find an alert of a message"));
 
             // Why a right: the alert routes ask only for a signed-in person, and the message routes need messages:read.
             if (!PermissionCoverage.Covers(context.Permissions, MessagesReadPermission))
-                return GenericResult<AlertSubject?>.Success(null);
+                return Result<AlertSubject?>.NoValue();
 
             var caller = await Caller("find an alert of a message", cancellationToken).ConfigureAwait(false);
-            if (!caller.IsSuccess)
-                return caller.ToNewResult<AlertSubject?>();
+            if (!caller.HasSucceeded(out var callerValue))
+                return caller.PassUp<AlertSubject?>();
 
-            var found = await FindMessage(id, caller.Value, cancellationToken).ConfigureAwait(false);
-            if (!found.IsSuccess)
-                return found.ToNewResult<AlertSubject?>();
+            var found = await FindMessage(id, callerValue, cancellationToken).ConfigureAwait(false);
+            if (found.IsNone)
+                return Result<AlertSubject?>.NoValue();
+            if (!found.HasSucceeded(out var foundValue))
+                return found.PassUp<AlertSubject?>();
 
-            return GenericResult<AlertSubject?>.Success(found.Value is { } message ? new AlertSubject(message.Id, message.TenantId) : null);
+            return Result<AlertSubject?>.Succeeded(new AlertSubject(foundValue!.Id, foundValue.TenantId));
         }
         catch (Exception ex)
         {
-            return GenericResult<AlertSubject?>.Failure(MessagingLog.MessageQueryFailed(_logger, ex.Message));
+            return Failure.From(MessagingLog<MessageService>.MessageQueryFailed(_logger, ex.Message));
         }
     }
 
     /// <inheritdoc />
     // Why read after a personal action: a person who acknowledges, snoozes, silences or dismisses a message has dealt with it, so it is marked read; a message
     // already read keeps the time it was read. An action taken for everyone is not the recipient's own and leaves the message as it is.
-    public async Task<IGenericResult> Acted(Guid id, IAlertAction action, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Acted(Guid id, IAlertAction action, CancellationToken cancellationToken = default)
     {
-        MessagingLog.TraceAlertEntry(_logger, "Act on an alert of a message");
+        MessagingLog<MessageService>.TraceAlertEntry(_logger, "Act on an alert of a message");
 
         try
         {
             if (action.ForEveryone)
-                return GenericResult.Success();
+                return Result.Succeeded();
 
             var reached = await Reached(id, "act on an alert of", cancellationToken).ConfigureAwait(false);
-            if (!reached.IsSuccess)
-                return (IGenericResult)reached;
+            if (!reached.HasSucceeded(out var reachedValue))
+                return reached.PassUp();
 
-            var message = reached.Value!;
+            var message = reachedValue!;
             return message.ReadAt is null
                 ? await MarkRead(id, cancellationToken).ConfigureAwait(false)
-                : GenericResult.Success();
+                : Result.Succeeded();
         }
         catch (Exception ex)
         {
-            return GenericResult.Failure(MessagingLog.MessageUpdateFailed(_logger, id.ToString("D"), ex.Message));
+            return Failure.From(MessagingLog<MessageService>.MessageUpdateFailed(_logger, id.ToString("D"), ex.Message));
         }
     }
 
@@ -762,7 +829,22 @@ public sealed class MessageService : IMessageService, IAlertSource
         };
     }
 
-    private async Task InsertRecipientIfDirect(
+    // The message is stored, so a recipient row that is not is reported beside it: a caller who sent it again would store it twice.
+    [ReturnsResultCodes(91010)]
+    [ReturnsCodesOfArgument(nameof(recipient))]
+    private static Result<MessagePayload> Created(MessagePayload payload, Result recipient)
+    {
+        if (recipient.IsCancelled)
+            return recipient.PassUp<MessagePayload>();
+
+        return recipient.IsSuccess
+            ? Result<MessagePayload>.Succeeded(payload)
+            : Result<MessagePayload>.Succeeded(payload, [.. recipient.Messages]);
+    }
+
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> InsertRecipientIfDirect(
         CreateMessageRequest request,
         Guid messageId,
         DateTime now,
@@ -771,7 +853,7 @@ public sealed class MessageService : IMessageService, IAlertSource
     {
         if (!request.RecipientUserId.HasValue)
         {
-            return;
+            return Result.Succeeded();
         }
 
         var recipientRecord = new MessageRecipientInsertRecord
@@ -789,13 +871,12 @@ public sealed class MessageService : IMessageService, IAlertSource
             .Value(recipientRecord);
 
         var recipientResult = await Gateway.Execute<int>(recipientCommand, cancellationToken).ConfigureAwait(false);
-        if (!recipientResult.IsSuccess)
-        {
-            MessagingLog.MessageUpdateFailed(
+        return recipientResult.IsSuccess
+            ? Result.Succeeded()
+            : recipientResult.Caused(MessagingLog<MessageService>.MessageUpdateFailed(
                 _logger,
                 messageId.ToString("D"),
-                "Failed to insert message recipient record");
-        }
+                "Failed to insert message recipient record")).PassUp();
     }
 
     /// <summary>
@@ -899,7 +980,7 @@ public sealed class MessageService : IMessageService, IAlertSource
         return builder.Paging(0, query.Take).Build();
     }
 
-    private async Task NotifyRecipientViaSignalR(MessagePayload payload)
+    private async Task NotifyRecipientViaSignalR(MessagePayload payload, CancellationToken cancellationToken)
     {
         if (!payload.RecipientUserId.HasValue)
         {
@@ -907,8 +988,8 @@ public sealed class MessageService : IMessageService, IAlertSource
         }
 
         var recipientId = payload.RecipientUserId.Value.ToString("D");
-        await _hubContext.Clients.Group(HubScopes.User(recipientId)).NewMessage(payload).ConfigureAwait(false);
-        await _hubContext.Clients.Group(HubScopes.User(recipientId)).UnreadCountChanged().ConfigureAwait(false);
+        await _hubContext.Clients.Group(HubScopes.User(recipientId)).NewMessage(payload).WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _hubContext.Clients.Group(HubScopes.User(recipientId)).UnreadCountChanged().WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private async Task NotifyMessageReadViaSignalR(
@@ -916,7 +997,14 @@ public sealed class MessageService : IMessageService, IAlertSource
         CancellationToken cancellationToken)
     {
         var messageResult = await GetMessage(messageId, cancellationToken).ConfigureAwait(false);
-        if (!messageResult.IsSuccess || messageResult.Value?.RecipientUserId is not { } recipientUserId)
+        if (!messageResult.HasSucceeded(out var messageValue))
+        {
+            // The message is marked read and the caller is told so; only the live notice is not sent.
+            messageResult.LogAndEnd(reason => MessagingLog<MessageService>.MessageReadNotShown(_logger, messageId.ToString("D"), reason.Message));
+            return;
+        }
+
+        if (messageValue?.RecipientUserId is not { } recipientUserId)
         {
             return;
         }

@@ -20,6 +20,7 @@ public sealed class NoExecutionCaller : ExecutionCallerKindBase
     public override bool Is(IAuthenticationContext? caller) => caller is null;
 
     /// <inheritdoc />
-    public override Task<IGenericResult<ExecutionTenantScope>> Rows(IAuthenticationContext? caller, IExecutionReachFacts facts, CancellationToken cancellationToken = default)
-        => Reach(ExecutionTenantScope.Nothing);
+    [ReturnsResultCodes]
+    public override Task<Result<ExecutionTenantScope>> Rows(IAuthenticationContext? caller, IExecutionReachFacts facts, CancellationToken cancellationToken = default)
+        => Reach(ExecutionTenantScope.Nothing, cancellationToken);
 }

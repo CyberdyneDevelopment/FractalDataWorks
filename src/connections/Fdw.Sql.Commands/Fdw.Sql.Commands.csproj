@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks>$(FdwTargetFrameworks)</TargetFrameworks>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <RootNamespace>Fdw.Sql.Commands</RootNamespace>
     <AssemblyName>Fdw.Sql.Commands</AssemblyName>
@@ -20,5 +20,6 @@
     <ProjectReference Include="..\Fdw.Sql.Commands.Abstractions\Fdw.Sql.Commands.Abstractions.csproj" />
     <ProjectReference Include="..\..\foundation\messagelogging\Fdw.MessageLogging.SourceGenerators\Fdw.MessageLogging.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\tooling\roslyn\Fdw.Sql.Workspace\Fdw.Sql.Workspace.csproj" />
+    <ProjectReference Include="..\..\foundation\collections\Fdw.Collections.SourceGenerators\Fdw.Collections.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
   </ItemGroup>
 </Project>

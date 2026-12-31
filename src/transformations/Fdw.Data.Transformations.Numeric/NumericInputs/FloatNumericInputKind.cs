@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
+using Fdw.Abstractions;
 using Fdw.Collections.Attributes;
 
 namespace Fdw.Data.Transformations;
@@ -19,5 +20,5 @@ public sealed class FloatNumericInputKind : NumericInputKindBase
     public override bool Holds(object value) => value is float;
 
     /// <inheritdoc />
-    public override decimal ToDecimal(object value) => Convert.ToDecimal((float)value);
+    public override decimal ToDecimal(object value) => DecimalValues.FromSingle((float)value);
 }

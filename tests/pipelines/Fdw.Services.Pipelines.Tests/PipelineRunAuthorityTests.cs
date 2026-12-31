@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.Abstractions;
 using Fdw.Data.DataSets.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
@@ -60,12 +61,11 @@ public sealed class PipelineRunAuthorityTests
     {
         _unrecorded
             .Setup(j => j.Judge(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string store, string path, string container, CancellationToken _) => GenericResult<UnrecordedContainerStanding>.Success(
-                UnrecordedContainerStanding.Refused($"container '{container}' in path '{path}' of data store '{store}' is not visible to the caller")));
+            .ReturnsAsync((string store, string path, string container, CancellationToken _) => Result<UnrecordedContainerStanding>.Succeeded(UnrecordedContainerStanding.Refused($"container '{container}' in path '{path}' of data store '{store}' is not visible to the caller")));
         _runWrites
             .Setup(w => w.Admit(
                 It.IsAny<IAuthenticationContext>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<DataStoreRunTarget>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         // PipelineRunWriteAdmission's by-name read answers from the record-only setup Visible holds (FDW-10803).
         _dataSets
@@ -80,7 +80,7 @@ public sealed class PipelineRunAuthorityTests
     // A lookup that broke: no category, so it is not an answer about the caller's access.
     private static GenericMessage Broke() => new GenericMessage(MessageSeverity.Error, "the lookup broke");
 
-    private static void ShouldBeTheLookupsOwnFailure(IGenericResult result)
+    private static void ShouldBeTheLookupsOwnFailure(Result result)
     {
         result.IsFailure.ShouldBeTrue();
         result.Messages.ShouldContain(m => m.Message == "the lookup broke");
@@ -94,7 +94,7 @@ public sealed class PipelineRunAuthorityTests
     private static IDataSetNestingCheck NestingThatPasses()
     {
         var nesting = new Mock<IDataSetNestingCheck>();
-        nesting.Setup(n => n.Check(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        nesting.Setup(n => n.Check(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         return nesting.Object;
     }
 
@@ -122,7 +122,7 @@ public sealed class PipelineRunAuthorityTests
     private void RolesCarry(params string[] permissions)
         => _grants
             .Setup(g => g.Get(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyCollection<string>>.Success(permissions));
+            .ReturnsAsync(Result<IReadOnlyCollection<string>>.Succeeded(permissions));
 
     // A Simple data set: its kind states what a run reads and writes through it (FDW-8269), so it states its kind as a stored record does.
     private static IDataSetImplementationConfiguration DataSetOn(string connection, string? store)
@@ -138,12 +138,12 @@ public sealed class PipelineRunAuthorityTests
     {
         _dataSets
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(default!));
+            .ReturnsAsync(Result<IDataSetImplementationConfiguration>.NoValue());
         foreach (var name in dataSets)
         {
             _dataSets
                 .Setup(p => p.Get(name, It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(DataSetOn("Main", "Store")));
+                .ReturnsAsync(Result<IDataSetImplementationConfiguration>.Succeeded(DataSetOn("Main", "Store")));
         }
     }
 
@@ -153,14 +153,14 @@ public sealed class PipelineRunAuthorityTests
     {
         _connections
             .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(default!));
+            .ReturnsAsync(Result<IConnectionImplementationConfiguration>.NoValue());
         foreach (var name in names)
         {
             var connection = new Mock<IConnectionImplementationConfiguration>();
             connection.SetupProperty(c => c.Name, name);
             _connections
                 .Setup(p => p.Get(ConnectionIdOf(name), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(connection.Object));
+                .ReturnsAsync(Result<IConnectionImplementationConfiguration>.Succeeded(connection.Object));
         }
     }
 
@@ -169,7 +169,7 @@ public sealed class PipelineRunAuthorityTests
     {
         _dataStores
             .Setup(p => p.GetReference(name, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreReference>.Success(new DataStoreReference(name, ConnectionIdOf("Main"), declaredByHost)));
+            .ReturnsAsync(Result<DataStoreReference>.Succeeded(new DataStoreReference(name, ConnectionIdOf("Main"), declaredByHost)));
     }
 
     // The same id for a connection's name throughout one test.
@@ -188,8 +188,8 @@ public sealed class PipelineRunAuthorityTests
         => _dataStores
             .Setup(p => p.Get(store, path, container, It.IsAny<CancellationToken>()))
             .ReturnsAsync(visible
-                ? GenericResult<IDataContainer>.Success(Mock.Of<IDataContainer>())
-                : GenericResult<IDataContainer>.Failure(Missing()));
+                ? Result<IDataContainer>.Succeeded(Mock.Of<IDataContainer>())
+                : Failure.From(Missing()));
 
     // Everything the plain reach touches is visible: both data sets, the connection and the store behind them.
     private void EverythingVisible()
@@ -215,7 +215,7 @@ public sealed class PipelineRunAuthorityTests
     public async Task ARunWithNoRoleIsRefused()
     {
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), Reach, [],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         _grants.Verify(g => g.Get(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -227,7 +227,7 @@ public sealed class PipelineRunAuthorityTests
     public async Task NoRolesAtAllIsRefusedRatherThanReadAsAnEmptyList()
     {
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), Reach, null,
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         _grants.Verify(g => g.Get(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -239,7 +239,7 @@ public sealed class PipelineRunAuthorityTests
     public async Task ACallerActingInNoTenantIsRefused()
     {
         var result = await Build().Authorize(Caller(null, "DataEngineer"), Reach, ["DataEngineer"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -250,7 +250,7 @@ public sealed class PipelineRunAuthorityTests
     public async Task ACallerCannotStartARunWithARoleTheyDoNotHold()
     {
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), Reach, ["Admin"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         _grants.Verify(g => g.Get(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -265,7 +265,7 @@ public sealed class PipelineRunAuthorityTests
         EverythingVisible();
 
         var result = await Build().Authorize(Caller(TenantId, "dataengineer"), Reach, ["DataEngineer"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
     }
@@ -281,7 +281,7 @@ public sealed class PipelineRunAuthorityTests
         EverythingVisible();
 
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), Reach, ["DataEngineer"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         _dataSets.Verify(
@@ -303,7 +303,7 @@ public sealed class PipelineRunAuthorityTests
         EverythingVisible();
 
         var result = await Build().Authorize(Caller(TenantId, "DataReader"), Reach, ["DataReader"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("datasets:read");
@@ -318,7 +318,7 @@ public sealed class PipelineRunAuthorityTests
         EverythingVisible();
 
         var result = await Build().Authorize(Caller(TenantId, "DataReader"), Reach, ["DataReader"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("datasets:write");
@@ -335,7 +335,7 @@ public sealed class PipelineRunAuthorityTests
         StoreVisible("Store");
 
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), Reach, ["DataEngineer"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -350,7 +350,7 @@ public sealed class PipelineRunAuthorityTests
         EverythingVisible();
 
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), Reach, ["DataEngineer"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("connections:write");
@@ -365,7 +365,7 @@ public sealed class PipelineRunAuthorityTests
         EverythingVisible();
 
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), Reach, ["DataEngineer"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("datastores:write");
@@ -381,10 +381,10 @@ public sealed class PipelineRunAuthorityTests
         ConnectionsVisible("Main");
         _dataStores
             .Setup(p => p.GetReference(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreReference>.Failure(Missing()));
+            .ReturnsAsync(Failure.From(Missing()));
 
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), Reach, ["DataEngineer"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -401,7 +401,7 @@ public sealed class PipelineRunAuthorityTests
         var reach = Reach with { DataSets = [.. Reach.DataSets, new ReachedDataSet("OrdersArchive", false)] };
 
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), reach, ["DataEngineer"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -417,7 +417,7 @@ public sealed class PipelineRunAuthorityTests
         var reach = Reach with { DataSets = [.. Reach.DataSets, new ReachedDataSet("OrdersArchive", false)] };
 
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), reach, ["DataEngineer"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
     }
@@ -434,7 +434,7 @@ public sealed class PipelineRunAuthorityTests
         var reach = new PipelineReach("Nightly", [new ReachedDataSet("Orders", false), new ReachedDataSet("Rejects", true)], []) { PipelineId = PipelineId };
 
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), reach, ["DataEngineer"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("datasets:write");
@@ -451,7 +451,7 @@ public sealed class PipelineRunAuthorityTests
         var reach = new PipelineReach("Nightly", [], [new ReachedContainer("Reference", "ref/v1", "customers", false)]) { PipelineId = PipelineId };
 
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), reach, ["DataEngineer"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("datastores:read");
@@ -468,7 +468,7 @@ public sealed class PipelineRunAuthorityTests
         var reach = new PipelineReach("Nightly", [], [new ReachedContainer("Feeds", "orders/v1", "orders", true)]) { PipelineId = PipelineId };
 
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), reach, ["DataEngineer"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("datastores:write");
@@ -486,7 +486,7 @@ public sealed class PipelineRunAuthorityTests
         var reach = Reach with { Containers = [new ReachedContainer("Feeds", "orders/v1", "orders", true)] };
 
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), reach, ["DataEngineer"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
     }
@@ -498,11 +498,11 @@ public sealed class PipelineRunAuthorityTests
     {
         _grants
             .Setup(g => g.Get(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyCollection<string>>.Success(null!));
+            .ReturnsAsync(Result<IReadOnlyCollection<string>>.NoValue());
         EverythingVisible();
 
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), Reach, ["DataEngineer"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -514,10 +514,10 @@ public sealed class PipelineRunAuthorityTests
     {
         _grants
             .Setup(g => g.Get(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyCollection<string>>.Failure(Mock.Of<IGenericMessage>()));
+            .ReturnsAsync(Failure.From(Mock.Of<IGenericMessage>()));
 
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), Reach, ["DataEngineer"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -534,7 +534,7 @@ public sealed class PipelineRunAuthorityTests
         ContainerVisible("Feeds", "orders/v1", "orders", visible: true);
 
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), StoreReach, ["DataEngineer"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
     }
@@ -550,7 +550,7 @@ public sealed class PipelineRunAuthorityTests
         ContainerVisible("Feeds", "orders/v1", "orders", visible: true);
 
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), StoreReach, ["DataEngineer"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -566,7 +566,7 @@ public sealed class PipelineRunAuthorityTests
         ContainerVisible("Feeds", "orders/v1", "orders", visible: false);
 
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), StoreReach, ["DataEngineer"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -581,7 +581,7 @@ public sealed class PipelineRunAuthorityTests
         var partial = StoreReach with { Containers = [new ReachedContainer("Feeds", string.Empty, "orders", false)] };
 
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), partial, ["DataEngineer"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("data store, path and container together");
@@ -600,7 +600,7 @@ public sealed class PipelineRunAuthorityTests
         var reach = Reach with { DataSets = [.. Reach.DataSets, new ReachedDataSet("Customers", false)] };
 
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), reach, ["DataEngineer"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("Customers");
@@ -617,7 +617,7 @@ public sealed class PipelineRunAuthorityTests
         StoreVisible("Store");
 
         var result = await Build().Authorize(Caller(TenantId, "Nobody"), Reach, ["Nobody"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("datasets:read");
@@ -636,7 +636,7 @@ public sealed class PipelineRunAuthorityTests
         ContainerVisible("Warehouse", "orders/v1", "orders", visible: true);
 
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), DestinationStoreReach, ["DataEngineer"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
     }
@@ -654,7 +654,7 @@ public sealed class PipelineRunAuthorityTests
         ContainerVisible("Warehouse", "orders/v1", "orders", visible: true);
 
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), DestinationStoreReach, ["DataEngineer"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("datastores:write");
@@ -673,7 +673,7 @@ public sealed class PipelineRunAuthorityTests
         ContainerVisible("Warehouse", "orders/v1", "orders", visible: true);
 
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), DestinationStoreReach, ["DataEngineer"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -686,7 +686,7 @@ public sealed class PipelineRunAuthorityTests
     {
         _dataStores
             .Setup(p => p.GetReference("PlatformConfiguration", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreReference>.Success(new DataStoreReference("PlatformConfiguration", null, true)));
+            .ReturnsAsync(Result<DataStoreReference>.Succeeded(new DataStoreReference("PlatformConfiguration", null, true)));
         ContainerVisible("PlatformConfiguration", "audit", "Entry", visible: false);
     }
 
@@ -699,7 +699,7 @@ public sealed class PipelineRunAuthorityTests
         HostStoreDeclared();
 
         var result = await Build().Authorize(Caller(AuthConstants.GlobalTenantId, "DataEngineer"), PurgeReach, ["DataEngineer"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         _runWrites.Verify(
@@ -718,7 +718,7 @@ public sealed class PipelineRunAuthorityTests
         HostStoreDeclared();
 
         var result = await Build().Authorize(Caller(AuthConstants.GlobalTenantId, "DataEngineer"), PurgeReach, ["DataEngineer"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain(missing);
@@ -737,7 +737,7 @@ public sealed class PipelineRunAuthorityTests
         };
 
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), reach, ["DataEngineer"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("belongs to the platform");
@@ -752,7 +752,7 @@ public sealed class PipelineRunAuthorityTests
     {
         var tenant = new Mock<ITenant>();
         tenant.SetupGet(t => t.IsGlobal).Returns(isGlobal);
-        _tenants.Setup(t => t.Get(tenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(tenant.Object));
+        _tenants.Setup(t => t.Get(tenantId, It.IsAny<CancellationToken>())).ReturnsAsync(Result<ITenant>.Succeeded(tenant.Object));
     }
 
     [Theory]
@@ -771,9 +771,9 @@ public sealed class PipelineRunAuthorityTests
         Func<Guid?, string[], IAuthenticationContext> caller = person ? PersonCaller : Caller;
         var token = TestContext.Current.CancellationToken;
 
-        var tenant = await Build().Authorize(caller(TenantId, ["DataEngineer"]), MaintenanceReach(wholeStore), ["DataEngineer"], NullLogger.Instance, token);
+        var tenant = await Build().Authorize(caller(TenantId, ["DataEngineer"]), MaintenanceReach(wholeStore), ["DataEngineer"], NullLogger<PipelineRunAuthority>.Instance, token);
         var global = await Build().Authorize(
-            caller(AuthConstants.GlobalTenantId, ["DataEngineer"]), MaintenanceReach(wholeStore), ["DataEngineer"], NullLogger.Instance, token);
+            caller(AuthConstants.GlobalTenantId, ["DataEngineer"]), MaintenanceReach(wholeStore), ["DataEngineer"], NullLogger<PipelineRunAuthority>.Instance, token);
 
         tenant.IsFailure.ShouldBeTrue();
         tenant.Code.ShouldBeSameAs(EtlResultCodes.ByName("PipelineRunRefused"));
@@ -797,9 +797,9 @@ public sealed class PipelineRunAuthorityTests
         Guid? personId = person ? Guid.CreateVersion7() : null;
         var token = TestContext.Current.CancellationToken;
 
-        var tenant = await Build().AuthorizeScheduled(MaintenanceReach(wholeStore), ["DataEngineer"], TenantId, personId, NullLogger.Instance, token);
+        var tenant = await Build().AuthorizeScheduled(MaintenanceReach(wholeStore), ["DataEngineer"], TenantId, personId, NullLogger<PipelineRunAuthorityTests>.Instance, token);
         var global = await Build().AuthorizeScheduled(
-            MaintenanceReach(wholeStore), ["DataEngineer"], AuthConstants.GlobalTenantId, personId, NullLogger.Instance, token);
+            MaintenanceReach(wholeStore), ["DataEngineer"], AuthConstants.GlobalTenantId, personId, NullLogger<PipelineRunAuthorityTests>.Instance, token);
 
         tenant.IsFailure.ShouldBeTrue();
         tenant.CurrentMessage.ShouldNotBeNull().ShouldContain(HostStoreMaintenance.Refusal("PlatformConfiguration"));
@@ -815,7 +815,7 @@ public sealed class PipelineRunAuthorityTests
         HostStoreDeclared();
 
         var result = await Build().Authorize(Caller(AuthConstants.GlobalTenantId, "DataEngineer"), RebuildReach, ["DataEngineer"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("connections:write");
@@ -830,7 +830,7 @@ public sealed class PipelineRunAuthorityTests
         StoreVisible("Warehouse");
 
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), RebuildReach with { MaintainedStores = ["Warehouse"] }, ["DataEngineer"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
     }
@@ -841,10 +841,10 @@ public sealed class PipelineRunAuthorityTests
     public async Task AMaintainedStoreThatCannotBeReadStopsTheStart()
     {
         RolesCarryAll();
-        _dataStores.Setup(p => p.GetReference("PlatformConfiguration", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<DataStoreReference>.Failure(Broke()));
+        _dataStores.Setup(p => p.GetReference("PlatformConfiguration", It.IsAny<CancellationToken>())).ReturnsAsync(Failure.From(Broke()));
 
         ShouldBeTheLookupsOwnFailure(await Build().Authorize(Caller(TenantId, "DataEngineer"), RebuildReach, ["DataEngineer"],
-            NullLogger.Instance, TestContext.Current.CancellationToken));
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -858,7 +858,7 @@ public sealed class PipelineRunAuthorityTests
         var reach = PurgeReach with { Containers = [new ReachedContainer("Warehouse", "orders/v1", "orders", true) { Maintains = true }] };
 
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), reach, ["DataEngineer"],
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         _runWrites.Verify(
@@ -877,7 +877,7 @@ public sealed class PipelineRunAuthorityTests
         EverythingVisible();
 
         var result = await Build().AuthorizeScheduled(Reach, ["DataEngineer"], TenantId, null,
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthorityTests>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
     }
@@ -887,7 +887,7 @@ public sealed class PipelineRunAuthorityTests
     [Trait("Category", "Security")]
     public async Task AScheduledRunWithNoRolesIsRefused()
     {
-        var result = await Build().AuthorizeScheduled(Reach, null, TenantId, null, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await Build().AuthorizeScheduled(Reach, null, TenantId, null, NullLogger<PipelineRunAuthorityTests>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         _grants.Verify(g => g.Get(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -902,7 +902,7 @@ public sealed class PipelineRunAuthorityTests
         EverythingVisible();
 
         var result = await Build().AuthorizeScheduled(Reach, ["DataReader"], TenantId, null,
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthorityTests>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -918,7 +918,7 @@ public sealed class PipelineRunAuthorityTests
         WarehouseWritable();
 
         var result = await Build().AuthorizeScheduled(DestinationStoreReach, ["DataEngineer"], TenantId, null,
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthorityTests>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         _runWrites.Verify(
@@ -940,10 +940,10 @@ public sealed class PipelineRunAuthorityTests
         EverythingVisible();
         WarehouseWritable();
         var tenant = new Mock<ITenant>();
-        _tenants.Setup(t => t.Get(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(tenant.Object));
+        _tenants.Setup(t => t.Get(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(Result<ITenant>.Succeeded(tenant.Object));
 
         var result = await Build().AuthorizeScheduled(DestinationStoreReach, ["DataEngineer"], TenantId, person,
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthorityTests>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         _runWrites.Verify(
@@ -964,10 +964,10 @@ public sealed class PipelineRunAuthorityTests
         _runWrites
             .Setup(w => w.Admit(
                 It.IsAny<IAuthenticationContext>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<DataStoreRunTarget>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(Broke()));
+            .ReturnsAsync(Failure.From(Broke()));
 
         var result = await Build().AuthorizeScheduled(DestinationStoreReach, ["DataEngineer"], TenantId, null,
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthorityTests>.Instance, TestContext.Current.CancellationToken);
 
         ShouldBeTheLookupsOwnFailure(result);
     }
@@ -981,9 +981,9 @@ public sealed class PipelineRunAuthorityTests
         RolesCarryAll();
         _dataSets
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Failure(Broke()));
+            .ReturnsAsync(Failure.From(Broke()));
 
-        var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), Reach, ["DataEngineer"], NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), Reach, ["DataEngineer"], NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         ShouldBeTheLookupsOwnFailure(result);
     }
@@ -998,9 +998,9 @@ public sealed class PipelineRunAuthorityTests
         StoreVisible("Store");
         _connections
             .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Failure(Broke()));
+            .ReturnsAsync(Failure.From(Broke()));
 
-        var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), Reach, ["DataEngineer"], NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), Reach, ["DataEngineer"], NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         ShouldBeTheLookupsOwnFailure(result);
     }
@@ -1015,9 +1015,9 @@ public sealed class PipelineRunAuthorityTests
         ConnectionsVisible("Main");
         _dataStores
             .Setup(p => p.GetReference(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreReference>.Failure(Broke()));
+            .ReturnsAsync(Failure.From(Broke()));
 
-        var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), Reach, ["DataEngineer"], NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), Reach, ["DataEngineer"], NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         ShouldBeTheLookupsOwnFailure(result);
     }
@@ -1031,9 +1031,9 @@ public sealed class PipelineRunAuthorityTests
         EverythingVisible();
         _dataStores
             .Setup(p => p.GetReference("Feeds", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreReference>.Failure(Broke()));
+            .ReturnsAsync(Failure.From(Broke()));
 
-        var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), StoreReach, ["DataEngineer"], NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), StoreReach, ["DataEngineer"], NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         ShouldBeTheLookupsOwnFailure(result);
     }
@@ -1048,9 +1048,9 @@ public sealed class PipelineRunAuthorityTests
         StoreVisible("Feeds");
         _dataStores
             .Setup(p => p.Get("Feeds", "orders/v1", "orders", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataContainer>.Failure(Broke()));
+            .ReturnsAsync(Failure.From(Broke()));
 
-        var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), StoreReach, ["DataEngineer"], NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), StoreReach, ["DataEngineer"], NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         ShouldBeTheLookupsOwnFailure(result);
     }
@@ -1065,7 +1065,7 @@ public sealed class PipelineRunAuthorityTests
         ConnectionsVisible("Main");
         StoreVisible("Store");
 
-        var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), Reach, ["DataEngineer"], NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), Reach, ["DataEngineer"], NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
         result.Code.ShouldBeSameAs(EtlResultCodes.ByName("PipelineRunRefused"));
@@ -1081,7 +1081,7 @@ public sealed class PipelineRunAuthorityTests
         StoreVisible("Feeds");
         ContainerVisible("Feeds", "orders/v1", "orders", visible: false);
 
-        var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), StoreReach, ["DataEngineer"], NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), StoreReach, ["DataEngineer"], NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
         result.Code.ShouldBeSameAs(EtlResultCodes.ByName("PipelineRunRefused"));
@@ -1108,7 +1108,7 @@ public sealed class PipelineRunAuthorityTests
     {
         var log = new CapturingLogger();
 
-        var result = await Build().AuthorizeScheduled(Reach, null, TenantId, null, log, TestContext.Current.CancellationToken);
+        var result = await Build().AuthorizeScheduled(Reach, null, TenantId, null, log.ForOwner<PipelineRunAuthorityTests>(), TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         log.Levels.ShouldContain(LogLevel.Warning);
@@ -1127,10 +1127,10 @@ public sealed class PipelineRunAuthorityTests
         EverythingVisible();
         WarehouseWritable();
         var tenant = new Mock<ITenant>();
-        _tenants.Setup(t => t.Get(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(tenant.Object));
+        _tenants.Setup(t => t.Get(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(Result<ITenant>.Succeeded(tenant.Object));
 
         var result = await Build().AuthorizeIn(PersonCaller(global, "DataEngineer"), DestinationStoreReach, ["DataEngineer"], TenantId,
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         _runWrites.Verify(
@@ -1150,16 +1150,16 @@ public sealed class PipelineRunAuthorityTests
         RolesCarryAll();
         ConnectionsVisible("Main");
         StoreVisible("Store");
-        _tenants.Setup(t => t.Get(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(Mock.Of<ITenant>()));
+        _tenants.Setup(t => t.Get(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(Result<ITenant>.Succeeded(Mock.Of<ITenant>()));
         _dataSets
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _accessor.Current is TenantRunAuthenticationContext
-                ? GenericResult<IDataSetImplementationConfiguration>.Success(DataSetOn("Main", "Store"))
-                : GenericResult<IDataSetImplementationConfiguration>.Success(default!));
+                ? Result<IDataSetImplementationConfiguration>.Succeeded(DataSetOn("Main", "Store"))
+                : Result<IDataSetImplementationConfiguration>.NoValue());
         var hostView = new TenantRunAuthenticationContext(PipelineId, "Nightly", TenantId, ["DataEngineer"], []);
         _accessor.Current = hostView;
 
-        var result = await Build().AuthorizeIn(PersonCaller(global, "DataEngineer"), Reach, ["DataEngineer"], TenantId, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await Build().AuthorizeIn(PersonCaller(global, "DataEngineer"), Reach, ["DataEngineer"], TenantId, NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("not visible");
@@ -1180,9 +1180,9 @@ public sealed class PipelineRunAuthorityTests
         _dataSets
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .Callback(() => readAs.Add(_accessor.Current))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(DataSetOn("Main", "Store")));
+            .ReturnsAsync(Result<IDataSetImplementationConfiguration>.Succeeded(DataSetOn("Main", "Store")));
 
-        var result = await Build().AuthorizeIn(caller, Reach, ["DataEngineer"], TenantId, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await Build().AuthorizeIn(caller, Reach, ["DataEngineer"], TenantId, NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         readAs.ShouldAllBe(runner => ReferenceEquals(runner, caller));
@@ -1196,7 +1196,7 @@ public sealed class PipelineRunAuthorityTests
     public async Task AStartJudgedInAnotherTenantIsRefusedForARoleThePersonDoesNotHold()
     {
         var result = await Build().AuthorizeIn(Caller(TenantId, "DataEngineer"), Reach, ["Admin"], TenantId,
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         _grants.Verify(g => g.Get(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -1213,16 +1213,16 @@ public sealed class PipelineRunAuthorityTests
         RolesCarryAll();
         ConnectionsVisible("Main");
         StoreVisible("Store");
-        _tenants.Setup(t => t.Get(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(Mock.Of<ITenant>()));
+        _tenants.Setup(t => t.Get(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(Result<ITenant>.Succeeded(Mock.Of<ITenant>()));
         _dataSets
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _accessor.Current is TenantRunAuthenticationContext
-                ? GenericResult<IDataSetImplementationConfiguration>.Success(DataSetOn("Main", "Store"))
-                : GenericResult<IDataSetImplementationConfiguration>.Success(default!));
+                ? Result<IDataSetImplementationConfiguration>.Succeeded(DataSetOn("Main", "Store"))
+                : Result<IDataSetImplementationConfiguration>.NoValue());
         var hostView = new TenantRunAuthenticationContext(PipelineId, "Nightly", TenantId, ["DataEngineer"], []);
         _accessor.Current = hostView;
 
-        var result = await Build().AuthorizeScheduled(Reach, ["DataEngineer"], TenantId, person, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await Build().AuthorizeScheduled(Reach, ["DataEngineer"], TenantId, person, NullLogger<PipelineRunAuthorityTests>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("not visible");
@@ -1238,14 +1238,14 @@ public sealed class PipelineRunAuthorityTests
         var person = new Guid("55555555-5555-5555-5555-555555555555");
         RolesCarryAll();
         EverythingVisible();
-        _tenants.Setup(t => t.Get(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(Mock.Of<ITenant>()));
+        _tenants.Setup(t => t.Get(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(Result<ITenant>.Succeeded(Mock.Of<ITenant>()));
         var readAs = new List<IAuthenticationContext?>();
         _dataSets
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .Callback(() => readAs.Add(_accessor.Current))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(DataSetOn("Main", "Store")));
+            .ReturnsAsync(Result<IDataSetImplementationConfiguration>.Succeeded(DataSetOn("Main", "Store")));
 
-        var result = await Build().AuthorizeScheduled(Reach, ["DataEngineer"], TenantId, person, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await Build().AuthorizeScheduled(Reach, ["DataEngineer"], TenantId, person, NullLogger<PipelineRunAuthorityTests>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         readAs.ShouldNotBeEmpty();
@@ -1267,9 +1267,9 @@ public sealed class PipelineRunAuthorityTests
         _dataSets
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .Callback(() => readAs.Add(_accessor.Current))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(DataSetOn("Main", "Store")));
+            .ReturnsAsync(Result<IDataSetImplementationConfiguration>.Succeeded(DataSetOn("Main", "Store")));
 
-        var result = await Build().AuthorizeScheduled(Reach, ["DataEngineer"], TenantId, null, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await Build().AuthorizeScheduled(Reach, ["DataEngineer"], TenantId, null, NullLogger<PipelineRunAuthorityTests>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         readAs.ShouldAllBe(runner => ReferenceEquals(runner, hostView));

@@ -5,6 +5,7 @@ using Fdw.Collections.Attributes;
 using System.Collections.Generic;
 using System.Linq;
 using Fdw.Data.Options;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Results.Abstractions;
@@ -25,6 +26,7 @@ public sealed class EndsBeforeKindDataOptionPathProblem : DataOptionPathProblemB
     }
 
     /// <inheritdoc />
+    [ReturnsResultCodes(21686)]
     public override IGenericMessage Message(ILogger logger, IResultDetails details, IReadOnlyList<string> path, string text)
-        => DataOptionRulesLog.PathIncomplete(logger, text, details.GetValue<string>("Name")!, details.GetValue<string>("Known")!);
+        => DataOptionRulesLog<EndsBeforeKindDataOptionPathProblem>.PathIncomplete(logger.ForOwner<EndsBeforeKindDataOptionPathProblem>(), text, details.GetValue<string>("Name")!, details.GetValue<string>("Known")!);
 }

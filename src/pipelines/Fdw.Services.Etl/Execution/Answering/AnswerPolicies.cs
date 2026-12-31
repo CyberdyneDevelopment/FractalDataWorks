@@ -45,7 +45,7 @@ public sealed class AnswerPolicies : IAnswerPolicies
     private readonly IAuthenticationContextAccessor _authentication;
     private readonly IRunGrants _grants;
     private readonly TimeProvider _time;
-    private readonly ILogger _logger;
+    private readonly ILogger<AnswerPolicies> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="AnswerPolicies"/> class.</summary>
     /// <param name="gateways">Gives the platform's configuration gateway.</param>
@@ -63,33 +63,37 @@ public sealed class AnswerPolicies : IAnswerPolicies
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<AnswerPolicyJudgment>> Judge(string policyName, string callName, Guid? grantId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<AnswerPolicyJudgment>> Judge(string policyName, string callName, Guid? grantId, CancellationToken cancellationToken = default)
     {
         var policy = await ReadPolicy(policyName, cancellationToken).ConfigureAwait(false);
-        if (policy.IsFailure || policy.Value is not { } found)
-            return policy.ToNewResult<AnswerPolicyJudgment>();
+        if (!policy.HasSucceeded(out var policyValue) || policyValue is not { } found)
+            return policy.PassUp<AnswerPolicyJudgment>();
 
         var call = await ReadCall(found, callName, cancellationToken).ConfigureAwait(false);
-        if (call.IsFailure || call.Value is not { } listed)
-            return call.ToNewResult<AnswerPolicyJudgment>();
+        if (!call.HasSucceeded(out var callValue) || callValue is not { } listed)
+            return call.PassUp<AnswerPolicyJudgment>();
 
         var requirement = RequirementOf(found.Name, listed);
-        if (requirement.IsFailure || requirement.Value is not { } stated)
-            return requirement.ToNewResult<AnswerPolicyJudgment>();
+        if (!requirement.HasSucceeded(out var requirementValue) || requirementValue is not { } stated)
+            return requirement.PassUp<AnswerPolicyJudgment>();
 
         var covers = await GrantCovers(found.Name, stated, listed, grantId, cancellationToken).ConfigureAwait(false);
-        if (covers.IsFailure)
-            return covers.ToNewResult<AnswerPolicyJudgment>();
+        if (!covers.HasSucceeded(out var coversValue))
+            return covers.PassUp<AnswerPolicyJudgment>();
 
-        var outcome = stated.Judge(covers.Value);
-        _ = AnswerPolicyLog.Judged(_logger, found.Name, listed.CallName, outcome.Name);
-        return GenericResult<AnswerPolicyJudgment>.Success(new AnswerPolicyJudgment(found.Name, listed.CallName, outcome, found.ExpiresAfterSeconds));
+        var outcome = stated.Judge(coversValue);
+        _ = AnswerPolicyLog<AnswerPolicies>.Judged(_logger, found.Name, listed.CallName, outcome.Name);
+        return Result<AnswerPolicyJudgment>.Succeeded(new AnswerPolicyJudgment(found.Name, listed.CallName, outcome, found.ExpiresAfterSeconds));
     }
 
-    private async Task<IGenericResult<AnswerPolicyRecord>> ReadPolicy(string policyName, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<AnswerPolicyRecord>> ReadPolicy(string policyName, CancellationToken cancellationToken)
     {
         if (_authentication.Current?.ActiveTenantId is not { } tenant)
-            return GenericResult<AnswerPolicyRecord>.Failure(AnswerPolicyLog.NoActingTenant(_logger, policyName));
+            return Failure.From(AnswerPolicyLog<AnswerPolicies>.NoActingTenant(_logger, policyName));
 
         var filter = new FilterExpression
         {
@@ -108,62 +112,76 @@ public sealed class AnswerPolicies : IAnswerPolicies
         var rows = await Gateway().Execute<IEnumerable<AnswerPolicyRecord>>(
             new DataGatewayCall(new QueryCommand<AnswerPolicyRecord> { Filter = filter }, new DataStoreTarget(PlatformConnection.Name, PathName, PolicyContainerName)),
             cancellationToken).ConfigureAwait(false);
-        if (rows.IsFailure || rows.Value is null)
-            return GenericResult<AnswerPolicyRecord>.Failure(AnswerPolicyLog.NotRead(_logger, policyName, rows.CurrentMessage));
+        if (rows.IsCancelled)
+            return rows.PassUp<AnswerPolicyRecord>();
 
-        var found = rows.Value.ToList();
+        if (!rows.HasSucceeded(out var rowsValue) || rowsValue is null)
+            return rows.Caused(AnswerPolicyLog<AnswerPolicies>.NotRead(_logger, policyName, rows.CurrentMessage)).PassUp<AnswerPolicyRecord>();
+
+        var found = rowsValue.ToList();
         var own = found.Where(row => row.TenantId == tenant).ToList();
         var chosen = own.Count > 0 ? own : found;
         return chosen.Count switch
         {
-            0 => GenericResult<AnswerPolicyRecord>.Failure(AnswerPolicyLog.PolicyNotFound(_logger, policyName)),
-            1 when chosen[0].ExpiresAfterSeconds > 0 => GenericResult<AnswerPolicyRecord>.Success(chosen[0]),
-            1 => GenericResult<AnswerPolicyRecord>.Failure(AnswerPolicyLog.PolicyInvalid(_logger, policyName, "it states no positive time a request stays open")),
-            _ => GenericResult<AnswerPolicyRecord>.Failure(
+            0 => Failure.From(AnswerPolicyLog<AnswerPolicies>.PolicyNotFound(_logger, policyName)),
+            1 when chosen[0].ExpiresAfterSeconds > 0 => Result<AnswerPolicyRecord>.Succeeded(chosen[0]),
+            1 => Failure.From(AnswerPolicyLog<AnswerPolicies>.PolicyInvalid(_logger, policyName, "it states no positive time a request stays open")),
+            _ => Failure.From(
                 ServicesResultCodes.ByName("ConfigurationNameAmbiguous"),
                 _logger,
                 ResultDetails.Create("type", nameof(AnswerPolicyRecord), "name", policyName, "count", chosen.Count)),
         };
     }
 
-    private async Task<IGenericResult<AnswerPolicyCallRecord>> ReadCall(AnswerPolicyRecord policy, string callName, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<AnswerPolicyCallRecord>> ReadCall(AnswerPolicyRecord policy, string callName, CancellationToken cancellationToken)
     {
         var rows = await Gateway().Execute<IEnumerable<AnswerPolicyCallRecord>>(
             Query.From<AnswerPolicyCallRecord>(PlatformConnection.Name, PathName, CallContainerName).Where("PolicyId", policy.Id).Where("IsCurrent", true).Where("IsDeleted", false).Build(),
             cancellationToken).ConfigureAwait(false);
-        if (rows.IsFailure || rows.Value is null)
-            return GenericResult<AnswerPolicyCallRecord>.Failure(AnswerPolicyLog.NotRead(_logger, policy.Name, rows.CurrentMessage));
+        if (rows.IsCancelled)
+            return rows.PassUp<AnswerPolicyCallRecord>();
 
-        return rows.Value.FirstOrDefault(row => string.Equals(row.CallName, callName, StringComparison.OrdinalIgnoreCase)) is { } listed
-            ? GenericResult<AnswerPolicyCallRecord>.Success(listed)
-            : GenericResult<AnswerPolicyCallRecord>.Failure(AnswerPolicyLog.CallNotListed(_logger, policy.Name, callName));
+        if (!rows.HasSucceeded(out var rowsValue) || rowsValue is null)
+            return rows.Caused(AnswerPolicyLog<AnswerPolicies>.NotRead(_logger, policy.Name, rows.CurrentMessage)).PassUp<AnswerPolicyCallRecord>();
+
+        return rowsValue.FirstOrDefault(row => string.Equals(row.CallName, callName, StringComparison.OrdinalIgnoreCase)) is { } listed
+            ? Result<AnswerPolicyCallRecord>.Succeeded(listed)
+            : Failure.From(AnswerPolicyLog<AnswerPolicies>.CallNotListed(_logger, policy.Name, callName));
     }
 
     // The requirement a call row states: one of the requirements, which states a permission exactly when it needs one.
-    private IGenericResult<IAnswerPolicyRequirement> RequirementOf(string policyName, AnswerPolicyCallRecord call)
+    [ReturnsResultCodes(21452)]
+    private Result<IAnswerPolicyRequirement> RequirementOf(string policyName, AnswerPolicyCallRecord call)
     {
         var requirement = AnswerPolicyRequirements.ByName(call.RequirementName);
         if (ReferenceEquals(requirement, AnswerPolicyRequirements.NotFound))
-            return GenericResult<IAnswerPolicyRequirement>.Failure(AnswerPolicyLog.PolicyInvalid(_logger, policyName, $"call '{call.CallName}' states requirement '{call.RequirementName}', which is none of the requirements"));
+            return Failure.From(AnswerPolicyLog<AnswerPolicies>.PolicyInvalid(_logger, policyName, $"call '{call.CallName}' states requirement '{call.RequirementName}', which is none of the requirements"));
 
         return !string.IsNullOrWhiteSpace(call.Permission) == requirement.NeedsPermission
-            ? GenericResult<IAnswerPolicyRequirement>.Success(requirement)
-            : GenericResult<IAnswerPolicyRequirement>.Failure(AnswerPolicyLog.PolicyInvalid(
+            ? Result<IAnswerPolicyRequirement>.Succeeded(requirement)
+            : Failure.From(AnswerPolicyLog<AnswerPolicies>.PolicyInvalid(
                 _logger, policyName, $"call '{call.CallName}' under requirement '{requirement.Name}' {(requirement.NeedsPermission ? "states no permission, which it needs" : "states a permission, which it does not take")}"));
     }
 
     // A grant covers a call when it was read, has not ended or been revoked, and allows the call's permission. A requirement that takes no permission, or a run with no grant, is covered by none.
-    private async Task<IGenericResult<bool>> GrantCovers(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<bool>> GrantCovers(
         string policyName, IAnswerPolicyRequirement requirement, AnswerPolicyCallRecord call, Guid? grantId, CancellationToken cancellationToken)
     {
         if (!requirement.NeedsPermission || grantId is not { } id || call.Permission is not { } permission)
-            return GenericResult<bool>.Success(false);
+            return Result<bool>.Succeeded(false);
 
         var read = await _grants.Read(id, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } grant)
-            return GenericResult<bool>.Failure(AnswerPolicyLog.NotRead(_logger, policyName, read.CurrentMessage));
+        if (read.IsCancelled)
+            return read.PassUp<bool>();
 
-        return GenericResult<bool>.Success(!grant.HasEnded(_time.GetUtcNow()) && grant.NotAllowed([permission]).Count == 0);
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } grant)
+            return read.Caused(AnswerPolicyLog<AnswerPolicies>.NotRead(_logger, policyName, read.CurrentMessage)).PassUp<bool>();
+
+        return Result<bool>.Succeeded(!grant.HasEnded(_time.GetUtcNow()) && grant.NotAllowed([permission]).Count == 0);
     }
 
     private static FilterCondition Equal(string property, object value)
@@ -172,8 +190,8 @@ public sealed class AnswerPolicies : IAnswerPolicies
     private IDataGateway Gateway()
     {
         var found = _gateways.Get(PlatformConnection.Name);
-        return found.IsSuccess && found.Value is { } gateway
+        return found.HasSucceeded(out var foundValue) && foundValue is { } gateway
             ? gateway
-            : throw new InvalidOperationException($"No configuration gateway is available for '{PlatformConnection.Name}'; it must be declared in the host's configurationSchema.json, with the tables {PathName}.{PolicyContainerName} and {PathName}.{CallContainerName}.");
+            : throw new InvalidOperationException($"No configuration gateway is available for '{PlatformConnection.Name}'; it must be declared in the host's configurationSchema.json, with the tables {PathName}.{PolicyContainerName} and {PathName}.{CallContainerName}.", new UnsuccessfulResultException(found.PassUp()));
     }
 }

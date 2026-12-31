@@ -41,6 +41,8 @@ namespace Fdw.Services.Identity.Abstractions;
 /// site changing.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IIdentityService : IServiceOption
 {
     /// <summary>
@@ -64,5 +66,5 @@ public interface IIdentityService : IServiceOption
     /// provider was unreachable, or the credential was rejected are distinct outcomes and are never
     /// collapsed into a single empty value.
     /// </returns>
-    Task<IGenericResult<IssuedIdentityToken>> Acquire(IdentityTokenRequest request, CancellationToken cancellationToken = default);
+    Task<Result<IssuedIdentityToken>> Acquire(IdentityTokenRequest request, CancellationToken cancellationToken = default);
 }

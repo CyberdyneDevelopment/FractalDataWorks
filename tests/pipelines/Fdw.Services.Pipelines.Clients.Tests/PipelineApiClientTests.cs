@@ -51,10 +51,10 @@ public sealed class PipelineJobHttpClientTests
 
         var result = await sut.Trigger(new TriggerPipelineRequest { Name = "test-pipeline" }, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.ExecutionId.ShouldBe(executionId);
-        result.Value.Status.ShouldBe("Running");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.ExecutionId.ShouldBe(executionId);
+        resultValue.Status.ShouldBe("Running");
     }
 
     [Fact]
@@ -126,10 +126,10 @@ public sealed class PipelineJobHttpClientTests
 
         var result = await sut.GetStatus(executionId, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.ExecutionId.ShouldBe(executionId);
-        result.Value.Status.ShouldBe("Completed");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.ExecutionId.ShouldBe(executionId);
+        resultValue.Status.ShouldBe("Completed");
     }
 
     [Fact]

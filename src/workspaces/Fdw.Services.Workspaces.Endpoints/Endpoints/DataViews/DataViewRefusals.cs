@@ -24,8 +24,15 @@ internal sealed class DataViewRefusals : IQueryRefusals
     }
 
     /// <inheritdoc/>
-    public IGenericResult<T> Invalid<T>(string reason)
-        => GenericResult<T>.Failure(
-            WorkspacesResultCodes.ByName(_resultCode), _logger,
-            ResultDetails.Create("name", _viewName, "reason", reason));
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<T> Invalid<T>(string reason)
+        => Failure.From(WorkspacesResultCodes.ByName(_resultCode), _logger, ResultDetails.Create("name", _viewName, "reason", reason));
+
+    /// <inheritdoc/>
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    [ReturnsCodesOfArgument(nameof(cause))]
+    public Result<T> Invalid<T>(string reason, Result cause)
+        => cause.Chain(WorkspacesResultCodes.ByName(_resultCode), _logger, ResultDetails.Create("name", _viewName, "reason", reason)).PassUp<T>();
 }

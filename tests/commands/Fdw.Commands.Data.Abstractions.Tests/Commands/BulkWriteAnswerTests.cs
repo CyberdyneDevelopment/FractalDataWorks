@@ -21,10 +21,10 @@ public sealed class BulkWriteAnswerTests
     {
         var answer = BulkWriteAnswer.From("BulkUpdate", [Summary(7L, 3L), Keys("A", "B")], 2);
 
-        answer.IsSuccess.ShouldBeTrue(answer.CurrentMessage);
-        answer.Value!.RowsAffected.ShouldBe(7L);
-        answer.Value.UnmatchedKeys.ShouldBe(3L);
-        answer.Value.UnmatchedSample.Count.ShouldBe(2);
+        answer.HasSucceeded(out var answerValue).ShouldBeTrue(answer.CurrentMessage);
+        answerValue!.RowsAffected.ShouldBe(7L);
+        answerValue.UnmatchedKeys.ShouldBe(3L);
+        answerValue.UnmatchedSample.Count.ShouldBe(2);
     }
 
     [Fact]
@@ -32,7 +32,7 @@ public sealed class BulkWriteAnswerTests
     [Trait("Category", "DataIntegrity")]
     public void AnIntegerOrAWholeDecimalCountIsRead()
     {
-        BulkWriteAnswer.From("BulkDelete", [Summary(4, 0m), Keys()], 0).Value!.RowsAffected.ShouldBe(4L);
+        BulkWriteAnswer.From("BulkDelete", [Summary(4, 0m), Keys()], 0).ShouldHaveSucceeded()!.RowsAffected.ShouldBe(4L);
     }
 
     [Theory]

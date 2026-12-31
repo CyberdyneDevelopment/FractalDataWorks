@@ -16,15 +16,15 @@ public sealed class DataTestVocabularyTests
     [Fact]
     public void TheShippedKeywordsAndThisProjectsOwnBuildOneVocabulary()
     {
-        var vocabulary = DataTestVocabulary.FromKeywords(NullLogger.Instance);
+        var vocabulary = DataTestVocabulary.FromKeywords(NullLogger<DataTestVocabularyTests>.Instance);
 
         vocabulary.IsSuccess.ShouldBeTrue();
-        vocabulary.Value!.Languages.AsEnumerable().ShouldBe(["en"]);
-        vocabulary.Value.Keywords.Select(keyword => keyword.Name)
+        vocabulary.ShouldHaveSucceeded().Languages.AsEnumerable().ShouldBe(["en"]);
+        vocabulary.ShouldHaveSucceeded().Keywords.Select(keyword => keyword.Name)
             .ShouldBe(["And", "Asterisk", "But", "Compare", "Expect", "Given", "Then", "Verify", "When"], ignoreOrder: true);
-        vocabulary.Value.TryGetKeyword("en", "Compare", out var compare).ShouldBeTrue();
+        vocabulary.ShouldHaveSucceeded().TryGetKeyword("en", "Compare", out var compare).ShouldBeTrue();
         compare!.Role.ShouldBe(DataTestStepRoles.Action);
-        vocabulary.Value.TryGetKeyword("en", "compare", out _).ShouldBeFalse();
+        vocabulary.ShouldHaveSucceeded().TryGetKeyword("en", "compare", out _).ShouldBeFalse();
     }
 
     [Theory]
@@ -90,12 +90,12 @@ public sealed class DataTestVocabularyTests
     [Fact]
     public void NoKeywordsStopsRegistration()
     {
-        var built = DataTestVocabulary.Build([], NullLogger.Instance);
+        var built = DataTestVocabulary.Build([], NullLogger<DataTestVocabularyTests>.Instance);
 
         built.IsSuccess.ShouldBeFalse();
         built.Messages.ShouldHaveSingleItem().Code.ShouldBe("DATATEST-61001");
     }
 
-    private static IGenericResult<DataTestVocabulary> Build(IDataTestKeyword probe)
-        => DataTestVocabulary.Build(new List<IDataTestKeyword>(DataTestKeywords.All()) { probe }, NullLogger.Instance);
+    private static Result<DataTestVocabulary> Build(IDataTestKeyword probe)
+        => DataTestVocabulary.Build(new List<IDataTestKeyword>(DataTestKeywords.All()) { probe }, NullLogger<DataTestVocabularyTests>.Instance);
 }

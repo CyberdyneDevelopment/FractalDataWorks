@@ -114,7 +114,7 @@ Access `.IsEmpty` to check for unknown types rather than null checks:
 var nodeType = LineageNodeTypes.ByName(unknownName);
 if (nodeType.IsEmpty)
 {
-    return GenericResult.Failure(LineageLog.UnknownNodeType(_logger, unknownName));
+    return Failure.From(LineageLog<LineageReader>.UnknownNodeType(_logger, unknownName));
 }
 ```
 
@@ -128,17 +128,17 @@ public class ReportService(ILineageService lineage)
     public async Task<IReadOnlyList<LineageNode>> GetUpstreamSources(string reportId, CancellationToken ct)
     {
         var graphResult = await lineage.GetGraph(reportId, ct);
-        if (!graphResult.IsSuccess) return [];
+        if (!graphResult.HasSucceeded(out var graph)) return [];
 
-        return graphResult.Value.GetUpstreamAll(reportId);
+        return graph.GetUpstreamAll(reportId);
     }
 
     public async Task<bool> WillChangeBreakDownstream(string datasetId, CancellationToken ct)
     {
         var graphResult = await lineage.GetGraph(datasetId, ct);
-        if (!graphResult.IsSuccess) return false;
+        if (!graphResult.HasSucceeded(out var graph)) return false;
 
-        var impacted = graphResult.Value.GetImpact(datasetId);
+        var impacted = graph.GetImpact(datasetId);
         return impacted.Count > 0;
     }
 }

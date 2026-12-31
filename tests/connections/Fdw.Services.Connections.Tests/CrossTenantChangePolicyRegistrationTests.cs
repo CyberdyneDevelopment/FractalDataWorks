@@ -32,8 +32,8 @@ public sealed class CrossTenantChangePolicyRegistrationTests
 
     private sealed class PermitEverything : ICrossTenantChangePolicy
     {
-        public Task<IGenericResult> Permit(string changeName, Guid ownerTenantId, Guid? actorTenantId, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult.Success());
+        public Task<Result> Permit(string changeName, Guid ownerTenantId, Guid? actorTenantId, CancellationToken cancellationToken = default)
+            => Task.FromResult(Result.Succeeded());
     }
 
     [Fact]
@@ -64,7 +64,7 @@ public sealed class CrossTenantChangePolicyRegistrationTests
         builder.Services.AddSingleton(new Moq.Mock<Fdw.Services.Descriptions.IDescriptionWriter>(Moq.MockBehavior.Strict).Object);
         builder.Services.AddSingleton(new Moq.Mock<Fdw.Operations.Abstractions.Evaluations.IEvaluations<Fdw.Operations.Abstractions.Policies.ConnectionCheck>>(Moq.MockBehavior.Strict).Object);
         var queries = new Moq.Mock<Fdw.Services.Descriptions.IDescriptionQueries>(Moq.MockBehavior.Strict);
-        queries.Setup(q => q.DeclaredBeside(Moq.It.IsAny<string>(), "Connection")).Returns(GenericResult.Success());
+        queries.Setup(q => q.DeclaredBeside(Moq.It.IsAny<string>(), "Connection")).Returns(Result.Succeeded());
         builder.Services.AddSingleton(queries.Object);
         ConnectionTypes.Configure(builder, NullLoggerFactory.Instance, Force).IsSuccess.ShouldBeTrue();
         ConnectionTypes.Register(builder, NullLoggerFactory.Instance, Force).IsSuccess.ShouldBeTrue();

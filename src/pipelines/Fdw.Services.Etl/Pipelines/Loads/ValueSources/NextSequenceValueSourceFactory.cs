@@ -1,6 +1,7 @@
 using System;
 using Fdw.Collections.Attributes;
 using Fdw.Commands.Data.ValueSources;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Etl.Logging;
 using Microsoft.Extensions.Logging;
@@ -17,9 +18,10 @@ public sealed class NextSequenceValueSourceFactory : ValueSourceFactoryBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<ColumnValueSource> Create(PipelineLoadValueSourceConfiguration source, string owner, ILogger logger)
+    [ReturnsResultCodes(20025)]
+    public override Result<ColumnValueSource> Create(PipelineLoadValueSourceConfiguration source, string owner, ILogger logger)
         => string.IsNullOrWhiteSpace(source.SequenceName)
-            ? GenericResult<ColumnValueSource>.Failure(PipelineLoadLog.ValueSourceOptionMissing(logger, owner, source.ColumnName, "a sequence name"))
-            : GenericResult<ColumnValueSource>.Success(new NextSequenceValueSource(
+            ? Failure.From(PipelineLoadLog<NextSequenceValueSourceFactory>.ValueSourceOptionMissing(logger.ForOwner<NextSequenceValueSourceFactory>(), owner, source.ColumnName, "a sequence name"))
+            : Result<ColumnValueSource>.Succeeded(new NextSequenceValueSource(
                 source.SequenceName, LoadColumns.SequenceOrder(source), source.SequenceSchema, source.SequenceDatabase));
 }

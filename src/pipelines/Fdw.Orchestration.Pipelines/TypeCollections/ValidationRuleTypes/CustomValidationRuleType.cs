@@ -37,7 +37,8 @@ public sealed class CustomValidationRuleType : ValidationRuleTypeBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<ValidationRuleResult>> Validate(
+    [ReturnsResultCodeRange(21002, 21003)]
+    public override Task<Result<ValidationRuleResult>> Validate(
         IReadOnlyDictionary<string, object?> record,
         IReadOnlyList<string> fields,
         IReadOnlyDictionary<string, object?> parameters,
@@ -46,32 +47,34 @@ public sealed class CustomValidationRuleType : ValidationRuleTypeBase
     {
         if (!parameters.TryGetValue("Validator", out var validatorObj))
         {
-            return Task.FromResult<IGenericResult<ValidationRuleResult>>(
-                GenericResult<ValidationRuleResult>.Failure(PipelineResultCodes.ByName("ValidatorParameterRequired"), logger));
+            return Task.FromResult<Result<ValidationRuleResult>>(
+                Failure.From(PipelineResultCodes.ByName("ValidatorParameterRequired"), logger));
         }
 
         // Support different validator types
         if (validatorObj is Func<IReadOnlyDictionary<string, object?>, ValidationRuleResult> syncValidator)
         {
             var result = syncValidator(record);
-            return Task.FromResult<IGenericResult<ValidationRuleResult>>(
-                GenericResult<ValidationRuleResult>.Success(result));
+            return Task.FromResult<Result<ValidationRuleResult>>(
+                Result<ValidationRuleResult>.Succeeded(result));
         }
 
         if (validatorObj is Func<IReadOnlyDictionary<string, object?>, Task<ValidationRuleResult>> asyncValidator)
         {
-            return ExecuteAsyncValidator(asyncValidator, record);
+            return ExecuteAsyncValidator(asyncValidator, record, cancellationToken);
         }
 
-        return Task.FromResult<IGenericResult<ValidationRuleResult>>(
-            GenericResult<ValidationRuleResult>.Failure(PipelineResultCodes.ByName("InvalidValidatorType"), logger));
+        return Task.FromResult<Result<ValidationRuleResult>>(
+            Failure.From(PipelineResultCodes.ByName("InvalidValidatorType"), logger));
     }
 
-    private static async Task<IGenericResult<ValidationRuleResult>> ExecuteAsyncValidator(
+    [ReturnsResultCodes]
+    private static async Task<Result<ValidationRuleResult>> ExecuteAsyncValidator(
         Func<IReadOnlyDictionary<string, object?>, Task<ValidationRuleResult>> validator,
-        IReadOnlyDictionary<string, object?> record)
+        IReadOnlyDictionary<string, object?> record,
+        CancellationToken cancellationToken)
     {
-        var result = await validator(record).ConfigureAwait(false);
-        return GenericResult<ValidationRuleResult>.Success(result);
+        var result = await validator(record).WaitAsync(cancellationToken).ConfigureAwait(false);
+        return Result<ValidationRuleResult>.Succeeded(result);
     }
 }

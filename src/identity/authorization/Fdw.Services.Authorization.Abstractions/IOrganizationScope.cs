@@ -16,6 +16,8 @@ namespace Fdw.Services.Authorization.Abstractions;
 /// say, once: it refuses a tenant the caller does not act in and admits a platform administrator. The system context passes, as it does
 /// everywhere the platform acts for itself.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IOrganizationScope
 {
     /// <summary>
@@ -25,7 +27,7 @@ public interface IOrganizationScope
     /// <param name="organizationId">The organization.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The organization's tenant, or the reason the caller is not signed in or the organization does not exist.</returns>
-    Task<IGenericResult<Guid>> TenantOf(Guid organizationId, CancellationToken cancellationToken = default);
+    Task<Result<Guid>> TenantOf(Guid organizationId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Says which tenant an organization belongs to when the caller holds a right at the organization's scope, tenant included.
@@ -34,5 +36,5 @@ public interface IOrganizationScope
     /// <param name="organizationId">The organization.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The organization's tenant, or the reason the caller may not do this to it or it does not exist.</returns>
-    Task<IGenericResult<Guid>> TenantOf(string right, Guid organizationId, CancellationToken cancellationToken = default);
+    Task<Result<Guid>> TenantOf(string right, Guid organizationId, CancellationToken cancellationToken = default);
 }

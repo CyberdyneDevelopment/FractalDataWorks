@@ -23,6 +23,8 @@ namespace Fdw.Services.Authentication.Abstractions.Steps;
 /// the tenant their sign-in lands in.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ISignInMethodAdmission
 {
     /// <summary>Decides whether <paramref name="userId"/> could sign in by <paramref name="authenticationMethod"/>.</summary>
@@ -34,7 +36,7 @@ public interface ISignInMethodAdmission
     /// when no enabled flow proves the method at all. A failure means the question could not be
     /// answered, which a caller must not read as yes.
     /// </returns>
-    Task<IGenericResult<bool>> MayUse(Guid userId, string authenticationMethod, CancellationToken cancellationToken = default);
+    Task<Result<bool>> MayUse(Guid userId, string authenticationMethod, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Decides whether a principal holding <paramref name="heldPermissions"/> could sign in by
@@ -45,6 +47,6 @@ public interface ISignInMethodAdmission
     /// <param name="authenticationMethod">The RFC 8176 method, e.g. <c>pwd</c>.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>As the user overload: false includes "no enabled flow proves the method".</returns>
-    Task<IGenericResult<bool>> MayUse(
+    Task<Result<bool>> MayUse(
         IReadOnlyCollection<string> heldPermissions, string authenticationMethod, CancellationToken cancellationToken = default);
 }

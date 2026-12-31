@@ -1,4 +1,5 @@
 ﻿<Project>
+  <Import Project="$(MSBuildThisFileDirectory)Fdw.TargetFrameworks.props" />
   <PropertyGroup>
 	  <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <!-- Suppress the verbose pruning output -->
@@ -187,7 +188,7 @@
        revision away. A release sets both per assembly: FileVersion from the package's x.y.z, AssemblyVersion never below the floor
        the baseline release recorded (a dll that is not rebuilt asks for its dependencies at the version it was built against). -->
   <PropertyGroup>
-    <VersionPrefix>1.14.1</VersionPrefix>
+    <VersionPrefix>2.0.0</VersionPrefix>
     <VersionSuffix></VersionSuffix>
     <AssemblyVersion>$(VersionPrefix).0</AssemblyVersion>
     <FileVersion>$(VersionPrefix).0</FileVersion>

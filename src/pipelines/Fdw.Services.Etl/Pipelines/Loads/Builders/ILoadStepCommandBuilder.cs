@@ -14,7 +14,10 @@ public interface ILoadStepCommandBuilder : ITypeOption<int, ILoadStepCommandBuil
     /// <summary>Builds the commands, in the order they run.</summary>
     /// <param name="input">The load row, rows and resolved source.</param>
     /// <returns>The commands (none when there is nothing to do), or a failure saying why the row cannot be built.</returns>
-    IGenericResult<IReadOnlyList<IDataCommand>> Build(LoadCommandInput input);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result<IReadOnlyList<IDataCommand>> Build(LoadCommandInput input);
 
     /// <summary>
     /// Names the command capabilities a connection type must list to run this kind of load: the names of its

@@ -34,14 +34,14 @@ internal sealed class GraphReadJoinTextCaseSteps
     public void GivenRefundsKeyed(string first, string second) => _scenario.Refunds = [first, second];
 
     [Given("the server's joins in memory ignore case")]
-    public void GivenJoinsIgnoreCase() => _scenario.Policy = JoinChoices.Answering(GenericResult<bool>.Success(true));
+    public void GivenJoinsIgnoreCase() => _scenario.Policy = JoinChoices.Answering(Result<bool>.Succeeded(true));
 
     [Given("the server's joins in memory match exact text")]
-    public void GivenJoinsMatchExactText() => _scenario.Policy = JoinChoices.Answering(GenericResult<bool>.Success(false));
+    public void GivenJoinsMatchExactText() => _scenario.Policy = JoinChoices.Answering(Result<bool>.Succeeded(false));
 
     [Given("the server's choice about case in joins cannot be read because {string}")]
     public void GivenTheChoiceCannotBeRead(string reason) =>
-        _scenario.Policy = JoinChoices.Answering(GenericResult<bool>.Failure(new GenericMessage(reason)));
+        _scenario.Policy = JoinChoices.Answering(Failure.From(new GenericMessage(reason)));
 
     [When("the Graph data set that joins orders to refunds is read")]
     public async Task WhenTheGraphDataSetIsRead() =>
@@ -71,8 +71,8 @@ internal sealed class GraphReadJoinTextCaseSteps
     private IEnumerable<string> AnsweredKeys()
     {
         var read = _scenario.Read.ShouldNotBeNull();
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        return read.Value.ShouldNotBeNull().Select(row => (string)row["Key"]!).Order(StringComparer.Ordinal);
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        return readValue.ShouldNotBeNull().Select(row => (string)row["Key"]!).Order(StringComparer.Ordinal);
     }
 
     private static GraphDataSetConfiguration Joined()
@@ -101,10 +101,10 @@ internal sealed class GraphReadJoinTextCaseSteps
         return gateway.Object;
     }
 
-    private static IGenericResult<IRecordSource<DataRecord>> Serve(IReadOnlyList<string> keys)
+    private static Result<IRecordSource<DataRecord>> Serve(IReadOnlyList<string> keys)
     {
         IReadOnlyList<IReadOnlyDictionary<string, object?>> rows =
             [.. keys.Select(key => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>(StringComparer.Ordinal) { ["Key"] = key })];
-        return GenericResult<IRecordSource<DataRecord>>.Success(new RowListRecordSource(RowListRecordSource.SchemaOfRows(rows), rows));
+        return Result<IRecordSource<DataRecord>>.Succeeded(new RowListRecordSource(RowListRecordSource.SchemaOfRows(rows), rows));
     }
 }

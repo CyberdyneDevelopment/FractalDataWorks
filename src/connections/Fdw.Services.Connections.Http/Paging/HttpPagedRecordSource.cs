@@ -45,7 +45,7 @@ public sealed class HttpPagedRecordSource : IRecordSource<DataRecord>
     private readonly IStorageContainer _container;
     private readonly IReadOnlyList<IDataField> _fields;
     private readonly HttpPagingPlan _plan;
-    private readonly ILogger _logger;
+    private readonly ILogger<HttpPagedRecordSource> _logger;
     private bool _disposed;
 
     /// <summary>Initializes a new instance of the <see cref="HttpPagedRecordSource"/> class.</summary>
@@ -63,7 +63,7 @@ public sealed class HttpPagedRecordSource : IRecordSource<DataRecord>
         IStorageContainer container,
         IReadOnlyList<IDataField> fields,
         HttpPagingPlan plan,
-        ILogger? logger)
+        ILogger<HttpPagedRecordSource>? logger)
     {
         _client = client;
         _query = query;
@@ -71,7 +71,7 @@ public sealed class HttpPagedRecordSource : IRecordSource<DataRecord>
         _container = container;
         _fields = fields;
         _plan = plan;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<HttpPagedRecordSource>.Instance;
         Schema = new RecordSchema(fields);
     }
 
@@ -80,10 +80,10 @@ public sealed class HttpPagedRecordSource : IRecordSource<DataRecord>
 
     /// <inheritdoc/>
     /// <remarks>Reads the same pages as the asynchronous read, waiting on each request.</remarks>
-    public IEnumerable<IGenericResult<DataRecord>> Read() => Read(CancellationToken.None).ToBlockingEnumerable();
+    public IEnumerable<Result<DataRecord>> Read() => Read(CancellationToken.None).ToBlockingEnumerable();
 
     /// <inheritdoc/>
-    public async IAsyncEnumerable<IGenericResult<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
+    public async IAsyncEnumerable<Result<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_plan.Take == 0)
@@ -91,11 +91,11 @@ public sealed class HttpPagedRecordSource : IRecordSource<DataRecord>
 
         if (_fields.Count == 0)
         {
-            yield return GenericResult<DataRecord>.Failure(HttpPagingLog.ContainerFieldsNotDeclared(_logger, _plan.ConnectionName, _container.Name));
+            yield return Failure.From(HttpPagingLog<HttpPagedRecordSource>.ContainerFieldsNotDeclared(_logger, _plan.ConnectionName, _container.Name));
             yield break;
         }
 
-        HttpPagingLog.ReadingPaged(_logger, _plan.ConnectionName, _plan.Style, _plan.PageSize, _plan.MaxPages);
+        HttpPagingLog<HttpPagedRecordSource>.ReadingPaged(_logger, _plan.ConnectionName, _plan.Style, _plan.PageSize, _plan.MaxPages);
         var read = new ReadState();
         var address = (Uri?)_plan.FirstPage(_query.RequestUri!);
         while (address is not null && !read.Ended)
@@ -107,40 +107,41 @@ public sealed class HttpPagedRecordSource : IRecordSource<DataRecord>
         }
 
         if (!read.Failed)
-            HttpPagingLog.ReadComplete(_logger, _plan.ConnectionName, read.Page, read.Taken);
+            HttpPagingLog<HttpPagedRecordSource>.ReadComplete(_logger, _plan.ConnectionName, read.Page, read.Taken);
     }
 
     // One page: asked for, its rows streamed (less the rows the read drops itself, up to the rows it takes), then released before the next
     // page's address is asked of the plan. A failure is the page's last item and ends the read.
-    private async IAsyncEnumerable<IGenericResult<DataRecord>> ReadPage(Uri address, ReadState read, [EnumeratorCancellation] CancellationToken cancellationToken)
+    private async IAsyncEnumerable<Result<DataRecord>> ReadPage(Uri address, ReadState read, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         read.Next = null;
-        HttpPagingLog.RequestingPage(_logger, _plan.ConnectionName, read.Page, address.AbsoluteUri);
+        HttpPagingLog<HttpPagedRecordSource>.RequestingPage(_logger, _plan.ConnectionName, read.Page, address.AbsoluteUri);
         var sent = await Send(read.Page, address, cancellationToken).ConfigureAwait(false);
-        if (sent.IsFailure)
+        // Not a success: a failure or a cancel, each passed up whole and ending the read; a cancel has no response to read (FDW-6064).
+        if (!sent.HasSucceeded(out var sentValue))
         {
-            yield return read.Fail(sent.ToNewResult<DataRecord>());
+            yield return read.Fail(sent.PassUp<DataRecord>());
             yield break;
         }
 
-        using var response = sent.Value!;
+        using var response = sentValue!;
         byte[] body = _plan.ReadsBody ? await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false) : [];
         var content = _plan.ReadsBody ? new MemoryStream(body, writable: false) : await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         await using var contentScope = content.ConfigureAwait(false);
 
         var opened = _protocol.TryOpenRecordSource(_container, content, _fields, _logger);
-        if (opened.IsFailure || opened.Value is null)
+        if (!opened.HasSucceeded(out var openedValue) || openedValue is null)
         {
             yield return read.Fail(NotOpened(opened));
             yield break;
         }
 
         var rows = 0;
-        await using (opened.Value.ConfigureAwait(false))
+        await using (openedValue.ConfigureAwait(false))
         {
-            await foreach (var record in opened.Value.Read(cancellationToken).ConfigureAwait(false))
+            await foreach (var record in openedValue.Read(cancellationToken).ConfigureAwait(false))
             {
-                if (record.IsFailure)
+                if (!record.HasSucceeded(out _))
                 {
                     yield return read.Fail(record);
                     yield break;
@@ -157,18 +158,18 @@ public sealed class HttpPagedRecordSource : IRecordSource<DataRecord>
         }
 
         var next = _plan.Next(new HttpPageOutcome(read.Page, address, rows, response.Headers, body));
-        if (next.IsFailure)
-            yield return read.Fail(next.ToNewResult<DataRecord>());
+        if (!next.HasSucceeded(out var nextValue))
+            yield return read.Fail(next.PassUp<DataRecord>());
         else
-            read.Next = next.Value;
+            read.Next = nextValue;
     }
 
-    private IGenericResult<DataRecord> NotOpened(IGenericResult<IRecordSource<DataRecord>?> opened)
-        => opened.IsFailure
-            ? opened.ToNewResult<DataRecord>()
-            : GenericResult<DataRecord>.Failure(
-                HttpResultCodes.ByName("ResponseRowExtractionFailed"), _logger,
-                ResultDetails.Create().With("ErrorMessage", $"No row source reader available for format '{_container.Format?.Name}'."));
+    [ReturnsResultCodes(91003, 91010)]
+    [ReturnsCodesOfArgument(nameof(opened))]
+    private Result<DataRecord> NotOpened(Result<IRecordSource<DataRecord>?> opened)
+        => !opened.HasSucceeded(out _)
+            ? opened.PassUp<DataRecord>()
+            : Failure.From(HttpResultCodes.ByName("ResponseRowExtractionFailed"), _logger, ResultDetails.Create().With("ErrorMessage", $"No row source reader available for format '{_container.Format?.Name}'."));
 
     /// <inheritdoc/>
     public void Dispose()
@@ -191,7 +192,8 @@ public sealed class HttpPagedRecordSource : IRecordSource<DataRecord>
 
     // The first page is the translated query itself, so a body it carries (a single-response read) goes with it; every later page is a GET
     // of the same method and headers at the plan's address, which a paging style only ever writes into the address.
-    private async Task<IGenericResult<HttpResponseMessage>> Send(int page, Uri address, CancellationToken cancellationToken)
+    [ReturnsResultCodes(70000, 71003, 111000)]
+    private async Task<Result<HttpResponseMessage>> Send(int page, Uri address, CancellationToken cancellationToken)
     {
         HttpRequestMessage request;
         if (page == 1)
@@ -210,32 +212,34 @@ public sealed class HttpPagedRecordSource : IRecordSource<DataRecord>
         {
             var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
             if (response.IsSuccessStatusCode)
-                return GenericResult<HttpResponseMessage>.Success(response);
+                return Result<HttpResponseMessage>.Succeeded(response);
 
             using (response)
             {
-                return GenericResult<HttpResponseMessage>.Failure(
-                    HttpResultCodes.ByName("HttpErrorResponse"), _logger,
-                    ResultDetails.Create(
+                return Failure.From(HttpResultCodes.ByName("HttpErrorResponse"), _logger, ResultDetails.Create(
                         "StatusCode", (int)response.StatusCode,
                         "ReasonPhrase", response.ReasonPhrase ?? string.Empty,
                         "ErrorContent", await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false))
                         .With("Page", page));
             }
         }
-        catch (HttpRequestException ex) when (OutboundAddressRefusedException.RefusalIn(ex) is { } refusal)
+        catch (HttpRequestException ex) when (RequestNotSentException.RefusalIn(ex) is { } refusal)
         {
-            return refusal.ToNewResult<HttpResponseMessage>();
+            return refusal.PassUp<HttpResponseMessage>();
         }
         catch (HttpRequestException ex)
         {
-            return GenericResult<HttpResponseMessage>.Failure(
-                HttpResultCodes.ByName("RequestFailed"), _logger,
-                ResultDetails.Create().With("Page", page).With("ErrorMessage", ex.Message));
+            return Failure.From(HttpResultCodes.ByName("RequestFailed"), _logger, ResultDetails.Create().With("Page", page).With("ErrorMessage", ex.Message));
+        }
+        // The caller's own cancel is a cancel, not a failure (FDW-6064); a cancel the client raised while the caller's token is live is its
+        // own timeout and stays RequestTimeout.
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return Cancelled.From(HttpResultCodes.ByName("RequestCancelled"), ResultDetails.Create().With("Page", page)).ToResult<HttpResponseMessage>();
         }
         catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return GenericResult<HttpResponseMessage>.Failure(HttpResultCodes.ByName("RequestTimeout"), _logger);
+            return Failure.From(HttpResultCodes.ByName("RequestTimeout"), _logger);
         }
         finally
         {
@@ -262,7 +266,9 @@ public sealed class HttpPagedRecordSource : IRecordSource<DataRecord>
 
         public bool Ended => Failed || Done;
 
-        public IGenericResult<DataRecord> Fail(IGenericResult<DataRecord> failure)
+        [ReturnsResultCodes]
+        [ReturnsCodesOfArgument(nameof(failure))]
+        public Result<DataRecord> Fail(Result<DataRecord> failure)
         {
             Failed = true;
             return failure;

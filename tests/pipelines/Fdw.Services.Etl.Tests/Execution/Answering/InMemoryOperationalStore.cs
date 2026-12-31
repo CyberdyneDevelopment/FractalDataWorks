@@ -26,6 +26,7 @@ internal sealed class InMemoryOperationalStore
         ReadsOf<EtlPipelineAnswerRequestShownRecord>();
         ReadsOf<EtlPipelineAnswerRequestArgumentRecord>();
         ReadsOf<EtlPipelineAnswerRequestRoleRecord>();
+        ReadsOf<EtlPipelineAnswerRequestContentRecord>();
     }
 
     /// <summary>Gets the gateway the service is given.</summary>
@@ -43,6 +44,9 @@ internal sealed class InMemoryOperationalStore
     /// <summary>Gets the rows of <c>etl.PipelineAnswerRequestRole</c>.</summary>
     public List<EtlPipelineAnswerRequestRoleRecord> Roles { get; } = [];
 
+    /// <summary>Gets the rows of <c>etl.PipelineAnswerRequestContent</c>.</summary>
+    public List<EtlPipelineAnswerRequestContentRecord> Content { get; } = [];
+
     /// <summary>Gets or sets the container whose writes fail, or null for none.</summary>
     public string? FailsWritesTo { get; set; }
 
@@ -52,6 +56,7 @@ internal sealed class InMemoryOperationalStore
         "PipelineAnswerRequestShown" => Shown,
         "PipelineAnswerRequestArgument" => Arguments,
         "PipelineAnswerRequestRole" => Roles,
+        "PipelineAnswerRequestContent" => Content,
         _ => throw new InvalidOperationException($"No table '{container}' is held here."),
     };
 
@@ -62,16 +67,16 @@ internal sealed class InMemoryOperationalStore
             {
                 lock (_gate)
                 {
-                    return GenericResult<IEnumerable<T>>.Success(Table(target.Container).Cast<object>().Where(row => Matches(row, FilterOf(command))).Cast<T>().ToList());
+                    return Result<IEnumerable<T>>.Succeeded(Table(target.Container).Cast<object>().Where(row => Matches(row, FilterOf(command))).Cast<T>().ToList());
                 }
             });
 
-    private IGenericResult<int> Write(IDataCommand command, DataStoreTarget target)
+    private Result<int> Write(IDataCommand command, DataStoreTarget target)
     {
         lock (_gate)
         {
             if (string.Equals(FailsWritesTo, target.Container, StringComparison.Ordinal))
-                return GenericResult<int>.Failure(new GenericMessage("the store is down"));
+                return Failure.From(new GenericMessage("the store is down"));
 
             var table = Table(target.Container);
             var kind = command.GetType().Name;
@@ -84,7 +89,7 @@ internal sealed class InMemoryOperationalStore
                 foreach (var row in matched)
                     table.Remove(row);
 
-                return GenericResult<int>.Success(matched.Count);
+                return Result<int>.Succeeded(matched.Count);
             }
 
             var data = Read(command, "Data");
@@ -94,26 +99,26 @@ internal sealed class InMemoryOperationalStore
                     Property(row, property.Name).SetValue(row, property.GetValue(data));
             }
 
-            return GenericResult<int>.Success(matched.Count);
+            return Result<int>.Succeeded(matched.Count);
         }
     }
 
-    private IGenericResult<int> Insert(string container, IList table, IEnumerable rows)
+    private Result<int> Insert(string container, IList table, IEnumerable rows)
     {
         var count = 0;
         foreach (var row in rows)
         {
             if (table.Cast<object>().Any(existing => SameKey(container, existing, row)))
-                return GenericResult<int>.Failure(new GenericMessage("a unique key refused the row"));
+                return Failure.From(new GenericMessage("a unique key refused the row"));
 
             if (!string.Equals(container, "PipelineAnswerRequest", StringComparison.Ordinal) && !Requests.Any(request => request.Id == (Guid)Read(row, "RequestId")))
-                return GenericResult<int>.Failure(new GenericMessage("the foreign key to the request refused the row"));
+                return Failure.From(new GenericMessage("the foreign key to the request refused the row"));
 
             table.Add(row);
             count++;
         }
 
-        return GenericResult<int>.Success(count);
+        return Result<int>.Succeeded(count);
     }
 
     private static bool SameKey(string container, object left, object right)
@@ -124,6 +129,7 @@ internal sealed class InMemoryOperationalStore
             "PipelineAnswerRequest" => Same("TenantId", "ClaimRootId", "ComponentName", "Iteration"),
             "PipelineAnswerRequestShown" => Same("RequestId", "Ordinal"),
             "PipelineAnswerRequestArgument" => Same("RequestId", "Name"),
+            "PipelineAnswerRequestContent" => Same("RequestId", "ContributorKind", "ContributorId"),
             _ => Same("RequestId", "RoleName"),
         };
     }

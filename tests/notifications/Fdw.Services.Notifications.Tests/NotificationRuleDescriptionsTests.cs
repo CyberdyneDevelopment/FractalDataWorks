@@ -62,12 +62,12 @@ public sealed class NotificationRuleDescriptionsTests
                         if (texts.TryGetValue(idOf(thing), out var text)) fill(thing, text);
                     }
                 })
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
     private void TheReaderFails<T>()
         => _reader
             .Setup(r => r.Fill("NotificationRule", "Text", It.IsAny<IReadOnlyList<T>>(), It.IsAny<Func<T, Guid>>(), It.IsAny<Action<T, string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -99,7 +99,7 @@ public sealed class NotificationRuleDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("NotificationRule", "Text", First, "FailedRuns", text, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         await using var unit = await Unit(Tenant);
         var written = await Provider().Written(Record(First, "FailedRuns", text), unit, TestContext.Current.CancellationToken);
@@ -114,7 +114,7 @@ public sealed class NotificationRuleDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("NotificationRule", "Text", First, "FailedRuns", "Tells the on-call list when a run fails", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         await using var unit = await Unit(Tenant);
         var written = await Provider().Written(Record(First, "FailedRuns", "Tells the on-call list when a run fails"), unit, TestContext.Current.CancellationToken);
@@ -168,7 +168,7 @@ public sealed class NotificationRuleDescriptionsTests
         await cancelled.CancelAsync();
         _reader
             .Setup(r => r.Fill("NotificationRule", "Text", It.IsAny<IReadOnlyList<INotificationRuleImplementationConfiguration>>(), It.IsAny<Func<INotificationRuleImplementationConfiguration, Guid>>(), It.IsAny<Action<INotificationRuleImplementationConfiguration, string>>(), cancelled.Token))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         await Provider().Read([Record(First, "FailedRuns")], null, cancelled.Token);
 
@@ -179,7 +179,7 @@ public sealed class NotificationRuleDescriptionsTests
     [Trait("Priority", "P0")]
     public async Task DeletingARuleRemovesItsDescriptionsInEveryLanguage()
     {
-        _writer.Setup(w => w.DeleteAbout("NotificationRule", First, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _writer.Setup(w => w.DeleteAbout("NotificationRule", First, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
         (await Provider().RemoveReferences(First, null!, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
 

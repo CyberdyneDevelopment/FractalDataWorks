@@ -45,14 +45,15 @@ public sealed class ComponentIoEvaluator : EvaluatorBase<ComponentRun, Component
     /// <summary>Initializes a new instance of the <see cref="ComponentIoEvaluator"/> class.</summary>
     /// <param name="configuration">The evaluation's configuration.</param>
     /// <param name="logger">The logger.</param>
-    public ComponentIoEvaluator(ComponentIoEvaluationConfiguration configuration, ILogger logger)
+    public ComponentIoEvaluator(ComponentIoEvaluationConfiguration configuration, ILogger<ComponentIoEvaluator> logger)
         : base(configuration, logger)
     {
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<Measurement>> Measure(ComponentRun subject, CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult<Measurement>.Success(Measurement.Of(Reported(subject))));
+    [ReturnsResultCodes]
+    public override Task<Result<Measurement>> Measure(ComponentRun subject, CancellationToken cancellationToken = default)
+        => Task.FromResult(Result<Measurement>.Succeeded(Measurement.Of(Reported(subject))));
 
     /// <summary>The facts of the component the run reported: every fact of the subject that holds a value.</summary>
     /// <param name="subject">The component of the run.</param>

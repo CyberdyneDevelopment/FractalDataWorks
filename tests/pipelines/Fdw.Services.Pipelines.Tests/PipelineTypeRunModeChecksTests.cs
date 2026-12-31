@@ -30,12 +30,15 @@ namespace Fdw.Services.Pipelines.Tests;
 /// whose PipelineRuns row names its operational store, <see cref="IHostPipelineRuns.HostsAtOnceRuns"/>). Each gap is its own coded message. The test double's <see cref="UnroutedPipelineType"/>
 /// names an undeclared run mode and <see cref="UnrunPipelineType"/> names a declared one (<see cref="UnrunPipelineRunMode"/>) that no runner carries out. <see cref="ImmediatePipelineType"/>
 /// and the Interactive type run AtOnce, which FDW ships a runner for, so neither is ever listed (FDW-6141).
+/// The pipeline options, Echo among them, are singletons whose once-guard and registration count are process-wide, and this class registers them, so it runs in
+/// the PipelineTypes.Registration collection with the other classes that do and never beside them (FDW-7541): a registration landing between another class's
+/// read and assert broke TheOptionsRegistrationRunsOnceHoweverOftenTheDomainRegisters in r302.
 /// </summary>
 /// <remarks>
 /// GraphPipelineType is collected in this assembly too (Fdw.Services.Pipelines.Endpoints references Fdw.Services.Etl), so every host here has its Queued
 /// runner and the services its registration needs; a Queued type is never the one without a runner.
 /// </remarks>
-[Collection(nameof(PipelineOperationalConnectionCollection))]
+[Collection("PipelineTypes.Registration")]
 public sealed class PipelineTypeRunModeChecksTests
 {
     // Why every assertion filters by code (FDW-6270): each test starts its own host, but option phases run once per process. Each host forces its
@@ -112,7 +115,7 @@ public sealed class PipelineTypeRunModeChecksTests
 
     // Each test's host is built on its own: it registers what a real host registers, and every option is registered for it, whatever an earlier host
     // in this process ran.
-    private static IGenericResult<IHost> Initialize(string? store, string? runnerRunMode)
+    private static Result<IHost> Initialize(string? store, string? runnerRunMode)
     {
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         builder.Services.AddLogging();
@@ -124,7 +127,7 @@ public sealed class PipelineTypeRunModeChecksTests
         // host), and the effective settings, of which the graph pipeline type's run services read the stop grace when the host is built.
         builder.Services.AddSingleton<IAuthenticationContextAccessor, AuthenticationContextAccessor>();
         var settings = new Mock<IEffectiveSettingsProvider>(MockBehavior.Strict);
-        settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineStopGraceSeconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(30)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineStopGraceSeconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(30)));
         builder.Services.AddSingleton(settings.Object);
 
         // The test double's pipeline types register their row providers at Initialize, which builds the pipe.Pipeline domain provider; it holds a
@@ -133,7 +136,7 @@ public sealed class PipelineTypeRunModeChecksTests
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object);
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(MockBehavior.Strict).Object);
         var queries = new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict);
-        queries.Setup(q => q.DeclaredBeside(PipelineTypes.ConfigurationConnection, "Pipeline")).Returns(GenericResult.Success());
+        queries.Setup(q => q.DeclaredBeside(PipelineTypes.ConfigurationConnection, "Pipeline")).Returns(Result.Succeeded());
         builder.Services.AddSingleton(queries.Object);
         builder.Services.AddSingleton(new Mock<IEvaluations<ComponentRun>>(MockBehavior.Strict).Object);
         builder.Services.AddSingleton(new Mock<IEvaluations<PipelineRun>>(MockBehavior.Strict).Object);

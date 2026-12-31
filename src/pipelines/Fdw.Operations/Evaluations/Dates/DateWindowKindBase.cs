@@ -22,17 +22,22 @@ public abstract class DateWindowKindBase : TypeOptionBase<DateWindowKindBase>, I
     public abstract IReadOnlyList<string> Faults(DateWindowEvaluationConfiguration window);
 
     /// <inheritdoc/>
-    public abstract IGenericResult<DateWindowOccurrence> Locate(DateWindowEvaluationConfiguration window, DateTimeOffset at, TimeZoneInfo zone, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result<DateWindowOccurrence> Locate(DateWindowEvaluationConfiguration window, DateTimeOffset at, TimeZoneInfo zone, ILogger logger);
 
     /// <inheritdoc/>
-    public abstract IGenericResult<IReadOnlyList<DateWindowOccurrence>> LastEnded(DateWindowEvaluationConfiguration window, DateTimeOffset at, TimeZoneInfo zone, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result<IReadOnlyList<DateWindowOccurrence>> LastEnded(DateWindowEvaluationConfiguration window, DateTimeOffset at, TimeZoneInfo zone, ILogger logger);
 
     /// <summary>The refusal of a window that states too little to have an occurrence (<c>DateWindowInvalid</c>, OPS-20026).</summary>
     /// <param name="window">The evaluation's configuration.</param>
     /// <param name="reason">What it lacks.</param>
     /// <param name="logger">The logger the refusal writes its line to.</param>
     /// <returns>The refusal.</returns>
-    protected static IGenericResult<DateWindowOccurrence> Invalid(DateWindowEvaluationConfiguration window, string reason, ILogger logger)
-        => GenericResult<DateWindowOccurrence>.Failure(
+    [ReturnsResultCodes(20026)]
+    protected static Result<DateWindowOccurrence> Invalid(DateWindowEvaluationConfiguration window, string reason, ILogger logger)
+        => Failure.From(
             OperationsResultCodes.ByName("DateWindowInvalid"), logger, ResultDetails.Create("Evaluation", window.Name).With("Reason", reason));
 }

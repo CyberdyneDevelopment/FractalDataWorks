@@ -16,11 +16,12 @@ public sealed class GetDependenciesTranslator : SqlCommandTranslatorBase<GetDepe
 {
     public GetDependenciesTranslator() : base("GetDependencies", "Stub. Full implementation pending.") { }
 
-    public override Task<IGenericResult<QueryResult<string>>> Translate(GetDependenciesCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(90005)]
+    public override Task<Result<QueryResult<string>>> Translate(GetDependenciesCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<GetDependenciesTranslator>.Instance;
-        GetDependenciesTranslatorLog.Translating(logger, nameof(GetDependenciesCommand));
-        return Task.FromResult<IGenericResult<QueryResult<string>>>(
-            GenericResult<QueryResult<string>>.Failure(GetDependenciesTranslatorLog.NotYetImplemented(logger, nameof(GetDependenciesCommand))));
+        GetDependenciesTranslatorLog<GetDependenciesTranslator>.Translating(logger, nameof(GetDependenciesCommand));
+        return Task.FromResult<Result<QueryResult<string>>>(
+            Failure.From(GetDependenciesTranslatorLog<GetDependenciesTranslator>.NotYetImplemented(logger, nameof(GetDependenciesCommand))));
     }
 }

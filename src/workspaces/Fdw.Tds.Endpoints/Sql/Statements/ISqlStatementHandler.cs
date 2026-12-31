@@ -20,5 +20,7 @@ public interface ISqlStatementHandler : ITypeOption<int, ISqlStatementHandler>
     /// <param name="context">The request.</param>
     /// <param name="cancellationToken">A token the client's attention signal cancels.</param>
     /// <returns>How it ended, or the refusal.</returns>
-    Task<IGenericResult<SqlStatementOutcome>> Execute(TSqlStatement statement, SqlExecutionContext context, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<SqlStatementOutcome>> Execute(TSqlStatement statement, SqlExecutionContext context, CancellationToken cancellationToken = default);
 }

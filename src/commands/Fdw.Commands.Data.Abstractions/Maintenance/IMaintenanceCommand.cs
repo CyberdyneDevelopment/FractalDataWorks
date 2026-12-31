@@ -1,5 +1,6 @@
 using Fdw.Abstractions;
 using Fdw.Messages;
+using Fdw.Results;
 
 namespace Fdw.Commands.Data.Abstractions;
 
@@ -15,5 +16,8 @@ public interface IMaintenanceCommand : IGenericCommand
 
     /// <summary>Lists what is wrong with the command itself, before any store is reached.</summary>
     /// <returns>The first problem, as a message, or null when the command is sound.</returns>
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
     IGenericMessage? FirstProblem();
 }

@@ -30,7 +30,7 @@ public sealed class TagService : ITagService
     private readonly ITagScope _scope;
     private readonly ICitedConfigurations _cited;
     private readonly string _dataStoreName;
-    private readonly ILogger _logger;
+    private readonly ILogger<TagService> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="TagService"/> class.</summary>
     /// <param name="tags">Reads and writes the tags.</param>
@@ -56,116 +56,130 @@ public sealed class TagService : ITagService
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<TagDomainConfiguration>> Create(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<TagDomainConfiguration>> Create(
         string name, string ownerKind, Guid ownerId, string? description, CancellationToken cancellationToken = default)
     {
         var valid = ValidName(name);
-        if (valid.IsFailure) return valid.ToNewResult<TagDomainConfiguration>();
+        if (!valid.IsSuccess) return valid.PassUp<TagDomainConfiguration>();
 
         // Whether the name is held is Lookup's question: a name nobody holds is an answer with no tag, not a refusal, and a failed read is passed up as it
         // came. Find is the other question, "give me this tag", whose missing tag is a refusal and writes TagNotFound's line (FDW-8856).
         var held = await Lookup(name, cancellationToken).ConfigureAwait(false);
-        if (held.IsFailure) return held.ToNewResult<TagDomainConfiguration>();
+        if (!held.HasSucceeded(out var heldValue)) return held.PassUp<TagDomainConfiguration>();
 
-        if (held.Value is { } existing)
-            return Refuse<TagDomainConfiguration>("TagNameTaken", "name", name, "ownerKind", existing.OwnerKind, "ownerId", existing.OwnerId.ToString("D"));
+        if (heldValue is { } existing)
+            return Refuse("TagNameTaken", "name", name, "ownerKind", existing.OwnerKind, "ownerId", existing.OwnerId.ToString("D"));
 
         var saved = await _tags.Save<ITagImplementationConfiguration>(
             new TagImplementationConfiguration { Name = name, Description = description, OwnerKind = ownerKind, OwnerId = ownerId },
             DomainName, DomainName, name, cancellationToken).ConfigureAwait(false);
-        return saved.IsSuccess ? await Find(name, cancellationToken).ConfigureAwait(false) : saved.ToNewResult<TagDomainConfiguration>();
+        return saved.IsSuccess ? await Find(name, cancellationToken).ConfigureAwait(false) : saved.PassUp<TagDomainConfiguration>();
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Delete(string name, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Delete(string name, CancellationToken cancellationToken = default)
     {
         var tag = await Find(name, cancellationToken).ConfigureAwait(false);
-        if (tag.IsFailure || tag.Value is not { } found) return tag;
+        if (!tag.HasSucceeded(out var tagValue) || tagValue is not { } found) return tag.PassUp();
 
         var retired = await RetireLinks(found, cancellationToken).ConfigureAwait(false);
-        return retired.IsFailure ? retired : await _tags.Delete(found.Id, cancellationToken).ConfigureAwait(false);
+        return !retired.IsSuccess ? retired : await _tags.Delete(found.Id, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Link(string kind, Guid thingId, string tagName, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Link(string kind, Guid thingId, string tagName, CancellationToken cancellationToken = default)
     {
         var target = Resolve(kind);
-        if (target.IsFailure || target.Value is not { } resolved) return target;
+        if (!target.HasSucceeded(out var targetValue) || targetValue is not { } resolved) return target.PassUp();
 
         var tag = await Find(tagName, cancellationToken).ConfigureAwait(false);
-        if (tag.IsFailure || tag.Value is not { } found) return tag;
+        if (!tag.HasSucceeded(out var tagValue) || tagValue is not { } found) return tag.PassUp();
 
         // The thing's key is a citation, not a foreign key, for a domain whose row's Id is unique among current rows only (FDW-6221).
         var cited = await _cited.StateOf(resolved.Kind.Cites, thingId, cancellationToken).ConfigureAwait(false);
-        if (cited.IsFailure) return cited;
-        if (cited.Value == CitedStates.Absent) return Refuse<bool>("TagThingNotFound", "kind", kind, "thingId", thingId.ToString("D"));
-        if (cited.Value == CitedStates.Retired) return Refuse<bool>("TagThingRetired", "kind", kind, "thingId", thingId.ToString("D"));
+        if (!cited.HasSucceeded(out var citedValue)) return cited.PassUp();
+        if (citedValue == CitedStates.Absent) return Refuse("TagThingNotFound", "kind", kind, "thingId", thingId.ToString("D"));
+        if (citedValue == CitedStates.Retired) return Refuse("TagThingRetired", "kind", kind, "thingId", thingId.ToString("D"));
 
         var allowed = await _scope.Allows(found, resolved.Kind, thingId, cancellationToken).ConfigureAwait(false);
-        if (allowed.IsFailure) return allowed;
+        if (!allowed.IsSuccess) return allowed;
 
         var links = await resolved.Store.ForThing(resolved.Gateway, resolved.Kind, _dataStoreName, thingId, cancellationToken).ConfigureAwait(false);
-        if (links.IsFailure || links.Value is not { } current) return links;
-        if (current.Any(link => link.TagId == found.Id)) return Refuse<bool>("TagLinkExists", "kind", kind, "thingId", thingId.ToString("D"), "name", tagName);
+        if (!links.HasSucceeded(out var linksValue) || linksValue is not { } current) return links.PassUp();
+        if (current.Any(link => link.TagId == found.Id)) return Refuse("TagLinkExists", "kind", kind, "thingId", thingId.ToString("D"), "name", tagName);
 
-        TagsLog.Linking(_logger, tagName, kind, thingId);
+        TagsLog<TagService>.Linking(_logger, tagName, kind, thingId);
         var inserted = await resolved.Store.Insert(resolved.Gateway, resolved.Kind, _dataStoreName, thingId, found.Id, cancellationToken).ConfigureAwait(false);
-        if (inserted.IsSuccess) TagsLog.Linked(_logger, tagName, kind, thingId);
-        return inserted;
+        if (inserted.IsSuccess) TagsLog<TagService>.Linked(_logger, tagName, kind, thingId);
+        return inserted.WithoutValue();
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Unlink(string kind, Guid thingId, string tagName, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Unlink(string kind, Guid thingId, string tagName, CancellationToken cancellationToken = default)
     {
         var target = Resolve(kind);
-        if (target.IsFailure || target.Value is not { } resolved) return target;
+        if (!target.HasSucceeded(out var targetValue) || targetValue is not { } resolved) return target.PassUp();
 
         var tag = await Find(tagName, cancellationToken).ConfigureAwait(false);
-        if (tag.IsFailure || tag.Value is not { } found) return tag;
+        if (!tag.HasSucceeded(out var tagValue) || tagValue is not { } found) return tag.PassUp();
 
         var links = await resolved.Store.ForThing(resolved.Gateway, resolved.Kind, _dataStoreName, thingId, cancellationToken).ConfigureAwait(false);
-        if (links.IsFailure || links.Value is not { } current) return links;
+        if (!links.HasSucceeded(out var linksValue) || linksValue is not { } current) return links.PassUp();
 
         var held = current.FirstOrDefault(link => link.TagId == found.Id);
-        if (held is null) return Refuse<bool>("TagLinkAbsent", "kind", kind, "thingId", thingId.ToString("D"), "name", tagName);
+        if (held is null) return Refuse("TagLinkAbsent", "kind", kind, "thingId", thingId.ToString("D"), "name", tagName);
 
         var retired = await resolved.Store.Retire(resolved.Gateway, resolved.Kind, _dataStoreName, held.LinkId, cancellationToken).ConfigureAwait(false);
-        if (retired.IsSuccess) TagsLog.Unlinked(_logger, tagName, kind, thingId);
-        return retired;
+        if (retired.IsSuccess) TagsLog<TagService>.Unlinked(_logger, tagName, kind, thingId);
+        return retired.WithoutValue();
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<string>>> TagsOf(string kind, Guid thingId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<string>>> TagsOf(string kind, Guid thingId, CancellationToken cancellationToken = default)
     {
         var target = Resolve(kind);
-        if (target.IsFailure || target.Value is not { } resolved) return target.ToNewResult<IReadOnlyList<string>>();
+        if (!target.HasSucceeded(out var targetValue) || targetValue is not { } resolved) return target.PassUp<IReadOnlyList<string>>();
 
         var links = await resolved.Store.ForThing(resolved.Gateway, resolved.Kind, _dataStoreName, thingId, cancellationToken).ConfigureAwait(false);
-        if (links.IsFailure || links.Value is not { } current) return links.ToNewResult<IReadOnlyList<string>>();
-        if (current.Count == 0) return GenericResult<IReadOnlyList<string>>.Success([]);
+        if (!links.HasSucceeded(out var linksValue) || linksValue is not { } current) return links.PassUp<IReadOnlyList<string>>();
+        if (current.Count == 0) return Result<IReadOnlyList<string>>.Succeeded([]);
 
         var tags = await _tags.Get(current.Select(link => link.TagId).ToArray(), cancellationToken).ConfigureAwait(false);
-        return tags.IsSuccess && tags.Value is { } rows
-            ? GenericResult<IReadOnlyList<string>>.Success([.. rows.Select(tag => tag.Name).Order(StringComparer.OrdinalIgnoreCase)])
-            : tags.ToNewResult<IReadOnlyList<string>>();
+        return tags.HasSucceeded(out var tagsValue) && tagsValue is { } rows
+            ? Result<IReadOnlyList<string>>.Succeeded([.. rows.Select(tag => tag.Name).Order(StringComparer.OrdinalIgnoreCase)])
+            : tags.PassUp<IReadOnlyList<string>>();
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<TagDomainConfiguration>> Get(string name, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<TagDomainConfiguration>> Get(string name, CancellationToken cancellationToken = default)
         => Find(name, cancellationToken);
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyDictionary<Guid, IReadOnlyList<string>>>> TagsByThing(string kind, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyDictionary<Guid, IReadOnlyList<string>>>> TagsByThing(string kind, CancellationToken cancellationToken = default)
     {
         var target = Resolve(kind);
-        if (target.IsFailure || target.Value is not { } resolved) return target.ToNewResult<IReadOnlyDictionary<Guid, IReadOnlyList<string>>>();
+        if (!target.HasSucceeded(out var targetValue) || targetValue is not { } resolved) return target.PassUp<IReadOnlyDictionary<Guid, IReadOnlyList<string>>>();
 
         var links = await resolved.Store.ForKind(resolved.Gateway, resolved.Kind, _dataStoreName, cancellationToken).ConfigureAwait(false);
-        if (links.IsFailure || links.Value is not { } current) return links.ToNewResult<IReadOnlyDictionary<Guid, IReadOnlyList<string>>>();
-        if (current.Count == 0) return GenericResult<IReadOnlyDictionary<Guid, IReadOnlyList<string>>>.Success(new Dictionary<Guid, IReadOnlyList<string>>());
+        if (!links.HasSucceeded(out var linksValue) || linksValue is not { } current) return links.PassUp<IReadOnlyDictionary<Guid, IReadOnlyList<string>>>();
+        if (current.Count == 0) return Result<IReadOnlyDictionary<Guid, IReadOnlyList<string>>>.Succeeded(new Dictionary<Guid, IReadOnlyList<string>>());
 
         var tags = await _tags.Get(current.Select(link => link.TagId).Distinct().ToArray(), cancellationToken).ConfigureAwait(false);
-        if (tags.IsFailure || tags.Value is not { } rows) return tags.ToNewResult<IReadOnlyDictionary<Guid, IReadOnlyList<string>>>();
+        if (!tags.HasSucceeded(out var tagsValue) || tagsValue is not { } rows) return tags.PassUp<IReadOnlyDictionary<Guid, IReadOnlyList<string>>>();
 
         var names = rows.ToDictionary(tag => tag.Id, tag => tag.Name);
         IReadOnlyDictionary<Guid, IReadOnlyList<string>> byThing = current
@@ -174,102 +188,118 @@ public sealed class TagService : ITagService
             .ToDictionary(
                 group => group.Key,
                 group => (IReadOnlyList<string>)[.. group.Select(link => names[link.TagId]).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)]);
-        return GenericResult<IReadOnlyDictionary<Guid, IReadOnlyList<string>>>.Success(byThing);
+        return Result<IReadOnlyDictionary<Guid, IReadOnlyList<string>>>.Succeeded(byThing);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<Guid>>> ThingsOf(string kind, IReadOnlyList<string> tagNames, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<Guid>>> ThingsOf(string kind, IReadOnlyList<string> tagNames, CancellationToken cancellationToken = default)
     {
         var target = Resolve(kind);
-        if (target.IsFailure || target.Value is not { } resolved) return target.ToNewResult<IReadOnlyList<Guid>>();
+        if (!target.HasSucceeded(out var targetValue) || targetValue is not { } resolved) return target.PassUp<IReadOnlyList<Guid>>();
 
         IEnumerable<Guid>? carrying = null;
         foreach (var tagName in tagNames)
         {
             var tag = await Find(tagName, cancellationToken).ConfigureAwait(false);
-            if (tag.IsFailure || tag.Value is not { } found) return tag.ToNewResult<IReadOnlyList<Guid>>();
+            if (!tag.HasSucceeded(out var tagValue) || tagValue is not { } found) return tag.PassUp<IReadOnlyList<Guid>>();
 
             var links = await resolved.Store.ForTag(resolved.Gateway, resolved.Kind, _dataStoreName, found.Id, cancellationToken).ConfigureAwait(false);
-            if (links.IsFailure || links.Value is not { } current) return links.ToNewResult<IReadOnlyList<Guid>>();
+            if (!links.HasSucceeded(out var linksValue) || linksValue is not { } current) return links.PassUp<IReadOnlyList<Guid>>();
 
             var things = current.Select(link => link.ThingId);
             carrying = carrying is null ? things : carrying.Intersect(things);
         }
 
-        return GenericResult<IReadOnlyList<Guid>>.Success([.. (carrying ?? []).Distinct()]);
+        return Result<IReadOnlyList<Guid>>.Succeeded([.. (carrying ?? []).Distinct()]);
     }
 
     // The tag with this name, as the list shows it, or the refusal that no tag of that name is visible. A failed read is not that refusal: it is passed up
     // with its own code, category and message (FDW-8951).
-    private async Task<IGenericResult<TagDomainConfiguration>> Find(string name, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<TagDomainConfiguration>> Find(string name, CancellationToken cancellationToken)
     {
         var found = await Lookup(name, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure) return found.ToNewResult<TagDomainConfiguration>();
+        if (!found.HasSucceeded(out var foundValue)) return found.PassUp<TagDomainConfiguration>();
 
-        return found.Value is { } tag
-            ? GenericResult<TagDomainConfiguration>.Success(tag)
-            : Refuse<TagDomainConfiguration>("TagNotFound", "name", name);
+        return foundValue is { } tag
+            ? Result<TagDomainConfiguration>.Succeeded(tag)
+            : Refuse("TagNotFound", "name", name);
     }
 
     // The tag with this name, read through the domain provider and then as its domain row by its Id: success with no value when no tag of that name is
     // visible, and the failure of a read that failed. Whether to refuse an absent tag is the caller's question, as it is for every Find of the platform.
-    private async Task<IGenericResult<TagDomainConfiguration?>> Lookup(string name, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<TagDomainConfiguration?>> Lookup(string name, CancellationToken cancellationToken)
     {
         var implementation = await _tags.Get(name, cancellationToken).ConfigureAwait(false);
-        if (implementation.IsFailure) return implementation.ToNewResult<TagDomainConfiguration?>();
-        if (implementation.Value is not { } named) return GenericResult<TagDomainConfiguration?>.Success(null);
+        if (!implementation.HasSucceeded(out var implementationValue)) return implementation.PassUp<TagDomainConfiguration?>();
+        if (implementationValue is not { } named) return Result<TagDomainConfiguration?>.NoValue();
 
         var rows = await _tags.Get(new[] { named.Id }, cancellationToken).ConfigureAwait(false);
-        if (rows.IsFailure) return rows.ToNewResult<TagDomainConfiguration?>();
+        if (!rows.HasSucceeded(out var rowsValue)) return rows.PassUp<TagDomainConfiguration?>();
 
-        return GenericResult<TagDomainConfiguration?>.Success(rows.Value is { Count: 1 } one ? one[0] : null);
+        return (rowsValue is { Count: 1 } one ? one[0] : null) is { } found
+            ? Result<TagDomainConfiguration?>.Succeeded(found)
+            : Result<TagDomainConfiguration?>.NoValue();
     }
 
     // Retires every current link of the tag in every taggable kind. A failure stops here, and running the delete again continues.
-    private async Task<IGenericResult> RetireLinks(TagDomainConfiguration tag, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> RetireLinks(TagDomainConfiguration tag, CancellationToken cancellationToken)
     {
         foreach (var kind in TaggableKinds.All())
         {
             var target = Resolve(kind.Name);
-            if (target.IsFailure || target.Value is not { } resolved) return target;
+            if (!target.HasSucceeded(out var targetValue) || targetValue is not { } resolved) return target.PassUp();
 
-            TagsLog.RetiringLinks(_logger, tag.Name, kind.Name);
+            TagsLog<TagService>.RetiringLinks(_logger, tag.Name, kind.Name);
             var links = await resolved.Store.ForTag(resolved.Gateway, kind, _dataStoreName, tag.Id, cancellationToken).ConfigureAwait(false);
-            if (links.IsFailure || links.Value is not { } current) return links;
+            if (!links.HasSucceeded(out var linksValue) || linksValue is not { } current) return links.PassUp();
 
             foreach (var link in current)
             {
                 var retired = await resolved.Store.Retire(resolved.Gateway, kind, _dataStoreName, link.LinkId, cancellationToken).ConfigureAwait(false);
-                if (retired.IsFailure) return retired;
+                if (!retired.IsSuccess) return retired.PassUp();
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    private IGenericResult<TagLinkTarget> Resolve(string kindName)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result<TagLinkTarget> Resolve(string kindName)
     {
         var kind = TaggableKinds.ByName(kindName);
         var store = TagLinkStores.ByName(kindName);
         if (ReferenceEquals(kind, TaggableKinds.NotFound) || ReferenceEquals(store, TagLinkStores.NotFound))
         {
-            return Refuse<TagLinkTarget>("TaggableKindUnknown", "kind", kindName);
+            return Refuse("TaggableKindUnknown", "kind", kindName);
         }
 
         var gateway = _gateways.Get(_dataStoreName);
-        return gateway.IsSuccess && gateway.Value is { } connection
-            ? GenericResult<TagLinkTarget>.Success(new TagLinkTarget(kind, (TagLinkStoreBase)store, connection))
-            : gateway.ToNewResult<TagLinkTarget>();
+        return gateway.HasSucceeded(out var gatewayValue) && gatewayValue is { } connection
+            ? Result<TagLinkTarget>.Succeeded(new TagLinkTarget(kind, (TagLinkStoreBase)store, connection))
+            : gateway.PassUp<TagLinkTarget>();
     }
 
-    private IGenericResult<bool> ValidName(string name)
+    [ReturnsResultCodes(21302)]
+    private Result<bool> ValidName(string name)
     {
-        if (string.IsNullOrWhiteSpace(name)) return Refuse<bool>("TagNameInvalid", "name", name ?? string.Empty, "reason", "it is blank");
+        if (string.IsNullOrWhiteSpace(name)) return Refuse("TagNameInvalid", "name", name ?? string.Empty, "reason", "it is blank");
         return name.Length > NameMaxLength
-            ? Refuse<bool>("TagNameInvalid", "name", name, "reason", $"it is longer than {NameMaxLength} characters")
-            : GenericResult<bool>.Success(true);
+            ? Refuse("TagNameInvalid", "name", name, "reason", $"it is longer than {NameMaxLength} characters")
+            : Result<bool>.Succeeded(true);
     }
 
-    private IGenericResult<T> Refuse<T>(string code, params object[] details)
-        => GenericResult<T>.Failure(TagsResultCodes.ByName(code), _logger, TagDetails.Of(details));
+    // A refusal under the tags' own code: a Failure, which each caller answers as its own result.
+    [ReturnsResultCodes]
+    [ReturnsCodesOfArgument(nameof(code), Collection = typeof(TagsResultCodes))]
+    private Failure Refuse(string code, params object[] details)
+        => Failure.From(TagsResultCodes.ByName(code), _logger, TagDetails.Of(details));
 }

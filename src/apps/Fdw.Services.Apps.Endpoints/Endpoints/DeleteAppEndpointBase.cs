@@ -41,24 +41,28 @@ public abstract class DeleteAppEndpointBase : CrudDeleteEndpointBase<AppNameRequ
     protected override string GetResourceIdentifier(AppNameRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<bool>> CheckExistsForDelete(AppNameRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExistsForDelete(AppNameRequest request, CancellationToken ct)
     {
         var found = await _apps.Get(request.Name, ct).ConfigureAwait(false);
-        return found.IsFailure ? found.ToNewResult<bool>() : GenericResult<bool>.Success(found.Value is not null);
+        return !found.HasSucceeded(out var foundValue) ? found.PassUp<bool>() : Result<bool>.Succeeded(foundValue is not null);
     }
 
     /// <inheritdoc />
     /// <remarks>The route can hold the app's slug, so the app is read and deleted by its id.</remarks>
-    protected override async Task<IGenericResult> Delete(AppNameRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result> Delete(AppNameRequest request, CancellationToken ct)
     {
         var found = (await _apps.Get(request.Name, ct).ConfigureAwait(false))
-            .WhenAbsent(() => GenericResult<IAppImplementationConfiguration>.Failure(AppEndpointLog.AppNotFound(Logger, request.Name)));
-        if (found.IsFailure)
-            return found;
+            .WhenAbsent(() => Failure.From(AppEndpointLog<CrudDeleteEndpointBase<AppNameRequest>>.AppNotFound(Logger, request.Name)));
+        if (!found.HasSucceeded(out var foundValue))
+            return found.PassUp();
 
-        var deleted = await _apps.Delete(found.Value!.Id, ct).ConfigureAwait(false);
+        var deleted = await _apps.Delete(foundValue!.Id, ct).ConfigureAwait(false);
         if (deleted.IsSuccess)
-            AppEndpointLog.AppDeleted(Logger, found.Value.Name);
+            AppEndpointLog<CrudDeleteEndpointBase<AppNameRequest>>.AppDeleted(Logger, foundValue.Name);
 
         return deleted;
     }

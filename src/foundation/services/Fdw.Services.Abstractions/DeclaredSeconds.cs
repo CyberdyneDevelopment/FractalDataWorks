@@ -22,25 +22,28 @@ namespace Fdw.ServiceTypes;
 public static class DeclaredSeconds
 {
     /// <summary>Resolves a type's default, in whole seconds, for a configuration field: the host's override, else the value the type declares.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="option">The type that declares the default.</param>
     /// <param name="field">The configuration property's name.</param>
     /// <param name="logger">The logger of the type registering.</param>
     /// <returns>The seconds; a failure naming the type and field when none is declared or it is below one.</returns>
-    public static IGenericResult<int> Resolve(ITypeOption option, string field, ILogger? logger)
+    [ReturnsResultCodeRange(61028, 61029)]
+    public static Result<int> Resolve<TOwner>(ITypeOption option, string field, ILogger<TOwner>? logger)
     {
-        var log = logger ?? NullLogger.Instance;
+        var log = logger ?? NullLogger<TOwner>.Instance;
         if (!ServiceTypeDefaults.TryResolve(option, field, out var value) || value is not int seconds)
-            return GenericResult<int>.Failure(ServiceTypeLog.DeclaredSecondsNotDeclared(log, option.Name, field));
+            return Failure.From(ServiceTypeLog<TOwner>.DeclaredSecondsNotDeclared(log, option.Name, field));
 
         return seconds < 1
-            ? GenericResult<int>.Failure(ServiceTypeLog.DeclaredSecondsNotPositive(log, option.Name, field, seconds))
-            : GenericResult<int>.Success(seconds);
+            ? Failure.From(ServiceTypeLog<TOwner>.DeclaredSecondsNotPositive(log, option.Name, field, seconds))
+            : Result<int>.Succeeded(seconds);
     }
 
     /// <summary>
     /// Gives the timeout a configuration takes, in whole seconds: the number it states, or else the default its type declared, which the factory was
     /// handed when the type registered it.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="stated">The number the configuration states, or null when it states none. A stated number below one is refused.</param>
     /// <param name="declared">The type's resolved default (<see cref="Resolve"/>), or null when the factory was built without its type.</param>
     /// <param name="typeName">The type, as its option names it.</param>
@@ -50,16 +53,17 @@ public static class DeclaredSeconds
     /// The seconds; a failure naming the type and field when the configuration states a number below one, or states none and the factory was
     /// handed no default.
     /// </returns>
-    public static IGenericResult<int> Effective(int? stated, int? declared, string typeName, string field, ILogger? logger)
+    [ReturnsResultCodes(61028, 61031)]
+    public static Result<int> Effective<TOwner>(int? stated, int? declared, string typeName, string field, ILogger<TOwner>? logger)
     {
-        var log = logger ?? NullLogger.Instance;
+        var log = logger ?? NullLogger<TOwner>.Instance;
         if (stated is { } own)
             return own < 1
-                ? GenericResult<int>.Failure(ServiceTypeLog.StatedSecondsNotPositive(log, typeName, field, own))
-                : GenericResult<int>.Success(own);
+                ? Failure.From(ServiceTypeLog<TOwner>.StatedSecondsNotPositive(log, typeName, field, own))
+                : Result<int>.Succeeded(own);
 
         return declared is { } typeDefault
-            ? GenericResult<int>.Success(typeDefault)
-            : GenericResult<int>.Failure(ServiceTypeLog.DeclaredSecondsNotDeclared(log, typeName, field));
+            ? Result<int>.Succeeded(typeDefault)
+            : Failure.From(ServiceTypeLog<TOwner>.DeclaredSecondsNotDeclared(log, typeName, field));
     }
 }

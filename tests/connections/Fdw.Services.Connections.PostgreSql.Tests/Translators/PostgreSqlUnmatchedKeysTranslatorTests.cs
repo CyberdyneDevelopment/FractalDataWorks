@@ -60,9 +60,9 @@ public sealed class PostgreSqlUnmatchedKeysTranslatorTests
 
         var result = await new PostgreSqlBulkUpdateTranslator().Translate(command, Container("code", "name"), NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        ShouldReport(result.Value!.CommandText, "UPDATE \"public\".\"customers\" AS t SET");
-        result.Value.Parameters["fdw_unmatched_sample"].Value.ShouldBe(5);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        ShouldReport(resultValue!.CommandText, "UPDATE \"public\".\"customers\" AS t SET");
+        resultValue.Parameters["fdw_unmatched_sample"].Value.ShouldBe(5);
     }
 
     [Fact]
@@ -74,10 +74,10 @@ public sealed class PostgreSqlUnmatchedKeysTranslatorTests
 
         var result = await new PostgreSqlBulkDeleteTranslator().Translate(command, Container("code"), NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        ShouldReport(result.Value!.CommandText, "DELETE FROM \"public\".\"customers\" AS t USING");
-        result.Value.CommandText.IndexOf("CREATE TEMP TABLE", System.StringComparison.Ordinal)
-            .ShouldBeLessThan(result.Value.CommandText.IndexOf("DELETE FROM", System.StringComparison.Ordinal));
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        ShouldReport(resultValue!.CommandText, "DELETE FROM \"public\".\"customers\" AS t USING");
+        resultValue.CommandText.IndexOf("CREATE TEMP TABLE", System.StringComparison.Ordinal)
+            .ShouldBeLessThan(resultValue.CommandText.IndexOf("DELETE FROM", System.StringComparison.Ordinal));
     }
 
     [Fact]
@@ -89,9 +89,9 @@ public sealed class PostgreSqlUnmatchedKeysTranslatorTests
 
         var result = await new PostgreSqlBulkUpdateTranslator().Translate(command, Container("code", "name"), NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.CommandText.ShouldStartWith("UPDATE \"public\".\"customers\" AS t SET");
-        result.Value.CommandText.ShouldNotContain("fdw_unmatched");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.CommandText.ShouldStartWith("UPDATE \"public\".\"customers\" AS t SET");
+        resultValue.CommandText.ShouldNotContain("fdw_unmatched");
     }
 
     [Fact]

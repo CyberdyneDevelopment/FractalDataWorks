@@ -56,34 +56,38 @@ public static class SqlArithmetic
     /// <param name="expression">The expression as parsed.</param>
     /// <param name="scope">What it is evaluated against.</param>
     /// <returns>The value, or the refusal.</returns>
-    public static IGenericResult<object?> Binary(BinaryExpression expression, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<object?> Binary(BinaryExpression expression, SqlScope scope)
     {
         var left = SqlExpressions.Evaluate(expression.FirstExpression, scope);
-        if (left.IsFailure)
+        if (!left.HasSucceeded(out var leftValue))
             return left;
 
         var right = SqlExpressions.Evaluate(expression.SecondExpression, scope);
-        if (right.IsFailure)
+        if (!right.HasSucceeded(out var rightValue))
             return right;
 
-        if (left.Value is null || right.Value is null)
-            return GenericResult<object?>.Success(null);
+        if (leftValue is null || rightValue is null)
+            return Result<object?>.NoValue();
 
         var op = expression.BinaryExpressionType;
-        if (left.Value is string a && right.Value is string b && op is BinaryExpressionType.Add or BinaryExpressionType.Concat)
-            return GenericResult<object?>.Success(a + b);
+        if (leftValue is string a && rightValue is string b && op is BinaryExpressionType.Add or BinaryExpressionType.Concat)
+            return Result<object?>.Succeeded(a + b);
 
-        return Numbers(op, left.Value, right.Value, expression, scope);
+        return Numbers(op, leftValue, rightValue, expression, scope);
     }
 
     /// <summary>Evaluates a unary operator.</summary>
     /// <param name="expression">The expression as parsed.</param>
     /// <param name="scope">What it is evaluated against.</param>
     /// <returns>The value, or the refusal.</returns>
-    public static IGenericResult<object?> Unary(UnaryExpression expression, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<object?> Unary(UnaryExpression expression, SqlScope scope)
     {
         var operand = SqlExpressions.Evaluate(expression.Expression, scope);
-        if (operand.IsFailure || operand.Value is null)
+        if (!operand.HasSucceeded(out var operandValue) || operandValue is null)
             return operand;
 
         var op = expression.UnaryExpressionType;
@@ -91,12 +95,13 @@ public static class SqlArithmetic
             return operand;
 
         if (op == UnaryExpressionType.BitwiseNot)
-            return BitwiseNot(operand.Value, expression, scope);
+            return BitwiseNot(operandValue, expression, scope);
 
-        return Numbers(BinaryExpressionType.Subtract, 0, operand.Value, expression, scope);
+        return Numbers(BinaryExpressionType.Subtract, 0, operandValue, expression, scope);
     }
 
-    private static IGenericResult<object?> Numbers(BinaryExpressionType op, object left, object right, ScalarExpression expression, SqlScope scope)
+    [ReturnsResultCodes(20001)]
+    private static Result<object?> Numbers(BinaryExpressionType op, object left, object right, ScalarExpression expression, SqlScope scope)
     {
         if (left is double or float || right is double or float)
             return Floating(op, left, right, expression, scope);
@@ -107,35 +112,40 @@ public static class SqlArithmetic
         return Exact(op, left, right, expression, scope);
     }
 
-    private static IGenericResult<object?> Floating(BinaryExpressionType op, object left, object right, ScalarExpression expression, SqlScope scope)
+    [ReturnsResultCodes(20001)]
+    private static Result<object?> Floating(BinaryExpressionType op, object left, object right, ScalarExpression expression, SqlScope scope)
         => TryDouble(left, out var x) && TryDouble(right, out var y)
             ? Apply(Doubles, op, x, y, expression, scope)
             : NotANumber(expression, scope);
 
     // Two integers give an int unless either is a bigint, as SQL Server's precedence says.
-    private static IGenericResult<object?> Whole(BinaryExpressionType op, object left, object right, ScalarExpression expression, SqlScope scope)
+    [ReturnsResultCodes(20001)]
+    private static Result<object?> Whole(BinaryExpressionType op, object left, object right, ScalarExpression expression, SqlScope scope)
     {
         var whole = Apply(Integers, op,
             Convert.ToInt64(left, System.Globalization.CultureInfo.InvariantCulture),
             Convert.ToInt64(right, System.Globalization.CultureInfo.InvariantCulture), expression, scope);
-        if (whole.IsFailure)
+        if (!whole.HasSucceeded(out var wholeValue))
             return whole;
 
         if (left is long || right is long)
             return whole;
 
-        return NarrowToInt((long)whole.Value!, expression, scope);
+        return NarrowToInt((long)wholeValue!, expression, scope);
     }
 
-    private static IGenericResult<object?> Exact(BinaryExpressionType op, object left, object right, ScalarExpression expression, SqlScope scope)
+    [ReturnsResultCodes(20001)]
+    private static Result<object?> Exact(BinaryExpressionType op, object left, object right, ScalarExpression expression, SqlScope scope)
         => SqlValues.TryNumber(left, out var x) && SqlValues.TryNumber(right, out var y)
             ? Apply(Decimals, op, x, y, expression, scope)
             : NotANumber(expression, scope);
 
-    private static IGenericResult<object?> NotANumber(ScalarExpression expression, SqlScope scope)
+    [ReturnsResultCodes(20001)]
+    private static Result<object?> NotANumber(ScalarExpression expression, SqlScope scope)
         => SqlRefusal.Refuse<object?>(SqlServerErrors.ConversionFailed("numeric", expression.StartLine), scope.Context.Logger);
 
-    private static IGenericResult<object?> Apply<T>(Dictionary<BinaryExpressionType, Func<T, T, T?>> table, BinaryExpressionType op, T left, T right, ScalarExpression expression, SqlScope scope)
+    [ReturnsResultCodes(20001)]
+    private static Result<object?> Apply<T>(Dictionary<BinaryExpressionType, Func<T, T, T?>> table, BinaryExpressionType op, T left, T right, ScalarExpression expression, SqlScope scope)
         where T : struct
     {
         if (!table.TryGetValue(op, out var apply))
@@ -148,25 +158,27 @@ public static class SqlArithmetic
         }
         catch (OverflowException ex)
         {
-            TdsEndpointLog.ArithmeticOverflowed(scope.Context.Logger, ex, expression.StartLine);
+            TdsEndpointLog<Hosting.TdsListener>.ArithmeticOverflowed(scope.Context.Logger, ex, expression.StartLine);
             return SqlRefusal.Refuse<object?>(new SqlServerMessage(8115, 2, 16,
                 "Arithmetic overflow error converting expression to data type numeric.", expression.StartLine), scope.Context.Logger);
         }
 
         return result is { } value
-            ? GenericResult<object?>.Success(value)
+            ? Result<object?>.Succeeded(value)
             : SqlRefusal.Refuse<object?>(SqlServerErrors.DivideByZero(expression.StartLine), scope.Context.Logger);
     }
 
-    private static IGenericResult<object?> NarrowToInt(long value, ScalarExpression expression, SqlScope scope)
+    [ReturnsResultCodes(20001)]
+    private static Result<object?> NarrowToInt(long value, ScalarExpression expression, SqlScope scope)
     {
         return value is >= int.MinValue and <= int.MaxValue
-            ? GenericResult<object?>.Success((int)value)
+            ? Result<object?>.Succeeded((int)value)
             : SqlRefusal.Refuse<object?>(new SqlServerMessage(8115, 2, 16,
                 "Arithmetic overflow error converting expression to data type int.", expression.StartLine), scope.Context.Logger);
     }
 
-    private static IGenericResult<object?> Incompatible(ScalarExpression expression, SqlScope scope)
+    [ReturnsResultCodes(20001)]
+    private static Result<object?> Incompatible(ScalarExpression expression, SqlScope scope)
         => SqlRefusal.Refuse<object?>(SqlServerErrors.NotSupported(SqlText.Of(expression), expression.StartLine), scope.Context.Logger);
 
     private static bool IsWhole(object value) => value is int or long or short or byte or bool
@@ -186,12 +198,13 @@ public static class SqlArithmetic
     }
 
     // ~ on a bigint gives a bigint; on any smaller integer it gives an int.
-    private static IGenericResult<object?> BitwiseNot(object operand, ScalarExpression expression, SqlScope scope)
+    [ReturnsResultCodes(20001)]
+    private static Result<object?> BitwiseNot(object operand, ScalarExpression expression, SqlScope scope)
     {
         var number = SqlWholeNumbers.ByClrType(operand.GetType());
         return ReferenceEquals(number, SqlWholeNumbers.NotFound)
             ? Incompatible(expression, scope)
-            : GenericResult<object?>.Success(number.BitwiseNot(operand));
+            : Result<object?>.Succeeded(number.BitwiseNot(operand));
     }
 
 }

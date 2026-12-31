@@ -77,7 +77,8 @@ public sealed class RealMsSqlCurrentRowReadTests(RealMsSqlFixture fixture) : ICl
         await using var reader = await fixture.Open();
         await using (var limit = new SqlCommand("SET LOCK_TIMEOUT 1000", reader))
             await limit.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
-        var read = translated.Value!;
+        translated.HasSucceeded(out var translatedCommand).ShouldBeTrue();
+        var read = translatedCommand.ShouldNotBeNull();
         read.Connection = reader;
         await using var rows = await read.ExecuteReaderAsync(TestContext.Current.CancellationToken);
         var names = new List<string>();

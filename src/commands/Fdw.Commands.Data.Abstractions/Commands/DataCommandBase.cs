@@ -35,7 +35,7 @@ public abstract class DataCommandBase : IDatabaseConnectionCommand
         Category = category;
         Metadata = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
 
-        DataCommandBaseLog.CommandCreated(NullLogger<DataCommandBase>.Instance, CommandId, CommandType, Category);
+        DataCommandBaseLog<DataCommandBase>.CommandCreated(NullLogger<DataCommandBase>.Instance, CommandId, CommandType, Category);
     }
 
     /// <summary>

@@ -14,7 +14,7 @@ using Fdw.Services.Pipelines;
 namespace Fdw.Services.Etl.Evaluations;
 
 /// <summary>Reads the current rows of the configuration containers that hold the levels of evaluations on waiting runs and the schedules, for the source and the store of the levels (FDW-3161, FDW-3975).</summary>
-internal sealed class WaitEvaluationRows(ILogger logger)
+internal sealed class WaitEvaluationRows(ILogger<WaitEvaluationRows> logger)
 {
     /// <summary>The configuration path of the container that holds the levels.</summary>
     public const string PathName = "pipe";
@@ -35,16 +35,23 @@ internal sealed class WaitEvaluationRows(ILogger logger)
     /// <param name="container">The container.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The rows; a failure naming the container when they cannot be read.</returns>
-    public async Task<IGenericResult<IReadOnlyList<T>>> Active<T>(IConfigurationGateway gateway, string path, string container, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<T>>> Active<T>(IConfigurationGateway gateway, string path, string container, CancellationToken cancellationToken)
         where T : class
     {
         var result = await gateway
             .Execute<IEnumerable<T>>(
                 new QueryCommand<T> { Filter = ActiveRows() }, new DataStoreTarget(PipelineTypes.ConfigurationConnection, path, container), cancellationToken)
             .ConfigureAwait(false);
-        return result.IsFailure || result.Value is null
-            ? GenericResult<IReadOnlyList<T>>.Failure(WaitEvaluationLog.RowsNotRead(logger, container, result.CurrentMessage))
-            : GenericResult<IReadOnlyList<T>>.Success([.. result.Value]);
+        if (result.IsCancelled)
+        {
+            return result.PassUp<IReadOnlyList<T>>();
+        }
+
+        return !result.HasSucceeded(out var resultValue) || resultValue is null
+            ? result.Caused(WaitEvaluationLog<WaitEvaluationRows>.RowsNotRead(logger, container, result.CurrentMessage)).PassUp<IReadOnlyList<T>>()
+            : Result<IReadOnlyList<T>>.Succeeded([.. resultValue]);
     }
 
     /// <summary>Whether a row belongs to an owner: the same kind and the same name (names are compared without regard to case).</summary>
@@ -67,26 +74,30 @@ internal sealed class WaitEvaluationRows(ILogger logger)
     /// <param name="ids">The logical Ids of the rows.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Success when every row is retired; the first failure otherwise.</returns>
-    public static async Task<IGenericResult> Retire(IConfigurationGateway gateway, string container, List<Guid> ids, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result> Retire(IConfigurationGateway gateway, string container, List<Guid> ids, CancellationToken cancellationToken)
     {
         foreach (var id in ids)
         {
             var retired = await gateway.Execute<ConfigurationWriteResult>(
                 new ConfigurationRetireCommand((KeyTypeBase)KeyTypes.ByName("Logical"), [id], markDeleted: true), Target(container), cancellationToken).ConfigureAwait(false);
-            if (retired.IsFailure)
+            if (!retired.HasSucceeded(out _))
             {
-                return retired;
+                return retired.PassUp();
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>Reads the current level rows.</summary>
     /// <param name="gateway">The configuration gateway.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The level each owner states; a failure when the rows cannot be read.</returns>
-    public Task<IGenericResult<IReadOnlyList<WaitEvaluationLevelRecord>>> Levels(IConfigurationGateway gateway, CancellationToken cancellationToken) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<WaitEvaluationLevelRecord>>> Levels(IConfigurationGateway gateway, CancellationToken cancellationToken) =>
         Active<WaitEvaluationLevelRecord>(gateway, PathName, LevelContainer, cancellationToken);
 
     private static FilterExpression ActiveRows()

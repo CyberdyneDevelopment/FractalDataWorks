@@ -86,7 +86,9 @@ public sealed class AuthenticationContextData
 
     /// <summary>Rebuilds the real <see cref="AuthenticationContext"/> this data represents.</summary>
     /// <param name="logger">The logger.</param>
-    public IGenericResult<AuthenticationContext> ToContext(ILogger<AuthenticationContextData>? logger = null)
+    [ReturnsResultCodes(91136, 91010)]
+    [ReturnsResultCodeRange(21300, 21304)]
+    public Result<AuthenticationContext> ToContext(ILogger<AuthenticationContextData>? logger = null)
     {
         var log = logger ?? NullLogger<AuthenticationContextData>.Instance;
 
@@ -95,8 +97,7 @@ public sealed class AuthenticationContextData
         {
             var source = ClaimSources.ByName(Claims[i].Source);
             if (source == ClaimSources.NotFound)
-                return GenericResult<AuthenticationContext>.Failure(
-                    ExecutionStoreLog.UnknownClaimSource(log, Claims[i].Source));
+                return Failure.From(ExecutionStoreLog<AuthenticationContextData>.UnknownClaimSource(log, Claims[i].Source));
 
             claims[i] = new Claim
             {
@@ -110,10 +111,10 @@ public sealed class AuthenticationContextData
         // Read as they were written when the sign-in began; a detail that no longer reads (its type was removed since) fails the resume rather
         // than resuming a sign-in that asks for less than it did.
         var requested = AuthorizationDetailClaims.Read(RequestedAuthorizationDetails, log);
-        if (requested.IsFailure)
-            return requested.ToNewResult<AuthenticationContext>();
+        if (!requested.HasSucceeded(out var requestedDetails))
+            return requested.PassUp<AuthenticationContext>();
 
-        return GenericResult<AuthenticationContext>.Success(new AuthenticationContext
+        return Result<AuthenticationContext>.Succeeded(new AuthenticationContext
         {
             Subject = Subject,
             Principal = Principal,
@@ -123,7 +124,7 @@ public sealed class AuthenticationContextData
             AchievedAcr = AchievedAcr,
             ClaimsValidUntil = ClaimsValidUntil,
             AccessReadAt = AccessReadAt,
-            Requested = new AccessRequest { Resources = RequestedResources, AuthorizationDetails = requested.Value! },
+            Requested = new AccessRequest { Resources = RequestedResources, AuthorizationDetails = requestedDetails! },
         });
     }
 }

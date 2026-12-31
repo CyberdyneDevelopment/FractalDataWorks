@@ -33,24 +33,22 @@ public sealed class MoveTypeToProjectTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<IRoslynCommandResult>> Translate(
+    [ReturnsResultCodes(21000, 21007, 31020, 31029, 31031, 41001)]
+    [ReturnsResultCodeRange(31023, 31024)]
+    public override async Task<Result<IRoslynCommandResult>> Translate(
         MoveTypeToProjectCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
         if (command is null)
-            return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("CommandCannotBeNull"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("CommandCannotBeNull"), Logger);
 
         if (string.IsNullOrWhiteSpace(command.Namespace))
-            return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("NamespaceRequired"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("NamespaceRequired"), Logger);
 
         var sources = await CollectDocuments(solution, command, cancellationToken).ConfigureAwait(false);
         if (sources.Count == 0)
-            return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("NoTypesMatchedSelector"), Logger,
-                ResultDetails.Create().With("Selector", command.Namespace));
+            return Failure.From(RoslynResultCodes.ByName("NoTypesMatchedSelector"), Logger, ResultDetails.Create().With("Selector", command.Namespace));
 
         var sourceProject = sources[0].Project;
         var targetName = command.TargetProject ?? command.ConventionalTargetProject;
@@ -58,24 +56,18 @@ public sealed class MoveTypeToProjectTranslator
             string.Equals(p.Name, targetName, StringComparison.Ordinal));
 
         if (targetProject is null)
-            return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("TargetProjectDoesNotExist"), Logger,
-                ResultDetails.Create()
+            return Failure.From(RoslynResultCodes.ByName("TargetProjectDoesNotExist"), Logger, ResultDetails.Create()
                     .With("TargetProject", targetName)
                     .With("Namespace", command.Namespace)
                     .With("CurrentProject", sourceProject.Name)
                     .With("TypeCount", sources.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)));
 
         if (string.Equals(targetProject.Id.ToString(), sourceProject.Id.ToString(), StringComparison.Ordinal))
-            return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("TargetSameAsCurrent"), Logger,
-                ResultDetails.Create().With("Namespace", command.Namespace));
+            return Failure.From(RoslynResultCodes.ByName("TargetSameAsCurrent"), Logger, ResultDetails.Create().With("Namespace", command.Namespace));
 
         var occupied = OccupiedTargetPath(solution, targetProject, command.Namespace, sources);
         if (occupied is not null)
-            return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("TargetPathOccupied"), Logger,
-                ResultDetails.Create().With("TargetPath", occupied));
+            return Failure.From(RoslynResultCodes.ByName("TargetPathOccupied"), Logger, ResultDetails.Create().With("TargetPath", occupied));
 
         var required = await ComputeRequiredReferences(sources, sourceProject, cancellationToken).ConfigureAwait(false);
         var droppable = await ComputeDroppableReferences(sources, sourceProject, required, cancellationToken).ConfigureAwait(false);
@@ -103,9 +95,7 @@ public sealed class MoveTypeToProjectTranslator
             .ConfigureAwait(false);
         var unverifiable = collisions.Where(b => string.Equals(b.Kind, "ProbeUnavailable", StringComparison.Ordinal)).ToList();
         if (!command.DryRun && !command.AcceptUnverified && unverifiable.Count > 0)
-            return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("ChangeCannotBeVerified"), Logger,
-                ResultDetails.Create()
+            return Failure.From(RoslynResultCodes.ByName("ChangeCannotBeVerified"), Logger, ResultDetails.Create()
                     .With("ProjectCount", unverifiable.Count.ToString(System.Globalization.CultureInfo.InvariantCulture))
                     .With("Detail", unverifiable[0].Detail));
 
@@ -115,9 +105,7 @@ public sealed class MoveTypeToProjectTranslator
         // Applying a move already known to collide would knowingly break the build, so a real run refuses.
         // A preview still reports them, which is the whole point of previewing.
         if (!command.DryRun && !command.AcceptUnverified && (collisions.Count > 0 || move.Cycles.Count > 0))
-            return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("MoveWouldCollide"), Logger,
-                ResultDetails.Create()
+            return Failure.From(RoslynResultCodes.ByName("MoveWouldCollide"), Logger, ResultDetails.Create()
                     .With("CollisionCount", collisions.Count.ToString(System.Globalization.CultureInfo.InvariantCulture))
                     .With("FirstCollision", collisions[0].Detail));
 
@@ -155,11 +143,9 @@ public sealed class MoveTypeToProjectTranslator
             $"{droppable.Count} droppable, {breaks.Count} break finding(s)";
 
         if (command.DryRun)
-            return GenericResult<IRoslynCommandResult>.Success(
-                new QueryResult<MoveTypeToProjectData>(summary, data));
+            return Result<IRoslynCommandResult>.Succeeded(new QueryResult<MoveTypeToProjectData>(summary, data));
 
-        return GenericResult<IRoslynCommandResult>.Success(
-            new MutationResult<MoveTypeToProjectData>(
+        return Result<IRoslynCommandResult>.Succeeded(new MutationResult<MoveTypeToProjectData>(
                 summary,
                 move.Solution,
                 move.ChangedFiles,
@@ -189,14 +175,14 @@ public sealed class MoveTypeToProjectTranslator
 
                 if (command.IsGeneratedDocument(document))
                 {
-                    MoveCommandLog.SelectionRejected(Logger, "generated file", document.FilePath);
+                    MoveCommandLog<RoslynCommandTranslatorBase>.SelectionRejected(Logger, "generated file", document.FilePath);
                     continue;
                 }
 
                 var declarations = await TypeDeclarationReader.Read(document, cancellationToken).ConfigureAwait(false);
                 if (declarations.Count == 0)
                 {
-                    MoveCommandLog.SelectionRejected(Logger, "declares no types", document.FilePath);
+                    MoveCommandLog<RoslynCommandTranslatorBase>.SelectionRejected(Logger, "declares no types", document.FilePath);
                     continue;
                 }
 
@@ -206,11 +192,11 @@ public sealed class MoveTypeToProjectTranslator
                         && declarations.Any(d => Matches(d.Namespace, command.Namespace, includeSubNamespaces: true)))
                     {
                         stranded++;
-                        MoveCommandLog.SelectionRejected(Logger, "sub-namespace, not included", document.FilePath);
+                        MoveCommandLog<RoslynCommandTranslatorBase>.SelectionRejected(Logger, "sub-namespace, not included", document.FilePath);
                     }
                     else
                     {
-                        MoveCommandLog.SelectionRejected(Logger, "namespace does not match", document.FilePath);
+                        MoveCommandLog<RoslynCommandTranslatorBase>.SelectionRejected(Logger, "namespace does not match", document.FilePath);
                     }
 
                     continue;
@@ -220,7 +206,7 @@ public sealed class MoveTypeToProjectTranslator
                     declarations.Any(d => Array.Exists(command.SkipTypes,
                         skip => string.Equals(skip, d.TypeName, StringComparison.Ordinal))))
                 {
-                    MoveCommandLog.SelectionRejected(Logger, "named in SkipTypes", document.FilePath);
+                    MoveCommandLog<RoslynCommandTranslatorBase>.SelectionRejected(Logger, "named in SkipTypes", document.FilePath);
                     continue;
                 }
 
@@ -230,10 +216,10 @@ public sealed class MoveTypeToProjectTranslator
 
         if (stranded > 0)
         {
-            MoveCommandLog.SubNamespacesStranded(Logger, command.Namespace, stranded);
+            MoveCommandLog<RoslynCommandTranslatorBase>.SubNamespacesStranded(Logger, command.Namespace, stranded);
         }
 
-        MoveCommandLog.SelectionResolved(Logger, command.Name, results.Count, stranded);
+        MoveCommandLog<RoslynCommandTranslatorBase>.SelectionResolved(Logger, command.Name, results.Count, stranded);
 
         return results;
     }

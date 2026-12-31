@@ -21,7 +21,7 @@ public abstract class ListThemesEndpointBase<TSummary> : EndpointWithoutRequest<
     where TSummary : class
 {
     /// <summary>Initializes a new instance of the <see cref="ListThemesEndpointBase{TSummary}"/> class.</summary>
-    protected ListThemesEndpointBase(ILogger logger)
+    protected ListThemesEndpointBase(ILogger<ListThemesEndpointBase<TSummary>> logger)
     {
         Logger = logger;
     }
@@ -33,7 +33,7 @@ public abstract class ListThemesEndpointBase<TSummary> : EndpointWithoutRequest<
     protected virtual string ReadPolicy => "configurations:read";
 
     /// <summary>Gets the logger instance. Resolved during HandleAsync.</summary>
-    protected new ILogger Logger { get; }
+    protected new ILogger<ListThemesEndpointBase<TSummary>> Logger { get; }
 
     /// <summary>Configures the endpoint route, policies, and OpenAPI metadata.</summary>
     public override void Configure()
@@ -56,7 +56,7 @@ public abstract class ListThemesEndpointBase<TSummary> : EndpointWithoutRequest<
     public override async Task HandleAsync(CancellationToken ct)
     {
         var paging = await PaginationQuery.Parse(HttpContext, Logger, ct).ConfigureAwait(false);
-        if (paging.IsFailure)
+        if (!paging.HasSucceeded(out var pagingValue))
         {
             var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(paging, HttpContext);
             await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).ConfigureAwait(false);
@@ -64,28 +64,38 @@ public abstract class ListThemesEndpointBase<TSummary> : EndpointWithoutRequest<
         }
 
         var themes = await Selected(ct).ConfigureAwait(false);
-        if (themes.IsFailure || themes.Value is not { } loaded)
+        if (!themes.HasSucceeded(out var themesValue))
         {
-            // A success with no value is answered with the named failure that says so, never as a success the mapper cannot read.
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(themes.IsFailure ? themes : GenericResult.Failure(themes.NoValueReason()), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(themes, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(paging.Value!.Apply(loaded), ct).ConfigureAwait(false);
+        if (themesValue is not { } loaded)
+        {
+            // A success with no value is answered with the named failure that says so, never as a success the mapper cannot read.
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(themes.NoValueReason()), HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        await Send.OkAsync(pagingValue!.Apply(loaded), ct).ConfigureAwait(false);
     }
 
     /// <summary>Loads the themes a request selects.</summary>
     /// <param name="search">What the request asks for: <c>?q=</c> and <c>?match=</c>, which the theme provider's one query searches, and <c>?id=</c> (FDW-8147).</param>
     /// <param name="ct">The request's cancellation token.</param>
     /// <returns>The themes, or the failure the route answers with its code and status (FDW-8232).</returns>
-    protected abstract Task<IGenericResult<IReadOnlyList<TSummary>>> LoadThemes(ListSearch search, CancellationToken ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<IReadOnlyList<TSummary>>> LoadThemes(ListSearch search, CancellationToken ct);
 
     // The themes the request selects; a search the request states wrongly is refused before anything is read.
-    private async Task<IGenericResult<IReadOnlyList<TSummary>>> Selected(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<TSummary>>> Selected(CancellationToken ct)
     {
         var search = ListSearch.Parse(HttpContext, Logger);
-        return search.IsFailure || search.Value is not { } asked
-            ? search.ToNewResult<IReadOnlyList<TSummary>>()
+        return !search.HasSucceeded(out var searchValue) || searchValue is not { } asked
+            ? search.PassUp<IReadOnlyList<TSummary>>()
             : await LoadThemes(asked, ct).ConfigureAwait(false);
     }
 }

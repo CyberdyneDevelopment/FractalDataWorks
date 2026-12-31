@@ -65,20 +65,22 @@ public abstract class ListPipelinesEndpointBase : CrudPageEndpointBase<DomainCon
 
     /// <inheritdoc />
     /// <remarks><c>?tag=</c> keeps the pipelines that carry every tag stated (FDW-3816), in the query that searches, pages and counts them (FDW-8145).</remarks>
-    protected override async Task<IGenericResult<ConfigurationPage<DomainConfiguration>>> LoadPage(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<ConfigurationPage<DomainConfiguration>>> LoadPage(
         PaginatedListRequest paging, CancellationToken ct)
     {
         var selection = await TagSelection.Read(TaggedWith, _tags, "Pipeline", Logger, ct).ConfigureAwait(false);
-        if (selection.IsFailure || selection.Value is null)
-            return selection.ToNewResult<ConfigurationPage<DomainConfiguration>>();
+        if (!selection.HasSucceeded(out var selectionValue) || selectionValue is null)
+            return selection.PassUp<ConfigurationPage<DomainConfiguration>>();
 
         var kept = await Scope.Narrow(
-            selection.Value.Narrow(Search.IdFilter(nameof(DomainConfiguration.Id)), nameof(DomainConfiguration.Id)), _configProvider.AppLinkKind, HttpContext.RequestServices, ct).ConfigureAwait(false);
-        if (kept.IsFailure)
-            return kept.ToNewResult<ConfigurationPage<DomainConfiguration>>();
+            selectionValue.Narrow(Search.IdFilter(nameof(DomainConfiguration.Id)), nameof(DomainConfiguration.Id)), _configProvider.AppLinkKind, HttpContext.RequestServices, ct).ConfigureAwait(false);
+        if (!kept.HasSucceeded(out var keptValue))
+            return kept.PassUp<ConfigurationPage<DomainConfiguration>>();
 
         return PlainRecords.Of(await _configProvider.Get(
-            new DomainQuery(kept.Value, null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search), ct).ConfigureAwait(false), ct);
+            new DomainQuery(keptValue, null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search), ct).ConfigureAwait(false), ct);
     }
 
     /// <summary>Leaves out pipelines with no name.</summary>
@@ -92,10 +94,12 @@ public abstract class ListPipelinesEndpointBase : CrudPageEndpointBase<DomainCon
     /// <param name="item">The pipeline.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The summary, or the failure that ends the page.</returns>
-    protected override Task<IGenericResult<PipelineSummaryResponse>> ToSummary(DomainConfiguration item, CancellationToken ct)
-        => Task.FromResult<IGenericResult<PipelineSummaryResponse>>(string.IsNullOrEmpty(item.Implementation)
-            ? GenericResult<PipelineSummaryResponse>.Failure(Logging.PipelineEndpointLog.PipelineMissingKind(Logger, item.Name))
-            : GenericResult<PipelineSummaryResponse>.Success(MapToSummary(item)));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<PipelineSummaryResponse>> ToSummary(DomainConfiguration item, CancellationToken ct)
+        => Task.FromResult<Result<PipelineSummaryResponse>>(string.IsNullOrEmpty(item.Implementation)
+            ? Failure.From(Logging.PipelineEndpointLog<CrudPageEndpointBase<DomainConfiguration, PipelineSummaryResponse>>.PipelineMissingKind(Logger, item.Name))
+            : Result<PipelineSummaryResponse>.Succeeded(MapToSummary(item)));
 
     /// <summary>Maps a pipeline to its summary.</summary>
     /// <param name="config">The pipeline, as the pipelines domain table holds it.</param>

@@ -33,7 +33,7 @@ internal sealed class EvaluationJudgmentStore : IEvaluationJudgments, IEvaluatio
     private readonly string? _dataStoreName;
     private readonly IExecutionTenantScopes _scopes;
     private readonly IAuthenticationContextAccessor _authContext;
-    private readonly ILogger _logger;
+    private readonly ILogger<EvaluationJudgmentStore> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="EvaluationJudgmentStore"/> class.</summary>
     /// <param name="dataGateways">Supplies the gateway onto the operational store.</param>
@@ -57,22 +57,29 @@ internal sealed class EvaluationJudgmentStore : IEvaluationJudgments, IEvaluatio
     private DataStoreTarget Target => new(_dataStoreName!, PathName, ContainerName);
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> Keep(EvaluationJudgment judgment, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Keep(EvaluationJudgment judgment, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(_dataStoreName))
         {
-            return GenericResult.Failure(EvaluationLog.EvaluationStoreNotStated(_logger, What));
+            return Failure.From(EvaluationLog<EvaluationJudgmentStore>.EvaluationStoreNotStated(_logger, What));
         }
 
         var read = await Gateway.Execute<IEnumerable<EvaluationJudgmentRow>>(
             new QueryCommand<EvaluationJudgmentRow> { Filter = Equal(nameof(EvaluationJudgmentRow.EvaluationId), judgment.EvaluationId) }, Target, cancellationToken)
             .ConfigureAwait(false);
-        if (read.IsFailure)
+        if (read.IsCancelled)
         {
-            return GenericResult.Failure(EvaluationLog.EvaluationStoreNotRead(_logger, What, read.CurrentMessage));
+            return read.WithoutValue();
         }
 
-        var kept = (read.Value ?? []).FirstOrDefault(row => row.TenantId == judgment.TenantId && row.SubjectId == judgment.SubjectId
+        if (!read.HasSucceeded(out var rows) || rows is null)
+        {
+            return read.Caused(EvaluationLog<EvaluationJudgmentStore>.EvaluationStoreNotRead(_logger, What, read.CurrentMessage)).PassUp();
+        }
+
+        var kept = rows.FirstOrDefault(row => row.TenantId == judgment.TenantId && row.SubjectId == judgment.SubjectId
             && string.Equals(row.SubjectKind, judgment.SubjectKind, StringComparison.Ordinal));
         var written = kept is null
             ? await Gateway.Execute<int>(new InsertCommand<EvaluationJudgmentRow>(Stated(new EvaluationJudgmentRow { Id = Guid.CreateVersion7() }, judgment)), Target, cancellationToken)
@@ -83,46 +90,58 @@ internal sealed class EvaluationJudgmentStore : IEvaluationJudgments, IEvaluatio
                     Filter = Equal(nameof(EvaluationJudgmentRow.Id), kept.Id),
                     Sets = judgment.Fired is null ? JudgedSets : FiredSets,
                 }, Target, cancellationToken).ConfigureAwait(false);
-        if (written.IsFailure)
+        if (written.IsCancelled)
         {
-            return GenericResult.Failure(EvaluationLog.JudgmentNotKept(_logger, judgment.EvaluationId, judgment.SubjectKind, judgment.SubjectId, written.CurrentMessage));
+            return written.WithoutValue();
         }
 
-        EvaluationLog.JudgmentKept(_logger, judgment.EvaluationId, judgment.SubjectKind, judgment.SubjectId, judgment.Outcome.Name);
-        return GenericResult.Success();
+        if (written.IsFailure)
+        {
+            return written.Caused(EvaluationLog<EvaluationJudgmentStore>.JudgmentNotKept(_logger, judgment.EvaluationId, judgment.SubjectKind, judgment.SubjectId, written.CurrentMessage)).PassUp();
+        }
+
+        EvaluationLog<EvaluationJudgmentStore>.JudgmentKept(_logger, judgment.EvaluationId, judgment.SubjectKind, judgment.SubjectId, judgment.Outcome.Name);
+        return Result.Succeeded();
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyList<EvaluationLastJudgment>>> Of(string subjectKind, Guid subjectId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<EvaluationLastJudgment>>> Of(string subjectKind, Guid subjectId, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(_dataStoreName))
         {
-            return GenericResult<IReadOnlyList<EvaluationLastJudgment>>.Failure(EvaluationLog.EvaluationStoreNotStated(_logger, What));
+            return Failure.From(EvaluationLog<EvaluationJudgmentStore>.EvaluationStoreNotStated(_logger, What));
         }
 
         var read = await Gateway.Execute<IEnumerable<EvaluationJudgmentRow>>(
             new QueryCommand<EvaluationJudgmentRow> { Filter = Equal(nameof(EvaluationJudgmentRow.SubjectId), subjectId) }, Target, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
+        if (read.IsCancelled)
         {
-            return GenericResult<IReadOnlyList<EvaluationLastJudgment>>.Failure(EvaluationLog.EvaluationStoreNotRead(_logger, What, read.CurrentMessage));
+            return read.PassUp<IReadOnlyList<EvaluationLastJudgment>>();
+        }
+
+        if (!read.HasSucceeded(out var rows) || rows is null)
+        {
+            return read.Caused(EvaluationLog<EvaluationJudgmentStore>.EvaluationStoreNotRead(_logger, What, read.CurrentMessage)).PassUp<IReadOnlyList<EvaluationLastJudgment>>();
         }
 
         // Why the tenants are kept to here: the operational store has no row security, so the rows of a tenant the caller does not reach are left out by the store itself.
         var reach = await _scopes.ToReachRows(_authContext.Current, cancellationToken).ConfigureAwait(false);
-        if (reach.IsFailure || reach.Value is not { } scope)
+        if (!reach.HasSucceeded(out var reachValue) || reachValue is not { } scope)
         {
-            return reach.ToNewResult<IReadOnlyList<EvaluationLastJudgment>>();
+            return reach.PassUp<IReadOnlyList<EvaluationLastJudgment>>();
         }
 
         IReadOnlyList<EvaluationLastJudgment> last =
         [
-            .. (read.Value ?? [])
+            .. rows
                 .Where(row => string.Equals(row.SubjectKind, subjectKind, StringComparison.Ordinal) && scope.Reaches(row.TenantId))
                 .Select(row => new EvaluationLastJudgment(
                     row.EvaluationId, row.JudgedAt, row.Outcome, row.NotJudgedReason, row.LastFiredAt, row.LastFiredPolicyId, row.LastFiredPolicyName)),
         ];
-        EvaluationLog.JudgmentsRead(_logger, subjectKind, subjectId, last.Count);
-        return GenericResult<IReadOnlyList<EvaluationLastJudgment>>.Success(last);
+        EvaluationLog<EvaluationJudgmentStore>.JudgmentsRead(_logger, subjectKind, subjectId, last.Count);
+        return Result<IReadOnlyList<EvaluationLastJudgment>>.Succeeded(last);
     }
 
     // The row as the judgment states it. The last fire is written only when a rule fired; the update leaves the stored one otherwise.

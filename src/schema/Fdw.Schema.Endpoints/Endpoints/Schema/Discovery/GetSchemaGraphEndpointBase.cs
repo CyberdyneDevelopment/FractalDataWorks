@@ -76,36 +76,36 @@ public abstract class GetSchemaGraphEndpointBase : Endpoint<GetSchemaGraphReques
     /// </summary>
     public override async Task HandleAsync(GetSchemaGraphRequest req, CancellationToken ct)
     {
-        SchemaEndpointLog.DiscoveringSchema(_logger, req.ConnectionName);
+        SchemaEndpointLog<GetSchemaGraphEndpointBase>.DiscoveringSchema(_logger, req.ConnectionName);
 
         try
         {
             var containersResult = await DiscoverContainers(req.ConnectionName, ct).ConfigureAwait(false);
 
-            if (containersResult.IsFailure)
+            if (!containersResult.HasSucceeded(out var containersResultValue))
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(containersResult, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            if (containersResult.Value == null)
+            if (containersResultValue == null)
             {
-                SchemaEndpointLog.SchemaConnectionNotFound(_logger, req.ConnectionName, "schema-graph");
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SchemaEndpointLog.GetSchemaGraphConnectionNotFound(_logger, req.ConnectionName)), HttpContext)).ConfigureAwait(false);
+                SchemaEndpointLog<GetSchemaGraphEndpointBase>.SchemaConnectionNotFound(_logger, req.ConnectionName, "schema-graph");
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SchemaEndpointLog<GetSchemaGraphEndpointBase>.GetSchemaGraphConnectionNotFound(_logger, req.ConnectionName)), HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            var containers = containersResult.Value;
+            var containers = containersResultValue;
             var graph = ConvertToSchemaGraph(req, containers);
-            AddWarnings(graph, containersResult);
+            AddWarnings(graph, containersResult.WithoutValue());
 
-            SchemaEndpointLog.SchemaDiscovered(_logger, req.ConnectionName, graph.Entities.Count);
+            SchemaEndpointLog<GetSchemaGraphEndpointBase>.SchemaDiscovered(_logger, req.ConnectionName, graph.Entities.Count);
             await Send.OkAsync(graph, ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            SchemaEndpointLog.SchemaOperationFailed(_logger, ex, "schema-graph", req.ConnectionName);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SchemaEndpointLog.GetSchemaGraphFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            SchemaEndpointLog<GetSchemaGraphEndpointBase>.SchemaOperationFailed(_logger, ex, "schema-graph", req.ConnectionName);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SchemaEndpointLog<GetSchemaGraphEndpointBase>.GetSchemaGraphFaulted(_logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 
@@ -117,7 +117,9 @@ public abstract class GetSchemaGraphEndpointBase : Endpoint<GetSchemaGraphReques
     /// <param name="connectionName">The connection name.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the discovered storage containers.</returns>
-    protected abstract Task<IGenericResult<IReadOnlyList<IStorageContainer>>> DiscoverContainers(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<IReadOnlyList<IStorageContainer>>> DiscoverContainers(
         string connectionName,
         CancellationToken ct);
 
@@ -198,7 +200,7 @@ public abstract class GetSchemaGraphEndpointBase : Endpoint<GetSchemaGraphReques
     /// </summary>
     /// <param name="graph">The graph.</param>
     /// <param name="discovery">The discovery's result.</param>
-    protected static void AddWarnings(SchemaGraphResponse graph, IGenericResult discovery)
+    protected static void AddWarnings(SchemaGraphResponse graph, Result discovery)
     {
         foreach (var message in discovery.Messages)
         {

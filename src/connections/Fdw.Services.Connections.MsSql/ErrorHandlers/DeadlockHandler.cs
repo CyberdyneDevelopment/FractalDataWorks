@@ -2,9 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Messages;
+using Fdw.Results.Abstractions;
 using Fdw.Services.Connections.MsSql.Logging;
+using Fdw.Services.Connections.MsSql.Results;
 using Microsoft.Extensions.Logging;
+using Fdw.Results;
 
 namespace Fdw.Services.Connections.MsSql.ErrorHandlers;
 
@@ -28,6 +32,10 @@ public sealed class DeadlockHandler : SqlErrorHandlerBase
     public override bool IsRetryable => true;
 
     /// <inheritdoc />
+    public override IResultCode? FailureCode => MsSqlResultCodes.ByName("Deadlock");
+
+    /// <inheritdoc />
+    [ReturnsResultCodes(81000)]
     public override IGenericMessage CreateFailureMessage(ILogger logger, Exception ex, string commandText)
-        => MsSqlConnectionLogger.SqlDeadlock(logger, ex, commandText);
+        => MsSqlConnectionLogger<DeadlockHandler>.SqlDeadlock(logger.ForOwner<DeadlockHandler>(), ex, commandText);
 }

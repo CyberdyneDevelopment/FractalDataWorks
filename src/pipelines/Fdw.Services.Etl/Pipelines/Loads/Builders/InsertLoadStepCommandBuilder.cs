@@ -22,23 +22,26 @@ public sealed class InsertLoadStepCommandBuilder : LoadStepCommandBuilderBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<IReadOnlyList<IDataCommand>> Build(LoadCommandInput input)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<IReadOnlyList<IDataCommand>> Build(LoadCommandInput input)
     {
         if (input.Rows.Count == 0)
             return Built();
 
         var bindings = ValueBindings.Build(input.Row.ValueSources, input.Owner, input.Logger);
-        if (bindings.IsFailure)
-            return bindings.ToNewResult<IReadOnlyList<IDataCommand>>();
-        var values = ValueBindings.RowValues(bindings.Value!, input.Owner, LoadKind, replacesRows: false, input.Now, input.Logger);
-        if (values.IsFailure)
-            return values.ToNewResult<IReadOnlyList<IDataCommand>>();
+        if (!bindings.HasSucceeded(out var bindingsValue))
+            return bindings.PassUp<IReadOnlyList<IDataCommand>>();
+        var values = ValueBindings.RowValues(bindingsValue!, input.Owner, LoadKind, replacesRows: false, input.Now, input.Logger);
+        if (!values.HasSucceeded(out var valuesValue))
+            return values.PassUp<IReadOnlyList<IDataCommand>>();
 
         var writes = LoadColumns.Writes(input.Row);
-        var shaped = LoadRows.Shape(input.Owner, input.Rows, writes.Count == 0 ? null : writes, values.Value!, input.Logger);
-        return shaped.IsFailure
-            ? shaped.ToNewResult<IReadOnlyList<IDataCommand>>()
-            : Built(new InsertCommand<IDictionary<string, object?>>(shaped.Value!));
+        var shaped = LoadRows.Shape(input.Owner, input.Rows, writes.Count == 0 ? null : writes, valuesValue!, input.Logger);
+        return !shaped.HasSucceeded(out var shapedValue)
+            ? shaped.PassUp<IReadOnlyList<IDataCommand>>()
+            : Built(new InsertCommand<IDictionary<string, object?>>(shapedValue!));
     }
 
     /// <inheritdoc/>

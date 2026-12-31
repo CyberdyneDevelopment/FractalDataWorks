@@ -48,8 +48,7 @@ public sealed class ConnectionDisabledStateReadCountTests
         for (var command = 0; command < 20; command++)
         {
             var state = await states.Read(ConnectionId, TestContext.Current.CancellationToken);
-            state.IsSuccess.ShouldBeTrue(state.CurrentMessage);
-            state.Value.ShouldBeNull();
+            state.ShouldHaveSucceeded().ShouldBeNull();
         }
 
         store.StateReads.ShouldBe(1);
@@ -64,7 +63,7 @@ public sealed class ConnectionDisabledStateReadCountTests
 
         for (var second = 0; second < 60; second++)
         {
-            (await states.Read(ConnectionId, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+            (await states.Read(ConnectionId, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBeNull();
             store.Clock.Advance(TimeSpan.FromSeconds(1));
         }
 
@@ -80,13 +79,13 @@ public sealed class ConnectionDisabledStateReadCountTests
     {
         var store = new CountingStore();
         var states = store.States(Caller(TenantId));
-        (await states.Read(ConnectionId, TestContext.Current.CancellationToken)).Value.ShouldBeNull();
+        (await states.Read(ConnectionId, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBeNull();
 
         var disabled = await states.Disable(ConnectionId, TenantId, false, "three failed runs in a row", "threshold 'x' rule 1", TestContext.Current.CancellationToken);
         disabled.IsSuccess.ShouldBeTrue(disabled.CurrentMessage);
 
         var state = await states.Read(ConnectionId, TestContext.Current.CancellationToken);
-        state.Value.ShouldNotBeNull().Reason.ShouldBe("three failed runs in a row");
+        state.ShouldHaveSucceeded().ShouldNotBeNull().Reason.ShouldBe("three failed runs in a row");
     }
 
     [Fact]
@@ -97,12 +96,12 @@ public sealed class ConnectionDisabledStateReadCountTests
         var store = new CountingStore();
         store.Disable("three failed runs in a row");
         var states = store.States(Caller(TenantId));
-        (await states.Read(ConnectionId, TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
+        (await states.Read(ConnectionId, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull();
 
         var enabled = await states.Enable(ConnectionId, "the query was fixed", TestContext.Current.CancellationToken);
         enabled.IsSuccess.ShouldBeTrue(enabled.CurrentMessage);
 
-        (await states.Read(ConnectionId, TestContext.Current.CancellationToken)).Value.ShouldBeNull();
+        (await states.Read(ConnectionId, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBeNull();
     }
 
     [Fact]
@@ -112,13 +111,13 @@ public sealed class ConnectionDisabledStateReadCountTests
     {
         var store = new CountingStore();
         var states = store.States(Caller(TenantId));
-        (await states.Read(ConnectionId, TestContext.Current.CancellationToken)).Value.ShouldBeNull();
+        (await states.Read(ConnectionId, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBeNull();
 
         store.Disable("disabled by the ETL host");
         store.Clock.Advance(ConnectionDisabledStates.StateKeptFor);
 
         var state = await states.Read(ConnectionId, TestContext.Current.CancellationToken);
-        state.Value.ShouldNotBeNull().Reason.ShouldBe("disabled by the ETL host");
+        state.ShouldHaveSucceeded().ShouldNotBeNull().Reason.ShouldBe("disabled by the ETL host");
         ConnectionDisabledStates.StateKeptFor.ShouldBeLessThan(TimeSpan.FromSeconds(5));
     }
 
@@ -143,7 +142,7 @@ public sealed class ConnectionDisabledStateReadCountTests
     {
         var store = new CountingStore();
         var states = store.States(Caller(TenantId));
-        (await states.Read(ConnectionId, TestContext.Current.CancellationToken)).Value.ShouldBeNull();
+        (await states.Read(ConnectionId, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBeNull();
 
         store.Fails = true;
         store.Clock.Advance(ConnectionDisabledStates.StateKeptFor);
@@ -158,8 +157,8 @@ public sealed class ConnectionDisabledStateReadCountTests
     {
         var store = new CountingStore();
 
-        (await store.States(Caller(TenantId)).Read(ConnectionId, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
-        (await store.States(Caller(Guid.NewGuid())).Read(ConnectionId, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        (await store.States(Caller(TenantId)).Read(ConnectionId, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBeNull();
+        (await store.States(Caller(Guid.NewGuid())).Read(ConnectionId, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBeNull();
 
         store.StateReads.ShouldBe(2);
     }
@@ -191,18 +190,18 @@ public sealed class ConnectionDisabledStateReadCountTests
                 {
                     StateReads++;
                     return Fails
-                        ? GenericResult<IEnumerable<ConnectionDisabledConfiguration>>.Failure(new Fdw.Messages.GenericMessage("store down"))
-                        : GenericResult<IEnumerable<ConnectionDisabledConfiguration>>.Success(_current is null ? [] : [_current]);
+                        ? Failure.From(new Fdw.Messages.GenericMessage("store down"))
+                        : Result<IEnumerable<ConnectionDisabledConfiguration>>.Succeeded(_current is null ? [] : [_current]);
                 });
             _connection
                 .Setup(c => c.Execute<IEnumerable<ConnectionTenantConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<IDataContainer>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IEnumerable<ConnectionTenantConfiguration>>.Success([new ConnectionTenantConfiguration { Id = ConnectionId, TenantId = TenantId }]));
+                .ReturnsAsync(Result<IEnumerable<ConnectionTenantConfiguration>>.Succeeded([new ConnectionTenantConfiguration { Id = ConnectionId, TenantId = TenantId }]));
             _connection
                 .Setup(c => c.Execute<ConfigurationWriteResult>(It.IsAny<IDataCommand>(), It.IsAny<IDataContainer>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((IDataCommand command, IDataContainer _, CancellationToken _) =>
                 {
                     _current = ((ConfigurationSaveCommand<ConnectionDisabledConfiguration>)command).Data;
-                    return GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], new Dictionary<string, object?>()));
+                    return Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult([], new Dictionary<string, object?>()));
                 });
         }
 
@@ -242,19 +241,19 @@ public sealed class ConnectionDisabledStateReadCountTests
                 builtTree: [Tree()]);
 
             var gateways = new Mock<IConfigurationGatewayProvider>();
-            gateways.Setup(p => p.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway));
+            gateways.Setup(p => p.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway));
 
             var policy = new Mock<ICrossTenantChangePolicy>();
-            policy.Setup(p => p.Permit(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+            policy.Setup(p => p.Permit(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
             return new ConnectionDisabledStates(gateways.Object, Connection, accessor.Object, policy.Object, TimeProvider.System, NullLogger<ConnectionDisabledStates>.Instance);
         }
 
-        public Task<IGenericResult<IGenericConnection>> Create(IConnectionImplementationConfiguration configuration, CancellationToken cancellationToken = default)
-            => Task.FromResult<IGenericResult<IGenericConnection>>(GenericResult<IGenericConnection>.Success(_connection.Object));
+        public Task<Result<IGenericConnection>> Create(IConnectionImplementationConfiguration configuration, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<IGenericConnection>>(Result<IGenericConnection>.Succeeded(_connection.Object));
 
-        public Task<IGenericResult<Fdw.Abstractions.IGenericService>> Create(IImplementationConfiguration configuration, CancellationToken cancellationToken = default)
-            => Task.FromResult<IGenericResult<Fdw.Abstractions.IGenericService>>(GenericResult<Fdw.Abstractions.IGenericService>.Success(_connection.Object));
+        public Task<Result<Fdw.Abstractions.IGenericService>> Create(IImplementationConfiguration configuration, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<Fdw.Abstractions.IGenericService>>(Result<Fdw.Abstractions.IGenericService>.Succeeded(_connection.Object));
 
         private static IDataStore Tree()
         {
@@ -265,7 +264,7 @@ public sealed class ConnectionDisabledStateReadCountTests
                 var container = new Mock<IDataContainer>();
                 container.SetupGet(c => c.Name).Returns(name);
                 container.SetupGet(c => c.Parent).Returns(path.Object);
-                path.Setup(p => p.Container(name)).Returns(GenericResult<IDataContainer>.Success(container.Object));
+                path.Setup(p => p.Container(name)).Returns(Result<IDataContainer>.Succeeded(container.Object));
                 return container.Object;
             }).ToList();
 
@@ -273,7 +272,7 @@ public sealed class ConnectionDisabledStateReadCountTests
             path.SetupGet(p => p.Containers).Returns(containers);
             store.SetupGet(s => s.Name).Returns(Connection);
             store.SetupGet(s => s.Paths).Returns([path.Object]);
-            store.Setup(s => s.Path("conn")).Returns(GenericResult<IDataNodePath>.Success(path.Object));
+            store.Setup(s => s.Path("conn")).Returns(Result<IDataNodePath>.Succeeded(path.Object));
             return store.Object;
         }
     }

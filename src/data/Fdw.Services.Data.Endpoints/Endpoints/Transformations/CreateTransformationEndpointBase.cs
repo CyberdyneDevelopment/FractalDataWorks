@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.Transformations.Configuration;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Clients.Models;
@@ -32,7 +33,7 @@ public abstract class CreateTransformationEndpointBase : CrudCreateEndpointBase<
         ITransformationConfigurationProvider transformations, IEffectiveSettingsProvider settings) : base(logger)
     {
         _transformations = transformations;
-        _context = new TransformationKindContext(settings, logger);
+        _context = new TransformationKindContext(settings, logger.ForOwner<TransformationKindContext>());
     }
 
     /// <inheritdoc />
@@ -45,49 +46,61 @@ public abstract class CreateTransformationEndpointBase : CrudCreateEndpointBase<
     protected override string GetResourceName(CreateTransformationRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<bool>> CheckExists(CreateTransformationRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExists(CreateTransformationRequest request, CancellationToken ct)
     {
         var found = await _transformations.Get(request.Name, ct).ConfigureAwait(false);
-        if (found.IsFailure)
-            return found.ToNewResult<bool>();
+        if (found.IsNone)
+            return Result<bool>.Succeeded(false);
+        if (!found.HasSucceeded(out var foundValue))
+            return found.PassUp<bool>();
 
-        return GenericResult<bool>.Success(found.Value is not null);
+        return Result<bool>.Succeeded(foundValue is not null);
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult> ValidateCreate(CreateTransformationRequest request, CancellationToken ct)
-        => await Prepare(request, ct).ConfigureAwait(false);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result> ValidateCreate(CreateTransformationRequest request, CancellationToken ct)
+        => (await Prepare(request, ct).ConfigureAwait(false)).WithoutValue();
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<TransformationPayload>> Create(CreateTransformationRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<TransformationPayload>> Create(CreateTransformationRequest request, CancellationToken ct)
     {
         var prepared = await Prepare(request, ct).ConfigureAwait(false);
-        if (prepared.IsFailure)
-            return prepared.ToNewResult<TransformationPayload>();
+        if (!prepared.HasSucceeded(out var preparedValue))
+            return prepared.PassUp<TransformationPayload>();
 
         var saved = await _transformations
-            .Save(prepared.Value!, TransformationDomain.Name, request.Implementation, request.Name, ct)
+            .Save(preparedValue!, TransformationDomain.Name, request.Implementation, request.Name, ct)
             .ConfigureAwait(false);
-        if (saved.IsFailure)
-            return saved.ToNewResult<TransformationPayload>();
+        if (!saved.IsSuccess)
+            return saved.PassUp<TransformationPayload>();
 
         var reread = await _transformations.Get(request.Name, ct).ConfigureAwait(false);
+        if (reread.IsCancelled)
+            return reread.PassUp<TransformationPayload>();
         if (reread.IsFailure)
-            return reread.ToNewResult<TransformationPayload>();
-        if (reread.Value is null)
-            return GenericResult<TransformationPayload>.Failure(
-                FieldMappingTransformationEndpointLog.TransformationNotFound(Logger, request.Name));
+            return reread.PassUp<TransformationPayload>();
+        if (!reread.HasSucceeded(out var rereadValue) || rereadValue is null)
+            return Failure.From(
+                FieldMappingTransformationEndpointLog<CrudCreateEndpointBase<CreateTransformationRequest, TransformationPayload>>.TransformationNotFound(Logger, request.Name));
 
-        FieldMappingTransformationEndpointLog.TransformationSaved(Logger, request.Name, request.Implementation);
-        return await TransformationEndpointSupport.ToDetail(reread.Value, _context, ct).ConfigureAwait(false);
+        FieldMappingTransformationEndpointLog<CrudCreateEndpointBase<CreateTransformationRequest, TransformationPayload>>.TransformationSaved(Logger, request.Name, request.Implementation);
+        return await TransformationEndpointSupport.ToDetail(rereadValue, _context, ct).ConfigureAwait(false);
     }
 
     // The kind the request names checks it and builds what is stored.
-    private async Task<IGenericResult<ITransformationImplementationConfiguration>> Prepare(CreateTransformationRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<ITransformationImplementationConfiguration>> Prepare(CreateTransformationRequest request, CancellationToken ct)
     {
         var kind = TransformationEndpointSupport.FindKind(request.Implementation, Logger);
-        return kind.IsFailure
-            ? kind.ToNewResult<ITransformationImplementationConfiguration>()
-            : await kind.Value!.Prepare(request, _context, ct).ConfigureAwait(false);
+        return kind.HasSucceeded(out var kindValue)
+            ? await kindValue!.Prepare(request, _context, ct).ConfigureAwait(false)
+            : kind.PassUp<ITransformationImplementationConfiguration>();
     }
 }

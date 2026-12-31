@@ -20,7 +20,8 @@ public sealed class ReadDataOptionsFlowStepBuilder : FlowStepBuilderBase
     public override bool HasOutsideEffect => true;
 
     /// <inheritdoc />
-    public override IGenericResult<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context)
+    [ReturnsResultCodes(20954, 20962)]
+    public override Result<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context)
     {
         if (component.OptionsDataStore is not { } optionsDataStore
             || component.OptionsContainer is not { } rulesContainer
@@ -37,10 +38,10 @@ public sealed class ReadDataOptionsFlowStepBuilder : FlowStepBuilderBase
 
         if (context.EtlGateway is not { } gateway)
         {
-            return GenericResult<IFlowStep>.Failure(GraphLog.RunDependencyMissing(context.Logger, context.PipelineName, "the ETL gateway"));
+            return Failure.From(GraphLog<FlowBuildContext>.RunDependencyMissing(context.Logger, context.PipelineName, "the ETL gateway"));
         }
 
-        return GenericResult<IFlowStep>.Success(new FlowReadDataOptions(
+        return Result<IFlowStep>.Succeeded(new FlowReadDataOptions(
             component.Name, gateway, optionsDataStore, rulesContainer, valuesContainer, dataStore, pathName, container, column, maxRows, resultVariable, context.Logger));
     }
 }

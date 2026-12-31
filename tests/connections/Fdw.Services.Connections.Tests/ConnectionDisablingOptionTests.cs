@@ -10,6 +10,7 @@ namespace Fdw.Services.Connections.Tests;
 /// FDW-4192: whether a global-tenant rule may disable another tenant's connection is declared by an option, strict by default, and a host changes it at registration with the same
 /// mechanism as FDW-3823's tuning defaults.
 /// </summary>
+[Collection(ConnectionsDeclaredDefaultsCollection.Name)]
 public sealed class ConnectionDisablingOptionTests
 {
     // A subtype of its own: an override is keyed by the option's type, and the production option must stay untouched by this test.
@@ -22,10 +23,10 @@ public sealed class ConnectionDisablingOptionTests
     [Trait("Category", "Security")]
     public void TheDeclaredDefaultIsStrictAndOnlyTheConnectionsOwnTenantMayDisableIt()
     {
-        var answer = new ConnectionDisablingOption().GlobalRulesMayDisableOthers(NullLogger.Instance);
+        var answer = new ConnectionDisablingOption().GlobalRulesMayDisableOthers(NullLogger<ConnectionDisablingOptionTests>.Instance);
 
-        answer.IsSuccess.ShouldBeTrue();
-        answer.Value.ShouldBeFalse();
+        answer.HasSucceeded(out var answerValue).ShouldBeTrue();
+        answerValue.ShouldBeFalse();
     }
 
     [Fact]
@@ -36,10 +37,10 @@ public sealed class ConnectionDisablingOptionTests
         var option = new OverriddenOption();
 
         ServiceTypeDefaults.Override(option, ConnectionDisablingOption.GlobalRulesMayDisableOtherTenantsConnections, true);
-        var answer = option.GlobalRulesMayDisableOthers(NullLogger.Instance);
+        var answer = option.GlobalRulesMayDisableOthers(NullLogger<ConnectionDisablingOptionTests>.Instance);
 
-        answer.IsSuccess.ShouldBeTrue();
-        answer.Value.ShouldBeTrue();
+        answer.HasSucceeded(out var answerValue).ShouldBeTrue();
+        answerValue.ShouldBeTrue();
     }
 
     [Fact]

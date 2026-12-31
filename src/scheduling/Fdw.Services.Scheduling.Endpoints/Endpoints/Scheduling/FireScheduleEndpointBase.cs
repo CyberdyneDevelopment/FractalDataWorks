@@ -38,7 +38,7 @@ public abstract class FireScheduleEndpointBase<TConfig> : Endpoint<ScheduleNameR
     /// <param name="logger">The logger.</param>
     /// <param name="provider">The schedule configuration provider the schedule is read from.</param>
     /// <param name="schedulers">The provider of the host's scheduling engine.</param>
-    protected FireScheduleEndpointBase(ILogger logger, ScheduleConfigurationProvider provider, ISchedulerServiceProvider schedulers)
+    protected FireScheduleEndpointBase(ILogger<FireScheduleEndpointBase<TConfig>> logger, ScheduleConfigurationProvider provider, ISchedulerServiceProvider schedulers)
     {
         Logger = logger;
         _provider = provider;
@@ -52,7 +52,7 @@ public abstract class FireScheduleEndpointBase<TConfig> : Endpoint<ScheduleNameR
     protected virtual string ExecutePolicy => $"{ResourceName}:execute";
 
     /// <summary>Gets the logger.</summary>
-    protected new ILogger Logger { get; }
+    protected new ILogger<FireScheduleEndpointBase<TConfig>> Logger { get; }
 
     /// <inheritdoc />
     public override void Configure()
@@ -74,21 +74,21 @@ public abstract class FireScheduleEndpointBase<TConfig> : Endpoint<ScheduleNameR
     public override async Task HandleAsync(ScheduleNameRequest req, CancellationToken ct)
     {
         var existing = await _provider.Get(req.Name, ct).ConfigureAwait(false);
-        if (!existing.IsSuccess)
+        if (!existing.HasSucceeded(out var existingValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(existing, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (existing.Value is not { } schedule)
+        if (existingValue is not { } schedule)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SchedulingAnswerLog.FireScheduleNotFound(Logger, req.Name)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SchedulingAnswerLog<FireScheduleEndpointBase<TConfig>>.FireScheduleNotFound(Logger, req.Name)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         if (!schedule.IsEnabled)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SchedulingAnswerLog.FireScheduleDisabled(Logger, schedule.Name)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SchedulingAnswerLog<FireScheduleEndpointBase<TConfig>>.FireScheduleDisabled(Logger, schedule.Name)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -108,12 +108,15 @@ public abstract class FireScheduleEndpointBase<TConfig> : Endpoint<ScheduleNameR
     /// <param name="schedule">The enabled schedule to fire.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success when the engine took the fire, or why it did not.</returns>
-    protected virtual async Task<IGenericResult> Fire(IScheduleImplementationConfiguration schedule, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    [ReturnsResultCodes(10010)]
+    protected virtual async Task<Result> Fire(IScheduleImplementationConfiguration schedule, CancellationToken cancellationToken = default)
     {
-        var engine = await HostSchedulingEngine.One(_schedulers, count => SchedulingAnswerLog.FireSchedulerNotOne(Logger, schedule.Name, count), cancellationToken).ConfigureAwait(false);
-        if (!engine.IsSuccess || engine.Value is not { } found)
+        var engine = await HostSchedulingEngine.One(_schedulers, count => SchedulingAnswerLog<FireScheduleEndpointBase<TConfig>>.FireSchedulerNotOne(Logger, schedule.Name, count), cancellationToken).ConfigureAwait(false);
+        if (!engine.HasSucceeded(out var engineValue) || engineValue is not { } found)
         {
-            return engine;
+            return engine.PassUp();
         }
 
         return await found.TriggerSchedule(ScheduleKeys.Of(schedule), cancellationToken).ConfigureAwait(false);

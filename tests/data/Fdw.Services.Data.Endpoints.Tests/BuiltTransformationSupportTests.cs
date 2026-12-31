@@ -22,9 +22,9 @@ public sealed class BuiltTransformationSupportTests
     private static IEffectiveSettingsProvider Settings(int results = 500, int nodes = 20000, int depth = 32)
     {
         var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationResults, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(results)));
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationNodes, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(nodes)));
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationDepth, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(depth)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationResults, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(results)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationNodes, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(nodes)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationDepth, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(depth)));
         return settings.Object;
     }
 
@@ -46,22 +46,22 @@ public sealed class BuiltTransformationSupportTests
     public async Task AGoodDefinitionBecomesTheInputsOutputsAndFormulaRowsToStore()
     {
         var prepared = await BuiltTransformationSupport.Prepare(
-            Settings(), "Settlement", "price times quantity", Inputs(), Results(Total("price", "quantity")), NullLogger.Instance, TestContext.Current.CancellationToken);
+            Settings(), "Settlement", "price times quantity", Inputs(), Results(Total("price", "quantity")), NullLogger<TransformationKindContext>.Instance, TestContext.Current.CancellationToken);
 
-        prepared.IsSuccess.ShouldBeTrue();
-        prepared.Value!.Name.ShouldBe("Settlement");
-        prepared.Value.Description.ShouldBe("price times quantity");
-        prepared.Value.Inputs.Select(input => input.Name).ShouldBe(["price", "quantity"]);
-        prepared.Value.Outputs.Single().Name.ShouldBe("total");
-        prepared.Value.Outputs.Single().IsKept.ShouldBeTrue();
-        prepared.Value.Nodes.Count.ShouldBe(3);
+        prepared.HasSucceeded(out var preparedValue).ShouldBeTrue();
+        preparedValue!.Name.ShouldBe("Settlement");
+        preparedValue.Description.ShouldBe("price times quantity");
+        preparedValue.Inputs.Select(input => input.Name).ShouldBe(["price", "quantity"]);
+        preparedValue.Outputs.Single().Name.ShouldBe("total");
+        preparedValue.Outputs.Single().IsKept.ShouldBeTrue();
+        preparedValue.Nodes.Count.ShouldBe(3);
     }
 
     [Fact]
     public async Task AFormulaThatReadsAFieldNoInputDeclaresIsRefused()
     {
         var prepared = await BuiltTransformationSupport.Prepare(
-            Settings(), "Settlement", null, Inputs(), Results(Total("price", "tax")), NullLogger.Instance, TestContext.Current.CancellationToken);
+            Settings(), "Settlement", null, Inputs(), Results(Total("price", "tax")), NullLogger<TransformationKindContext>.Instance, TestContext.Current.CancellationToken);
 
         prepared.IsFailure.ShouldBeTrue();
         prepared.CurrentMessage.ShouldNotBeNull().ShouldContain("tax");
@@ -74,7 +74,7 @@ public sealed class BuiltTransformationSupportTests
         inputs.Add(new TransformationInputPayload { Name = "price", ValueType = "Number" });
 
         var prepared = await BuiltTransformationSupport.Prepare(
-            Settings(), "Settlement", null, inputs, Results(Total("price", "quantity")), NullLogger.Instance, TestContext.Current.CancellationToken);
+            Settings(), "Settlement", null, inputs, Results(Total("price", "quantity")), NullLogger<TransformationKindContext>.Instance, TestContext.Current.CancellationToken);
 
         prepared.IsFailure.ShouldBeTrue();
         prepared.CurrentMessage.ShouldNotBeNull().ShouldContain("price");
@@ -87,7 +87,7 @@ public sealed class BuiltTransformationSupportTests
         inputs[1].ValueType = "Text";
 
         var prepared = await BuiltTransformationSupport.Prepare(
-            Settings(), "Settlement", null, inputs, Results(Total("price", "quantity")), NullLogger.Instance, TestContext.Current.CancellationToken);
+            Settings(), "Settlement", null, inputs, Results(Total("price", "quantity")), NullLogger<TransformationKindContext>.Instance, TestContext.Current.CancellationToken);
 
         prepared.IsFailure.ShouldBeTrue();
         prepared.CurrentMessage.ShouldNotBeNull().ShouldContain("Text");
@@ -97,7 +97,7 @@ public sealed class BuiltTransformationSupportTests
     public async Task AResultWithoutAFormulaIsRefused()
     {
         var prepared = await BuiltTransformationSupport.Prepare(
-            Settings(), "Settlement", null, Inputs(), Results(null), NullLogger.Instance, TestContext.Current.CancellationToken);
+            Settings(), "Settlement", null, Inputs(), Results(null), NullLogger<TransformationKindContext>.Instance, TestContext.Current.CancellationToken);
 
         prepared.IsFailure.ShouldBeTrue();
         prepared.CurrentMessage.ShouldNotBeNull().ShouldContain("total");
@@ -109,7 +109,7 @@ public sealed class BuiltTransformationSupportTests
         var nested = new BuiltFormulaNodePayload { Op = "Add", Operands = [Total("price", "quantity"), Field("price")] };
 
         var prepared = await BuiltTransformationSupport.Prepare(
-            Settings(depth: 2), "Settlement", null, Inputs(), Results(nested), NullLogger.Instance, TestContext.Current.CancellationToken);
+            Settings(depth: 2), "Settlement", null, Inputs(), Results(nested), NullLogger<TransformationKindContext>.Instance, TestContext.Current.CancellationToken);
 
         prepared.IsFailure.ShouldBeTrue();
         prepared.CurrentMessage.ShouldNotBeNull().ShouldContain("deeper");
@@ -119,7 +119,7 @@ public sealed class BuiltTransformationSupportTests
     public async Task ALimitSettingThatIsNotPositiveIsRefusedNamingTheSetting()
     {
         var prepared = await BuiltTransformationSupport.Prepare(
-            Settings(nodes: 0), "Settlement", null, Inputs(), Results(Total("price", "quantity")), NullLogger.Instance, TestContext.Current.CancellationToken);
+            Settings(nodes: 0), "Settlement", null, Inputs(), Results(Total("price", "quantity")), NullLogger<TransformationKindContext>.Instance, TestContext.Current.CancellationToken);
 
         prepared.IsFailure.ShouldBeTrue();
         prepared.CurrentMessage.ShouldNotBeNull().ShouldContain(SettingDefinitions.MaxCalculationNodes);

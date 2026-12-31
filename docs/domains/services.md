@@ -95,9 +95,9 @@ Every domain has a default provider that resolves instances by name:
 ```csharp
 public interface I{Domain}Provider
 {
-    Task<IGenericResult<I{Domain}>>                   Get(string name, CancellationToken ct = default);
-    Task<IGenericResult<I{Domain}>>                   Get(Guid id,    CancellationToken ct = default);
-    Task<IGenericResult<IReadOnlyList<I{Domain}>>>    Get(            CancellationToken ct = default);
+    Task<Result<I{Domain}>>                   Get(string name, CancellationToken ct = default);
+    Task<Result<I{Domain}>>                   Get(Guid id,    CancellationToken ct = default);
+    Task<Result<IReadOnlyList<I{Domain}>>>    Get(            CancellationToken ct = default);
 }
 ```
 
@@ -136,7 +136,7 @@ Services.{Domain}.Endpoints/            # FastEndpoints API
 2. **Every service domain needs MessageLogging.** Use domain-specific log classes (e.g., `ConnectionLog`, `DataStoreLog`), never raw `ILogger`.
 3. **NullLogger fallback is required** on every constructor accepting `ILogger<T>`: `logger ?? NullLogger<T>.Instance`.
 4. **No service locator pattern.** Never store `IServiceProvider`. Inject dependencies directly.
-5. **Catch, log, return.** Never throw exceptions. Return `GenericResult.Failure(DomainLog.Failed(...))`.
+5. **Catch, log, return.** Never throw exceptions. Return `Failure.From(DomainLog<TheService>.Failed(...))`.
 6. **Configuration properties use `{ get; set; }`** (not `{ get; init; }`). IOptions binding requires mutable setters.
 7. **Implementation implementers** must override `Configure()`, `Register()`, and `RegisterFactory()`.
 

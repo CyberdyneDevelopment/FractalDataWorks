@@ -41,6 +41,7 @@ internal sealed class DataGatewayFactory : IDataGatewayFactory
     private readonly IConfigurationGatewayProvider? _configurationGateways;
     private readonly IGraphDataSetRunner? _graphRunner;
     private readonly ISystemRoleConfiguration? _systemRoles;
+    private readonly IConnectionTenants? _connectionTenants;
     private readonly IConnectionLimitResolver _limitResolver;
     private readonly ConnectionLimitCounterStore _counters;
     private readonly FieldMappingTransformationResolver _fieldTransformations;
@@ -70,7 +71,8 @@ internal sealed class DataGatewayFactory : IDataGatewayFactory
         ILogger<DataGatewayFactory>? logger = null,
         IConfigurationGatewayProvider? configurationGateways = null,
         IGraphDataSetRunner? graphRunner = null,
-        ISystemRoleConfiguration? systemRoles = null)
+        ISystemRoleConfiguration? systemRoles = null,
+        IConnectionTenants? connectionTenants = null)
     {
         _connectionProvider = connectionProvider;
         _platformConnections = platformConnections;
@@ -89,6 +91,7 @@ internal sealed class DataGatewayFactory : IDataGatewayFactory
         _configurationGateways = configurationGateways;
         _graphRunner = graphRunner;
         _systemRoles = systemRoles;
+        _connectionTenants = connectionTenants;
         _loggerFactory = loggerFactory ?? NullLoggerFactory.Instance;
         _logger = logger ?? NullLogger<DataGatewayFactory>.Instance;
     }
@@ -113,31 +116,34 @@ internal sealed class DataGatewayFactory : IDataGatewayFactory
             _graphRunner,
             federation: _federation,
             joinPolicy: _joinPolicy,
-            systemRoles: _systemRoles);
+            systemRoles: _systemRoles,
+            connectionTenants: _connectionTenants);
 
     /// <inheritdoc />
-    public IGenericResult<IGenericService> Create(IServiceConfiguration configuration)
+    [ReturnsResultCodes(61035)]
+    public Result<IGenericService> Create(IServiceConfiguration configuration)
         => Create((IGenericConfiguration)configuration);
 
     /// <inheritdoc />
-    public IGenericResult<IGenericService> Create(IGenericConfiguration configuration)
+    [ReturnsResultCodes(61035)]
+    public Result<IGenericService> Create(IGenericConfiguration configuration)
         => configuration is MainDataGatewayConfiguration typed
-            ? GenericResult<IGenericService>.Success(Build(typed))
-            : GenericResult<IGenericService>.Failure(
-                DataGatewayProviderLog.ConfigurationTypeMismatch(
+            ? Result<IGenericService>.Succeeded(Build(typed))
+            : Failure.From(DataGatewayProviderLog<DataGatewayFactory>.ConfigurationTypeMismatch(
                     _logger, configuration?.GetType().Name ?? LogPlaceholders.Null));
 
     /// <inheritdoc />
-    public IGenericResult<T> Create<T>(IGenericConfiguration configuration) where T : IGenericService
+    [ReturnsResultCodes(61035, 91010)]
+    public Result<T> Create<T>(IGenericConfiguration configuration) where T : IGenericService
     {
         var result = Create(configuration);
-        if (!result.IsSuccess)
+        if (!result.HasSucceeded(out var resultValue))
         {
-            return result.ToNewResult<T>();
+            return result.PassUp<T>();
         }
 
-        return result.Value is T typed
-            ? GenericResult<T>.Success(typed)
-            : result.ToNewResult<T>();
+        return resultValue is T typed
+            ? Result<T>.Succeeded(typed)
+            : result.PassUp<T>();
     }
 }

@@ -14,7 +14,7 @@ public sealed class PlacementUserUnknownCode : WorkspacesResultCodeBase
 {
     /// <summary>Initializes a new instance of the <see cref="PlacementUserUnknownCode"/> class.</summary>
     public PlacementUserUnknownCode()
-        : base(20044, "PlacementUserUnknown",
+        : base(101001, "PlacementUserUnknown",
             ResultSeverities.ByName("Error"),
             "'{name}' cannot be placed: the caller could not be resolved to a user id to record as the one who placed it",
             isRetryable: false)

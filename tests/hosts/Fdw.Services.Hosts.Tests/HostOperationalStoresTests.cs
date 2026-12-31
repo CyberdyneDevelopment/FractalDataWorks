@@ -18,10 +18,10 @@ public sealed class HostOperationalStoresTests
         var names = await new HostOperationalStores(new HostPipelineRuns("api", store, true, true)).Names(TestContext.Current.CancellationToken);
 
         names.IsSuccess.ShouldBeTrue();
-        names.Value.ShouldNotBeNull().Count.ShouldBe(count);
+        names.ShouldHaveSucceeded().ShouldNotBeNull().Count.ShouldBe(count);
         if (store is not null)
         {
-            names.Value.ShouldBe([store]);
+            names.ShouldHaveSucceeded().ShouldBe([store]);
         }
     }
 }

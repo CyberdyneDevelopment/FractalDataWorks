@@ -16,7 +16,7 @@ internal static class MessagingFailures
     /// <param name="failed">The failed result.</param>
     /// <param name="httpContext">The request, whose trace identifier the answer carries.</param>
     /// <returns>The response to send.</returns>
-    public static IResult Of(IGenericResult failed, HttpContext httpContext)
+    public static IResult Of(Result failed, HttpContext httpContext)
     {
         var (statusCode, problem) = ResultHttpStatusMapper.Map(failed, httpContext);
         return TypedResults.Json(problem, statusCode: statusCode);

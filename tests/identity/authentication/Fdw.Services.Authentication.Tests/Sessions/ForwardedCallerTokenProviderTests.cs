@@ -37,7 +37,8 @@ public sealed class ForwardedCallerTokenProviderTests
 
         var token = await Provider(context, issuer).GetAccessToken(TestContext.Current.CancellationToken);
 
-        token.ShouldBe("caller-token");
+        token.HasSucceeded(out var value).ShouldBeTrue(token.CurrentMessage);
+        value.ShouldBe("caller-token");
         issuer.Verify(i => i.Issue(It.IsAny<IssuanceRequest>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -48,7 +49,7 @@ public sealed class ForwardedCallerTokenProviderTests
 
         var token = await Provider(new DefaultHttpContext(), issuer).GetAccessToken(TestContext.Current.CancellationToken);
 
-        token.ShouldBeNull();
+        token.IsNone.ShouldBeTrue();
         issuer.Verify(i => i.Issue(It.IsAny<IssuanceRequest>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -64,7 +65,7 @@ public sealed class ForwardedCallerTokenProviderTests
 
         var token = await Provider(context, issuer).GetAccessToken(TestContext.Current.CancellationToken);
 
-        token.ShouldBeNull();
+        token.IsNone.ShouldBeTrue();
         issuer.Verify(i => i.Issue(It.IsAny<IssuanceRequest>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -77,7 +78,8 @@ public sealed class ForwardedCallerTokenProviderTests
 
         var token = await Provider(SessionRequest(SessionEnds), issuer).GetAccessToken(TestContext.Current.CancellationToken);
 
-        token.ShouldBe("minted-token");
+        token.HasSucceeded(out var value).ShouldBeTrue(token.CurrentMessage);
+        value.ShouldBe("minted-token");
         minted.ShouldNotBeNull();
         minted.PrincipalId.ShouldBe(UserId);
         minted.TenantId.ShouldBe(TenantId);
@@ -107,7 +109,7 @@ public sealed class ForwardedCallerTokenProviderTests
         // Why the gate: the mint stays in flight while every call starts, so each later call finds a
         // mint that has not finished. An issuer that completes at once would let every call see a
         // finished token and prove nothing about calls that overlap.
-        var gate = new TaskCompletionSource<IGenericResult<IssuedToken>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate = new TaskCompletionSource<Result<IssuedToken>>(TaskCreationOptions.RunContinuationsAsynchronously);
         var issuer = new Mock<ITokenIssuer>();
         issuer.Setup(i => i.Issue(It.IsAny<IssuanceRequest>(), It.IsAny<CancellationToken>())).Returns(gate.Task);
         var provider = Provider(SessionRequest(SessionEnds), issuer);
@@ -118,7 +120,7 @@ public sealed class ForwardedCallerTokenProviderTests
         calls.ShouldAllBe(call => !call.IsCompleted);
         issuer.Verify(i => i.Issue(It.IsAny<IssuanceRequest>(), It.IsAny<CancellationToken>()), Times.Once);
 
-        gate.SetResult(GenericResult<IssuedToken>.Success(new IssuedToken
+        gate.SetResult(Result<IssuedToken>.Succeeded(new IssuedToken
         {
             AccessToken = "minted-token",
             TokenType = "Bearer",
@@ -127,13 +129,12 @@ public sealed class ForwardedCallerTokenProviderTests
         var tokens = await Task.WhenAll(calls);
         var later = await provider.GetAccessToken(TestContext.Current.CancellationToken);
 
-        tokens.ShouldAllBe(t => string.Equals(t, "minted-token", StringComparison.Ordinal));
-        later.ShouldBe("minted-token");
+        tokens.Append(later).Select(token => token.HasSucceeded(out var value) ? value : token.CurrentMessage).ShouldAllBe(value => string.Equals(value, "minted-token", StringComparison.Ordinal));
         issuer.Verify(i => i.Issue(It.IsAny<IssuanceRequest>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
-    public async Task A_session_identity_that_cannot_be_read_back_forwards_nothing()
+    public async Task A_session_identity_that_cannot_be_read_back_is_a_failure()
     {
         var context = SessionRequest(SessionEnds);
         var identity = (ClaimsIdentity)context.User.Identity!;
@@ -142,7 +143,7 @@ public sealed class ForwardedCallerTokenProviderTests
 
         var token = await Provider(context, issuer).GetAccessToken(TestContext.Current.CancellationToken);
 
-        token.ShouldBeNull();
+        token.IsFailure.ShouldBeTrue();
         issuer.Verify(i => i.Issue(It.IsAny<IssuanceRequest>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -161,18 +162,19 @@ public sealed class ForwardedCallerTokenProviderTests
     }
 
     [Fact]
-    public async Task A_token_that_cannot_be_minted_forwards_nothing_and_is_not_retried_within_the_request()
+    public async Task A_token_that_cannot_be_minted_is_the_mints_failure_and_is_not_retried_within_the_request()
     {
         var issuer = new Mock<ITokenIssuer>();
         issuer.Setup(i => i.Issue(It.IsAny<IssuanceRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IssuedToken>.Failure(new GenericMessage("no signing key")));
+            .ReturnsAsync(Failure.From(new GenericMessage("no signing key")));
         var provider = Provider(SessionRequest(SessionEnds), issuer);
 
         var first = await provider.GetAccessToken(TestContext.Current.CancellationToken);
         var second = await provider.GetAccessToken(TestContext.Current.CancellationToken);
 
-        first.ShouldBeNull();
-        second.ShouldBeNull();
+        first.IsFailure.ShouldBeTrue();
+        first.CurrentMessage.ShouldNotBeNull().ShouldContain("no signing key");
+        second.IsFailure.ShouldBeTrue();
         issuer.Verify(i => i.Issue(It.IsAny<IssuanceRequest>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -186,7 +188,7 @@ public sealed class ForwardedCallerTokenProviderTests
             .ReturnsAsync((IssuanceRequest request, CancellationToken _) =>
             {
                 capture?.Invoke(request);
-                return GenericResult<IssuedToken>.Success(new IssuedToken
+                return Result<IssuedToken>.Succeeded(new IssuedToken
                 {
                     AccessToken = "minted-token",
                     TokenType = "Bearer",

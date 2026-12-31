@@ -12,6 +12,7 @@ using Fdw.Data.Abstractions.Rows;
 using Fdw.Data.PostgreSql.Logging;
 using Fdw.Data.PostgreSql.Results;
 using Fdw.Data.PostgreSql.Translators;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Microsoft.Extensions.Logging;
@@ -48,7 +49,9 @@ public sealed class PostgreSqlUpdateTranslator : PostgreSqlDataCommandTranslator
     /// <summary>
     /// Base Translate - dispatches to typed overload or returns error for invalid command types.
     /// </summary>
-    public override Task<IGenericResult<NpgsqlCommand>> Translate(
+    [ReturnsResultCodes(20000, 21000, 21007, 91000, 91002, 20101)]
+    [ReturnsResultCodeRange(21004, 21005)]
+    public override Task<Result<NpgsqlCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
         ILogger logger,
@@ -56,13 +59,12 @@ public sealed class PostgreSqlUpdateTranslator : PostgreSqlDataCommandTranslator
     {
         if (command is IFilterableCommand filterableCommand)
         {
-            return Translate(filterableCommand, container, logger, cancellationToken);
+            return Translate(filterableCommand, container, logger.ForOwner<PostgreSqlUpdateTranslator>(), cancellationToken);
         }
 
-        return Task.FromResult(
-            GenericResult<NpgsqlCommand>.Failure(
-                PostgreSqlTranslatorLog.InvalidCommandType(
-                    logger,
+        return Task.FromResult<Result<NpgsqlCommand>>(
+            Failure.From(PostgreSqlTranslatorLog<PostgreSqlUpdateTranslator>.InvalidCommandType(
+                    logger.ForOwner<PostgreSqlUpdateTranslator>(),
                     "PostgreSqlUpdateTranslator",
                     "IFilterableCommand with IDataCommandWithInput",
                     command.GetType().Name)));
@@ -72,24 +74,26 @@ public sealed class PostgreSqlUpdateTranslator : PostgreSqlDataCommandTranslator
     /// Translates an IFilterableCommand with input data to a PostgreSQL UPDATE statement.
     /// </summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Cannot be static - overload resolution pattern requires instance method")]
-    public Task<IGenericResult<NpgsqlCommand>> Translate(
+    [ReturnsResultCodes(20000, 21000, 21007, 91002, 20101)]
+    [ReturnsResultCodeRange(21004, 21005)]
+    public Task<Result<NpgsqlCommand>> Translate(
         IFilterableCommand command,
         IStorageContainer container,
-        ILogger logger,
+        ILogger<PostgreSqlUpdateTranslator> logger,
         CancellationToken cancellationToken = default)
     {
         try
         {
             if (container == null)
             {
-                return Task.FromResult(
-                    GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("ContainerNull"), logger));
+                return Task.FromResult<Result<NpgsqlCommand>>(
+                    Failure.From(PostgreSqlDataResultCodes.ByName("ContainerNull"), logger));
             }
 
             if (container.Path is not IDatabasePath dbPath)
             {
-                return Task.FromResult(
-                    GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("InvalidContainerPath"), logger));
+                return Task.FromResult<Result<NpgsqlCommand>>(
+                    Failure.From(PostgreSqlDataResultCodes.ByName("InvalidContainerPath"), logger));
             }
 
             RefuseSoftDeleteOnUpdate(command, container);
@@ -97,42 +101,34 @@ public sealed class PostgreSqlUpdateTranslator : PostgreSqlDataCommandTranslator
             var dataObj = GetCommandData(command);
             if (dataObj == null)
             {
-                return Task.FromResult(
-                    GenericResult<NpgsqlCommand>.Failure(
-                        PostgreSqlDataResultCodes.ByName("MissingInputData"), logger,
-                        ResultDetails.Create("CommandType", "UpdateCommand")));
+                return Task.FromResult<Result<NpgsqlCommand>>(
+                    Failure.From(PostgreSqlDataResultCodes.ByName("MissingInputData"), logger, ResultDetails.Create("CommandType", "UpdateCommand")));
             }
 
             // An update writes the fields it states, or a record built to update writes what it carries; one that could set a field its read withheld to
             // its default is refused, never sent (FDW-8698).
             var choice = UpdateScope.Of(command, dataObj, container.Schema.Fields, UpdatableFields.Of(container));
             if (choice.Problem is { } problem)
-                return Task.FromResult(GenericResult<NpgsqlCommand>.Failure(UpdateScopeLog.Refused(logger, container.Name, problem)));
+                return Task.FromResult<Result<NpgsqlCommand>>(Failure.From(UpdateScopeLog<PostgreSqlUpdateTranslator>.Refused(logger, container.Name, problem)));
 
             var npgsqlCommand = BuildUpdateStatement(container, dbPath, dataObj, command.Filter, ReturnedColumnsOf(command, container), choice.Fields);
 
-            return Task.FromResult(GenericResult<NpgsqlCommand>.Success(npgsqlCommand));
+            return Task.FromResult(Result<NpgsqlCommand>.Succeeded(npgsqlCommand));
         }
         catch (MissingPrimaryKeyException ex)
         {
-            return Task.FromResult(
-                GenericResult<NpgsqlCommand>.Failure(
-                    PostgreSqlDataResultCodes.ByName("MissingPrimaryKeyValue"), logger,
-                    ResultDetails.Create("Container", ex.ContainerName, "PrimaryKeyField", ex.PrimaryKeyField)));
+            return Task.FromResult<Result<NpgsqlCommand>>(
+                Failure.From(PostgreSqlDataResultCodes.ByName("MissingPrimaryKeyValue"), logger, ResultDetails.Create("Container", ex.ContainerName, "PrimaryKeyField", ex.PrimaryKeyField)));
         }
         catch (NullPrimaryKeyException ex)
         {
-            return Task.FromResult(
-                GenericResult<NpgsqlCommand>.Failure(
-                    PostgreSqlDataResultCodes.ByName("NullPrimaryKeyValue"), logger,
-                    ResultDetails.Create("PrimaryKeyField", ex.PrimaryKeyField)));
+            return Task.FromResult<Result<NpgsqlCommand>>(
+                Failure.From(PostgreSqlDataResultCodes.ByName("NullPrimaryKeyValue"), logger, ResultDetails.Create("PrimaryKeyField", ex.PrimaryKeyField)));
         }
         catch (Exception ex)
         {
-            return Task.FromResult(
-                GenericResult<NpgsqlCommand>.Failure(
-                    PostgreSqlDataResultCodes.ByName("UpdateTranslationFailed"), logger,
-                    ResultDetails.Create("ErrorMessage", ex.Message)));
+            return Task.FromResult<Result<NpgsqlCommand>>(
+                Failure.From(PostgreSqlDataResultCodes.ByName("UpdateTranslationFailed"), logger, ResultDetails.Create("ErrorMessage", ex.Message)));
         }
     }
 

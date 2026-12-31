@@ -25,7 +25,7 @@ namespace Fdw.Services.Etl.Execution;
 /// </remarks>
 public sealed class PipelineStopGrace : IHostedService
 {
-    private readonly Func<CancellationToken, Task<IGenericResult<PipelineStopGrace>>>? _read;
+    private readonly Func<CancellationToken, Task<Result<PipelineStopGrace>>>? _read;
     private readonly Action<TimeSpan>? _applied;
     private TimeSpan? _duration;
 
@@ -35,7 +35,7 @@ public sealed class PipelineStopGrace : IHostedService
     }
 
     // A time read from the settings as the host starts, and told to the host as its shutdown timeout.
-    private PipelineStopGrace(Func<CancellationToken, Task<IGenericResult<PipelineStopGrace>>> read, Action<TimeSpan> applied)
+    private PipelineStopGrace(Func<CancellationToken, Task<Result<PipelineStopGrace>>> read, Action<TimeSpan> applied)
     {
         _read = read;
         _applied = applied;
@@ -60,30 +60,22 @@ public sealed class PipelineStopGrace : IHostedService
             : throw new ArgumentOutOfRangeException(nameof(duration), duration, "The time a stopping host gives its runs is positive.");
     }
 
-    /// <summary>
-    /// The 1.8.0 synchronous form of <c>Read</c>, kept in 1.x for a caller with no awaited context (FDW-9091). It blocks a thread on the settings store: it calls the
-    /// awaited overload with <see cref="CancellationToken.None"/> and waits for it, so it answers what the awaited form answers. A request, hosted-service or pipeline path
-    /// must not call it: await the overload that takes a <see cref="CancellationToken"/> and pass the caller's token. Removed in 2.0 (FDW-9110).
-    /// </summary>
-#pragma warning disable VSTHRD002 // Why: the 1.8.0 synchronous form, kept for consumers that cannot await; a released public member is not retired in a 1.x release, so it is removed in 2.0 (FDW-9110) and callers await the overload that takes a CancellationToken (FDW-9091).
-    public static IGenericResult<PipelineStopGrace> Read(IEffectiveSettingsProvider settings, ILogger logger)
-        => Read(settings, logger, CancellationToken.None).GetAwaiter().GetResult();
-#pragma warning restore VSTHRD002
-
     /// <summary>Reads the setting.</summary>
     /// <param name="settings">The effective settings.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <param name="cancellationToken">Cancels the read of the setting.</param>
     /// <returns>The time, or a failure naming the setting when it is not set to a positive number of seconds.</returns>
-    public static async Task<IGenericResult<PipelineStopGrace>> Read(IEffectiveSettingsProvider settings, ILogger logger, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<PipelineStopGrace>> Read(IEffectiveSettingsProvider settings, ILogger<PipelineStopGrace> logger, CancellationToken cancellationToken = default)
     {
         var read = await settings.Read<int>(SettingDefinitions.PipelineStopGraceSeconds, null, null, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } stated)
-            return read.ToNewResult<PipelineStopGrace>();
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } stated)
+            return read.PassUp<PipelineStopGrace>();
 
         return !stated.TryGetValue(out var seconds) || seconds <= 0
-            ? GenericResult<PipelineStopGrace>.Failure(PipelineRunRecoveryLog.StopGraceSettingMissing(logger, SettingDefinitions.PipelineStopGraceSeconds))
-            : GenericResult<PipelineStopGrace>.Success(Of(TimeSpan.FromSeconds(seconds)));
+            ? Failure.From(PipelineRunRecoveryLog<PipelineStopGrace>.StopGraceSettingMissing(logger, SettingDefinitions.PipelineStopGraceSeconds))
+            : Result<PipelineStopGrace>.Succeeded(Of(TimeSpan.FromSeconds(seconds)));
     }
 
     /// <summary>
@@ -115,9 +107,9 @@ public sealed class PipelineStopGrace : IHostedService
         }
 
         var grace = await _read(cancellationToken).ConfigureAwait(false);
-        _duration = grace.IsSuccess && grace.Value is { } stated
-            ? stated.Duration
-            : throw new InvalidOperationException(string.Concat(grace.CurrentMessage));
+        _duration = grace.HasSucceeded(out var graceValue) && graceValue is not null
+            ? graceValue.Duration
+            : throw new InvalidOperationException(string.Concat(grace.CurrentMessage), new UnsuccessfulResultException(grace.PassUp()));
         _applied?.Invoke(ShutdownTimeout);
     }
 

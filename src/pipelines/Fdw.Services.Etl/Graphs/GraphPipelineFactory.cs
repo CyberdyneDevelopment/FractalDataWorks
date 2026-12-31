@@ -160,11 +160,12 @@ public sealed class GraphPipelineFactory : IGraphPipelineFactory
     public required int UnmatchedKeySample { get; init; }
 
     /// <inheritdoc />
-    public IGenericResult<IEtlPipeline> Create(GraphPipelineConfiguration configuration)
+    [ReturnsResultCodes(91000)]
+    public Result<IEtlPipeline> Create(GraphPipelineConfiguration configuration)
     {
         try
         {
-            EtlLog.CreatingPipelineWithFactory(_logger, configuration.Name, nameof(GraphPipelineFactory));
+            EtlLog<GraphPipelineFactory>.CreatingPipelineWithFactory(_logger, configuration.Name, nameof(GraphPipelineFactory));
 
             var pipelineLogger = _loggerFactory.CreateLogger<GraphPipeline>();
             var pipeline = new GraphPipeline(
@@ -199,23 +200,22 @@ public sealed class GraphPipelineFactory : IGraphPipelineFactory
                 UnmatchedKeySample = UnmatchedKeySample,
             };
 
-            EtlLog.PipelineConfigurationLoaded(_logger, configuration.Name, "Graph");
-            return GenericResult<IEtlPipeline>.Success(pipeline);
+            EtlLog<GraphPipelineFactory>.PipelineConfigurationLoaded(_logger, configuration.Name, "Graph");
+            return Result<IEtlPipeline>.Succeeded(pipeline);
         }
         catch (Exception ex)
         {
-            return GenericResult<IEtlPipeline>.Failure(
-                EtlLog.PipelineCreationFailed(_logger, configuration.Name, ex.Message));
+            return Failure.From(EtlLog<GraphPipelineFactory>.PipelineCreationFailed(_logger, configuration.Name, ex.Message));
         }
     }
 
     /// <inheritdoc />
-    public IGenericResult<IEtlPipeline> Create(IGenericConfiguration configuration)
+    [ReturnsResultCodes(91000)]
+    public Result<IEtlPipeline> Create(IGenericConfiguration configuration)
     {
         if (configuration == null)
         {
-            return GenericResult<IEtlPipeline>.Failure(
-                EtlLog.PipelineCreationFailed(_logger, "unknown", "Configuration is null"));
+            return Failure.From(EtlLog<GraphPipelineFactory>.PipelineCreationFailed(_logger, "unknown", "Configuration is null"));
         }
 
         // A domain read is already dispatched to the implementation, so what arrives IS the engine row.
@@ -224,37 +224,37 @@ public sealed class GraphPipelineFactory : IGraphPipelineFactory
             return Create(graph);
         }
 
-        return GenericResult<IEtlPipeline>.Failure(
-            EtlLog.PipelineCreationFailed(_logger, "unknown",
+        return Failure.From(EtlLog<GraphPipelineFactory>.PipelineCreationFailed(_logger, "unknown",
                 $"Invalid configuration type. Expected GraphPipelineConfiguration, got {configuration.GetType().Name}"));
     }
 
     /// <inheritdoc />
-    public IGenericResult<T> Create<T>(IGenericConfiguration configuration) where T : IGenericService
+    [ReturnsResultCodes(91000, 91010)]
+    public Result<T> Create<T>(IGenericConfiguration configuration) where T : IGenericService
     {
         var result = Create(configuration);
-        if (!result.IsSuccess || result.Value == null)
+        if (!result.HasSucceeded(out var resultValue) || resultValue == null)
         {
-            return result.ToNewResult<T>();
+            return result.PassUp<T>();
         }
 
-        if (result.Value is T typedResult)
+        if (resultValue is T typedResult)
         {
-            return GenericResult<T>.Success(typedResult);
+            return Result<T>.Succeeded(typedResult);
         }
 
-        return GenericResult<T>.Failure(
-            EtlLog.PipelineCreationFailed(_logger, "unknown", $"Created pipeline is not of expected type {typeof(T).Name}"));
+        return Failure.From(EtlLog<GraphPipelineFactory>.PipelineCreationFailed(_logger, "unknown", $"Created pipeline is not of expected type {typeof(T).Name}"));
     }
 
-    IGenericResult<IGenericService> IServiceFactory.Create(IGenericConfiguration configuration)
+    [ReturnsResultCodes(91000, 91010)]
+    Result<IGenericService> IServiceFactory.Create(IGenericConfiguration configuration)
     {
         var result = Create(configuration);
-        if (!result.IsSuccess || result.Value == null)
+        if (!result.HasSucceeded(out var resultValue) || resultValue == null)
         {
-            return result.ToNewResult<IGenericService>();
+            return result.PassUp<IGenericService>();
         }
 
-        return GenericResult<IGenericService>.Success(result.Value);
+        return Result<IGenericService>.Succeeded(resultValue);
     }
 }

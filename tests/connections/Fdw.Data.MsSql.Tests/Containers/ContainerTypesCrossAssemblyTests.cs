@@ -51,8 +51,39 @@ public sealed class ContainerTypesCrossAssemblyTests
         var created = EndpointContainer.Create(
             "Users", new HttpPath("/users"), new Mock<IContainerSchema>().Object, FormatTypes.ByName("Json"), ["GET"], NullLogger.Instance);
 
-        created.IsSuccess.ShouldBeTrue(created.CurrentMessage);
-        created.Value!.ContainerType.ShouldBeOfType<EndpointContainerType>();
-        created.Value.ContainerType.ShouldNotBeSameAs(ContainerTypes.NotFound);
+        created.HasSucceeded(out var createdValue).ShouldBeTrue(created.CurrentMessage);
+        createdValue!.ContainerType.ShouldBeOfType<EndpointContainerType>();
+        createdValue.ContainerType.ShouldNotBeSameAs(ContainerTypes.NotFound);
+    }
+
+    [Theory]
+    [InlineData(null, null, true, "_")]
+    [InlineData(false, "/", false, "/")]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataIntegrity")]
+    public void AnEndpointContainerTakesTheTypesFlattenDefaultsUnlessItStatesItsOwn(
+        bool? stated, string? statedSeparator, bool expected, string expectedSeparator)
+    {
+        var type = ContainerTypes.ByName("Endpoint").ShouldBeOfType<EndpointContainerType>();
+        var flatten = type.DefaultFlattenNestedObjects;
+        var separator = type.DefaultFlattenSeparator;
+        try
+        {
+            type.DefaultFlattenNestedObjects = true;
+            type.DefaultFlattenSeparator = "_";
+
+            var created = EndpointContainer.Create(
+                "Users", new HttpPath("/users"), new Mock<IContainerSchema>().Object, FormatTypes.ByName("Json"), ["GET"], NullLogger.Instance,
+                flattenNestedObjects: stated, flattenSeparator: statedSeparator);
+
+            created.HasSucceeded(out var container).ShouldBeTrue(created.CurrentMessage);
+            container!.Metadata[EndpointContainer.FlattenNestedObjectsKey].ShouldBe(expected);
+            container.Metadata[EndpointContainer.FlattenSeparatorKey].ShouldBe(expectedSeparator);
+        }
+        finally
+        {
+            type.DefaultFlattenNestedObjects = flatten;
+            type.DefaultFlattenSeparator = separator;
+        }
     }
 }

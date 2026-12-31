@@ -19,7 +19,7 @@ namespace Fdw.Services.Messaging.Endpoints;
 public abstract class ListAccessRequestsEndpointBase : EndpointWithoutRequest<IReadOnlyList<AccessRequestPayload>>
 {
     private readonly IAccessRequestService _accessRequestService;
-    private readonly ILogger _logger;
+    private readonly ILogger<ListAccessRequestsEndpointBase> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ListAccessRequestsEndpointBase"/> class.
@@ -28,7 +28,7 @@ public abstract class ListAccessRequestsEndpointBase : EndpointWithoutRequest<IR
     /// <param name="logger">The logger.</param>
     protected ListAccessRequestsEndpointBase(
         IAccessRequestService accessRequestService,
-        ILogger logger)
+        ILogger<ListAccessRequestsEndpointBase> logger)
     {
         _accessRequestService = accessRequestService;
         _logger = logger;
@@ -65,12 +65,12 @@ public abstract class ListAccessRequestsEndpointBase : EndpointWithoutRequest<IR
     {
                 if (!CallerClaims.TryGetUserId(HttpContext.User, out var userId))
         {
-            MessagingEndpointLog.UserClaimNotFound(_logger);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(MessagingEndpointLog.ListAccessRequestsNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
+            MessagingEndpointLog<ListAccessRequestsEndpointBase>.UserClaimNotFound(_logger);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(MessagingEndpointLog<ListAccessRequestsEndpointBase>.ListAccessRequestsNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        MessagingEndpointLog.ListingAccessRequests(_logger, userId.ToString());
+        MessagingEndpointLog<ListAccessRequestsEndpointBase>.ListingAccessRequests(_logger, userId.ToString());
 
         try
         {
@@ -88,29 +88,29 @@ public abstract class ListAccessRequestsEndpointBase : EndpointWithoutRequest<IR
                 }
 
                 var result = await _accessRequestService.GetPending(tenantId, ct).ConfigureAwait(false);
-                if (!result.IsSuccess)
+                if (!result.HasSucceeded(out var resultValue))
                 {
-                    MessagingEndpointLog.AccessRequestListFailed(_logger, result.CurrentMessage!);
+                    MessagingEndpointLog<ListAccessRequestsEndpointBase>.AccessRequestListFailed(_logger, result.CurrentMessage!);
                     await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
                     return;
                 }
 
-                requests = result.Value!;
+                requests = resultValue!;
             }
             else
             {
                 var result = await _accessRequestService.GetForUser(userId, ct).ConfigureAwait(false);
-                if (!result.IsSuccess)
+                if (!result.HasSucceeded(out var resultValue))
                 {
-                    MessagingEndpointLog.AccessRequestListFailed(_logger, result.CurrentMessage!);
+                    MessagingEndpointLog<ListAccessRequestsEndpointBase>.AccessRequestListFailed(_logger, result.CurrentMessage!);
                     await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
                     return;
                 }
 
-                requests = result.Value!;
+                requests = resultValue!;
             }
 
-            MessagingEndpointLog.AccessRequestsListed(_logger, requests.Count);
+            MessagingEndpointLog<ListAccessRequestsEndpointBase>.AccessRequestsListed(_logger, requests.Count);
             await Send.OkAsync(requests, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -119,8 +119,8 @@ public abstract class ListAccessRequestsEndpointBase : EndpointWithoutRequest<IR
         }
         catch (Exception ex)
         {
-            MessagingEndpointLog.MessagingException(_logger, ex, "list-access-requests");
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(MessagingEndpointLog.ListAccessRequestsFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            MessagingEndpointLog<ListAccessRequestsEndpointBase>.MessagingException(_logger, ex, "list-access-requests");
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(MessagingEndpointLog<ListAccessRequestsEndpointBase>.ListAccessRequestsFaulted(_logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 }

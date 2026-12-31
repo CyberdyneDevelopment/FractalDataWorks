@@ -16,11 +16,11 @@ internal sealed class ScopeRecordingTranslator : SqlDataCommandTranslatorBase<ob
 
     public bool RanInAScope { get; private set; }
 
-    public override Task<IGenericResult<object>> Translate(IDataCommand command, IStorageContainer container, ILogger logger, CancellationToken cancellationToken = default)
+    public override Task<Result<object>> Translate(IDataCommand command, IStorageContainer container, ILogger logger, CancellationToken cancellationToken = default)
     {
         var scope = KeyListSpillScope.Current;
         RanInAScope = scope is not null;
         Seen = scope?.Settings;
-        return Task.FromResult(GenericResult<object>.Success(new object()));
+        return Task.FromResult(Result<object>.Succeeded(new object()));
     }
 }

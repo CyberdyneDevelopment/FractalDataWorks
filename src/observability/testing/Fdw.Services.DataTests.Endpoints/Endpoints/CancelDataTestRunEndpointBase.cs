@@ -17,7 +17,7 @@ public abstract class CancelDataTestRunEndpointBase : CancelExecutionEndpointBas
     /// <param name="tracker">The execution tracker.</param>
     /// <param name="runControl">Stops the run.</param>
     /// <param name="userNames">The caller's name, recorded with the cancel.</param>
-    protected CancelDataTestRunEndpointBase(ILogger logger, IExecutionTracker tracker, IExecutionRunControl runControl, IUserNames userNames)
+    protected CancelDataTestRunEndpointBase(ILogger<CancelDataTestRunEndpointBase> logger, IExecutionTracker tracker, IExecutionRunControl runControl, IUserNames userNames)
         : base(logger, tracker, runControl, userNames)
     {
     }

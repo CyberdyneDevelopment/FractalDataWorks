@@ -24,7 +24,7 @@ namespace Fdw.Services.Connections;
 /// <example>
 /// <code>
 /// // Created by credential translator for Windows Auth
-/// return GenericResult&lt;ICredentialArtifact&gt;.Success(NoCredentialArtifact.Instance);
+/// return Result&lt;ICredentialArtifact&gt;.Succeeded(NoCredentialArtifact.Instance);
 ///
 /// // Factory checks artifact type
 /// if (credentials is NoCredentialArtifact)

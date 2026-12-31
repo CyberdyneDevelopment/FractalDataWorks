@@ -47,7 +47,7 @@ public sealed class RowFormatChoices
         if (value is string text && bool.TryParse(text, out var parsed))
             return parsed;
 
-        _failure = RowSourceLog.FormatChoiceNotUsable(NullLogger.Instance, _owner, _format, key, Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty, "true or false");
+        _failure = RowSourceLog<RowFormatChoices>.FormatChoiceNotUsable(NullLogger<RowFormatChoices>.Instance, _owner, _format, key, Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty, "true or false");
         return false;
     }
 
@@ -61,7 +61,7 @@ public sealed class RowFormatChoices
         if (value is string text && text.Length > 0)
             return text;
 
-        _failure = RowSourceLog.FormatChoiceNotStated(NullLogger.Instance, _owner, _format, key);
+        _failure = RowSourceLog<RowFormatChoices>.FormatChoiceNotStated(NullLogger<RowFormatChoices>.Instance, _owner, _format, key);
         return string.Empty;
     }
 
@@ -76,7 +76,7 @@ public sealed class RowFormatChoices
         if (text.Length == 1)
             return text[0];
 
-        _failure = RowSourceLog.FormatChoiceNotUsable(NullLogger.Instance, _owner, _format, key, text, "one character");
+        _failure = RowSourceLog<RowFormatChoices>.FormatChoiceNotUsable(NullLogger<RowFormatChoices>.Instance, _owner, _format, key, text, "one character");
         return '\0';
     }
 
@@ -94,7 +94,7 @@ public sealed class RowFormatChoices
     public List<T> Columns<T>(List<T> declared, string required)
     {
         if (_failure is null && declared is not { Count: > 0 })
-            _failure = RowSourceLog.FieldsNotDeclared(NullLogger.Instance, _owner, _format, required);
+            _failure = RowSourceLog<RowFormatChoices>.FieldsNotDeclared(NullLogger<RowFormatChoices>.Instance, _owner, _format, required);
 
         return declared;
     }
@@ -103,8 +103,13 @@ public sealed class RowFormatChoices
     /// <typeparam name="T">The options' type.</typeparam>
     /// <param name="options">The options built from the choices read.</param>
     /// <returns>The options, or the failure naming the first choice that is missing or unusable.</returns>
-    public IGenericResult<T> Result<T>(T options)
-        => _failure is null ? GenericResult<T>.Success(options) : GenericResult<T>.Failure(_failure);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<T> Result<T>(T options)
+        => _failure is not null ? Failure.From(_failure)
+            : options is null ? global::Fdw.Results.Result<T>.NoValue()
+            : global::Fdw.Results.Result<T>.Succeeded(options);
 
     private bool Stated(string key, out object value)
     {
@@ -114,7 +119,7 @@ public sealed class RowFormatChoices
             return true;
         }
 
-        _failure = RowSourceLog.FormatChoiceNotStated(NullLogger.Instance, _owner, _format, key);
+        _failure = RowSourceLog<RowFormatChoices>.FormatChoiceNotStated(NullLogger<RowFormatChoices>.Instance, _owner, _format, key);
         value = string.Empty;
         return false;
     }

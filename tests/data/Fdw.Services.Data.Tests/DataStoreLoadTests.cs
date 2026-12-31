@@ -34,9 +34,9 @@ public sealed class DataStoreLoadTests
     public async Task DataStoresThatCannotBeReadFailTheLoadAndTheFailureIsReturned()
     {
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Failure(new GenericMessage("the configuration store is not reachable")));
+        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(Failure.From(new GenericMessage("the configuration store is not reachable")));
 
-        var loaded = await ConfigurationGatewayDataStoreProvider.LoadStores(Services(gateways), NullLogger<ConfigurationGatewayDataStoreProvider>.Instance);
+        var loaded = await ConfigurationGatewayDataStoreProvider.LoadStores(Services(gateways), NullLogger<ConfigurationGatewayDataStoreProvider>.Instance, TestContext.Current.CancellationToken);
 
         loaded.IsFailure.ShouldBeTrue();
         loaded.CurrentMessage.ShouldNotBeNull().ShouldContain("the configuration store is not reachable");

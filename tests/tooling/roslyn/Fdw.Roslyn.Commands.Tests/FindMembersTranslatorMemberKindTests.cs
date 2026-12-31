@@ -15,7 +15,7 @@ namespace Fdw.Roslyn.Commands.Tests;
 /// </summary>
 public sealed class FindMembersTranslatorMemberKindTests
 {
-    private static Task<IGenericResult<QueryResult<IReadOnlyList<NavigationMemberInfo>>>> Find(string memberKinds) =>
+    private static Task<Result<QueryResult<IReadOnlyList<NavigationMemberInfo>>>> Find(string memberKinds) =>
         new FindMembersTranslator().Translate(
             new FindMembersCommand { FilePath = "/repo/src/Foo.cs", Line = 1, Column = 1, MemberKinds = memberKinds },
             new AdhocWorkspace().CurrentSolution,

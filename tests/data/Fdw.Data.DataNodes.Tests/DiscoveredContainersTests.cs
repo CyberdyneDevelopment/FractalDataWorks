@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Fdw.Data.Abstractions;
 using Fdw.Messages;
+using Fdw.Results;
 using Fdw.Schema;
 using Fdw.Services.Data.DataNodes;
 using Moq;
@@ -71,12 +72,12 @@ public sealed class DiscoveredContainersTests
     {
         var result = DiscoveredContainers.Assemble([Table("dbo", "Customer", ["Id", "Name"], ["Id"])], Messages);
 
-        result.IsSuccess.ShouldBeTrue();
-        var key = result.Value!.Single().Keys.Single();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var key = resultValue!.Single().Keys.Single();
         key.KeyType.Name.ShouldBe("PrimaryKey");
         key.IsPhysical.ShouldBeTrue();
         key.KeyFields.Select(field => field.LocalField.Name).ShouldBe(new[] { "Id" });
-        result.Value!.Single().PrimaryKeyFieldNames().ShouldBe(new[] { "Id" });
+        resultValue!.Single().PrimaryKeyFieldNames().ShouldBe(new[] { "Id" });
     }
 
     [Fact]
@@ -86,8 +87,8 @@ public sealed class DiscoveredContainersTests
     {
         var result = DiscoveredContainers.Assemble([Table("dbo", "OrderLine", ["Qty", "OrderId", "LineNo"], ["OrderId", "LineNo"])], Messages);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Single().PrimaryKeyFieldNames().ShouldBe(new[] { "OrderId", "LineNo" });
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Single().PrimaryKeyFieldNames().ShouldBe(new[] { "OrderId", "LineNo" });
     }
 
     [Fact]
@@ -97,8 +98,8 @@ public sealed class DiscoveredContainersTests
     {
         var result = DiscoveredContainers.Assemble([Table("dbo", "Log", ["Message"])], Messages);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Single().Keys.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Single().Keys.ShouldBeEmpty();
     }
 
     [Fact]
@@ -111,9 +112,9 @@ public sealed class DiscoveredContainersTests
 
         var result = DiscoveredContainers.Assemble([order, customer], Messages);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
         result.Messages.ShouldBeEmpty();
-        var foreignKey = result.Value!.Single(container => container.Name == "Order").Keys.Single(key => key.KeyType.Name == "Foreign");
+        var foreignKey = resultValue!.Single(container => container.Name == "Order").Keys.Single(key => key.KeyType.Name == "Foreign");
         foreignKey.KeyName.ShouldBe("FK_Order_Customer");
         foreignKey.ReferencedContainer!.Name.ShouldBe("Customer");
         var pair = foreignKey.KeyFields.Single();
@@ -131,10 +132,10 @@ public sealed class DiscoveredContainersTests
 
         var result = DiscoveredContainers.Assemble([order, customer], Messages);
 
-        var inbound = result.Value!.Single(container => container.Name == "Customer").ReferencingKeys;
-        inbound.IsSuccess.ShouldBeTrue();
-        inbound.Value!.Single().Key.KeyName.ShouldBe("FK_Order_Customer");
-        inbound.Value!.Single().Owner.Name.ShouldBe("Order");
+        var inbound = result.ShouldHaveSucceeded()!.Single(container => container.Name == "Customer").ReferencingKeys;
+        inbound.HasSucceeded(out var inboundValue).ShouldBeTrue();
+        inboundValue!.Single().Key.KeyName.ShouldBe("FK_Order_Customer");
+        inboundValue!.Single().Owner.Name.ShouldBe("Order");
     }
 
     [Fact]
@@ -147,10 +148,10 @@ public sealed class DiscoveredContainersTests
 
         var result = DiscoveredContainers.Assemble([a, b], Messages);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
         result.Messages.ShouldBeEmpty();
-        result.Value!.Single(container => container.Name == "A").Keys.Single(key => key.KeyType.Name == "Foreign").ReferencedContainer!.Name.ShouldBe("B");
-        result.Value!.Single(container => container.Name == "B").Keys.Single(key => key.KeyType.Name == "Foreign").ReferencedContainer!.Name.ShouldBe("A");
+        resultValue!.Single(container => container.Name == "A").Keys.Single(key => key.KeyType.Name == "Foreign").ReferencedContainer!.Name.ShouldBe("B");
+        resultValue!.Single(container => container.Name == "B").Keys.Single(key => key.KeyType.Name == "Foreign").ReferencedContainer!.Name.ShouldBe("A");
     }
 
     [Fact]
@@ -163,7 +164,7 @@ public sealed class DiscoveredContainersTests
 
         var result = DiscoveredContainers.Assemble([line, shipment], Messages);
 
-        var key = result.Value!.Single(container => container.Name == "Shipment").Keys.Single();
+        var key = result.ShouldHaveSucceeded()!.Single(container => container.Name == "Shipment").Keys.Single();
         key.KeyFields.Select(field => (field.LocalField.Name, field.ReferencedField!.Name)).ShouldBe(new[] { ("OrderId", "OrderId"), ("LineNo", "LineNo") });
     }
 
@@ -177,13 +178,13 @@ public sealed class DiscoveredContainersTests
         var result = DiscoveredContainers.Assemble([order], Messages);
 
         result.IsSuccess.ShouldBeTrue();
-        var key = result.Value!.Single().Keys.Single(k => k.KeyType.Name == "Foreign");
+        var key = result.ShouldHaveSucceeded()!.Single().Keys.Single(k => k.KeyType.Name == "Foreign");
         key.ReferencedContainer.ShouldBeNull();
         key.KeyFields.Single().LocalField.Name.ShouldBe("CustomerId");
         key.KeyFields.Single().ReferencedField.ShouldBeNull();
         result.Messages.Count.ShouldBe(1);
         result.Messages.Single().Message.ShouldBe("target:FK_Order_Customer:sales.Order->dbo.Customer");
-        result.Status.Name.ShouldBe("SuccessWithWarnings");
+        (result is Success<IReadOnlyList<IDataContainer>> { Status.Name: "SuccessWithWarnings" }).ShouldBeTrue();
     }
 
     [Fact]
@@ -229,7 +230,7 @@ public sealed class DiscoveredContainersTests
 
         var result = DiscoveredContainers.Assemble([spec], Messages);
 
-        var field = result.Value!.Single().Schema.Fields.Single();
+        var field = result.ShouldHaveSucceeded()!.Single().Schema.Fields.Single();
         field.IsIdentity.ShouldBeTrue();
         field.FieldType.TypeName.ShouldBe("bigint");
         field.Role.ShouldBeSameAs(DatumTypes.Identifier);

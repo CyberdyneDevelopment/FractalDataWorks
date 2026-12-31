@@ -39,12 +39,12 @@ public abstract class ListTenantFeaturesEndpointBase : Endpoint<TenantFeaturesRe
     public override async Task HandleAsync(TenantFeaturesRequest req, CancellationToken ct)
     {
         var listed = await _features.ForTenant(req.TenantId, ct).ConfigureAwait(false);
-        if (listed.IsFailure || listed.Value is null)
+        if (!listed.HasSucceeded(out var listedValue) || listedValue is null)
         {
-            await Send.ResultAsync(FeatureProblem.Of(listed, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(FeatureProblem.Of(listed.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(FeatureMap.Of(listed.Value), ct).ConfigureAwait(false);
+        await Send.OkAsync(FeatureMap.Of(listedValue), ct).ConfigureAwait(false);
     }
 }

@@ -29,9 +29,14 @@ public abstract class AzureAdModeBase : TypeOptionBase<AzureAdModeBase>, IAzureA
     public string Word { get; }
 
     /// <inheritdoc/>
-    public virtual IGenericResult Apply(SqlConnectionStringBuilder builder, IReadOnlyDictionary<string, string?> values, string? resolvedPassword)
+    public virtual bool IsManagedIdentity => false;
+
+    /// <inheritdoc/>
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public virtual Result Apply(SqlConnectionStringBuilder builder, IReadOnlyDictionary<string, string?> values, string? resolvedPassword)
     {
         builder.Authentication = _method;
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

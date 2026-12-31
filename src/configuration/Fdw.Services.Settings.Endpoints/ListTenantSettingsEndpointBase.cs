@@ -35,17 +35,19 @@ public abstract class ListTenantSettingsEndpointBase : CrudListEndpointBase<Tena
     protected override string EndpointDescription => "Returns all tenant-level setting overrides.";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<List<TenantSettingSummaryDto>>> LoadItems(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<List<TenantSettingSummaryDto>>> LoadItems(CancellationToken ct)
     {
-        SettingsEndpointLog.ListingTenantSettings(Logger, "all");
+        SettingsEndpointLog<CrudListEndpointBase<TenantSettingSummaryDto>>.ListingTenantSettings(Logger, "all");
 
         var allResult = await _provider.Get(ct).ConfigureAwait(false);
-        if (!allResult.IsSuccess)
+        if (!allResult.HasSucceeded(out var all) || all is null)
         {
-            return allResult.ToNewResult<List<TenantSettingSummaryDto>>();
+            return allResult.PassUp<List<TenantSettingSummaryDto>>();
         }
 
-        var items = (allResult.Value ?? [])
+        var items = all
             .Select(s => new TenantSettingSummaryDto
             {
                 Id = s.Id,
@@ -56,6 +58,6 @@ public abstract class ListTenantSettingsEndpointBase : CrudListEndpointBase<Tena
             })
             .ToList();
 
-        return GenericResult<List<TenantSettingSummaryDto>>.Success(items);
+        return Result<List<TenantSettingSummaryDto>>.Succeeded(items);
     }
 }

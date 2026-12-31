@@ -20,24 +20,24 @@ public sealed class ConnectionExistsCheckFailedReadTests
     private sealed class CreateProbe(IConnectionConfigurationProvider provider)
         : CreateConnectionEndpointBase(NullLogger<CreateConnectionEndpointBase>.Instance, provider)
     {
-        public Task<IGenericResult<bool>> Exists(string name, CancellationToken ct) => CheckExists(new CreateConnectionRequest { Name = name }, ct);
+        public Task<Result<bool>> Exists(string name, CancellationToken ct) => CheckExists(new CreateConnectionRequest { Name = name }, ct);
     }
 
     private sealed class DeleteProbe(IConnectionConfigurationProvider provider)
         : DeleteConnectionEndpointBase(provider, new Mock<IConnectionProvider>(MockBehavior.Strict).Object, NullLogger<DeleteConnectionEndpointBase>.Instance)
     {
-        public Task<IGenericResult<bool>> Exists(string name, CancellationToken ct) => CheckExistsForDelete(new ConnectionNameRequest { Name = name }, ct);
+        public Task<Result<bool>> Exists(string name, CancellationToken ct) => CheckExistsForDelete(new ConnectionNameRequest { Name = name }, ct);
     }
 
-    private static IConnectionConfigurationProvider Reading(IGenericResult<IConnectionImplementationConfiguration> answer)
+    private static IConnectionConfigurationProvider Reading(Result<IConnectionImplementationConfiguration> answer)
     {
         var provider = new Mock<IConnectionConfigurationProvider>(MockBehavior.Strict);
         provider.Setup(p => p.Get("files", It.IsAny<CancellationToken>())).ReturnsAsync(answer);
         return provider.Object;
     }
 
-    private static IGenericResult<IConnectionImplementationConfiguration> Failed() =>
-        GenericResult<IConnectionImplementationConfiguration>.Failure(new GenericMessage("the store is down"));
+    private static Result<IConnectionImplementationConfiguration> Failed() =>
+        Failure.From(new GenericMessage("the store is down"));
 
     [Fact]
     public async Task CreatingWithAFailedExistenceReadPassesTheFailureUpAndDoesNotReadTheNameAsFree()
@@ -60,9 +60,9 @@ public sealed class ConnectionExistsCheckFailedReadTests
     [Fact]
     public async Task ANameNothingHoldsIsFree()
     {
-        var exists = await new CreateProbe(Reading(GenericResult<IConnectionImplementationConfiguration>.Success(null!))).Exists("files", TestContext.Current.CancellationToken);
+        var exists = await new CreateProbe(Reading(Result<IConnectionImplementationConfiguration>.NoValue())).Exists("files", TestContext.Current.CancellationToken);
 
-        exists.IsSuccess.ShouldBeTrue();
-        exists.Value.ShouldBeFalse();
+        exists.HasSucceeded(out var existsValue).ShouldBeTrue();
+        existsValue.ShouldBeFalse();
     }
 }

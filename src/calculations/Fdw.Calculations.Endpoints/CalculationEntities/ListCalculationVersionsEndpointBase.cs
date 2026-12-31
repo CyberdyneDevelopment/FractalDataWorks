@@ -1,6 +1,7 @@
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.MessageLogging;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Calculations;
@@ -58,12 +59,12 @@ public abstract class ListCalculationVersionsEndpointBase : Endpoint<Calculation
     {
         if (CallerPlaces.Of(_authContext, req.WorkspaceId) is not { } origin)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(CalculationsAnswerLog.ListCalculationVersionsNotSignedIn(Logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(CalculationsAnswerLog<ListCalculationVersionsEndpointBase>.ListCalculationVersionsNotSignedIn(Logger.ForOwner<ListCalculationVersionsEndpointBase>())), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var listed = await CalculationVersionList.Run(_services, _names, req.Id, origin, ReadPolicy, Resolve<PlaceVersionLimits>().MaxVersions, Logger, ct).ConfigureAwait(false);
-        if (listed.IsFailure || listed.Value is not { } response)
+        var listed = await CalculationVersionList.Run(_services, _names, req.Id, origin, ReadPolicy, Resolve<PlaceVersionLimits>().MaxVersions, Logger.ForOwner<ListCalculationVersionsEndpointBase>(), ct).ConfigureAwait(false);
+        if (!listed.HasSucceeded(out var listedValue) || listedValue is not { } response)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(listed, HttpContext)).ConfigureAwait(false);
             return;

@@ -28,9 +28,10 @@ public sealed class TargetAcceptablePromotionRefusal : PromotionRefusalBase
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IReadOnlyList<IGenericResult>>> Judge(PromotionJudgement judgement, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes]
+    public override Task<Result<IReadOnlyList<Result>>> Judge(PromotionJudgement judgement, CancellationToken cancellationToken = default)
     {
-        List<IGenericResult> refusals = [];
+        List<Result> refusals = [];
         if (judgement.Target.Id == judgement.Source.Id)
             refusals.Add(Refuse(judgement, "it is the workspace the items are in"));
 
@@ -46,8 +47,9 @@ public sealed class TargetAcceptablePromotionRefusal : PromotionRefusalBase
         return Task.FromResult(PromotionRefusalResults.Found(refusals));
     }
 
-    private static IGenericResult Refuse(PromotionJudgement judgement, string reason) =>
-        GenericResult.Failure(
+    [ReturnsResultCodes(20021)]
+    private static Result Refuse(PromotionJudgement judgement, string reason) =>
+        Failure.From(
             WorkspacesResultCodes.ByName("PromotionTargetNotAcceptable"), judgement.Logger,
             ResultDetails.Create("name", judgement.Source.Name, "target", judgement.Target.Name, "reason", reason));
 }

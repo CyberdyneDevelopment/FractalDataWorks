@@ -41,31 +41,33 @@ public sealed class IdentityTokenCache : IIdentityTokenCache
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IssuedIdentityToken>> GetOrAcquire(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IssuedIdentityToken>> GetOrAcquire(
         IdentityTokenKey key,
-        Func<CancellationToken, Task<IGenericResult<IssuedIdentityToken>>> acquire,
+        Func<CancellationToken, Task<Result<IssuedIdentityToken>>> acquire,
         CancellationToken cancellationToken = default)
     {
         if (acquire is null)
-            return GenericResult<IssuedIdentityToken>.Failure(IdentityLog.ConfigurationValueMissing(_logger, key.IdentityName, nameof(acquire)));
+            return Failure.From(IdentityLog<IdentityTokenCache>.ConfigurationValueMissing(_logger, key.IdentityName, nameof(acquire)));
 
         if (TryServe(key, out var cached))
-            return GenericResult<IssuedIdentityToken>.Success(cached);
+            return Result<IssuedIdentityToken>.Succeeded(cached);
 
-        IdentityLog.TokenCacheMiss(_logger, key.IdentityName, key.Request.Audience);
+        IdentityLog<IdentityTokenCache>.TokenCacheMiss(_logger, key.IdentityName, key.Request.Audience);
 
         var gate = _gates.GetOrAdd(key.Value, _ => new SemaphoreSlim(1, 1));
         if (gate.CurrentCount == 0)
-            IdentityLog.AwaitingInFlightAcquisition(_logger, key.IdentityName, key.Request.Audience);
+            IdentityLog<IdentityTokenCache>.AwaitingInFlightAcquisition(_logger, key.IdentityName, key.Request.Audience);
 
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             if (TryServe(key, out var justAcquired))
-                return GenericResult<IssuedIdentityToken>.Success(justAcquired);
+                return Result<IssuedIdentityToken>.Succeeded(justAcquired);
 
             var result = await acquire(cancellationToken).ConfigureAwait(false);
-            if (result.IsSuccess && result.Value is { } issued)
+            if (result.HasSucceeded(out var issued) && issued is { })
                 _tokens[key.Value] = issued;
 
             return result;
@@ -80,7 +82,7 @@ public sealed class IdentityTokenCache : IIdentityTokenCache
     public void Invalidate(IdentityTokenKey key)
     {
         if (_tokens.TryRemove(key.Value, out _))
-            IdentityLog.TokenCacheInvalidated(_logger, key.IdentityName, key.Request.Audience);
+            IdentityLog<IdentityTokenCache>.TokenCacheInvalidated(_logger, key.IdentityName, key.Request.Audience);
     }
 
     private bool TryServe(IdentityTokenKey key, out IssuedIdentityToken token)
@@ -88,7 +90,7 @@ public sealed class IdentityTokenCache : IIdentityTokenCache
         if (_tokens.TryGetValue(key.Value, out var candidate)
             && candidate.IsUsableAt(DateTimeOffset.UtcNow, _refreshSkew))
         {
-            IdentityLog.TokenServedFromCache(_logger, key.IdentityName, key.Request.Audience, candidate.ExpiresAt);
+            IdentityLog<IdentityTokenCache>.TokenServedFromCache(_logger, key.IdentityName, key.Request.Audience, candidate.ExpiresAt);
             token = candidate;
             return true;
         }

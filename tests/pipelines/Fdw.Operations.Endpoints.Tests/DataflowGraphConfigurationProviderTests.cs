@@ -67,10 +67,10 @@ public class DataflowGraphConfigurationProviderTests
 
         public int KeyChunkSize => 1000;
 
-        public IGenericResult<IConfigurationGateway> Get(string connectionName)
-            => GenericResult<IConfigurationGateway>.Success(_gateway);
+        public Result<IConfigurationGateway> Get(string connectionName)
+            => Result<IConfigurationGateway>.Succeeded(_gateway);
 
-        public IGenericResult Register(IConfigurationGateway gateway) => GenericResult.Success();
+        public Result Register(IConfigurationGateway gateway) => Result.Succeeded();
     }
 
     // ── LoadDataSets ──────────────────────────────────────────────────────────
@@ -84,16 +84,16 @@ public class DataflowGraphConfigurationProviderTests
 
         gateway.Setup(g => g.Execute<IEnumerable<DataSetRecord>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<DataSetRecord>>.Success([
+            .ReturnsAsync(Result<IEnumerable<DataSetRecord>>.Succeeded([
                 new DataSetRecord { Id = Guid.NewGuid(), Name = "DS1" },
                 new DataSetRecord { Id = Guid.NewGuid(), Name = "DS2" }
             ]));
 
         var result = await MakeProvider(gateway).LoadDataSets(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Count.ShouldBe(2);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Count.ShouldBe(2);
     }
 
     [Fact]
@@ -105,11 +105,11 @@ public class DataflowGraphConfigurationProviderTests
 
         gateway.Setup(g => g.Execute<IEnumerable<DataSetRecord>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<DataSetRecord>>.Failure(new GenericMessage("DB error")));
+            .ReturnsAsync(Failure.From(new GenericMessage("DB error")));
 
         var result = await MakeProvider(gateway).LoadDataSets(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     // ── LoadDataStores ────────────────────────────────────────────────────────
@@ -121,14 +121,13 @@ public class DataflowGraphConfigurationProviderTests
         // table itself. The store's own record is enough to draw it, so no path or container below it is read.
         var stores = new Mock<Fdw.Services.Data.IDataStoreConfigurationProvider>(MockBehavior.Strict);
         stores.Setup(p => p.Get(ConfigurationLevels.RecordOnly, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<Fdw.Services.Connections.IDataStoreImplementationConfiguration>>.Success(
-                [new Fdw.Services.Connections.DataStoreImplementationConfiguration { Id = Guid.NewGuid(), Name = "OpsDb", Implementation = "MsSql", Description = "Operational runtime data" }]));
+            .ReturnsAsync(Result<IReadOnlyList<Services.Connections.IDataStoreImplementationConfiguration>>.Succeeded([new Fdw.Services.Connections.DataStoreImplementationConfiguration { Id = Guid.NewGuid(), Name = "OpsDb", Implementation = "MsSql", Description = "Operational runtime data" }]));
 
         var result = await MakeProvider(new Mock<IConfigurationGateway>(MockBehavior.Strict), new Mock<IDataSetConfigurationProvider>(MockBehavior.Strict),
             new Mock<IDataSetVariationConfigurationProvider>(MockBehavior.Strict), stores).LoadDataStores(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var store = result.Value.ShouldNotBeNull().ShouldHaveSingleItem();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var store = resultValue.ShouldNotBeNull().ShouldHaveSingleItem();
         store.Name.ShouldBe("OpsDb");
         store.Description.ShouldBe("Operational runtime data");
         stores.VerifyAll();
@@ -139,7 +138,7 @@ public class DataflowGraphConfigurationProviderTests
     {
         var stores = new Mock<Fdw.Services.Data.IDataStoreConfigurationProvider>(MockBehavior.Strict);
         stores.Setup(p => p.Get(ConfigurationLevels.RecordOnly, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<Fdw.Services.Connections.IDataStoreImplementationConfiguration>>.Failure(new GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new GenericMessage("language not stated")));
 
         var result = await MakeProvider(new Mock<IConfigurationGateway>(MockBehavior.Strict), new Mock<IDataSetConfigurationProvider>(MockBehavior.Strict),
             new Mock<IDataSetVariationConfigurationProvider>(MockBehavior.Strict), stores).LoadDataStores(TestContext.Current.CancellationToken);
@@ -158,15 +157,15 @@ public class DataflowGraphConfigurationProviderTests
 
         var dataSets = new Mock<IDataSetConfigurationProvider>();
         dataSets.Setup(d => d.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IDataSetImplementationConfiguration>>.Success([dataSet]));
+            .ReturnsAsync(Result<IReadOnlyList<IDataSetImplementationConfiguration>>.Succeeded([dataSet]));
 
         var result = await MakeProvider(new Mock<IConfigurationGateway>(), dataSets)
             .LoadDataSetSources(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Count.ShouldBe(1);
-        result.Value[0].Sources[0].SourceName.ShouldBe("Src1");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Count.ShouldBe(1);
+        resultValue[0].Sources[0].SourceName.ShouldBe("Src1");
     }
 
     [Fact]
@@ -174,28 +173,28 @@ public class DataflowGraphConfigurationProviderTests
     {
         var dataSets = new Mock<IDataSetConfigurationProvider>();
         dataSets.Setup(d => d.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IDataSetImplementationConfiguration>>.Failure(new GenericMessage("DB error")));
+            .ReturnsAsync(Failure.From(new GenericMessage("DB error")));
 
         var result = await MakeProvider(new Mock<IConfigurationGateway>(), dataSets)
             .LoadDataSetSources(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     // ── LoadVariations ────────────────────────────────────────────────────────
 
     private static async IAsyncEnumerable<DataSetVariationDomainConfiguration> Rows(
-        IReadOnlyList<DataSetVariationDomainConfiguration> rows, Action<IGenericResult>? finish = null)
+        IReadOnlyList<DataSetVariationDomainConfiguration> rows, Action<Result>? finish = null)
     {
         foreach (var row in rows)
             yield return row;
 
-        finish?.Invoke(GenericResult.Failure(new GenericMessage("page broke")));
+        finish?.Invoke(Failure.From(new GenericMessage("page broke")));
         await Task.CompletedTask;
     }
 
     private static Mock<IDataSetVariationConfigurationProvider> VariationsAnswering(
-        IGenericResult<ConfigurationPage<DataSetVariationDomainConfiguration>> answer)
+        Result<ConfigurationPage<DataSetVariationDomainConfiguration>> answer)
     {
         var variations = new Mock<IDataSetVariationConfigurationProvider>();
         variations.Setup(v => v.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(answer);
@@ -210,39 +209,37 @@ public class DataflowGraphConfigurationProviderTests
             new DataSetVariationDomainConfiguration { Id = Guid.NewGuid(), Name = "sales/A", BaseDataSetId = Guid.NewGuid() },
             new DataSetVariationDomainConfiguration { Id = Guid.NewGuid(), Name = "sales/B", BaseDataSetId = Guid.NewGuid() }
         };
-        var variations = VariationsAnswering(GenericResult<ConfigurationPage<DataSetVariationDomainConfiguration>>.Success(
-            new ConfigurationPage<DataSetVariationDomainConfiguration>(0, 10, false, _ => Rows(rows))));
+        var variations = VariationsAnswering(Result<ConfigurationPage<DataSetVariationDomainConfiguration>>.Succeeded(new ConfigurationPage<DataSetVariationDomainConfiguration>(0, 10, false, _ => Rows(rows))));
 
         var result = await MakeProvider(new Mock<IConfigurationGateway>(), new Mock<IDataSetConfigurationProvider>(), variations)
             .LoadVariations(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Select(v => v.Name).ShouldBe(["sales/A", "sales/B"]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Select(v => v.Name).ShouldBe(["sales/A", "sales/B"]);
     }
 
     [Fact]
     public async Task LoadVariations_WhenTheReadFails_ReturnsFailure()
     {
         var variations = VariationsAnswering(
-            GenericResult<ConfigurationPage<DataSetVariationDomainConfiguration>>.Failure(new GenericMessage("DB error")));
+            Failure.From(new GenericMessage("DB error")));
 
         var result = await MakeProvider(new Mock<IConfigurationGateway>(), new Mock<IDataSetConfigurationProvider>(), variations)
             .LoadVariations(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
     public async Task LoadVariations_WhenThePageEndsInFailure_ReturnsFailureNotAShortList()
     {
         var rows = new[] { new DataSetVariationDomainConfiguration { Id = Guid.NewGuid(), Name = "sales/A" } };
-        var variations = VariationsAnswering(GenericResult<ConfigurationPage<DataSetVariationDomainConfiguration>>.Success(
-            new ConfigurationPage<DataSetVariationDomainConfiguration>(0, 10, false, finish => Rows(rows, finish))));
+        var variations = VariationsAnswering(Result<ConfigurationPage<DataSetVariationDomainConfiguration>>.Succeeded(new ConfigurationPage<DataSetVariationDomainConfiguration>(0, 10, false, finish => Rows(rows, finish))));
 
         var result = await MakeProvider(new Mock<IConfigurationGateway>(), new Mock<IDataSetConfigurationProvider>(), variations)
             .LoadVariations(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     // ── PipelineExists ────────────────────────────────────────────────────────
@@ -256,14 +253,14 @@ public class DataflowGraphConfigurationProviderTests
 
         gateway.Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success([
+            .ReturnsAsync(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded([
                 new Dictionary<string, object?> { ["Name"] = "MyPipeline" }
             ]));
 
         var result = await MakeProvider(gateway).PipelineExists("mypipeline", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeTrue();
     }
 
     [Fact]
@@ -275,14 +272,14 @@ public class DataflowGraphConfigurationProviderTests
 
         gateway.Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success([
+            .ReturnsAsync(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded([
                 new Dictionary<string, object?> { ["Name"] = "OtherPipeline" }
             ]));
 
         var result = await MakeProvider(gateway).PipelineExists("Missing", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeFalse();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeFalse();
     }
 
     [Fact]
@@ -294,10 +291,10 @@ public class DataflowGraphConfigurationProviderTests
 
         gateway.Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Failure(new GenericMessage("DB error")));
+            .ReturnsAsync(Failure.From(new GenericMessage("DB error")));
 
         var result = await MakeProvider(gateway).PipelineExists("X", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 }

@@ -1,6 +1,7 @@
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.MessageLogging;
 using Fdw.Services.Data;
 using Fdw.Web.RestEndpoints.ErrorMapping;
 using Microsoft.AspNetCore.Http;
@@ -53,16 +54,16 @@ public abstract class RefreshConnectionSchemaEndpointBase : Endpoint<ConnectionS
         // The discovery's choices come from the request (FDW-3823); one left out is refused, naming it, before anything is read.
         var options = DataStoreDiscoveryChoices.FromRequest(
             req.ExcludedSchemas, req.IncludeOnlySchemas, req.DiscoverViews, req.DiscoverIndexes, req.DiscoverForeignKeys, req.DiscoverDescriptions,
-            req.Name, Logger);
-        if (options.IsFailure)
+            req.Name, Logger.ForOwner<RefreshConnectionSchemaEndpointBase>());
+        if (!options.HasSucceeded(out var optionsValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(options, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var result = await _schemaService.RefreshSchema(req.Name, options.Value!, ct).ConfigureAwait(false);
+        var result = await _schemaService.RefreshSchema(req.Name, optionsValue!, ct).ConfigureAwait(false);
 
-        if (result.IsFailure)
+        if (!result.HasSucceeded(out var resultValue))
         {
             // Answered as every endpoint answers a failed result: the status is its category's and the reason the client text its message declares, so a refresh the
             // cross-tenant change setting forbids is a 403 naming the setting and the log's own line (tenant ids, the cause) does not reach the caller (FDW-4459).
@@ -70,12 +71,12 @@ public abstract class RefreshConnectionSchemaEndpointBase : Endpoint<ConnectionS
             return;
         }
 
-        if (result.Value == null)
+        if (resultValue == null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(ConnectionsAnswerLog.RefreshConnectionSchemaSchemaDiscoveryFailed(Logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(ConnectionsAnswerLog<RefreshConnectionSchemaEndpointBase>.RefreshConnectionSchemaSchemaDiscoveryFailed(Logger.ForOwner<RefreshConnectionSchemaEndpointBase>())), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(SchemaInformationDto.FromSchema(result.Value), ct).ConfigureAwait(false);
+        await Send.OkAsync(SchemaInformationDto.FromSchema(resultValue), ct).ConfigureAwait(false);
     }
 }

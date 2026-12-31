@@ -65,9 +65,9 @@ public sealed class SqlServerCatalogReaderTests
             .Returns((IDataCommand command, IDataContainer container, CancellationToken _) =>
             {
                 _reads.Add((container.Name, container.Parent.Name, command));
-                return Task.FromResult<IGenericResult<IEnumerable<TRow>>>(_failing.Contains(typeof(TRow))
-                    ? GenericResult<IEnumerable<TRow>>.Failure(ReadFailure())
-                    : GenericResult<IEnumerable<TRow>>.Success(rows.ToList()));
+                return Task.FromResult<Result<IEnumerable<TRow>>>(_failing.Contains(typeof(TRow))
+                    ? Failure.From(ReadFailure())
+                    : Result<IEnumerable<TRow>>.Succeeded(rows.ToList()));
             });
     }
 
@@ -139,8 +139,8 @@ public sealed class SqlServerCatalogReaderTests
 
         var result = await CreateSut().ReadTables(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull().Select(o => $"{o.SchemaName}.{o.ObjectName}").ShouldBe(["dbo.Orders", "sales.Customers"]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull().Select(o => $"{o.SchemaName}.{o.ObjectName}").ShouldBe(["dbo.Orders", "sales.Customers"]);
         _reads.Count.ShouldBe(1);
         _reads[0].Container.ShouldBe("TABLES");
         _reads[0].Schema.ShouldBe("INFORMATION_SCHEMA");
@@ -159,8 +159,8 @@ public sealed class SqlServerCatalogReaderTests
 
         var result = await CreateSut().ReadViews(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull().Select(o => $"{o.SchemaName}.{o.ObjectName}").ShouldBe(["dbo.OrderTotals"]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull().Select(o => $"{o.SchemaName}.{o.ObjectName}").ShouldBe(["dbo.OrderTotals"]);
         _reads.Count.ShouldBe(1);
         _reads[0].Container.ShouldBe("TABLES");
         var filter = FilterOf(_reads[0]);
@@ -177,8 +177,8 @@ public sealed class SqlServerCatalogReaderTests
 
         var result = await CreateSut().ReadProcedures(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull().Select(o => $"{o.SchemaName}.{o.ObjectName}").ShouldBe(["dbo.GetOrders"]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull().Select(o => $"{o.SchemaName}.{o.ObjectName}").ShouldBe(["dbo.GetOrders"]);
         _reads.Count.ShouldBe(1);
         _reads[0].Container.ShouldBe("ROUTINES");
         _reads[0].Schema.ShouldBe("INFORMATION_SCHEMA");
@@ -200,8 +200,8 @@ public sealed class SqlServerCatalogReaderTests
 
         var result = await CreateSut().ReadColumns("dbo", "Orders", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var columns = result.Value.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var columns = resultValue.ShouldNotBeNull();
         columns.Select(c => c.Name).ShouldBe(["Id", "Total", "Doubled"]);
         var id = columns[0];
         id.DataType.ShouldBe("int");
@@ -231,8 +231,8 @@ public sealed class SqlServerCatalogReaderTests
 
         var result = await CreateSut().ReadColumns("sales", "Orders", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var columns = result.Value.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var columns = resultValue.ShouldNotBeNull();
         columns.Select(c => c.Name).ShouldBe(["Id", "Total"]);
         columns[0].DataType.ShouldBe("bigint");
         columns[0].IsPrimaryKey.ShouldBeTrue();
@@ -253,7 +253,7 @@ public sealed class SqlServerCatalogReaderTests
         var result = await CreateSut().ReadColumns("dbo", "Orders", TestContext.Current.CancellationToken);
 
         // dbo.Orders.Total is in a UNIQUE key (UQ_dbo_Orders_Total) and nowhere in a PRIMARY KEY.
-        result.Value.ShouldNotBeNull().Single(c => c.Name == "Total").IsPrimaryKey.ShouldBeFalse();
+        result.ShouldHaveSucceeded().ShouldNotBeNull().Single(c => c.Name == "Total").IsPrimaryKey.ShouldBeFalse();
     }
 
     [Fact]
@@ -293,8 +293,8 @@ public sealed class SqlServerCatalogReaderTests
 
         var result = await CreateSut().ReadParameters("dbo", "GetOrders", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var parameters = result.Value.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var parameters = resultValue.ShouldNotBeNull();
         parameters.Select(p => p.Name).ShouldBe(["@Customer", "@Count", "@Note"]);
         parameters.Select(p => p.IsNullable).ShouldBe([true, false, true]);
         parameters[0].MaxLength.ShouldBe(50);
@@ -330,13 +330,13 @@ public sealed class SqlServerCatalogReaderTests
         });
         var ct = TestContext.Current.CancellationToken;
 
-        IGenericResult result = read switch
+        Result result = read switch
         {
-            "Tables" => await sut.ReadTables(ct),
-            "Views" => await sut.ReadViews(ct),
-            "Procedures" => await sut.ReadProcedures(ct),
-            "Columns" => await sut.ReadColumns("dbo", "Orders", ct),
-            _ => await sut.ReadParameters("dbo", "GetOrders", ct),
+            "Tables" => (await sut.ReadTables(ct)).WithoutValue(),
+            "Views" => (await sut.ReadViews(ct)).WithoutValue(),
+            "Procedures" => (await sut.ReadProcedures(ct)).WithoutValue(),
+            "Columns" => (await sut.ReadColumns("dbo", "Orders", ct)).WithoutValue(),
+            _ => (await sut.ReadParameters("dbo", "GetOrders", ct)).WithoutValue(),
         };
 
         result.IsFailure.ShouldBeTrue();
@@ -398,8 +398,8 @@ public sealed class SqlServerCatalogReaderTests
 
         var result = await CreateSut().ReadDatabaseName(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe("Shop");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe("Shop");
         _reads.Count.ShouldBe(1);
         _reads[0].Container.ShouldBe("SCHEMATA");
         _reads[0].Schema.ShouldBe("INFORMATION_SCHEMA");

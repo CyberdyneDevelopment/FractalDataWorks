@@ -36,68 +36,73 @@ public sealed class HttpSessionStateService : ISessionStateService
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<bool>> SaveState<T>(string userId, string key, T value, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(71001)]
+    public async Task<Result<bool>> SaveState<T>(string userId, string key, T value, CancellationToken cancellationToken = default)
     {
         var body = new { Value = JsonSerializer.SerializeToElement(value, SerializerOptions) };
         var response = await _httpClient.PatchAsJsonAsync($"session-state/{Uri.EscapeDataString(key)}", body, cancellationToken).ConfigureAwait(false);
 
         if (!response.IsSuccessStatusCode)
-            return GenericResult<bool>.Failure(SessionStateClientLog.SaveFailed(_logger, key, (int)response.StatusCode));
+            return Failure.From(SessionStateClientLog<HttpSessionStateService>.SaveFailed(_logger, key, (int)response.StatusCode));
 
-        return GenericResult<bool>.Success(true);
+        return Result<bool>.Succeeded(true);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<T?>> GetState<T>(string userId, string key, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(71000)]
+    public async Task<Result<T?>> GetState<T>(string userId, string key, CancellationToken cancellationToken = default)
     {
         var response = await _httpClient.GetAsync($"session-state/{Uri.EscapeDataString(key)}", cancellationToken).ConfigureAwait(false);
 
         if (response.StatusCode == HttpStatusCode.NotFound)
-            return GenericResult<T?>.Success(default);
+            return Result<T?>.NoValue();
 
         if (!response.IsSuccessStatusCode)
-            return GenericResult<T?>.Failure(SessionStateClientLog.GetFailed(_logger, key, (int)response.StatusCode));
+            return Failure.From(SessionStateClientLog<HttpSessionStateService>.GetFailed(_logger, key, (int)response.StatusCode));
 
         var entry = await response.Content.ReadFromJsonAsync<SessionStateEntryResponse>(cancellationToken).ConfigureAwait(false);
         if (entry is null)
-            return GenericResult<T?>.Success(default);
+            return Result<T?>.NoValue();
 
         var value = entry.Value.Deserialize<T>(SerializerOptions);
-        return GenericResult<T?>.Success(value);
+        return value is null ? Result<T?>.NoValue() : Result<T?>.Succeeded(value);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<bool>> DeleteState(string userId, string key, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(71002)]
+    public async Task<Result<bool>> DeleteState(string userId, string key, CancellationToken cancellationToken = default)
     {
         var response = await _httpClient.DeleteAsync($"session-state/{Uri.EscapeDataString(key)}", cancellationToken).ConfigureAwait(false);
 
         if (!response.IsSuccessStatusCode && response.StatusCode != HttpStatusCode.NotFound)
-            return GenericResult<bool>.Failure(SessionStateClientLog.DeleteFailed(_logger, key, (int)response.StatusCode));
+            return Failure.From(SessionStateClientLog<HttpSessionStateService>.DeleteFailed(_logger, key, (int)response.StatusCode));
 
-        return GenericResult<bool>.Success(true);
+        return Result<bool>.Succeeded(true);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<string>>> GetAllKeys(string userId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(71003)]
+    public async Task<Result<IReadOnlyList<string>>> GetAllKeys(string userId, CancellationToken cancellationToken = default)
     {
         var response = await _httpClient.GetAsync("session-state", cancellationToken).ConfigureAwait(false);
 
         if (!response.IsSuccessStatusCode)
-            return GenericResult<IReadOnlyList<string>>.Failure(SessionStateClientLog.GetAllKeysFailed(_logger, (int)response.StatusCode));
+            return Failure.From(SessionStateClientLog<HttpSessionStateService>.GetAllKeysFailed(_logger, (int)response.StatusCode));
 
         var result = await response.Content.ReadFromJsonAsync<SessionStateKeysResponse>(cancellationToken).ConfigureAwait(false);
-        return GenericResult<IReadOnlyList<string>>.Success(result?.Keys ?? []);
+        return Result<IReadOnlyList<string>>.Succeeded(result?.Keys ?? []);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<bool>> ClearAll(string userId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(71004)]
+    public async Task<Result<bool>> ClearAll(string userId, CancellationToken cancellationToken = default)
     {
         var response = await _httpClient.DeleteAsync("session-state", cancellationToken).ConfigureAwait(false);
 
         if (!response.IsSuccessStatusCode)
-            return GenericResult<bool>.Failure(SessionStateClientLog.ClearAllFailed(_logger, (int)response.StatusCode));
+            return Failure.From(SessionStateClientLog<HttpSessionStateService>.ClearAllFailed(_logger, (int)response.StatusCode));
 
-        return GenericResult<bool>.Success(true);
+        return Result<bool>.Succeeded(true);
     }
 
     private sealed class SessionStateEntryResponse

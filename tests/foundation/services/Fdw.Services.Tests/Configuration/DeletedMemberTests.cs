@@ -58,7 +58,7 @@ public sealed class DeletedMemberTests : IAsyncDisposable
         var read = await Provider().GetDeleted(TestContext.Current.CancellationToken);
 
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        var member = read.Value.ShouldNotBeNull().ShouldHaveSingleItem().ShouldBeOfType<TestDualConfig>();
+        var member = read.ShouldHaveSucceeded().ShouldNotBeNull().ShouldHaveSingleItem().ShouldBeOfType<TestDualConfig>();
         member.Id.ShouldBe(Gone);
         member.Name.ShouldBe("Gone");
         member.Description.ShouldBe("as stored");
@@ -159,12 +159,12 @@ public sealed class DeletedMemberTests : IAsyncDisposable
             record =>
             {
                 record.Name = "Renamed";
-                return GenericResult.Success();
+                return Result.Succeeded();
             },
             TestContext.Current.CancellationToken);
 
-        changed.IsSuccess.ShouldBeTrue(changed.CurrentMessage);
-        changed.Value.ShouldNotBeNull().Name.ShouldBe("Renamed");
+        changed.HasSucceeded(out var changedValue).ShouldBeTrue(changed.CurrentMessage);
+        changedValue.ShouldNotBeNull().Name.ShouldBe("Renamed");
         _renames.ShouldBe(["Renamed"]);
     }
 
@@ -191,33 +191,33 @@ public sealed class DeletedMemberTests : IAsyncDisposable
     {
         _gateway.SetupGet(g => g.DataStores).Returns([StoredChangeRefusalTests.Store(physicalKey: true, container)]);
         _gateway.Setup(g => g.BeginTransaction(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IDataGatewayTransaction>.Success(_unit = new RecordingTransaction(_gateway.Object)));
+            .ReturnsAsync(() => Result<IDataGatewayTransaction>.Succeeded(_unit = new RecordingTransaction(_gateway.Object)));
         _gateway.Setup(g => g.Execute<IEnumerable<DomainConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => GenericResult<IEnumerable<DomainConfiguration>>.Success(Selected(command)));
+            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => Result<IEnumerable<DomainConfiguration>>.Succeeded(Selected(command)));
         _gateway.Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(
+            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(
                 [.. Selected(command).Select(_ => StoredChangeRefusalTests.Row(("RowId", 7)))]));
         _gateway.Setup(g => g.Execute<IEnumerable<TestDualConfig>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IEnumerable<TestDualConfig>>.Success(_records));
+            .ReturnsAsync(() => Result<IEnumerable<TestDualConfig>>.Succeeded(_records));
         _gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback((IDataCommand command, DataStoreTarget _, CancellationToken _) =>
                 _renames.Add(((command as IDataCommandWithInput)?.InputData as DomainRowRename)?.Name))
-            .ReturnsAsync(GenericResult<int>.Success(1));
+            .ReturnsAsync(Result<int>.Succeeded(1));
         _gateway.Setup(g => g.Execute<ConfigurationWriteResult>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback((IDataCommand command, DataStoreTarget _, CancellationToken _) => _writes.Add(command))
             .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => Written(command));
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways.SetupGet(g => g.KeyChunkSize).Returns(1000);
-        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(_gateway.Object));
+        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(_gateway.Object));
         return gateways.Object;
     }
 
-    private IGenericResult<ConfigurationWriteResult> Written(IDataCommand command)
+    private Result<ConfigurationWriteResult> Written(IDataCommand command)
     {
         if (command is ConfigurationRetireCommand { ExpectedVersion: not null } && _closeRefusal is { } refusal)
-            return GenericResult<ConfigurationWriteResult>.Failure(refusal);
+            return Failure.From(refusal);
 
-        return GenericResult<ConfigurationWriteResult>.Success(command is IConfigurationRetireCommand
+        return Result<ConfigurationWriteResult>.Succeeded(command is IConfigurationRetireCommand
             ? new ConfigurationWriteResult([StoredChangeRefusalTests.Row(("RowId", 7))], null)
             : new ConfigurationWriteResult([], StoredChangeRefusalTests.Row(("RowId", 8))));
     }
@@ -252,7 +252,7 @@ public sealed class DeletedMemberTests : IAsyncDisposable
             "pipe",
             "TestRootDomain")
     {
-        public Task<IGenericResult<ITestRootImplementationConfiguration>> Restore(Guid id, CancellationToken cancellationToken)
+        public Task<Result<ITestRootImplementationConfiguration>> Restore(Guid id, CancellationToken cancellationToken)
             => RestoreStored(id, cancellationToken);
     }
 }

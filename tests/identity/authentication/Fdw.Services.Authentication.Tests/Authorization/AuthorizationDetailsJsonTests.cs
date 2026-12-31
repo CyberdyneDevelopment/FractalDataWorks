@@ -19,10 +19,10 @@ public sealed class AuthorizationDetailsJsonTests
     [Trait("Priority", "P0")]
     public void ATenantDetailIsReadWithItsIdentifier()
     {
-        var read = AuthorizationDetailsJson.Read($$"""[{"type":"tenant","identifiers":["{{TenantId}}"]}]""", NullLogger.Instance);
+        var read = AuthorizationDetailsJson.Read($$"""[{"type":"tenant","identifiers":["{{TenantId}}"]}]""", NullLogger<AuthorizationDetailsJsonTests>.Instance);
 
         read.IsSuccess.ShouldBeTrue();
-        var detail = read.Value!.ShouldHaveSingleItem();
+        var detail = read.ShouldHaveSucceeded().ShouldHaveSingleItem();
         detail.Type.ShouldBe("tenant");
         detail.Identifiers.ShouldBe([TenantId]);
         detail.Actions.ShouldBeEmpty();
@@ -35,10 +35,10 @@ public sealed class AuthorizationDetailsJsonTests
         var detail = new AuthorizationDetail("tenant", [], [], [], [TenantId], []);
 
         var json = AuthorizationDetailsJson.Write([detail]);
-        var read = AuthorizationDetailsJson.Read(json, NullLogger.Instance);
+        var read = AuthorizationDetailsJson.Read(json, NullLogger<AuthorizationDetailsJsonTests>.Instance);
 
         json.ShouldBe($$"""[{"type":"tenant","identifiers":["{{TenantId}}"]}]""");
-        read.Value!.Single().Identifiers.ShouldBe([TenantId]);
+        read.ShouldHaveSucceeded().Single().Identifiers.ShouldBe([TenantId]);
     }
 
     [Fact]
@@ -46,7 +46,7 @@ public sealed class AuthorizationDetailsJsonTests
     public void NoDetailsIsAnEmptyArray()
     {
         AuthorizationDetailsJson.Write([]).ShouldBe("[]");
-        AuthorizationDetailsJson.Read("[]", NullLogger.Instance).Value!.ShouldBeEmpty();
+        AuthorizationDetailsJson.Read("[]", NullLogger<AuthorizationDetailsJsonTests>.Instance).ShouldHaveSucceeded().ShouldBeEmpty();
     }
 
     [Theory]
@@ -61,7 +61,7 @@ public sealed class AuthorizationDetailsJsonTests
     [InlineData("[{\"type\":\"tenant\"}]", "carries no 'identifiers'")]
     public void WhatCannotBeReadIsRefusedAsInvalidAuthorizationDetails(string json, string says)
     {
-        var read = AuthorizationDetailsJson.Read(json, NullLogger.Instance);
+        var read = AuthorizationDetailsJson.Read(json, NullLogger<AuthorizationDetailsJsonTests>.Instance);
 
         read.IsFailure.ShouldBeTrue();
         var message = read.Messages.Single().Message;

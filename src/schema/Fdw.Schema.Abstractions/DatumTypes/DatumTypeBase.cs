@@ -8,7 +8,7 @@ namespace Fdw.Schema;
 /// <summary>
 /// Base class for datum types. Each option states its behavior in its constructor, so the type
 /// collection generator can read it without instantiation, and overrides the two behaviors that are
-/// decision rather than a flag (<see cref="IsReturned"/>) where they differ.
+/// decision rather than a flag (<see cref="IsDefaultResult"/>) where they differ.
 /// </summary>
 public abstract class DatumTypeBase : TypeOptionBase<DatumTypeBase>, IDatumType
 {
@@ -141,10 +141,5 @@ public abstract class DatumTypeBase : TypeOptionBase<DatumTypeBase>, IDatumType
     public bool AllowsAggregate(string aggregate) => Aggregates.Contains(aggregate, StringComparer.OrdinalIgnoreCase);
 
     /// <inheritdoc />
-    /// <remarks>What <see cref="IsReturned"/> answers when the command includes nothing extra.</remarks>
-    public bool IsDefaultResult => IsReturned(includeMetadata: false, includeDescriptions: false, includeKeys: false, includePrivileged: false);
-
-    /// <inheritdoc />
-    /// <remarks>A detail column is returned whether or not anything extra was asked for.</remarks>
-    public virtual bool IsReturned(bool includeMetadata, bool includeDescriptions, bool includeKeys, bool includePrivileged) => true;
+    public virtual bool IsDefaultResult => true;
 }

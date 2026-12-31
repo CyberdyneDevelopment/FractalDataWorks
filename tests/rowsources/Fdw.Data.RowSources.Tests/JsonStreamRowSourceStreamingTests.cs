@@ -124,7 +124,7 @@ public sealed class JsonStreamRowSourceStreamingTests
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
         using var records = new CursorRecordSource(new JsonStreamRowSource(stream, Options(bufferSize: 32)), [Mock.Of<IDataField>(f => f.Name == "id")]);
 
-        var results = new List<Fdw.Results.IGenericResult<DataRecord>>();
+        var results = new List<Fdw.Results.Result<DataRecord>>();
         await foreach (var record in records.Read(TestContext.Current.CancellationToken))
             results.Add(record);
 

@@ -11,6 +11,7 @@ using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Descriptions;
 using Fdw.Services.Descriptions.Abstractions;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Reqnroll;
@@ -34,8 +35,8 @@ internal sealed class EvaluationDescriptionSteps
     private readonly Mock<IDescriptionQueries> _queries = new(MockBehavior.Strict);
     private readonly Dictionary<string, string> _stored = new(StringComparer.Ordinal);
     private readonly List<(string Type, Guid Owner)> _ownedRemoved = [];
-    private IGenericResult? _answer;
-    private IGenericResult<IEvaluationImplementationConfiguration>? _read;
+    private Result? _answer;
+    private Result<IEvaluationImplementationConfiguration>? _read;
     private IGenericMessage? _describeFails;
     private IGenericMessage? _readFails;
     private IGenericMessage? _removeFails;
@@ -49,7 +50,7 @@ internal sealed class EvaluationDescriptionSteps
     private EvaluationConfigurationProvider Provider() =>
         new(
             NullLogger<EvaluationConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict).Object, "PlatformConfiguration", "workflow",
-            "Evaluation", _writer.Object, new Mock<IDescriptionReader>(MockBehavior.Strict).Object, _queries.Object);
+            "Evaluation", _writer.Object, new Mock<IDescriptionReader>(MockBehavior.Strict).Object, _queries.Object, new Mock<IServiceScopeFactory>(MockBehavior.Strict).Object);
 
     private static ScheduleFailsEvaluationConfiguration Record(string name, string? text = null) =>
         new() { Id = Ids[name], Name = name, Domain = "Evaluation", Implementation = "ScheduleFails", Description = text };
@@ -61,16 +62,16 @@ internal sealed class EvaluationDescriptionSteps
         var gateway = new Mock<IConfigurationGateway>();
         gateway
             .Setup(g => g.Execute<IEnumerable<DomainConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<DomainConfiguration>>.Success(
+            .ReturnsAsync(Result<IEnumerable<DomainConfiguration>>.Succeeded(
                 [new DomainConfiguration { Id = record.Id, Name = record.Name, Domain = "Evaluation", Implementation = "Held" }]));
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(p => p.Get("PlatformConfiguration")).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(p => p.Get("PlatformConfiguration")).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         var implementation = new Mock<IImplementationConfigurationProvider<IEvaluationImplementationConfiguration>>();
         implementation.Setup(p => p.Get(record.Id, It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEvaluationImplementationConfiguration>.Success(record));
+            .ReturnsAsync(Result<IEvaluationImplementationConfiguration>.Succeeded(record));
         var provider = new EvaluationConfigurationProvider(
             NullLogger<EvaluationConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "workflow", "Evaluation", _writer.Object,
-            new Mock<IDescriptionReader>(MockBehavior.Strict).Object, _queries.Object);
+            new Mock<IDescriptionReader>(MockBehavior.Strict).Object, _queries.Object, new Mock<IServiceScopeFactory>(MockBehavior.Strict).Object);
         Assert.True(provider.Register("Held", implementation.Object).IsSuccess);
         return provider;
     }
@@ -106,7 +107,7 @@ internal sealed class EvaluationDescriptionSteps
                 _describedId = id;
                 _described = described;
             })
-            .ReturnsAsync(_describeFails is { } reason ? GenericResult.Failure(reason) : GenericResult.Success());
+            .ReturnsAsync(_describeFails is { } reason ? Failure.From(reason) : Result.Succeeded());
         _answer = await Provider().Written(Record(name, text), null!, TestContext.Current.CancellationToken);
         _expected = text;
     }
@@ -118,8 +119,8 @@ internal sealed class EvaluationDescriptionSteps
         _queries
             .Setup(q => q.OwnTexts("Evaluation", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(_readFails is { } reason
-                ? GenericResult<IReadOnlyDictionary<Guid, string>>.Failure(reason)
-                : GenericResult<IReadOnlyDictionary<Guid, string>>.Success(
+                ? Failure.From(reason)
+                : Result<IReadOnlyDictionary<Guid, string>>.Succeeded(
                     _stored.Where(pair => Ids.ContainsKey(pair.Key)).ToDictionary(pair => Ids[pair.Key], pair => pair.Value)));
         _read = await Holding(record).Get(record.Id, TestContext.Current.CancellationToken);
     }
@@ -134,11 +135,11 @@ internal sealed class EvaluationDescriptionSteps
                 _removedUnder = type;
                 _removedId = id;
             })
-            .ReturnsAsync(_removeFails is { } reason ? GenericResult.Failure(reason) : GenericResult.Success());
+            .ReturnsAsync(_removeFails is { } reason ? Failure.From(reason) : Result.Succeeded());
         _writer
             .Setup(w => w.DeleteOwnedBy(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .Callback<string, Guid, ConfigurationWriteScope, CancellationToken>((type, owner, _, _) => _ownedRemoved.Add((type, owner)))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         _answer = await Provider().RemoveReferences(Ids[name], null!, TestContext.Current.CancellationToken);
     }
 
@@ -181,21 +182,22 @@ internal sealed class EvaluationDescriptionSteps
     public void TheSaveFails(string reason)
     {
         Assert.True(_answer?.IsFailure);
-        Assert.Contains(reason, _answer!.CurrentMessage, StringComparison.Ordinal);
+        Assert.Contains(reason, Assert.IsAssignableFrom<Result>(_answer).CurrentMessage, StringComparison.Ordinal);
     }
 
     [Then("the evaluation read carries {string}")]
     public void TheReadCarries(string text)
     {
         Assert.True(_read?.IsSuccess, _read?.CurrentMessage);
-        Assert.Equal(text, _read!.Value?.Description);
+        Assert.True(Assert.IsAssignableFrom<Result<IEvaluationImplementationConfiguration>>(_read).HasSucceeded(out var readValue));
+        Assert.Equal(text, readValue?.Description);
     }
 
     [Then("the evaluation read fails with {string}")]
     public void TheReadFails(string reason)
     {
         Assert.True(_read?.IsFailure);
-        Assert.Contains(reason, _read!.CurrentMessage, StringComparison.Ordinal);
+        Assert.Contains(reason, Assert.IsAssignableFrom<Result<IEvaluationImplementationConfiguration>>(_read).CurrentMessage, StringComparison.Ordinal);
     }
 
     [Then("the evaluation's descriptions under {string} are removed")]
@@ -216,7 +218,7 @@ internal sealed class EvaluationDescriptionSteps
     public void TheRemovalFails(string reason)
     {
         Assert.True(_answer?.IsFailure);
-        Assert.Contains(reason, _answer!.CurrentMessage, StringComparison.Ordinal);
+        Assert.Contains(reason, Assert.IsAssignableFrom<Result>(_answer).CurrentMessage, StringComparison.Ordinal);
     }
 
     [Then("no description it owns was removed")]

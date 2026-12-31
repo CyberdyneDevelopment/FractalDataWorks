@@ -22,6 +22,8 @@ namespace Fdw.Services.Authorization.Abstractions;
 /// <c>authz.RolePermission</c> is the same one the user path uses, so the two never diverge.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IRoleGrants
 {
     /// <summary>
@@ -34,7 +36,7 @@ public interface IRoleGrants
     /// be read or when a named role does not exist — an unknown role name is a configuration fault, not
     /// an empty grant, and callers must treat failure as "deny".
     /// </returns>
-    Task<IGenericResult<IReadOnlyCollection<string>>> Get(
+    Task<Result<IReadOnlyCollection<string>>> Get(
         IReadOnlyList<string> roleNames,
         CancellationToken cancellationToken = default);
 }

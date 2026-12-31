@@ -28,18 +28,18 @@ public sealed class NotificationServiceProviderGetInTenantTests
         configuration.SetupProperty(c => c.Implementation, Implementation);
         var built = new Mock<IPlatformNotification>().Object;
         var implementation = new Mock<IImplementationServiceProvider<IPlatformNotification, INotificationImplementationConfiguration>>();
-        implementation.Setup(i => i.Create(configuration.Object, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IPlatformNotification>.Success(built));
-        Holds(GenericResult<INotificationImplementationConfiguration>.Success(configuration.Object));
+        implementation.Setup(i => i.Create(configuration.Object, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IPlatformNotification>.Succeeded(built));
+        Holds(Result<INotificationImplementationConfiguration>.Succeeded(configuration.Object));
         _provider.Register(Implementation, () => implementation.Object).IsSuccess.ShouldBeTrue();
 
-        (await _provider.GetInTenant("ops-hook", Tenant, TestContext.Current.CancellationToken)).Value.ShouldBeSameAs(built);
+        (await _provider.GetInTenant("ops-hook", Tenant, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBeSameAs(built);
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     public async Task ARefusedNameIsPassedUp()
     {
-        Holds(GenericResult<INotificationImplementationConfiguration>.Failure(new GenericMessage("not in the tenant")));
+        Holds(Failure.From(new GenericMessage("not in the tenant")));
 
         var refused = await _provider.GetInTenant("ops-hook", Tenant, TestContext.Current.CancellationToken);
 
@@ -57,7 +57,7 @@ public sealed class NotificationServiceProviderGetInTenantTests
             .Code.ShouldBe(ServicesResultCodes.ByName("NoDomainConfigurationProvider"));
     }
 
-    private void Holds(IGenericResult<INotificationImplementationConfiguration> answer)
+    private void Holds(Result<INotificationImplementationConfiguration> answer)
     {
         var channels = new Mock<INotificationConfigurationProvider>();
         channels.Setup(c => c.GetInTenant("ops-hook", Tenant, It.IsAny<CancellationToken>())).ReturnsAsync(answer);

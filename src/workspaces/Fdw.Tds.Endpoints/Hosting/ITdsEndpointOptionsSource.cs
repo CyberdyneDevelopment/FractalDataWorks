@@ -17,5 +17,7 @@ public interface ITdsEndpointOptionsSource
     /// <summary>Reads the options.</summary>
     /// <param name="cancellationToken">A token to cancel the read.</param>
     /// <returns>The options, or why they cannot be read.</returns>
-    Task<IGenericResult<TdsEndpointOptions>> Read(CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<TdsEndpointOptions>> Read(CancellationToken cancellationToken = default);
 }

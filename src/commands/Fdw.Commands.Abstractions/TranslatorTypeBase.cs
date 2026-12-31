@@ -33,7 +33,9 @@ public abstract class TranslatorTypeBase : TypeOptionBase<TranslatorTypeBase>, I
     public int Priority { get; }
 
     /// <inheritdoc/>
-    public abstract IGenericResult<IGenericCommandTranslator> CreateTranslator(IServiceProvider services);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Result<IGenericCommandTranslator> CreateTranslator(IServiceProvider services);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TranslatorTypeBase"/> class.

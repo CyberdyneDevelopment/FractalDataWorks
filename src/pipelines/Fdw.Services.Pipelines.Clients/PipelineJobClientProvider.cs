@@ -46,55 +46,65 @@ public sealed class PipelineJobClientProvider : IPipelineJobClientProvider
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IPipelineJobClient>> Get(string connectionName, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IPipelineJobClient>> Get(string connectionName, CancellationToken cancellationToken = default)
     {
         var http = await HttpClientOver(connectionName, cancellationToken).ConfigureAwait(false);
-        return http.IsFailure || http.Value is not { } client
-            ? http.ToNewResult<IPipelineJobClient>()
-            : GenericResult<IPipelineJobClient>.Success(new PipelineJobHttpClient(client, _loggerFactory.CreateLogger<PipelineJobHttpClient>()));
+        return !http.HasSucceeded(out var httpValue) || httpValue is not { } client
+            ? http.PassUp<IPipelineJobClient>()
+            : Result<IPipelineJobClient>.Succeeded(new PipelineJobHttpClient(client, _loggerFactory.CreateLogger<PipelineJobHttpClient>()));
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IPipelineJobClient>> GetDefault(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IPipelineJobClient>> GetDefault(CancellationToken cancellationToken = default)
     {
         var connectionName = await DefaultConnectionName(cancellationToken).ConfigureAwait(false);
-        return connectionName.IsFailure || connectionName.Value is not { } name
-            ? connectionName.ToNewResult<IPipelineJobClient>()
+        return !connectionName.HasSucceeded(out var connectionNameValue) || connectionNameValue is not { } name
+            ? connectionName.PassUp<IPipelineJobClient>()
             : await Get(name, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<HttpClient>> GetDefaultHttpClient(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<HttpClient>> GetDefaultHttpClient(CancellationToken cancellationToken = default)
     {
         var connectionName = await DefaultConnectionName(cancellationToken).ConfigureAwait(false);
-        return connectionName.IsFailure || connectionName.Value is not { } name
-            ? connectionName.ToNewResult<HttpClient>()
+        return !connectionName.HasSucceeded(out var connectionNameValue) || connectionNameValue is not { } name
+            ? connectionName.PassUp<HttpClient>()
             : await HttpClientOver(name, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult<string>> DefaultConnectionName(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<string>> DefaultConnectionName(CancellationToken cancellationToken)
     {
         if (_dispatch is null)
-            return GenericResult<string>.Failure(PipelineJobClientLog.DispatchNotOnThisHost(_logger));
+            return Failure.From(PipelineJobClientLog<PipelineJobClientProvider>.DispatchNotOnThisHost(_logger));
 
         var row = await _dispatch.GetCurrent(cancellationToken).ConfigureAwait(false);
-        if (row.IsFailure || row.Value is not { } dispatch)
-            return row.ToNewResult<string>();
+        if (!row.HasSucceeded(out var rowValue) || rowValue is not { } dispatch)
+            return row.PassUp<string>();
 
-        PipelineJobClientLog.DefaultConnectionRead(_logger, dispatch.DefaultConnectionName);
-        return GenericResult<string>.Success(dispatch.DefaultConnectionName);
+        PipelineJobClientLog<PipelineJobClientProvider>.DefaultConnectionRead(_logger, dispatch.DefaultConnectionName);
+        return Result<string>.Succeeded(dispatch.DefaultConnectionName);
     }
 
-    private async Task<IGenericResult<HttpClient>> HttpClientOver(string connectionName, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<HttpClient>> HttpClientOver(string connectionName, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(connectionName))
-            return GenericResult<HttpClient>.Failure(PipelineJobClientLog.ConnectionNameMissing(_logger));
+            return Failure.From(PipelineJobClientLog<PipelineJobClientProvider>.ConnectionNameMissing(_logger));
 
         var endpoint = await ApiEndpointRegistration.ReadDeclaredEndpoint(connectionName, _services, cancellationToken).ConfigureAwait(false);
-        if (endpoint.IsFailure || endpoint.Value is not { } address)
-            return endpoint.ToNewResult<HttpClient>();
+        if (!endpoint.HasSucceeded(out var endpointValue) || endpointValue is not { } address)
+            return endpoint.PassUp<HttpClient>();
 
-        PipelineJobClientLog.ClientGiven(_logger, connectionName, address);
-        return GenericResult<HttpClient>.Success(_httpClients.CreateClient(PipelineJobHttpClientOptions.ClientName(connectionName)));
+        PipelineJobClientLog<PipelineJobClientProvider>.ClientGiven(_logger, connectionName, address);
+        return Result<HttpClient>.Succeeded(_httpClients.CreateClient(PipelineJobHttpClientOptions.ClientName(connectionName)));
     }
 }

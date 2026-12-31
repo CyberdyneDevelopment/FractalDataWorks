@@ -52,49 +52,51 @@ public sealed class ClientCredentialsIdentityService
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<IssuedIdentityToken>> Acquire(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<IssuedIdentityToken>> Acquire(
         IdentityTokenRequest request,
         CancellationToken cancellationToken = default)
     {
         if (request is null)
-            return GenericResult<IssuedIdentityToken>.Failure(IdentityLog.ConfigurationValueMissing(Logger, Name, nameof(request)));
+            return Failure.From(IdentityLog<ClientCredentialsIdentityService>.ConfigurationValueMissing(Logger, Name, nameof(request)));
 
         // NO FALLBACKS: every one of these is required to reach the authorization server at all. A
         // missing value is reported by name and fails, never substituted.
         if (Configuration.TokenEndpoint is not { Length: > 0 } tokenEndpoint)
-            return GenericResult<IssuedIdentityToken>.Failure(IdentityLog.ConfigurationValueMissing(Logger, Name, nameof(Configuration.TokenEndpoint)));
+            return Failure.From(IdentityLog<ClientCredentialsIdentityService>.ConfigurationValueMissing(Logger, Name, nameof(Configuration.TokenEndpoint)));
         if (Configuration.Issuer is not { Length: > 0 } issuer)
-            return GenericResult<IssuedIdentityToken>.Failure(IdentityLog.ConfigurationValueMissing(Logger, Name, nameof(Configuration.Issuer)));
+            return Failure.From(IdentityLog<ClientCredentialsIdentityService>.ConfigurationValueMissing(Logger, Name, nameof(Configuration.Issuer)));
         if (Configuration.ClientId is not { Length: > 0 } clientId)
-            return GenericResult<IssuedIdentityToken>.Failure(IdentityLog.ConfigurationValueMissing(Logger, Name, nameof(Configuration.ClientId)));
+            return Failure.From(IdentityLog<ClientCredentialsIdentityService>.ConfigurationValueMissing(Logger, Name, nameof(Configuration.ClientId)));
         if (Configuration.SecretManagerName is not { Length: > 0 } secretManagerName)
-            return GenericResult<IssuedIdentityToken>.Failure(IdentityLog.ConfigurationValueMissing(Logger, Name, nameof(Configuration.SecretManagerName)));
+            return Failure.From(IdentityLog<ClientCredentialsIdentityService>.ConfigurationValueMissing(Logger, Name, nameof(Configuration.SecretManagerName)));
         if (Configuration.SecretKeyName is not { Length: > 0 } secretKeyName)
-            return GenericResult<IssuedIdentityToken>.Failure(IdentityLog.ConfigurationValueMissing(Logger, Name, nameof(Configuration.SecretKeyName)));
+            return Failure.From(IdentityLog<ClientCredentialsIdentityService>.ConfigurationValueMissing(Logger, Name, nameof(Configuration.SecretKeyName)));
 
         // A reference no platform administrator stated is not read: the secret goes to the token endpoint only for a reference an administrator stated (FDW-9223).
         var attested = SecretReferenceReservation.RefuseAtUse(Name, Configuration, Logger);
-        if (attested.IsFailure)
-            return attested.ToNewResult<IssuedIdentityToken>();
+        if (!attested.IsSuccess)
+            return attested.PassUp<IssuedIdentityToken>();
 
-        IdentityLog.AcquiringToken(Logger, Name, "ClientCredentials", request.Audience);
+        IdentityLog<ClientCredentialsIdentityService>.AcquiringToken(Logger, Name, "ClientCredentials", request.Audience);
 
         // The reference was attested above, so a platform administrator stated it: its manager is looked up and its secret read in the platform's scope (FDW-9246).
         var secretManager = await _secretManagers.Resolve(_authenticationContext, secretManagerName, cancellationToken).ConfigureAwait(false);
-        if (!secretManager.IsSuccess || secretManager.Value is null)
-            return secretManager.ToNewResult<IssuedIdentityToken>();
+        if (!secretManager.HasSucceeded(out var secretManagerValue) || secretManagerValue is null)
+            return secretManager.PassUp<IssuedIdentityToken>();
 
-        var secret = await secretManager.Value
+        var secret = await secretManagerValue
             .ExecuteInPlatformScope(_authenticationContext, GetSecretManagerCommand.Latest(container: null, secretKey: secretKeyName), cancellationToken)
             .ConfigureAwait(false);
-        if (!secret.IsSuccess || secret.Value is null)
-            return secret.ToNewResult<IssuedIdentityToken>();
+        if (!secret.HasSucceeded(out var secretValue) || secretValue is null)
+            return secret.PassUp<IssuedIdentityToken>();
 
-        IdentityLog.ClientSecretResolved(Logger, Name, secretManagerName);
+        IdentityLog<ClientCredentialsIdentityService>.ClientSecretResolved(Logger, Name, secretManagerName);
 
-        using var clientSecretValue = secret.Value;
+        using var clientSecretValue = secretValue;
         if (clientSecretValue.GetStringValue() is not { Length: > 0 } clientSecret)
-            return GenericResult<IssuedIdentityToken>.Failure(IdentityLog.ConfigurationValueMissing(Logger, Name, secretKeyName));
+            return Failure.From(IdentityLog<ClientCredentialsIdentityService>.ConfigurationValueMissing(Logger, Name, secretKeyName));
 
         return await _tokenEndpoint.Exchange(
             Name,

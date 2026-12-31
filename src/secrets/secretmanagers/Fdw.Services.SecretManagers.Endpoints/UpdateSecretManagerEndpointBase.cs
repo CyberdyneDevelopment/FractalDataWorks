@@ -60,7 +60,7 @@ public abstract class UpdateSecretManagerEndpointBase : Endpoint<UpdateSecretMan
     {
         try
         {
-            SecretManagerEndpointLog.UpdatingSecretManager(_logger, req.Name);
+            SecretManagerEndpointLog<UpdateSecretManagerEndpointBase>.UpdatingSecretManager(_logger, req.Name);
 
             // The platform's own managers are rows of the system tenant, which only the system context reads (FDW-9246): a platform administrator reads them in the
             // platform's scope, every other caller in its own session under the tenant row policy (PlatformAdministratorScope, the reservation's own test).
@@ -68,11 +68,16 @@ public abstract class UpdateSecretManagerEndpointBase : Endpoint<UpdateSecretMan
             using var platform = PlatformAdministratorScope.Enter(RouteText, User, Resolve<ISystemRoleConfiguration>(), accessor, _logger);
 
             var existingResult = await _configProvider.Get(req.Name, ct).ConfigureAwait(false);
-            var existing = existingResult.IsSuccess ? existingResult.Value : null;
+            // A read that failed or was cancelled is answered as itself, never as "not found" (FDW-10707).
+            if (!existingResult.HasSucceeded(out var existing))
+            {
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(existingResult, HttpContext)).ConfigureAwait(false);
+                return;
+            }
 
             if (existing == null)
             {
-                SecretManagerEndpointLog.SecretManagerNotFound(_logger, req.Name);
+                SecretManagerEndpointLog<UpdateSecretManagerEndpointBase>.SecretManagerNotFound(_logger, req.Name);
                 await HttpContext.WriteNotFound("SecretManager", req.Name, ct).ConfigureAwait(false);
                 return;
             }
@@ -81,21 +86,21 @@ public abstract class UpdateSecretManagerEndpointBase : Endpoint<UpdateSecretMan
             // members are laid over the stored ones and saved. The domain row's Description and Environment are not written by a save of the
             // implementation, so this route does not take them (FDW-2890).
             var changed = SecretManagerSettings.Read(existing.Implementation, req.Configuration, existing, _logger);
-            if (changed.IsFailure || changed.Value is null)
+            if (!changed.HasSucceeded(out var changedValue) || changedValue is null)
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(changed, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            changed.Value.Id = existing.Id;
-            var saveResult = await Saved(platform is not null, accessor, existing, changed.Value, ct).ConfigureAwait(false);
-            if (saveResult.IsFailure)
+            changedValue.Id = existing.Id;
+            var saveResult = await Saved(platform is not null, accessor, existing, changedValue, ct).ConfigureAwait(false);
+            if (!saveResult.IsSuccess)
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(saveResult, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            SecretManagerEndpointLog.SecretManagerUpdated(_logger, req.Name);
+            SecretManagerEndpointLog<UpdateSecretManagerEndpointBase>.SecretManagerUpdated(_logger, req.Name);
 
             var detail = new SecretManagerDetailResponse
             {
@@ -109,7 +114,7 @@ public abstract class UpdateSecretManagerEndpointBase : Endpoint<UpdateSecretMan
         }
         catch (Exception ex)
         {
-            SecretManagerEndpointLog.UnexpectedError(_logger, ex);
+            SecretManagerEndpointLog<UpdateSecretManagerEndpointBase>.UnexpectedError(_logger, ex);
             throw;
         }
     }
@@ -119,7 +124,9 @@ public abstract class UpdateSecretManagerEndpointBase : Endpoint<UpdateSecretMan
     // The save of the changed settings. A platform administrator's write runs in the platform's scope for the tenant the manager belongs to, read from its own
     // row, so the new version stays that tenant's (a scope that states no tenant would stamp it for the default tenant, which every tenant reads). Every other
     // caller writes in its own session, where the tenant write rule decides.
-    private async Task<IGenericResult> Saved(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Saved(
         bool platformAdministrator, IAuthenticationContextAccessor accessor, ISecretManagerImplementationConfiguration existing,
         ISecretManagerImplementationConfiguration changed, CancellationToken ct)
     {
@@ -127,10 +134,10 @@ public abstract class UpdateSecretManagerEndpointBase : Endpoint<UpdateSecretMan
             return await _configProvider.Update(changed, "SecretManager", existing.Implementation, existing.Name, ct).ConfigureAwait(false);
 
         var owner = await Resolve<SecretManagerConfigurationProvider>().TenantOf(existing.Id, ct).ConfigureAwait(false);
-        if (owner.IsFailure)
-            return owner;
+        if (!owner.HasSucceeded(out var ownerValue))
+            return owner.PassUp();
 
-        using (PlatformAdministratorScope.EnterOwnedBy(RouteText, accessor, owner.Value, _logger))
+        using (PlatformAdministratorScope.EnterOwnedBy(RouteText, accessor, ownerValue, _logger))
             return await _configProvider.Update(changed, "SecretManager", existing.Implementation, existing.Name, ct).ConfigureAwait(false);
     }
 }

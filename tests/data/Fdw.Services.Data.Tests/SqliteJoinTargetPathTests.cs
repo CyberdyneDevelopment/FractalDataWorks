@@ -6,6 +6,7 @@ using Fdw.Commands.Data;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Data.Sqlite;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Connections.Sqlite;
 using Fdw.Services.Data.Tests.Federation;
@@ -26,10 +27,10 @@ public sealed class SqliteJoinTargetPathTests
     {
         var lefts = Queried([]);
 
-        var translated = await new SqliteQueryTranslator().Translate(ByName(), lefts, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var translated = await new SqliteQueryTranslator().Translate(ByName(), lefts, NullLogger<SqliteQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
-        translated.Value.ShouldNotBeNull("the translation states no command").CommandText.ShouldContain("\"rights\"", Case.Sensitive);
+        translated.HasSucceeded(out var command).ShouldBeTrue(translated.CurrentMessage);
+        command.ShouldNotBeNull("the translation states no command").CommandText.ShouldContain("\"rights\"", Case.Sensitive);
     }
 
     [Fact]
@@ -39,10 +40,10 @@ public sealed class SqliteJoinTargetPathTests
     {
         var lefts = Queried([Path("main", [])]);
 
-        var translated = await new SqliteQueryTranslator().Translate(ByName(), lefts, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var translated = await new SqliteQueryTranslator().Translate(ByName(), lefts, NullLogger<SqliteQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
-        translated.Value.ShouldNotBeNull("the translation states no command").CommandText.ShouldContain("\"rights\"", Case.Sensitive);
+        translated.HasSucceeded(out var command).ShouldBeTrue(translated.CurrentMessage);
+        command.ShouldNotBeNull("the translation states no command").CommandText.ShouldContain("\"rights\"", Case.Sensitive);
     }
 
     [Fact]
@@ -52,7 +53,7 @@ public sealed class SqliteJoinTargetPathTests
     {
         var lefts = Queried([Path(null, [Container("rights")])]);
 
-        var translated = await new SqliteQueryTranslator().Translate(ByPath("main"), lefts, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var translated = await new SqliteQueryTranslator().Translate(ByPath("main"), lefts, NullLogger<SqliteQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
         translated.IsFailure.ShouldBeTrue();
         translated.Messages.ShouldContain(message => string.Equals(message.Code, "CMDDATA-22042", StringComparison.Ordinal));
@@ -67,7 +68,7 @@ public sealed class SqliteJoinTargetPathTests
         var lefts = Queried([Path(null, [Container("rights")])]);
         var lines = new CapturingLoggerFactory();
 
-        var translated = await new SqliteQueryTranslator().Translate(ByPath("main"), lefts, lines.CreateLogger("Sqlite"), TestContext.Current.CancellationToken);
+        var translated = await new SqliteQueryTranslator().Translate(ByPath("main"), lefts, lines.CreateLogger("Sqlite").ForOwner<SqliteQueryTranslator>(), TestContext.Current.CancellationToken);
 
         translated.IsFailure.ShouldBeTrue();
         lines.Lines.Count.ShouldBe(1);
@@ -81,7 +82,7 @@ public sealed class SqliteJoinTargetPathTests
     {
         var lefts = Queried([Path("main", [Container("rights")])]);
 
-        var translated = await new SqliteQueryTranslator().Translate(ByPath("main"), lefts, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var translated = await new SqliteQueryTranslator().Translate(ByPath("main"), lefts, NullLogger<SqliteQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
         translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
     }
@@ -93,7 +94,7 @@ public sealed class SqliteJoinTargetPathTests
     {
         var lefts = Queried([Path("main", [Container("rights")]), Path("other", [])]);
 
-        var translated = await new SqliteQueryTranslator().Translate(ByPath("other"), lefts, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var translated = await new SqliteQueryTranslator().Translate(ByPath("other"), lefts, NullLogger<SqliteQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
         translated.IsFailure.ShouldBeTrue();
         translated.Messages.ShouldContain(message => string.Equals(message.Code, "CMDDATA-22042", StringComparison.Ordinal));
@@ -113,7 +114,7 @@ public sealed class SqliteJoinTargetPathTests
             Joins = [new JoinExpression { TargetContainerName = "lefts", TargetPathName = "main", JoinType = "Inner", JoinConditions = [("LeftKey", "RightKey")] }],
         };
 
-        var translated = await new SqliteQueryTranslator().Translate(join, lefts, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var translated = await new SqliteQueryTranslator().Translate(join, lefts, NullLogger<SqliteQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
         translated.IsFailure.ShouldBeTrue();
         translated.Messages.ShouldContain(message => string.Equals(message.Code, "CMDDATA-22040", StringComparison.Ordinal));
@@ -159,14 +160,14 @@ public sealed class SqliteJoinTargetPathTests
         field.Setup(f => f.Name).Returns("LeftKey");
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns([field.Object]);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns([field.Object]);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns([field.Object]);
 
         var container = new Mock<IDataContainer>();
         container.Setup(c => c.Name).Returns(name);
         container.Setup(c => c.Schema).Returns(schema.Object);
         container.Setup(c => c.Metadata).Returns(new Dictionary<string, object>(StringComparer.Ordinal));
         container.Setup(c => c.Keys).Returns(new List<IContainerKey>());
-        container.Setup(c => c.ReferencingKeys).Returns(GenericResult<IReadOnlyList<ReferencingKeyBinding>>.Success([]));
+        container.Setup(c => c.ReferencingKeys).Returns(Result<IReadOnlyList<ReferencingKeyBinding>>.Succeeded([]));
         var storage = container.As<IStorageContainer>();
         storage.Setup(c => c.Name).Returns(name);
         storage.Setup(c => c.Path).Returns(new SqliteDatabasePath(name));

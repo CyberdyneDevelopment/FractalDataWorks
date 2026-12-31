@@ -37,10 +37,10 @@ public sealed class UserApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/users");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Get);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Count.ShouldBe(1);
-        result.Value[0].Username.ShouldBe("admin");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Count.ShouldBe(1);
+        resultValue[0].Username.ShouldBe("admin");
     }
 
     [Fact]
@@ -78,9 +78,9 @@ public sealed class UserApiClientTests
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/users/get");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Post);
         body.ShouldBe($"{{\"idOrName\":\"{TestUserId}\"}}");
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Username.ShouldBe("admin");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Username.ShouldBe("admin");
     }
 
     [Fact]
@@ -115,9 +115,9 @@ public sealed class UserApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/users/me");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Get);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Username.ShouldBe("current-user");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Username.ShouldBe("current-user");
     }
 
     [Fact]
@@ -157,10 +157,10 @@ public sealed class UserApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/users");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Post);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Id.ShouldBe(TestUserId);
-        result.Value!.Username.ShouldBe("newuser");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Id.ShouldBe(TestUserId);
+        resultValue!.Username.ShouldBe("newuser");
     }
 
     [Fact]
@@ -220,9 +220,9 @@ public sealed class UserApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe($"/users/{TestUsername}");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Patch);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Email.ShouldBe("new@email.com");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Email.ShouldBe("new@email.com");
     }
 
     [Fact]
@@ -318,9 +318,9 @@ public sealed class UserApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe($"/users/{TestUserId}/roles");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Get);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Roles.Count.ShouldBe(2);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Roles.Count.ShouldBe(2);
     }
 
     [Fact]

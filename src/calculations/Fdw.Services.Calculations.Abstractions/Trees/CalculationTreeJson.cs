@@ -38,7 +38,8 @@ public static class CalculationTreeJson
     /// <param name="json">The JSON text.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The tree, or the refusal.</returns>
-    public static IGenericResult<CalculationNode> Read(string json, ILogger logger)
+    [ReturnsResultCodes(22010, 22018, 91010)]
+    public static Result<CalculationNode> Read(string json, ILogger logger)
     {
         try
         {
@@ -116,7 +117,8 @@ public static class CalculationTreeJson
         writer.WriteEndArray();
     }
 
-    private static IGenericResult<CalculationNode> ReadNode(JsonElement element, ILogger logger)
+    [ReturnsResultCodes(22010, 22018, 91010)]
+    private static Result<CalculationNode> ReadNode(JsonElement element, ILogger logger)
     {
         if (element.ValueKind != JsonValueKind.Object)
         {
@@ -132,35 +134,34 @@ public static class CalculationTreeJson
         var option = CalculationNodeTypes.ByName(op);
         if (ReferenceEquals(option, CalculationNodeTypes.NotFound))
         {
-            return GenericResult<CalculationNode>.Failure(
-                CalculationTreeResultCodes.ByName("NodeOperatorUnknown"),
-                logger,
-                ResultDetails.Create("node", op, "reason", $"'{op}' is not a calculation operator"));
+            return Failure.From(CalculationTreeResultCodes.ByName("NodeOperatorUnknown"),
+                logger, ResultDetails.Create("node", op, "reason", $"'{op}' is not a calculation operator"));
         }
 
         return ReadParts(element, op, option, logger);
     }
 
-    private static IGenericResult<CalculationNode> ReadParts(JsonElement element, string op, ICalculationNodeType option, ILogger logger)
+    [ReturnsResultCodes(22010, 22018, 91010)]
+    private static Result<CalculationNode> ReadParts(JsonElement element, string op, ICalculationNodeType option, ILogger logger)
     {
         var members = ReadMembers(element, logger);
-        if (members.IsFailure)
+        if (!members.HasSucceeded(out var membersValue))
         {
-            return members.ToNewResult<CalculationNode>();
+            return members.PassUp<CalculationNode>();
         }
 
         var operands = ReadOperands(element, option, logger);
-        if (operands.IsFailure)
+        if (!operands.HasSucceeded(out var operandsValue))
         {
-            return operands.ToNewResult<CalculationNode>();
+            return operands.PassUp<CalculationNode>();
         }
 
-        var parts = members.Value!;
-        return GenericResult<CalculationNode>.Success(
-            new CalculationNode(op, parts.Name, parts.Value, parts.Flag, parts.Places, parts.Mode, operands.Value!));
+        var parts = membersValue!;
+        return Result<CalculationNode>.Succeeded(new CalculationNode(op, parts.Name, parts.Value, parts.Flag, parts.Places, parts.Mode, operandsValue!));
     }
 
-    private static IGenericResult<CalculationNodeMembers> ReadMembers(JsonElement element, ILogger logger)
+    [ReturnsResultCodes(22018)]
+    private static Result<CalculationNodeMembers> ReadMembers(JsonElement element, ILogger logger)
     {
         var members = new CalculationNodeMembers();
         if (element.TryGetProperty("name", out var name))
@@ -184,7 +185,8 @@ public static class CalculationTreeJson
         return ReadNumbers(element, members, logger);
     }
 
-    private static IGenericResult<CalculationNodeMembers> ReadNumbers(JsonElement element, CalculationNodeMembers members, ILogger logger)
+    [ReturnsResultCodes(22018)]
+    private static Result<CalculationNodeMembers> ReadNumbers(JsonElement element, CalculationNodeMembers members, ILogger logger)
     {
         if (element.TryGetProperty("value", out var value))
         {
@@ -209,7 +211,8 @@ public static class CalculationTreeJson
         return ReadFlag(element, members, logger);
     }
 
-    private static IGenericResult<CalculationNodeMembers> ReadFlag(JsonElement element, CalculationNodeMembers members, ILogger logger)
+    [ReturnsResultCodes(22018)]
+    private static Result<CalculationNodeMembers> ReadFlag(JsonElement element, CalculationNodeMembers members, ILogger logger)
     {
         if (element.TryGetProperty("flag", out var flag))
         {
@@ -221,10 +224,11 @@ public static class CalculationTreeJson
             members.Flag = flag.GetBoolean();
         }
 
-        return GenericResult<CalculationNodeMembers>.Success(members);
+        return Result<CalculationNodeMembers>.Succeeded(members);
     }
 
-    private static IGenericResult<IReadOnlyList<CalculationNode>> ReadOperands(JsonElement element, ICalculationNodeType option, ILogger logger)
+    [ReturnsResultCodes(22010, 22018, 91010)]
+    private static Result<IReadOnlyList<CalculationNode>> ReadOperands(JsonElement element, ICalculationNodeType option, ILogger logger)
     {
         var names = option.OperandNames;
         var operands = new List<CalculationNode>();
@@ -238,25 +242,26 @@ public static class CalculationTreeJson
                 }
 
                 var node = ReadNode(child, logger);
-                if (node.IsFailure)
+                if (!node.HasSucceeded(out var nodeValue))
                 {
-                    return node.ToNewResult<IReadOnlyList<CalculationNode>>();
+                    return node.PassUp<IReadOnlyList<CalculationNode>>();
                 }
 
-                operands.Add(node.Value!);
+                operands.Add(nodeValue!);
             }
 
-            return GenericResult<IReadOnlyList<CalculationNode>>.Success(operands);
+            return Result<IReadOnlyList<CalculationNode>>.Succeeded(operands);
         }
 
         return ReadArgs(element, operands, logger);
     }
 
-    private static IGenericResult<IReadOnlyList<CalculationNode>> ReadArgs(JsonElement element, List<CalculationNode> operands, ILogger logger)
+    [ReturnsResultCodes(22010, 22018, 91010)]
+    private static Result<IReadOnlyList<CalculationNode>> ReadArgs(JsonElement element, List<CalculationNode> operands, ILogger logger)
     {
         if (!element.TryGetProperty("args", out var args))
         {
-            return GenericResult<IReadOnlyList<CalculationNode>>.Success(operands);
+            return Result<IReadOnlyList<CalculationNode>>.Succeeded(operands);
         }
 
         if (args.ValueKind != JsonValueKind.Array)
@@ -267,20 +272,19 @@ public static class CalculationTreeJson
         foreach (var item in args.EnumerateArray())
         {
             var node = ReadNode(item, logger);
-            if (node.IsFailure)
+            if (!node.HasSucceeded(out var nodeValue))
             {
-                return node.ToNewResult<IReadOnlyList<CalculationNode>>();
+                return node.PassUp<IReadOnlyList<CalculationNode>>();
             }
 
-            operands.Add(node.Value!);
+            operands.Add(nodeValue!);
         }
 
-        return GenericResult<IReadOnlyList<CalculationNode>>.Success(operands);
+        return Result<IReadOnlyList<CalculationNode>>.Succeeded(operands);
     }
 
-    private static IGenericResult<T> Invalid<T>(string reason, ILogger logger) =>
-        GenericResult<T>.Failure(
-            CalculationTreeResultCodes.ByName("TreeJsonInvalid"),
-            logger,
-            ResultDetails.Create("node", "json", "reason", reason));
+    [ReturnsResultCodes(22018)]
+    private static Result<T> Invalid<T>(string reason, ILogger logger) =>
+        Failure.From(CalculationTreeResultCodes.ByName("TreeJsonInvalid"),
+            logger, ResultDetails.Create("node", "json", "reason", reason));
 }

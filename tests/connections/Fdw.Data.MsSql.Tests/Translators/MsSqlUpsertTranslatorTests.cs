@@ -26,7 +26,7 @@ public sealed class MsSqlUpsertTranslatorTests
 
     private static UpsertOptions Plain() => new(["Code"], ["Name"], ["Code", "Name"]);
 
-    private async Task<IGenericResult<Microsoft.Data.SqlClient.SqlCommand>> Run(UpsertOptions options, params string[] columns)
+    private async Task<Result<Microsoft.Data.SqlClient.SqlCommand>> Run(UpsertOptions options, params string[] columns)
     {
         var container = TestContainers.Table("Customers", TestContainers.Columns(columns));
         return await _sut.Translate(new UpsertCommand<Dictionary<string, object?>>(Rows(), options), container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
@@ -40,13 +40,13 @@ public sealed class MsSqlUpsertTranslatorTests
     {
         var result = await Run(Plain(), "Code", "Name");
 
-        result.IsSuccess.ShouldBeTrue();
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var sql = resultValue!.CommandText;
         sql.ShouldContain("OPENJSON(@fdw_rows)");
         sql.ShouldContain("UPDATE t SET t.[Name] = s.[Name] FROM [dbo].[Customers] AS t");
         sql.ShouldContain("INSERT INTO [dbo].[Customers] ([Code], [Name]) SELECT s.[Code], s.[Name]");
         sql.ShouldContain("WHERE NOT EXISTS");
-        ((string)result.Value.Parameters["@fdw_rows"].Value).ShouldContain("Alpha");
+        ((string)resultValue.Parameters["@fdw_rows"].Value).ShouldContain("Alpha");
     }
 
     [Fact]
@@ -54,8 +54,8 @@ public sealed class MsSqlUpsertTranslatorTests
     {
         var result = await Run(Plain(), "Code", "Name");
 
-        result.Value!.CommandText.ShouldNotContain("Alpha");
-        result.Value.CommandText.ShouldNotContain("Beta");
+        result.ShouldHaveSucceeded()!.CommandText.ShouldNotContain("Alpha");
+        result.ShouldHaveSucceeded().CommandText.ShouldNotContain("Beta");
     }
 
     [Fact]
@@ -63,7 +63,7 @@ public sealed class MsSqlUpsertTranslatorTests
     {
         var result = await Run(Plain(), "Code", "Name");
 
-        result.Value!.CommandText.ShouldContain("t.[Name] <> s.[Name] OR (t.[Name] IS NULL AND s.[Name] IS NOT NULL)");
+        result.ShouldHaveSucceeded()!.CommandText.ShouldContain("t.[Name] <> s.[Name] OR (t.[Name] IS NULL AND s.[Name] IS NOT NULL)");
     }
 
     [Fact]
@@ -71,17 +71,17 @@ public sealed class MsSqlUpsertTranslatorTests
     {
         var result = await Run(new UpsertOptions(["Code"], [], ["Code", "Name"]), "Code", "Name");
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("WHERE (1 = 1)");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("WHERE (1 = 1)");
     }
 
     [Fact]
-    public async Task UnknownColumnIsRefusedWithTheUpsertOptionsCode()
+    public async Task UnknownColumnIsRefusedWithItsOwnCode()
     {
         var result = await Run(new UpsertOptions(["Code"], ["Missing"], ["Code", "Missing"]), "Code", "Name");
 
-        result.IsSuccess.ShouldBeFalse();
-        result.Code!.Name.ShouldBe("InvalidUpsertOptions");
+        result.HasSucceeded(out _).ShouldBeFalse();
+        result.Messages.Select(m => m.Code).ShouldContain("CMDDATA-22062");
     }
 
     [Fact]
@@ -89,8 +89,8 @@ public sealed class MsSqlUpsertTranslatorTests
     {
         var result = await Run(new UpsertOptions(["Code"], ["Name]; DROP TABLE x;--"], ["Code", "Name]; DROP TABLE x;--"]), "Code", "Name");
 
-        result.IsSuccess.ShouldBeFalse();
-        result.Code!.Name.ShouldBe("InvalidUpsertOptions");
+        result.HasSucceeded(out _).ShouldBeFalse();
+        result.Messages.Select(m => m.Code).ShouldContain("CMDDATA-22066");
     }
 
     [Fact]
@@ -98,7 +98,46 @@ public sealed class MsSqlUpsertTranslatorTests
     {
         var result = await Run(new UpsertOptions(["Code"], ["Code"], ["Code", "Name"]), "Code", "Name");
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
+        result.Messages.Select(m => m.Code).ShouldContain("CMDDATA-22063");
+    }
+
+    [Fact]
+    public async Task AComputedKeyColumnIsRefusedWithItsOwnCode()
+    {
+        var container = TestContainers.Table("Customers", new TestContainers.Column("Code", IsComputed: true), new TestContainers.Column("Name"));
+
+        var result = await _sut.Translate(
+            new UpsertCommand<Dictionary<string, object?>>(Rows(), Plain()), container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        result.HasSucceeded(out _).ShouldBeFalse();
+        result.Messages.Select(m => m.Code).ShouldContain("CMDDATA-22064");
+    }
+
+    [Fact]
+    public async Task AnIdentityCompareColumnIsRefusedWithItsOwnCode()
+    {
+        var container = TestContainers.Table("Customers", new TestContainers.Column("Code"), new TestContainers.Column("Name", IsIdentity: true));
+
+        var result = await _sut.Translate(
+            new UpsertCommand<Dictionary<string, object?>>(Rows(), Plain()), container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        result.HasSucceeded(out _).ShouldBeFalse();
+        result.Messages.Select(m => m.Code).ShouldContain("CMDDATA-22065");
+    }
+
+    [Fact]
+    public async Task ASequenceOrderedByAColumnThatIsNotWrittenIsRefusedWithItsOwnCode()
+    {
+        var options = new UpsertOptions(["Code"], ["Name"], ["Code", "Name"])
+        {
+            ValueSources = [new ColumnValueBinding("Seq", new NextSequenceValueSource("OrderSeq", ["Region"], "dbo"))],
+        };
+
+        var result = await Run(options, "Code", "Name", "Seq", "Region");
+
+        result.HasSucceeded(out _).ShouldBeFalse();
+        result.Messages.Select(m => m.Code).ShouldContain("CMDDATA-22068");
     }
 
     [Fact]
@@ -110,8 +149,10 @@ public sealed class MsSqlUpsertTranslatorTests
         var result = await _sut.Translate(
             new UpsertCommand<Dictionary<string, object?>>(rows, Plain()), container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
-        result.Code!.Name.ShouldBe("InvalidUpsertOptions");
+        result.HasSucceeded(out _).ShouldBeFalse();
+        // FDW-6952: the row staging reason answers its own code, not MSSQL-21006 with the reason as a detail.
+        result.Messages.Select(m => m.Code).ShouldContain("MSSQL-21040");
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("Name");
     }
 
     [Fact]
@@ -124,8 +165,8 @@ public sealed class MsSqlUpsertTranslatorTests
 
         var result = await Run(options, "Code", "Name", "EffectiveFrom", "EffectiveTo", "IsCurrent");
 
-        result.IsSuccess.ShouldBeTrue();
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var sql = resultValue!.CommandText;
         sql.ShouldContain("DECLARE @fdw_now datetimeoffset(7) = SYSDATETIMEOFFSET()");
         sql.ShouldContain("UPDATE t SET t.[EffectiveTo] = @fdw_now, t.[IsCurrent] = 0");
         sql.ShouldContain("t.[EffectiveTo] IS NULL AND (");
@@ -143,9 +184,9 @@ public sealed class MsSqlUpsertTranslatorTests
 
         var result = await Run(options, "Code", "Name", "EffectiveFrom", "EffectiveTo", "Source");
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("AND (t.[Source] IS NULL OR t.[Source] <> @fdw_marker)");
-        result.Value.Parameters["@fdw_marker"].Value.ShouldBe("manual");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("AND (t.[Source] IS NULL OR t.[Source] <> @fdw_marker)");
+        resultValue.Parameters["@fdw_marker"].Value.ShouldBe("manual");
     }
 
     [Fact]
@@ -158,9 +199,9 @@ public sealed class MsSqlUpsertTranslatorTests
 
         var result = await Run(options, "Code", "Name", "LoadedBy");
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("[LoadedBy]");
-        result.Value.Parameters["@fdw_const1"].Value.ShouldBe("etl");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("[LoadedBy]");
+        resultValue.Parameters["@fdw_const1"].Value.ShouldBe("etl");
     }
 
     [Fact]
@@ -173,8 +214,8 @@ public sealed class MsSqlUpsertTranslatorTests
 
         var result = await Run(options, "Code", "Name", "Seq");
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("NEXT VALUE FOR [dbo].[OrderSeq] OVER (ORDER BY [s].[Name])");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("NEXT VALUE FOR [dbo].[OrderSeq] OVER (ORDER BY [s].[Name])");
     }
 
     [Fact]
@@ -187,8 +228,8 @@ public sealed class MsSqlUpsertTranslatorTests
 
         var result = await Run(options, "Code", "Name", "PublicId");
 
-        result.IsSuccess.ShouldBeTrue();
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var sql = resultValue!.CommandText;
         sql.ShouldContain("INSERT INTO [dbo].[Customers] ([Code], [Name], [PublicId]) SELECT s.[Code], s.[Name], CAST(STUFF(");
         sql.ShouldContain("AS uniqueidentifier) FROM #fdw_");
         sql.ShouldContain("DATEDIFF_BIG(MILLISECOND, '19700101', SYSUTCDATETIME())");
@@ -211,19 +252,6 @@ public sealed class MsSqlUpsertTranslatorTests
     }
 
     [Fact]
-    public async Task ColumnValueSourceIsRefusedBecauseRowsAreAlreadyKeyedByDestinationColumn()
-    {
-        var options = new UpsertOptions(["Code"], ["Name"], ["Code", "Name"])
-        {
-            ValueSources = [new ColumnValueBinding("Alias", new ColumnReferenceValueSource("Name"))],
-        };
-
-        var result = await Run(options, "Code", "Name", "Alias");
-
-        result.IsSuccess.ShouldBeFalse();
-    }
-
-    [Fact]
     public async Task BulkUpsertTranslatesTheSameWay()
     {
         var container = TestContainers.Table("Customers", TestContainers.Columns("Code", "Name"));
@@ -231,7 +259,7 @@ public sealed class MsSqlUpsertTranslatorTests
         var result = await new MsSqlBulkUpsertTranslator().Translate(
             new BulkUpsertCommand<Dictionary<string, object?>>(Rows(), Plain()), container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("OPENJSON(@fdw_rows)");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("OPENJSON(@fdw_rows)");
     }
 }

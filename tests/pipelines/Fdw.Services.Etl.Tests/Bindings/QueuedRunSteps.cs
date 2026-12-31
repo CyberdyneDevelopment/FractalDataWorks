@@ -48,7 +48,7 @@ internal sealed class QueuedRunSteps
     private readonly List<PipelineExecutionRequest> _enqueued = [];
     private readonly List<IDataCommand> _written = [];
     private readonly GraphPipelineConfiguration _pipeline = new() { Id = PipelineIdentity, Name = "Consolidate", Implementation = "Graph" };
-    private IGenericResult<Guid>? _started;
+    private Result<Guid>? _started;
     private bool _readAsRefusal;
     private PipelineEnqueueResult? _refusal;
 
@@ -60,7 +60,7 @@ internal sealed class QueuedRunSteps
     public QueuedRunSteps()
     {
         _settings.Setup(s => s.Read<int>(SettingDefinitions.MaxPipelineChainDepth, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(10)));
+            .ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(10)));
         var state = new Mock<IExecutionStateType>();
         state.SetupGet(s => s.Name).Returns("Created");
         var item = new Mock<IExecutionItem>();
@@ -70,15 +70,15 @@ internal sealed class QueuedRunSteps
             .Setup(t => t.CreateItem(
                 It.IsAny<IExecutionItemType>(), It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<Guid?>(), It.IsAny<string?>(),
                 It.IsAny<string?>(), It.IsAny<IReadOnlyDictionary<string, object?>?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IExecutionItem>.Success(item.Object));
+            .ReturnsAsync(Result<IExecutionItem>.Succeeded(item.Object));
         _tracker
             .Setup(t => t.Complete(It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         _gateways.Setup(g => g.ByName(It.IsAny<string>())).Returns(_gateway.Object);
         _gateway
             .Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback<IDataCommand, DataStoreTarget, CancellationToken>((command, _, _) => _written.Add(command))
-            .ReturnsAsync(GenericResult<int>.Success(1));
+            .ReturnsAsync(Result<int>.Succeeded(1));
         Accepting(PipelineEnqueueResult.Accepted);
         _broadcaster
             .Setup(b => b.BroadcastStatusChange(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
@@ -124,7 +124,7 @@ internal sealed class QueuedRunSteps
 
     [When("a failure {string} that the queue did not give is read back")]
     public void AFailureIsReadBack(string text)
-        => _readAsRefusal = QueuedPipelineRunner.IsQueueRefusal(GenericResult.Failure(new GenericMessage(text)), out _refusal);
+        => _readAsRefusal = QueuedPipelineRunner.IsQueueRefusal(Failure.From(new GenericMessage(text)), out _refusal);
 
     [Then("it does not read back as a queue refusal")]
     public void ItDoesNotReadBackAsAQueueRefusal()
@@ -136,15 +136,15 @@ internal sealed class QueuedRunSteps
     [Then("the queued start is refused with the code {string}")]
     public void TheStartIsRefusedWith(string code)
     {
-        Assert.True(_started!.IsFailure);
-        Assert.Contains(code, _started.Messages.Select(message => message.Code));
+        Assert.True(_started.ShouldNotBeNull().IsFailure);
+        Assert.Contains(code, _started.ShouldNotBeNull().Messages.Select(message => message.Code));
     }
 
     [Then("the queued start is refused, its first failure with the code {string}")]
     public void TheStartIsRefusedFirstWith(string code)
     {
-        Assert.True(_started!.IsFailure);
-        var first = _started.FirstFailureMessage();
+        Assert.True(_started.ShouldNotBeNull().IsFailure);
+        var first = _started.ShouldNotBeNull().FirstFailureMessage();
         Assert.NotNull(first);
         Assert.Equal(code, first.Code);
     }
@@ -152,19 +152,19 @@ internal sealed class QueuedRunSteps
     [Then("the refusal reads back as the queue's own, with the code {string} and the reason {string}")]
     public void TheRefusalReadsBackAsTheQueuesOwn(string queueCode, string reason)
     {
-        Assert.True(QueuedPipelineRunner.IsQueueRefusal(_started!, out var refusal));
+        Assert.True(QueuedPipelineRunner.IsQueueRefusal(_started.ShouldNotBeNull().WithoutValue(), out var refusal));
         Assert.Equal(queueCode, refusal!.Code);
         Assert.Equal(reason, refusal.Reason);
     }
 
     [Then("the queued start succeeds")]
-    public void TheStartSucceeds() => Assert.True(_started!.IsSuccess, _started.CurrentMessage);
+    public void TheStartSucceeds() => Assert.True(_started.ShouldNotBeNull().IsSuccess, _started.ShouldNotBeNull().CurrentMessage);
 
     [Then("the queued start answers the execution the caller opened")]
     public void TheStartAnswersTheOpenedExecution()
     {
-        Assert.True(_started!.IsSuccess, _started.CurrentMessage);
-        Assert.Equal(Opened, _started.Value);
+        Assert.True(_started.ShouldNotBeNull().IsSuccess, _started.ShouldNotBeNull().CurrentMessage);
+        Assert.Equal(Opened, _started.ShouldNotBeNull().ShouldHaveSucceeded());
     }
 
     [Then("the queued runner queued nothing")]

@@ -16,7 +16,7 @@ namespace Fdw.Web.Api.Tests.Endpoints.Quality;
 internal sealed class EvaluationRunTargetSteps
 {
     private readonly QualityEvaluationWorld _world;
-    private IGenericResult<IReadOnlyList<QualityCheckTarget>>? _answer;
+    private Result<IReadOnlyList<QualityCheckTarget>>? _answer;
 
     /// <summary>Initializes a new instance of the <see cref="EvaluationRunTargetSteps"/> class.</summary>
     /// <param name="world">The scenario's evaluations.</param>
@@ -53,11 +53,11 @@ internal sealed class EvaluationRunTargetSteps
     [Then("the checks are:")]
     public void TheChecksAre(DataTable expected)
     {
-        var answer = Assert.IsAssignableFrom<IGenericResult<IReadOnlyList<QualityCheckTarget>>>(_answer);
+        var answer = Assert.IsAssignableFrom<Result<IReadOnlyList<QualityCheckTarget>>>(_answer);
         Assert.True(answer.IsSuccess, answer.CurrentMessage);
         Assert.Equal(
             expected.Rows.Select(row => (row["evaluation"], row["data set"])).OrderBy(pair => pair.Item1, StringComparer.Ordinal).ThenBy(pair => pair.Item2, StringComparer.Ordinal),
-            Assert.IsAssignableFrom<IReadOnlyList<QualityCheckTarget>>(answer.Value)
+            answer.ShouldHaveSucceeded()
                 .Select(target => (target.Configuration.Name, target.DataSetName))
                 .OrderBy(pair => pair.Name, StringComparer.Ordinal).ThenBy(pair => pair.DataSetName, StringComparer.Ordinal));
     }
@@ -65,7 +65,7 @@ internal sealed class EvaluationRunTargetSteps
     [Then("the run is refused with the code {string}")]
     public void TheRunIsRefused(string code)
     {
-        var answer = Assert.IsAssignableFrom<IGenericResult<IReadOnlyList<QualityCheckTarget>>>(_answer);
+        var answer = Assert.IsAssignableFrom<Result<IReadOnlyList<QualityCheckTarget>>>(_answer);
         Assert.True(answer.IsFailure);
         Assert.Equal(code, answer.FirstFailureMessage()?.Code);
     }

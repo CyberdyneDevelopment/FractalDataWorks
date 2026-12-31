@@ -32,27 +32,26 @@ public sealed class ExtractInterfaceTranslator : RoslynCommandTranslatorBase<Ext
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<MutationResult>> Translate(
+    [ReturnsResultCodes(21005, 31001, 31013, 91003)]
+    [ReturnsResultCodeRange(91008, 91009)]
+    public override async Task<Result<MutationResult>> Translate(
         ExtractInterfaceCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        ExtractInterfaceTranslatorLog.Extracting(Logger, command.FilePath, command.Line, command.Column);
+        ExtractInterfaceTranslatorLog<RoslynCommandTranslatorBase>.Extracting(Logger, command.FilePath, command.Line, command.Column);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
-                Logger,
-                ResultDetails.Create().With("FilePath", command.FilePath));
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger, ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -61,8 +60,7 @@ public sealed class ExtractInterfaceTranslator : RoslynCommandTranslatorBase<Ext
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -75,22 +73,20 @@ public sealed class ExtractInterfaceTranslator : RoslynCommandTranslatorBase<Ext
 
         if (typeDecl is null)
         {
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("NoTypeDeclarationFoundAtPosition"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("NoTypeDeclarationFoundAtPosition"), Logger);
         }
 
         var symbol = semanticModel.GetDeclaredSymbol(typeDecl, cancellationToken);
         if (symbol is not INamedTypeSymbol typeSymbol)
         {
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToGetTypeSymbol"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToGetTypeSymbol"), Logger);
         }
 
         var typeName = typeSymbol.Name;
         // Why required: an interface name made up from the type name is a computed fallback (FDW-3580); the caller names it.
         if (string.IsNullOrWhiteSpace(command.InterfaceName))
         {
-            return GenericResult<MutationResult>.Failure(RoslynResultCodes.ByName("InterfaceNameRequired"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("InterfaceNameRequired"), Logger);
         }
 
         var interfaceName = command.InterfaceName;
@@ -156,10 +152,9 @@ public sealed class ExtractInterfaceTranslator : RoslynCommandTranslatorBase<Ext
                 NamespaceLayout.RelativePosition(document.Project, document.FilePath))
         };
 
-        ExtractInterfaceTranslatorLog.Extracted(Logger, interfaceName, typeName, interfaceMembers.Count);
+        ExtractInterfaceTranslatorLog<RoslynCommandTranslatorBase>.Extracted(Logger, interfaceName, typeName, interfaceMembers.Count);
 
-        return GenericResult<MutationResult>.Success(
-            new MutationResult(
+        return Result<MutationResult>.Succeeded(new MutationResult(
                 $"Extracted interface '{interfaceName}' with {interfaceMembers.Count} members from '{typeName}'",
                 newSolution,
                 fileChanges,

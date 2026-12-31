@@ -56,12 +56,12 @@ public class WorkspaceSubjectLabelsTests
         var labels = await new WorkspaceSubjectLabels([source], NullLogger<WorkspaceSubjectLabels>.Instance)
             .Of(ids.Select(id => ("DataSet", id)).Concat(ids.Select(id => ("DataSet", id))), TestContext.Current.CancellationToken);
 
-        labels.IsSuccess.ShouldBeTrue();
-        labels.Value.ShouldNotBeNull("a list read that succeeded answers its labels");
+        labels.HasSucceeded(out var labelsValue).ShouldBeTrue();
+        labelsValue.ShouldNotBeNull("a list read that succeeded answers its labels");
         source.Reads.ShouldBe(1);
         source.IdsRead.ShouldBe(50);
-        labels.Value.Count.ShouldBe(50);
-        labels.Value.Values.ShouldAllBe(label => label.State == WorkspaceSubjectLabelStates.Resolved);
+        labelsValue.Count.ShouldBe(50);
+        labelsValue.Values.ShouldAllBe(label => label.State == WorkspaceSubjectLabelStates.Resolved);
     }
 
     [Fact]
@@ -74,14 +74,14 @@ public class WorkspaceSubjectLabelsTests
         var labels = await new WorkspaceSubjectLabels([source], NullLogger<WorkspaceSubjectLabels>.Instance)
             .Of([("DataSet", present), ("DataSet", gone), ("Pipeline", gone)], TestContext.Current.CancellationToken);
 
-        labels.Value.ShouldNotBeNull("a list read that succeeded answers its labels");
+        labels.ShouldHaveSucceeded().ShouldNotBeNull("a list read that succeeded answers its labels");
 
-        labels.Value[("DataSet", present)].Label.ShouldBe("Orders");
-        labels.Value[("DataSet", present)].State.ShouldBe(WorkspaceSubjectLabelStates.Resolved);
-        labels.Value[("DataSet", gone)].Label.ShouldBeNull();
-        labels.Value[("DataSet", gone)].State.ShouldBe(WorkspaceSubjectLabelStates.SubjectNotFound);
-        labels.Value[("Pipeline", gone)].Label.ShouldBeNull();
-        labels.Value[("Pipeline", gone)].State.ShouldBe(WorkspaceSubjectLabelStates.KindStatesNoLabel);
+        labels.ShouldHaveSucceeded()[("DataSet", present)].Label.ShouldBe("Orders");
+        labels.ShouldHaveSucceeded()[("DataSet", present)].State.ShouldBe(WorkspaceSubjectLabelStates.Resolved);
+        labels.ShouldHaveSucceeded()[("DataSet", gone)].Label.ShouldBeNull();
+        labels.ShouldHaveSucceeded()[("DataSet", gone)].State.ShouldBe(WorkspaceSubjectLabelStates.SubjectNotFound);
+        labels.ShouldHaveSucceeded()[("Pipeline", gone)].Label.ShouldBeNull();
+        labels.ShouldHaveSucceeded()[("Pipeline", gone)].State.ShouldBe(WorkspaceSubjectLabelStates.KindStatesNoLabel);
     }
 
     [Fact]
@@ -102,8 +102,8 @@ public class WorkspaceSubjectLabelsTests
 
         var one = await new WorkspaceSubjectLabels([source], NullLogger<WorkspaceSubjectLabels>.Instance).Of("DataSet", id, TestContext.Current.CancellationToken);
 
-        one.Value.ShouldNotBeNull("a read of one subject that succeeded answers its label");
-        one.Value.Label.ShouldBe("Orders");
+        one.ShouldHaveSucceeded().ShouldNotBeNull("a read of one subject that succeeded answers its label");
+        one.ShouldHaveSucceeded().Label.ShouldBe("Orders");
         source.Reads.ShouldBe(1);
     }
 
@@ -119,15 +119,15 @@ public class WorkspaceSubjectLabelsTests
 
         public int IdsRead { get; private set; }
 
-        public Task<IGenericResult<IReadOnlyDictionary<Guid, string>>> Labels(IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default)
+        public Task<Result<IReadOnlyDictionary<Guid, string>>> Labels(IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default)
         {
             Reads++;
             IdsRead += subjectIds.Count;
             if (Fails)
-                return Task.FromResult<IGenericResult<IReadOnlyDictionary<Guid, string>>>(
-                    GenericResult<IReadOnlyDictionary<Guid, string>>.Failure(WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue"), NullLogger.Instance));
+                return Task.FromResult<Result<IReadOnlyDictionary<Guid, string>>>(
+                    Failure.From(WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue"), NullLogger.Instance));
 
-            return Task.FromResult<IGenericResult<IReadOnlyDictionary<Guid, string>>>(GenericResult<IReadOnlyDictionary<Guid, string>>.Success(
+            return Task.FromResult<Result<IReadOnlyDictionary<Guid, string>>>(Result<IReadOnlyDictionary<Guid, string>>.Succeeded(
                 subjectIds.Where(Known.ContainsKey).ToDictionary(id => id, id => Known[id])));
         }
     }

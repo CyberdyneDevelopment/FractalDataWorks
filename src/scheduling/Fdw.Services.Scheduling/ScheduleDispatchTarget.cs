@@ -31,23 +31,25 @@ public sealed class ScheduleDispatchTarget : IScheduleDispatchTarget
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<IPipelineJobClient>> Get(IScheduleImplementationConfiguration schedule, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IPipelineJobClient>> Get(IScheduleImplementationConfiguration schedule, CancellationToken cancellationToken = default)
     {
         // Only a schedule that states none takes the host's default: a blank or over-long value is one the schedule states and cannot be used,
         // and sending its fires somewhere else would run them on a host nobody chose.
         if (schedule.DispatchConnectionName is null)
         {
-            ScheduleDispatchLog.DefaultConnection(_logger, schedule.Name);
+            ScheduleDispatchLog<ScheduleDispatchTarget>.DefaultConnection(_logger, schedule.Name);
             return _clients.GetDefault(cancellationToken);
         }
 
         if (string.IsNullOrWhiteSpace(schedule.DispatchConnectionName) || schedule.DispatchConnectionName.Length > ConnectionNameLength)
         {
-            return Task.FromResult<IGenericResult<IPipelineJobClient>>(GenericResult<IPipelineJobClient>.Failure(
-                ScheduleDispatchLog.ConnectionNameNotUsable(_logger, schedule.Name, ConnectionNameLength)));
+            return Task.FromResult<Result<IPipelineJobClient>>(Failure.From(
+                ScheduleDispatchLog<ScheduleDispatchTarget>.ConnectionNameNotUsable(_logger, schedule.Name, ConnectionNameLength)));
         }
 
-        ScheduleDispatchLog.NamedConnection(_logger, schedule.Name, schedule.DispatchConnectionName);
+        ScheduleDispatchLog<ScheduleDispatchTarget>.NamedConnection(_logger, schedule.Name, schedule.DispatchConnectionName);
         return _clients.Get(schedule.DispatchConnectionName, cancellationToken);
     }
 }

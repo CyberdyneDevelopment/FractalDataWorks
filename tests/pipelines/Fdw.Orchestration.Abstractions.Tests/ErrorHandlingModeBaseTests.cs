@@ -19,12 +19,12 @@ public class ErrorHandlingModeBaseTests
         {
         }
 
-        public override Task<IGenericResult> HandleError(
+        public override Task<Result> HandleError(
             Exception error,
             IOrchestrationStepExecutionContext context,
             CancellationToken cancellationToken = default)
         {
-            return Task.FromResult<IGenericResult>(GenericResult.Failure(new GenericMessage("Execution stopped")));
+            return Task.FromResult<Result>(Failure.From(new GenericMessage("Execution stopped")));
         }
     }
 
@@ -38,12 +38,12 @@ public class ErrorHandlingModeBaseTests
         {
         }
 
-        public override Task<IGenericResult> HandleError(
+        public override Task<Result> HandleError(
             Exception error,
             IOrchestrationStepExecutionContext context,
             CancellationToken cancellationToken = default)
         {
-            return Task.FromResult<IGenericResult>(GenericResult.Success());
+            return Task.FromResult<Result>(Result.Succeeded());
         }
     }
 
@@ -57,12 +57,12 @@ public class ErrorHandlingModeBaseTests
         {
         }
 
-        public override Task<IGenericResult> HandleError(
+        public override Task<Result> HandleError(
             Exception error,
             IOrchestrationStepExecutionContext context,
             CancellationToken cancellationToken = default)
         {
-            return Task.FromResult<IGenericResult>(GenericResult.Success());
+            return Task.FromResult<Result>(Result.Succeeded());
         }
     }
 

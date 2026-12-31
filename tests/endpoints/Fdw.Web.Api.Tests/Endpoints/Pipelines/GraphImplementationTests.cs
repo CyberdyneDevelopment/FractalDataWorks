@@ -30,7 +30,7 @@ public sealed class GraphImplementationTests
         OverflowBehavior = "Refuse",
     };
 
-    private static string[] Codes(Fdw.Results.IGenericResult result) => [.. result.Messages.Select(message => message.Code ?? string.Empty)];
+    private static string[] Codes(Fdw.Results.Result result) => [.. result.Messages.Select(message => message.Code ?? string.Empty)];
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -40,7 +40,7 @@ public sealed class GraphImplementationTests
         var read = GraphPayloadReader.Read(Complete(null), Guid.NewGuid(), NullLogger.Instance);
 
         read.IsFailure.ShouldBeTrue();
-        Codes(read).ShouldContain("PIPELINES-20846");
+        Codes(read.WithoutValue()).ShouldContain("PIPELINES-20846");
         read.Messages.Select(message => message.Message).ShouldContain(text => text.Contains("implementation", StringComparison.OrdinalIgnoreCase));
     }
 
@@ -54,7 +54,7 @@ public sealed class GraphImplementationTests
         var read = GraphPayloadReader.Read(Complete(implementation), Guid.NewGuid(), NullLogger.Instance);
 
         read.IsFailure.ShouldBeTrue();
-        Codes(read).ShouldContain("PIPELINES-20847");
+        Codes(read.WithoutValue()).ShouldContain("PIPELINES-20847");
         read.Messages.Select(message => message.Message).ShouldContain(text => text.Contains(implementation, StringComparison.Ordinal));
     }
 
@@ -65,8 +65,8 @@ public sealed class GraphImplementationTests
     {
         var read = GraphPayloadReader.Read(Complete("Graph"), Guid.NewGuid(), NullLogger.Instance);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldNotBeNull().Implementation.ShouldBe("Graph");
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue.ShouldNotBeNull().Implementation.ShouldBe("Graph");
     }
 
     [Fact]
@@ -98,8 +98,8 @@ public sealed class GraphImplementationTests
 
         var read = GraphPayloadReader.Read(payload, Guid.NewGuid(), NullLogger.Instance);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        var graph = read.Value.ShouldNotBeNull();
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        var graph = readValue.ShouldNotBeNull();
         graph.Implementation.ShouldBe("Interactive");
         graph.HalfDoneRule.ShouldBe("End");
         graph.MaxRunSeconds.ShouldBe(60);
@@ -127,7 +127,7 @@ public sealed class GraphImplementationTests
     {
         var graph = new Fdw.Services.Etl.Graphs.GraphPipelineConfiguration { Implementation = "Interactive", Name = "Nightly" };
 
-        var judged = GraphPipelineTypeJudgment.Judge(graph, NullLogger.Instance);
+        var judged = GraphPipelineTypeJudgment.Judge(graph, NullLogger<GraphImplementationTests>.Instance);
 
         judged.Select(message => message.Code).Count(code => string.Equals(code, "PIPELINES-20840", StringComparison.Ordinal)).ShouldBe(4);
     }
@@ -151,7 +151,7 @@ public sealed class GraphImplementationTests
             Implementation = "Interactive", Name = "Nightly", HalfDoneRule = "StartAgain", MaxRunSeconds = 60, MaxSteps = 50, ClaimKeyTemplate = "{conversation}",
         };
 
-        var judged = GraphPipelineTypeJudgment.Judge(graph, NullLogger.Instance);
+        var judged = GraphPipelineTypeJudgment.Judge(graph, NullLogger<GraphImplementationTests>.Instance);
 
         judged.Select(message => message.Code).ShouldBe(["PIPELINES-20854"]);
         judged.Single().Message.Contains("StartAgain", StringComparison.Ordinal).ShouldBeTrue();
@@ -168,7 +168,7 @@ public sealed class GraphImplementationTests
             Implementation = "Interactive", Name = "Nightly", HalfDoneRule = "End", MaxRunSeconds = 60, MaxSteps = 50, ClaimKeyTemplate = "{conversation}",
         };
 
-        GraphPipelineTypeJudgment.Judge(graph, NullLogger.Instance).ShouldBeEmpty();
+        GraphPipelineTypeJudgment.Judge(graph, NullLogger<GraphImplementationTests>.Instance).ShouldBeEmpty();
     }
 
     [Fact]
@@ -218,10 +218,10 @@ public sealed class GraphImplementationTests
     [Trait("Category", "DataIntegrity")]
     public void AnUpdateThatStatesNoTypeKeepsTheStoredOne()
     {
-        var chosen = GraphUpdateType.Choose(requested: null, stored: "Interactive");
+        var chosen = GraphUpdateType.Choose<GraphImplementationTests>(requested: null, stored: "Interactive");
 
-        chosen.IsSuccess.ShouldBeTrue(chosen.CurrentMessage);
-        chosen.Value.ShouldBe("Interactive");
+        chosen.HasSucceeded(out var chosenValue).ShouldBeTrue(chosen.CurrentMessage);
+        chosenValue.ShouldBe("Interactive");
     }
 
     [Fact]
@@ -229,10 +229,10 @@ public sealed class GraphImplementationTests
     [Trait("Category", "DataIntegrity")]
     public void AnUpdateThatStatesADifferentTypeIsRefusedBecauseChangingATypeIsNotPartOfAnUpdate()
     {
-        var chosen = GraphUpdateType.Choose(requested: "Graph", stored: "Interactive");
+        var chosen = GraphUpdateType.Choose<GraphImplementationTests>(requested: "Graph", stored: "Interactive");
 
         chosen.IsFailure.ShouldBeTrue();
-        Codes(chosen).ShouldContain("PIPELINES-20848");
+        Codes(chosen.WithoutValue()).ShouldContain("PIPELINES-20848");
     }
 
     [Fact]
@@ -240,7 +240,7 @@ public sealed class GraphImplementationTests
     [Trait("Category", "DataIntegrity")]
     public void AnUpdateThatStatesTheStoredTypeIsAccepted()
     {
-        GraphUpdateType.Choose(requested: "Interactive", stored: "Interactive").IsSuccess.ShouldBeTrue();
+        GraphUpdateType.Choose<GraphImplementationTests>(requested: "Interactive", stored: "Interactive").IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -270,9 +270,9 @@ public sealed class GraphImplementationTests
     {
         var stored = new Fdw.Services.Etl.Graphs.GraphPipelineConfiguration { Implementation = "Interactive", Name = "T", IsTemplate = true };
 
-        GraphTemplateType.Of(stored, requested: null).Value.ShouldBe("Interactive");
-        GraphTemplateType.Of(stored, requested: "Interactive").IsSuccess.ShouldBeTrue();
-        Codes(GraphTemplateType.Of(stored, requested: "Graph")).ShouldContain("PIPELINES-20848");
+        GraphTemplateType.Of<GraphImplementationTests>(stored, requested: null).ShouldHaveSucceeded().ShouldBe("Interactive");
+        GraphTemplateType.Of<GraphImplementationTests>(stored, requested: "Interactive").IsSuccess.ShouldBeTrue();
+        Codes(GraphTemplateType.Of<GraphImplementationTests>(stored, requested: "Graph").WithoutValue()).ShouldContain("PIPELINES-20848");
     }
 
     [Fact]
@@ -282,17 +282,17 @@ public sealed class GraphImplementationTests
     {
         var stored = new Fdw.Services.Etl.Graphs.GraphPipelineConfiguration { Implementation = string.Empty, Name = "T", IsTemplate = true };
 
-        var type = GraphTemplateType.Of(stored, requested: null);
+        var type = GraphTemplateType.Of<GraphImplementationTests>(stored, requested: null);
 
         type.IsFailure.ShouldBeTrue();
-        Codes(type).ShouldContain("PIPELINES-20846");
+        Codes(type.WithoutValue()).ShouldContain("PIPELINES-20846");
     }
 
     private static Mock<IEffectiveSettingsProvider> Ceilings(Guid tenant, int runSeconds = 600, int steps = 200)
     {
         var settings = new Mock<IEffectiveSettingsProvider>(MockBehavior.Strict);
-        settings.Setup(s => s.Read<int>(SettingDefinitions.InteractiveMaxRunSecondsCeiling, tenant, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(runSeconds)));
-        settings.Setup(s => s.Read<int>(SettingDefinitions.InteractiveMaxStepsCeiling, tenant, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(steps)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.InteractiveMaxRunSecondsCeiling, tenant, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(runSeconds)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.InteractiveMaxStepsCeiling, tenant, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(steps)));
         return settings;
     }
 
@@ -310,7 +310,7 @@ public sealed class GraphImplementationTests
     {
         var tenant = Guid.NewGuid();
 
-        var judged = await GraphRunLimitJudgment.Judge(Stated("Interactive", seconds, steps), Ceilings(tenant).Object, tenant, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var judged = await GraphRunLimitJudgment.Judge(Stated("Interactive", seconds, steps), Ceilings(tenant).Object, tenant, NullLogger<GraphImplementationTests>.Instance, TestContext.Current.CancellationToken);
 
         judged.IsFailure.ShouldBeTrue();
         Codes(judged).ShouldContain("PIPELINERUN-20841");
@@ -324,7 +324,7 @@ public sealed class GraphImplementationTests
     {
         var tenant = Guid.NewGuid();
 
-        (await GraphRunLimitJudgment.Judge(Stated("Interactive", 600, 200), Ceilings(tenant).Object, tenant, NullLogger.Instance, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
-        (await GraphRunLimitJudgment.Judge(Stated("Graph", 100000, 100000), new Mock<IEffectiveSettingsProvider>(MockBehavior.Strict).Object, tenant, NullLogger.Instance, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        (await GraphRunLimitJudgment.Judge(Stated("Interactive", 600, 200), Ceilings(tenant).Object, tenant, NullLogger<GraphImplementationTests>.Instance, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        (await GraphRunLimitJudgment.Judge(Stated("Graph", 100000, 100000), new Mock<IEffectiveSettingsProvider>(MockBehavior.Strict).Object, tenant, NullLogger<GraphImplementationTests>.Instance, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
     }
 }

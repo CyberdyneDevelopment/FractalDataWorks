@@ -27,10 +27,10 @@ public abstract class ListUserSignInsEndpointBase : Endpoint<ListUserSignInsRequ
 {
     private readonly IUserConfigurationProvider _userProvider;
     private readonly ISignInLog _signIns;
-    private readonly ILogger _logger;
+    private readonly ILogger<ListUserSignInsEndpointBase> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="ListUserSignInsEndpointBase"/> class.</summary>
-    protected ListUserSignInsEndpointBase(ILogger logger, IUserConfigurationProvider userProvider, ISignInLog signIns)
+    protected ListUserSignInsEndpointBase(ILogger<ListUserSignInsEndpointBase> logger, IUserConfigurationProvider userProvider, ISignInLog signIns)
     {
         _logger = logger;
         _userProvider = userProvider;
@@ -67,50 +67,50 @@ public abstract class ListUserSignInsEndpointBase : Endpoint<ListUserSignInsRequ
         var take = req.Take ?? paging.DefaultTake;
         if (req.Skip < 0 || take < 1 || take > paging.MaxTake)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.ListUserSignInsPagingInvalid(_logger, req.Skip, take, paging.MaxTake)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<ListUserSignInsEndpointBase>.ListUserSignInsPagingInvalid(_logger, req.Skip, take, paging.MaxTake)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var userResult = await UserRouteTarget
             .Resolve(_userProvider, User, req.IdOrName, _logger, ct).ConfigureAwait(false);
 
-        if (userResult.IsFailure)
+        if (!userResult.HasSucceeded(out var userResultValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(userResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (userResult.Value is null)
+        if (userResultValue is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.ListUserSignInsUserNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<ListUserSignInsEndpointBase>.ListUserSignInsUserNotFound(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var user = userResult.Value;
+        var user = userResultValue;
 
         if (!AccountAuthority.ReadsSignIns(User, user, Resolve<ISystemRoleConfiguration>()))
         {
-            UserEndpointLog.SignInsNotPermitted(_logger, req.IdOrName);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.ListUserSignInsForbidden(_logger)), HttpContext)).ConfigureAwait(false);
+            UserEndpointLog<ListUserSignInsEndpointBase>.SignInsNotPermitted(_logger, req.IdOrName);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<ListUserSignInsEndpointBase>.ListUserSignInsForbidden(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var read = await _signIns.SignIns(user.Id, req.Skip, take + 1, ct).ConfigureAwait(false);
-        if (read.IsFailure)
+        if (!read.HasSucceeded(out var readValue))
         {
             var (statusCode, problem) = ResultHttpStatusMapper.Map(read, HttpContext);
             await Send.ResultAsync(TypedResults.Json(problem, statusCode: statusCode)).ConfigureAwait(false);
             return;
         }
 
-        var page = read.Value!.Take(take).ToList();
-        UserEndpointLog.SignInsListed(_logger, user.Id.ToString("D"), page.Count);
+        var page = readValue!.Take(take).ToList();
+        UserEndpointLog<ListUserSignInsEndpointBase>.SignInsListed(_logger, user.Id.ToString("D"), page.Count);
 
         await Send.OkAsync(new SignInPageResponse
         {
             Skip = req.Skip,
             Take = take,
-            HasMore = read.Value!.Count > take,
+            HasMore = readValue!.Count > take,
             Items = page.Select(sign => new SignInResponse
             {
                 SignedInAt = sign.SignedInAt,

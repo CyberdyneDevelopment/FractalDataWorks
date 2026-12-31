@@ -53,7 +53,7 @@ public sealed class KeysetRecordSourceTests
         for (var skip = 0; skip < 23; skip += 5)
         {
             var page = await store.Read(new QueryCommand<Dictionary<string, object?>> { Paging = new PagingExpression { Skip = skip, Take = 5 } }, TestContext.Current.CancellationToken);
-            read.AddRange(page.Value!.Select(row => (int)row["Id"]!));
+            read.AddRange(page.ShouldHaveSucceeded()!.Select(row => (int)row["Id"]!));
         }
 
         read.Distinct().Count().ShouldBeLessThan(23);
@@ -81,13 +81,13 @@ public sealed class KeysetRecordSourceTests
     public async Task AStoreThatIgnoresTheKeyFilterStopsTheReadWithItsCodeRatherThanRepeatingRows()
     {
         var rows = Rows(10);
-        Task<IGenericResult<IEnumerable<Dictionary<string, object?>>>> IgnoresFilter(IDataCommand command, CancellationToken _) =>
-            Task.FromResult<IGenericResult<IEnumerable<Dictionary<string, object?>>>>(
-                GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(rows.Take(((IQueryCommand)command).Paging!.Take!.Value).ToList()));
+        Task<Result<IEnumerable<Dictionary<string, object?>>>> IgnoresFilter(IDataCommand command, CancellationToken _) =>
+            Task.FromResult<Result<IEnumerable<Dictionary<string, object?>>>>(
+                Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(rows.Take(((IQueryCommand)command).Paging!.Take!.Value).ToList()));
 
         var results = await All(Keyset(IgnoresFilter, ["Id"], pageSize: 4));
 
-        results.Count(r => r.IsSuccess).ShouldBe(4);
+        results.Count(r => r.HasSucceeded(out _)).ShouldBe(4);
         var failure = results[^1];
         failure.IsFailure.ShouldBeTrue();
         failure.CurrentMessage.ShouldNotBeNull().ShouldContain("does not apply the filter keyset paging needs");
@@ -100,17 +100,17 @@ public sealed class KeysetRecordSourceTests
     {
         var rows = Rows(10);
         var reads = 0;
-        Task<IGenericResult<IEnumerable<Dictionary<string, object?>>>> Overlaps(IDataCommand command, CancellationToken _)
+        Task<Result<IEnumerable<Dictionary<string, object?>>>> Overlaps(IDataCommand command, CancellationToken _)
         {
             var take = ((IQueryCommand)command).Paging!.Take!.Value;
             var start = reads++ == 0 ? 0 : take - 1;
-            return Task.FromResult<IGenericResult<IEnumerable<Dictionary<string, object?>>>>(
-                GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(rows.Skip(start).Take(take).ToList()));
+            return Task.FromResult<Result<IEnumerable<Dictionary<string, object?>>>>(
+                Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(rows.Skip(start).Take(take).ToList()));
         }
 
         var results = await All(Keyset(Overlaps, ["Id"], pageSize: 4));
 
-        results.Count(r => r.IsSuccess).ShouldBe(4);
+        results.Count(r => r.HasSucceeded(out _)).ShouldBe(4);
         results[^1].IsFailure.ShouldBeTrue();
         results[^1].CurrentMessage.ShouldNotBeNull().ShouldContain("repeats key (3)");
         reads.ShouldBe(2);
@@ -123,10 +123,10 @@ public sealed class KeysetRecordSourceTests
     {
         var rows = Rows(12);
         var reads = 0;
-        Task<IGenericResult<IEnumerable<Dictionary<string, object?>>>> Whole(IDataCommand command, CancellationToken _)
+        Task<Result<IEnumerable<Dictionary<string, object?>>>> Whole(IDataCommand command, CancellationToken _)
         {
             reads++;
-            return Task.FromResult<IGenericResult<IEnumerable<Dictionary<string, object?>>>>(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(rows));
+            return Task.FromResult<Result<IEnumerable<Dictionary<string, object?>>>>(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(rows));
         }
 
         var ids = await Ids(Keyset(Whole, ["Id"], pageSize: 5));
@@ -167,15 +167,15 @@ public sealed class KeysetRecordSourceTests
     }
 
     private static KeysetRecordSource Keyset(
-        Func<IDataCommand, CancellationToken, Task<IGenericResult<IEnumerable<Dictionary<string, object?>>>>> read, IReadOnlyList<string> keys, int pageSize) =>
+        Func<IDataCommand, CancellationToken, Task<Result<IEnumerable<Dictionary<string, object?>>>>> read, IReadOnlyList<string> keys, int pageSize) =>
         new(Schema, read, new QueryCommand<Dictionary<string, object?>>(), keys, includeKeys: false, pageSize, "Orders", NullLogger.Instance);
 
     private static async Task<List<int>> Ids(IRecordSource<DataRecord> source) =>
-        [.. (await All(source)).Select(record => { record.IsSuccess.ShouldBeTrue(record.CurrentMessage); return (int)record.Value["Id"]!; })];
+        [.. (await All(source)).Select(record => { record.HasSucceeded(out var recordValue).ShouldBeTrue(record.CurrentMessage); return (int)recordValue["Id"]!; })];
 
-    private static async Task<List<IGenericResult<DataRecord>>> All(IRecordSource<DataRecord> source)
+    private static async Task<List<Result<DataRecord>>> All(IRecordSource<DataRecord> source)
     {
-        var all = new List<IGenericResult<DataRecord>>();
+        var all = new List<Result<DataRecord>>();
         await foreach (var record in source.Read(TestContext.Current.CancellationToken))
         {
             all.Add(record);

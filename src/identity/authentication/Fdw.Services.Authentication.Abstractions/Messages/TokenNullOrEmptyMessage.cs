@@ -16,7 +16,7 @@ public sealed class TokenNullOrEmptyMessage : AuthenticationMessage, IServiceMes
     /// Initializes a new instance of the <see cref="TokenNullOrEmptyMessage"/> class.
     /// </summary>
     public TokenNullOrEmptyMessage()
-        : base(2001, "TokenNullOrEmpty", MessageSeverity.Error,
+        : base(2005, "TokenNullOrEmpty", MessageSeverity.Error,
                "Token cannot be null or empty", "AUTH_TOKEN_NULL")
     { }
 }

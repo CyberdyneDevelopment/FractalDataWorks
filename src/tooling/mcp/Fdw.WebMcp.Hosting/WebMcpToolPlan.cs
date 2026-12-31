@@ -43,6 +43,7 @@ public sealed record WebMcpToolPlan(
     IReadOnlyList<string> RequiredProperties)
 {
     /// <summary>Derives the plan for one tool.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="tool">The tool.</param>
     /// <param name="maxDepth">How many lists and objects the request may nest: the setting <c>WebMcpToolSchemaMaxDepth</c>. Must be positive; nothing stands in for a setting that is not set.</param>
     /// <param name="logger">Receives one entry per request property mapped or skipped.</param>
@@ -54,7 +55,9 @@ public sealed record WebMcpToolPlan(
     /// reaching here means a descriptor was built by hand wrongly. Guessing a binding would hand the
     /// agent a tool whose URL cannot be built, which fails as a 404 it cannot interpret.
     /// </exception>
-    public static IGenericResult<WebMcpToolPlan> Create(WebMcpToolDescriptor tool, int maxDepth, ILogger logger)
+    [ReturnsResultCodes(91010)]
+    [ReturnsResultCodeRange(61015, 61016)]
+    public static Result<WebMcpToolPlan> Create<TOwner>(WebMcpToolDescriptor tool, int maxDepth, ILogger<TOwner> logger)
     {
         if (maxDepth <= 0)
         {
@@ -78,11 +81,11 @@ public sealed record WebMcpToolPlan(
         // string are both cut from this one list, so a property cannot be offered to the agent and
         // then left out of the call it makes.
         var described = tool.RequestType is null
-            ? GenericResult<IReadOnlyList<WebMcpToolInput>>.Success([])
+            ? Result<IReadOnlyList<WebMcpToolInput>>.Succeeded([])
             : WebMcpRequestDescriber.Describe(tool.RequestType, tool.Name, maxDepth, hasBody, logger);
-        if (described.IsFailure || described.Value is not { } members)
+        if (!described.HasSucceeded(out var describedValue) || describedValue is not { } members)
         {
-            return described.ToNewResult<WebMcpToolPlan>();
+            return described.PassUp<WebMcpToolPlan>();
         }
 
         // The preset field is never asked of the agent: the tool's own declaration fixes it, the
@@ -91,7 +94,7 @@ public sealed record WebMcpToolPlan(
             ? members
             : [.. members.Where(input => !string.Equals(input.Name, tool.PresetFieldName, StringComparison.OrdinalIgnoreCase))];
 
-        return GenericResult<WebMcpToolPlan>.Success(new WebMcpToolPlan(
+        return Result<WebMcpToolPlan>.Succeeded(new WebMcpToolPlan(
             tool,
             inputs,
             pathProperties,

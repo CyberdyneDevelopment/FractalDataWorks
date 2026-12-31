@@ -34,7 +34,7 @@ internal sealed class ConnectionSlotValuesSteps : IDisposable
         Variables.ToDictionary(variable => variable, variable => Environment.GetEnvironmentVariable(variable), StringComparer.Ordinal);
     private IConnectionImplementationConfiguration? _stored;
     private IConnectionImplementationConfiguration? _built;
-    private IGenericResult<IGenericConnection>? _result;
+    private Result<IGenericConnection>? _result;
 
     public ConnectionSlotValuesSteps()
     {
@@ -93,12 +93,12 @@ internal sealed class ConnectionSlotValuesSteps : IDisposable
         var stored = Stored();
         var rows = new Mock<IConnectionConfigurationProvider>();
         rows.Setup(r => r.Get(name, It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(stored));
+            .ReturnsAsync(Result<IConnectionImplementationConfiguration>.Succeeded(stored));
 
         var implementation = new Mock<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>>();
         implementation.Setup(i => i.Create(It.IsAny<IConnectionImplementationConfiguration>(), It.IsAny<CancellationToken>()))
             .Callback<IConnectionImplementationConfiguration, CancellationToken>((configuration, _) => _built = configuration)
-            .ReturnsAsync(GenericResult<IGenericConnection>.Success(new Mock<IGenericConnection>().Object));
+            .ReturnsAsync(Result<IGenericConnection>.Succeeded(new Mock<IGenericConnection>().Object));
 
         var connections = new ConnectionProvider(new DisabledStatesDouble(), new PurposeGateDouble(), NullLogger<ConnectionProvider>.Instance, new SlotValues());
         connections.Register(rows.Object).IsSuccess.ShouldBeTrue();
@@ -160,5 +160,5 @@ internal sealed class ConnectionSlotValuesSteps : IDisposable
 
     private MsSqlConnectionConfiguration Sql() => Stored().ShouldBeOfType<MsSqlConnectionConfiguration>();
 
-    private IGenericResult<IGenericConnection> Result() => _result ?? throw new InvalidOperationException("The scenario reads the result before it resolved.");
+    private Result<IGenericConnection> Result() => _result ?? throw new InvalidOperationException("The scenario reads the result before it resolved.");
 }

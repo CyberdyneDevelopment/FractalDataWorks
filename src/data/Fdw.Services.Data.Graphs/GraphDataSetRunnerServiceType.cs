@@ -66,7 +66,7 @@ public sealed class GraphDataSetRunnerServiceType : PipelineServiceTypeBase
             var preview = Stated(builder, "PreviewRowsPerSource", DefaultPreviewRowsPerSource);
             if (rows is null || seconds is null || capacity is null || depth is null || preview is null)
             {
-                return GenericResult<IHostApplicationBuilder>.Failure(Logging.GraphRunnerLog.LimitNotANumber((loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<GraphDataSetRunnerServiceType>(), Section));
+                return Failure.From(Logging.GraphRunnerLog<GraphDataSetRunnerServiceType>.LimitNotANumber((loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<GraphDataSetRunnerServiceType>(), Section));
             }
 
             builder.Services.TryAddSingleton(new GraphDataSetReadOptions(rows.Value, seconds.Value, capacity.Value));
@@ -86,7 +86,7 @@ public sealed class GraphDataSetRunnerServiceType : PipelineServiceTypeBase
                 services.GetRequiredService<IGraphDataSetSources>(),
                 services.GetRequiredService<GraphDataSetNestingOptions>(),
                 services.GetService<ILogger<GraphDataSetNestingRunner>>()));
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
     }
 

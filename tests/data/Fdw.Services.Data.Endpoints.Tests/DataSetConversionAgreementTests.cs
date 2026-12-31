@@ -37,8 +37,8 @@ public sealed class DataSetConversionAgreementTests
     {
         var answered = await new TypesRoute().Items(TestContext.Current.CancellationToken);
 
-        answered.IsSuccess.ShouldBeTrue(answered.CurrentMessage);
-        var kinds = answered.Value.ShouldNotBeNull();
+        answered.HasSucceeded(out var answeredValue).ShouldBeTrue(answered.CurrentMessage);
+        var kinds = answeredValue.ShouldNotBeNull();
         kinds.ShouldNotBeEmpty();
         foreach (var kind in kinds)
         {
@@ -68,6 +68,6 @@ public sealed class DataSetConversionAgreementTests
         {
         }
 
-        public Task<IGenericResult<List<DataSetTypeSummaryPayload>>> Items(CancellationToken cancellationToken) => LoadItems(cancellationToken);
+        public Task<Result<List<DataSetTypeSummaryPayload>>> Items(CancellationToken cancellationToken) => LoadItems(cancellationToken);
     }
 }

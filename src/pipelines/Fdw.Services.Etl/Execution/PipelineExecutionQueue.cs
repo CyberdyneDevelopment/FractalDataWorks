@@ -33,7 +33,7 @@ public sealed class PipelineExecutionQueue : IPipelineExecutionQueue
     private readonly IPipelineRunRequestStore _store;
     private readonly IPipelineRunStopCheck _stops;
     private readonly PipelineRunsInHand _inHand;
-    private readonly ILogger _logger;
+    private readonly ILogger<PipelineExecutionQueue> _logger;
 
     /// <summary>
     /// Initializes a new instance of <see cref="PipelineExecutionQueue"/> with the specified capacity.
@@ -74,7 +74,7 @@ public sealed class PipelineExecutionQueue : IPipelineExecutionQueue
     /// <remarks>
     /// A request that cannot be recorded throws: answering that the queue is full would tell the caller something that is not why the run was not taken. So does a
     /// evaluation configuration that cannot be read: a server whose evaluations are stated wrongly does not take runs it cannot judge. A request the full queue refuses
-    /// is forgotten before the answer, so a restart does not start it; one that cannot be forgotten is answered <see cref="PipelineEnqueueResult.NotForgotten"/>.
+    /// is forgotten before the answer, so a restart does not start it; one that cannot be forgotten is answered <see cref="PipelineEnqueueResult.NotForgotten(Result)"/>.
     /// </remarks>
     public async ValueTask<PipelineEnqueueResult> Enqueue(
         PipelineExecutionRequest request,
@@ -83,23 +83,23 @@ public sealed class PipelineExecutionQueue : IPipelineExecutionQueue
         var channel = _channel;
         if (channel is null)
         {
-            throw new InvalidOperationException(PipelineRunSchedulerLog.QueueNotOpen(_logger, request.PipelineName, SettingDefinitions.MaxQueuedPipelineTriggers).Message);
+            throw new InvalidOperationException(PipelineRunSchedulerLog<PipelineExecutionQueue>.QueueNotOpen(_logger, request.PipelineName, SettingDefinitions.MaxQueuedPipelineTriggers).Message);
         }
 
         var stop = await _stops.Check(request, cancellationToken).ConfigureAwait(false);
-        if (stop.IsFailure || stop.Value is null)
+        if (!stop.HasSucceeded(out var stopValue) || stopValue is null)
         {
-            throw new InvalidOperationException(string.Concat(stop.CurrentMessage));
+            throw new InvalidOperationException(string.Concat(stop.CurrentMessage), new UnsuccessfulResultException(stop.PassUp()));
         }
 
-        if (stop.Value.IsStopped)
+        if (stopValue.IsStopped)
         {
-            return PipelineEnqueueResult.Stopped(stop.Value.Reason);
+            return PipelineEnqueueResult.Stopped(stopValue.Reason);
         }
 
         if (!_inHand.Begin(request.ExecutionId))
         {
-            PipelineRunRecoveryLog.RunInHandAlready(_logger, request.ExecutionId, request.PipelineName);
+            PipelineRunRecoveryLog<PipelineExecutionQueue>.RunInHandAlready(_logger, request.ExecutionId, request.PipelineName);
             return PipelineEnqueueResult.Accepted;
         }
 
@@ -124,9 +124,14 @@ public sealed class PipelineExecutionQueue : IPipelineExecutionQueue
         if (!request.IsStored)
         {
             var recorded = await _store.Record(request, cancellationToken).ConfigureAwait(false);
+            if (recorded.IsCancelled)
+            {
+                throw new OperationCanceledException(cancellationToken);
+            }
+
             if (recorded.IsFailure)
             {
-                throw new InvalidOperationException(string.Concat(recorded.CurrentMessage));
+                throw new InvalidOperationException(string.Concat(recorded.CurrentMessage), new UnsuccessfulResultException(recorded));
             }
         }
 
@@ -135,7 +140,7 @@ public sealed class PipelineExecutionQueue : IPipelineExecutionQueue
             return PipelineEnqueueResult.Accepted;
         }
 
-        PipelineRunSchedulerLog.TriggerDropped(_logger, _capacity, SettingDefinitions.MaxQueuedPipelineTriggers, request.PipelineName);
+        PipelineRunSchedulerLog<PipelineExecutionQueue>.TriggerDropped(_logger, _capacity, SettingDefinitions.MaxQueuedPipelineTriggers, request.PipelineName);
 
         // A stored request is the caller's to take back.
         if (request.IsStored)
@@ -146,10 +151,10 @@ public sealed class PipelineExecutionQueue : IPipelineExecutionQueue
         // A trigger the queue refuses is not started later (FDW-4277): its stored request would be found at the next host start and run. One that cannot be forgotten
         // is a coded refusal the trigger closes the run's record on, which makes the stored request stale, instead of an answer that the queue is plainly full.
         var forgotten = await _store.Forget(request.ExecutionId, cancellationToken).ConfigureAwait(false);
-        if (forgotten.IsFailure)
+        if (!forgotten.IsSuccess)
         {
             return PipelineEnqueueResult.NotForgotten(
-                PipelineRunSchedulerLog.RefusedRequestNotForgotten(_logger, request.PipelineName, forgotten.CurrentMessage).Message);
+                forgotten.Caused(PipelineRunSchedulerLog<PipelineExecutionQueue>.RefusedRequestNotForgotten(_logger, request.PipelineName, forgotten.CurrentMessage)));
         }
 
         return PipelineEnqueueResult.Full($"The queue of pipeline triggers holds {_capacity} and is full");
@@ -172,11 +177,13 @@ public sealed class PipelineExecutionQueue : IPipelineExecutionQueue
     /// <param name="scopes">Makes the scope the setting is read in.</param>
     /// <param name="cancellationToken">The host's start token.</param>
     /// <returns>Success, or the failure naming the setting when it cannot be read or is not positive; the host does not start without it.</returns>
-    public async Task<IGenericResult> Open(IServiceScopeFactory scopes, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Open(IServiceScopeFactory scopes, CancellationToken cancellationToken = default)
     {
         if (_channel is not null)
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         var scope = scopes.CreateAsyncScope();
@@ -189,13 +196,13 @@ public sealed class PipelineExecutionQueue : IPipelineExecutionQueue
             }
 
             var capacity = await PipelineTriggerQueueLimit.Read(scope.ServiceProvider.GetRequiredService<IEffectiveSettingsProvider>(), _logger, cancellationToken).ConfigureAwait(false);
-            if (capacity.IsFailure)
+            if (!capacity.HasSucceeded(out var capacityValue))
             {
-                return capacity;
+                return capacity.PassUp();
             }
 
-            Open(capacity.Value);
-            return GenericResult.Success();
+            Open(capacityValue);
+            return Result.Succeeded();
         }
     }
 

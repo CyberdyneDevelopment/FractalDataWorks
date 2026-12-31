@@ -20,11 +20,11 @@ public abstract class SetRetentionPolicyEndpointBase : Endpoint<SetRetentionPoli
     private readonly IAdministrativeAudit _audit;
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<SetRetentionPolicyEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="SetRetentionPolicyEndpointBase"/> class.</summary>
     protected SetRetentionPolicyEndpointBase(
-        ILogger logger, IRetentionPolicies policies, IAdministrativeAudit audit)
+        ILogger<SetRetentionPolicyEndpointBase> logger, IRetentionPolicies policies, IAdministrativeAudit audit)
     {
         EndpointLogger = logger;
         _policies = policies;
@@ -47,22 +47,22 @@ public abstract class SetRetentionPolicyEndpointBase : Endpoint<SetRetentionPoli
         var set = await _policies.Set(
             req.OrganizationId, new NewRetentionPolicy(req.DocumentType, req.Years, req.Months, req.Days, req.StartField, req.EndAction), ct)
             .ConfigureAwait(false);
-        if (set.IsFailure || set.Value is null)
+        if (!set.HasSucceeded(out var setValue) || setValue is null)
         {
-            await Send.ResultAsync(TenantProblem.Of(set, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(TenantProblem.Of(set.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var itemId = $"{req.OrganizationId}:{set.Value.DocumentType}";
+        var itemId = $"{req.OrganizationId}:{setValue.DocumentType}";
         var audited = await RetentionAudit.Record(_audit, "RetentionPolicySet", "RetentionPolicy", itemId, req.OrganizationId, null,
-            $"{set.Value.Years}y {set.Value.Months}m {set.Value.Days}d from '{set.Value.StartField}', then '{set.Value.EndAction}'", null, ct).ConfigureAwait(false);
-        if (audited.IsFailure)
+            $"{setValue.Years}y {setValue.Months}m {setValue.Days}d from '{setValue.StartField}', then '{setValue.EndAction}'", null).ConfigureAwait(false);
+        if (!audited.IsSuccess)
         {
-            RetentionEndpointLog.ChangeNotAudited(EndpointLogger, "RetentionPolicySet", itemId, audited.CurrentMessage);
+            RetentionEndpointLog<SetRetentionPolicyEndpointBase>.ChangeNotAudited(EndpointLogger, "RetentionPolicySet", itemId, audited.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(audited, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(RetentionMap.Of(set.Value), ct).ConfigureAwait(false);
+        await Send.OkAsync(RetentionMap.Of(setValue), ct).ConfigureAwait(false);
     }
 }

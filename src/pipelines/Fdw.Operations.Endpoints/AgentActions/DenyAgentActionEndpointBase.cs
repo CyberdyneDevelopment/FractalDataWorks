@@ -18,7 +18,7 @@ namespace Fdw.Operations.Endpoints.AgentActions;
 public abstract class DenyAgentActionEndpointBase : Endpoint<AgentActionIdRequest>
 {
     private readonly IAgentActionService _agentActionService;
-    private readonly ILogger _logger;
+    private readonly ILogger<DenyAgentActionEndpointBase> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DenyAgentActionEndpointBase"/> class.
@@ -51,25 +51,31 @@ public abstract class DenyAgentActionEndpointBase : Endpoint<AgentActionIdReques
         var userIdClaim = CallerClaims.UserId(HttpContext.User);
         if (userIdClaim is null)
         {
-            OperationsEndpointLog.AgentActionUserClaimNotFound(_logger);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.DenyAgentActionNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
+            OperationsEndpointLog<DenyAgentActionEndpointBase>.AgentActionUserClaimNotFound(_logger);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OperationsEndpointLog<DenyAgentActionEndpointBase>.DenyAgentActionNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        OperationsEndpointLog.ReviewingAgentAction(_logger, req.ActionId, "Denied");
+        OperationsEndpointLog<DenyAgentActionEndpointBase>.ReviewingAgentAction(_logger, req.ActionId, "Denied");
 
         try
         {
             var result = await _agentActionService.Deny(req.ActionId, userIdClaim, ct).ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            if (result.IsCancelled)
             {
-                OperationsEndpointLog.ReviewAgentActionFailed(_logger, req.ActionId, "Denied", result.CurrentMessage!);
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            OperationsEndpointLog.AgentActionReviewed(_logger, req.ActionId, "Denied", userIdClaim);
+            if (!result.IsSuccess)
+            {
+                OperationsEndpointLog<DenyAgentActionEndpointBase>.ReviewAgentActionFailed(_logger, req.ActionId, "Denied", result.CurrentMessage!);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
+                return;
+            }
+
+            OperationsEndpointLog<DenyAgentActionEndpointBase>.AgentActionReviewed(_logger, req.ActionId, "Denied", userIdClaim);
             await Send.NoContentAsync(ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -78,8 +84,8 @@ public abstract class DenyAgentActionEndpointBase : Endpoint<AgentActionIdReques
         }
         catch (Exception ex)
         {
-            OperationsEndpointLog.ReviewAgentActionFailed(_logger, req.ActionId, "Denied", ex.Message);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.DenyAgentActionFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            OperationsEndpointLog<DenyAgentActionEndpointBase>.ReviewAgentActionFailed(_logger, req.ActionId, "Denied", ex.Message);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OperationsEndpointLog<DenyAgentActionEndpointBase>.DenyAgentActionFaulted(_logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 }

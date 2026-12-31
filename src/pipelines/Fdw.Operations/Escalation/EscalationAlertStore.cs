@@ -30,13 +30,13 @@ internal sealed class EscalationAlertStore : IEscalationAlertStore
 
     private readonly IDataGatewayProvider _dataGateways;
     private readonly string? _dataStoreName;
-    private readonly ILogger _logger;
+    private readonly ILogger<EscalationAlertStore> _logger;
 
-    public EscalationAlertStore(IDataGatewayProvider dataGateways, string? dataStoreName, ILogger? logger = null)
+    public EscalationAlertStore(IDataGatewayProvider dataGateways, string? dataStoreName, ILogger<EscalationAlertStore>? logger = null)
     {
         _dataGateways = dataGateways;
         _dataStoreName = dataStoreName;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<EscalationAlertStore>.Instance;
     }
 
     // Resolved at the call, not held: the gateway is scoped and this store may outlive the scope it was made in.
@@ -46,70 +46,96 @@ internal sealed class EscalationAlertStore : IEscalationAlertStore
 
     private DataStoreTarget Target => new(_dataStoreName!, PathName, ContainerName);
 
-    public async Task<IGenericResult> Add(EscalationAlertRow alert, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Add(EscalationAlertRow alert, CancellationToken cancellationToken = default)
     {
         if (!StoreIsNamed)
         {
-            return GenericResult.Failure(EscalationAlertLog.StoreNotNamed(_logger));
+            return Failure.From(EscalationAlertLog<EscalationAlertStore>.StoreNotNamed(_logger));
         }
 
         var inserted = await Gateway.Execute<int>(new InsertCommand<EscalationAlertRow>(alert), Target, cancellationToken).ConfigureAwait(false);
-        return inserted.IsSuccess ? GenericResult.Success() : GenericResult.Failure(EscalationAlertLog.AlertNotKept(_logger, alert.Id, inserted.CurrentMessage));
+        if (inserted.IsCancelled)
+        {
+            return inserted.WithoutValue();
+        }
+
+        return inserted.HasSucceeded(out _) ? Result.Succeeded() : inserted.Caused(EscalationAlertLog<EscalationAlertStore>.AlertNotKept(_logger, alert.Id, inserted.CurrentMessage)).PassUp();
     }
 
-    public async Task<IGenericResult> Update(EscalationAlertRow alert, IReadOnlyList<string> sets, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Update(EscalationAlertRow alert, IReadOnlyList<string> sets, CancellationToken cancellationToken = default)
     {
         if (!StoreIsNamed)
         {
-            return GenericResult.Failure(EscalationAlertLog.StoreNotNamed(_logger));
+            return Failure.From(EscalationAlertLog<EscalationAlertStore>.StoreNotNamed(_logger));
         }
 
         var updated = await Gateway.Execute<int>(new UpdateCommand<EscalationAlertRow>(alert) { Filter = IdIs(alert.Id), Sets = sets }, Target, cancellationToken).ConfigureAwait(false);
-        return updated.IsSuccess ? GenericResult.Success() : GenericResult.Failure(EscalationAlertLog.AlertNotKept(_logger, alert.Id, updated.CurrentMessage));
+        if (updated.IsCancelled)
+        {
+            return updated.WithoutValue();
+        }
+
+        return updated.HasSucceeded(out _) ? Result.Succeeded() : updated.Caused(EscalationAlertLog<EscalationAlertStore>.AlertNotKept(_logger, alert.Id, updated.CurrentMessage)).PassUp();
     }
 
-    public async Task<IGenericResult<EscalationAlertRow?>> Find(Guid id, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<EscalationAlertRow?>> Find(Guid id, CancellationToken cancellationToken = default)
     {
         var found = await Read(new QueryCommand<EscalationAlertRow> { Filter = IdIs(id) }, cancellationToken).ConfigureAwait(false);
-        return found.IsFailure || found.Value is null
-            ? found.ToNewResult<EscalationAlertRow?>()
-            : GenericResult<EscalationAlertRow?>.Success(found.Value.Count > 0 ? found.Value[0] : null);
+        return !found.HasSucceeded(out var foundValue) || foundValue is null
+            ? found.PassUp<EscalationAlertRow?>()
+            : foundValue.Count > 0 ? Result<EscalationAlertRow?>.Succeeded(foundValue[0]) : Result<EscalationAlertRow?>.NoValue();
     }
 
-    public async Task<IGenericResult<IReadOnlyList<EscalationAlertRow>>> OfEvaluation(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<EscalationAlertRow>>> OfEvaluation(
         Guid tenantId, string subjectKind, string subjectName, string evaluationName, CancellationToken cancellationToken = default)
     {
         var found = await Read(new QueryCommand<EscalationAlertRow> { Filter = Equal("EvaluationName", evaluationName) }, cancellationToken).ConfigureAwait(false);
-        return found.IsFailure || found.Value is null
+        return !found.HasSucceeded(out var foundValue) || foundValue is null
             ? found
-            : GenericResult<IReadOnlyList<EscalationAlertRow>>.Success(
-                [.. found.Value
+            : Result<IReadOnlyList<EscalationAlertRow>>.Succeeded([.. foundValue
                     .Where(row => row.TenantId == tenantId
                         && string.Equals(row.SubjectKind, subjectKind, StringComparison.Ordinal)
                         && string.Equals(row.SubjectName, subjectName, StringComparison.Ordinal))
                     .OrderByDescending(row => row.FiredAt)]);
     }
 
-    public async Task<IGenericResult<IReadOnlyList<EscalationAlertRow>>> List(string? state, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<EscalationAlertRow>>> List(string? state, CancellationToken cancellationToken = default)
     {
         var command = state is null ? new QueryCommand<EscalationAlertRow>() : new QueryCommand<EscalationAlertRow> { Filter = Equal("State", state) };
         var found = await Read(command, cancellationToken).ConfigureAwait(false);
-        return found.IsFailure || found.Value is null
+        return !found.HasSucceeded(out var foundValue) || foundValue is null
             ? found
-            : GenericResult<IReadOnlyList<EscalationAlertRow>>.Success([.. found.Value.OrderByDescending(row => row.FiredAt)]);
+            : Result<IReadOnlyList<EscalationAlertRow>>.Succeeded([.. foundValue.OrderByDescending(row => row.FiredAt)]);
     }
 
-    private async Task<IGenericResult<IReadOnlyList<EscalationAlertRow>>> Read(QueryCommand<EscalationAlertRow> command, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<EscalationAlertRow>>> Read(QueryCommand<EscalationAlertRow> command, CancellationToken cancellationToken)
     {
         if (!StoreIsNamed)
         {
-            return GenericResult<IReadOnlyList<EscalationAlertRow>>.Failure(EscalationAlertLog.StoreNotNamed(_logger));
+            return Failure.From(EscalationAlertLog<EscalationAlertStore>.StoreNotNamed(_logger));
         }
 
         var result = await Gateway.Execute<IEnumerable<EscalationAlertRow>>(command, Target, cancellationToken).ConfigureAwait(false);
-        return result.IsSuccess
-            ? GenericResult<IReadOnlyList<EscalationAlertRow>>.Success([.. result.Value ?? []])
-            : GenericResult<IReadOnlyList<EscalationAlertRow>>.Failure(EscalationAlertLog.AlertsNotRead(_logger, result.CurrentMessage));
+        if (result.IsCancelled)
+        {
+            return result.PassUp<IReadOnlyList<EscalationAlertRow>>();
+        }
+
+        return result.HasSucceeded(out var resultValue) && resultValue is not null
+            ? Result<IReadOnlyList<EscalationAlertRow>>.Succeeded([.. resultValue])
+            : result.Caused(EscalationAlertLog<EscalationAlertStore>.AlertsNotRead(_logger, result.CurrentMessage)).PassUp<IReadOnlyList<EscalationAlertRow>>();
     }
 
     private static FilterExpression IdIs(Guid id) => Equal("Id", id);

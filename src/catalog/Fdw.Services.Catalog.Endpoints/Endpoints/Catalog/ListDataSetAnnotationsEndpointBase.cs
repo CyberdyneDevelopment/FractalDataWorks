@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Configuration;
@@ -65,13 +66,13 @@ public abstract class ListDataSetAnnotationsEndpointBase : Endpoint<DataSetAnnot
     {
         // Whether the data set exists is what the read says, not whether a provider was injected.
         var exists = await _dataSets.Get(req.DataSetName, ct).ConfigureAwait(false);
-        if (!exists.IsSuccess)
+        if (!exists.HasSucceeded(out var existsValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(exists, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (exists.Value is null)
+        if (existsValue is null)
         {
             await Send.ResultAsync(TypedResults.Json(new
             {
@@ -83,26 +84,26 @@ public abstract class ListDataSetAnnotationsEndpointBase : Endpoint<DataSetAnnot
 
         var result = await Selected(ct).ConfigureAwait(false);
 
-        if (!result.IsSuccess)
+        if (!result.HasSucceeded(out var resultValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var names = await DataSetAnnotationTags.Read(_tags, _dataSets, req.DataSetName, Logger, ct).ConfigureAwait(false);
-        if (names.IsFailure || names.Value is null)
+        var names = await DataSetAnnotationTags.Read(_tags, _dataSets, req.DataSetName, Logger.ForOwner<ListDataSetAnnotationsEndpointBase>(), ct).ConfigureAwait(false);
+        if (!names.HasSucceeded(out var namesValue) || namesValue is null)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(names, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var annotations = result.Value?
+        var annotations = resultValue?
             .Where(a => string.Equals(a.DataSetName, req.DataSetName, System.StringComparison.OrdinalIgnoreCase))
             .Select(MapToDto)
             .ToList() ?? [];
         foreach (var annotation in annotations)
         {
-            annotation.Tags = names.Value;
+            annotation.Tags = namesValue;
         }
 
         await Send.OkAsync(annotations, ct).ConfigureAwait(false);
@@ -116,11 +117,13 @@ public abstract class ListDataSetAnnotationsEndpointBase : Endpoint<DataSetAnnot
 
     // The annotations the request's search selects, in the one query that reads them (FDW-8147); no description is read, as the list shows none, and the DataSet
     // is kept after the read. A search the request states wrongly is refused before anything is read.
-    private async Task<IGenericResult<IReadOnlyList<IDataSetAnnotationImplementationConfiguration>>> Selected(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<IDataSetAnnotationImplementationConfiguration>>> Selected(CancellationToken ct)
     {
-        var search = ListSearch.Parse(HttpContext, Logger);
-        return search.IsFailure || search.Value is not { } asked
-            ? search.ToNewResult<IReadOnlyList<IDataSetAnnotationImplementationConfiguration>>()
+        var search = ListSearch.Parse(HttpContext, Logger.ForOwner<ListDataSetAnnotationsEndpointBase>());
+        return !search.HasSucceeded(out var searchValue) || searchValue is not { } asked
+            ? search.PassUp<IReadOnlyList<IDataSetAnnotationImplementationConfiguration>>()
             : await _provider.ReadEvery(asked.Ids, asked.Search, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
     }
 }

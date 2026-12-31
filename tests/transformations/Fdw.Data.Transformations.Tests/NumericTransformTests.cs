@@ -10,16 +10,17 @@ namespace Fdw.Data.Transformations.Tests;
 /// <summary>The numeric family, including the cross-field divide.</summary>
 public sealed class NumericTransformTests
 {
+    // The decimals are stated as text: an attribute takes no decimal, and a double turned into one keeps its binary digits on net11.0 (r485).
     [Theory]
-    [InlineData("1234.56", 1234.56)]
-    [InlineData("-0.5", -0.5)]
-    public async Task ParseDecimalReadsTheNumber(string input, decimal expected)
+    [InlineData("1234.56", "1234.56")]
+    [InlineData("-0.5", "-0.5")]
+    public async Task ParseDecimalReadsTheNumber(string input, string expected)
     {
         var result = await new ParseDecimalFieldTransformer().Transform(
             input, TransformTestContext.With(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(expected);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(decimal.Parse(expected, CultureInfo.InvariantCulture));
     }
 
     [Fact]
@@ -28,8 +29,8 @@ public sealed class NumericTransformTests
         var result = await new ParseDecimalFieldTransformer().Transform(
             "1.234,56", TransformTestContext.With(("culture", "de-DE")), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(1234.56m);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(1234.56m);
     }
 
     [Theory]
@@ -40,8 +41,8 @@ public sealed class NumericTransformTests
         var result = await new ParseIntFieldTransformer().Transform(
             input, TransformTestContext.With(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(expected);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(expected);
     }
 
     [Fact]
@@ -50,20 +51,20 @@ public sealed class NumericTransformTests
         var result = await new ParseIntFieldTransformer().Transform(
             "$1200", TransformTestContext.With(("trimChars", "$")), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(1200);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(1200);
     }
 
     [Theory]
-    [InlineData(3.14159, "2", 3.14)]
-    [InlineData(1.005, "2", 1.01)]
-    public async Task RoundGoesToTheConfiguredPrecision(decimal input, string precision, decimal expected)
+    [InlineData("3.14159", "2", "3.14")]
+    [InlineData("1.005", "2", "1.01")]
+    public async Task RoundGoesToTheConfiguredPrecision(string input, string precision, string expected)
     {
         var result = await new RoundFieldTransformer().Transform(
-            input, TransformTestContext.With(("precision", precision)), TestContext.Current.CancellationToken);
+            decimal.Parse(input, CultureInfo.InvariantCulture), TransformTestContext.With(("precision", precision)), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(expected);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(decimal.Parse(expected, CultureInfo.InvariantCulture));
     }
 
     [Theory]
@@ -75,8 +76,8 @@ public sealed class NumericTransformTests
         var result = await new RoundFieldTransformer().Transform(
             input, TransformTestContext.With(("precision", "0")), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(expected);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(expected);
     }
 
     [Theory]
@@ -88,8 +89,8 @@ public sealed class NumericTransformTests
         var result = await new RoundFieldTransformer().Transform(
             input, TransformTestContext.With(("precision", "0"), ("mode", "ToEven")), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(expected);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(expected);
     }
 
     [Fact]
@@ -100,8 +101,8 @@ public sealed class NumericTransformTests
         var withBlankMode = await new RoundFieldTransformer().Transform(
             2.5m, TransformTestContext.With(("precision", "0"), ("mode", " ")), TestContext.Current.CancellationToken);
 
-        withoutMode.Value.ShouldBe(3m);
-        withBlankMode.Value.ShouldBe(3m);
+        withoutMode.ShouldHaveSucceeded().ShouldBe(3m);
+        withBlankMode.ShouldHaveSucceeded().ShouldBe(3m);
     }
 
     [Fact]
@@ -142,8 +143,8 @@ public sealed class NumericTransformTests
         var result = await new DivideFieldTransformer().Transform(
             100m, TransformTestContext.With(("divisor", "4")), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(25m);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(25m);
     }
 
     [Fact]
@@ -164,8 +165,8 @@ public sealed class NumericTransformTests
         var result = await new CastDecimalFieldTransformer().Transform(
             7, TransformTestContext.With(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(7m);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(7m);
     }
 
     // ---- cross-field ----
@@ -180,8 +181,8 @@ public sealed class NumericTransformTests
                 ("divisorField", "games"), ("default", "0")),
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(25m);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(25m);
     }
 
     [Fact]
@@ -194,8 +195,8 @@ public sealed class NumericTransformTests
                 ("divisorField", "games"), ("default", "0")),
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(0m);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(0m);
     }
 
     [Fact]
@@ -208,8 +209,8 @@ public sealed class NumericTransformTests
                 ("divisorField", "games"), ("default", "-1")),
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(-1m);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(-1m);
     }
 
     [Theory]
@@ -231,8 +232,8 @@ public sealed class NumericTransformTests
             TransformTestContext.With(("precision", "0"), ("mode", mode)),
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(expected);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(expected);
     }
 
     [Fact]

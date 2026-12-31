@@ -35,16 +35,16 @@ public sealed class SchedulerServiceProviderReadOptionsTests
         // only the Verify tells a record-only read (the new 4-argument overload) from a filling one (the 2-argument).
         store
             .Setup(s => s.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ISchedulerImplementationConfiguration>.Success(configuration.Object));
+            .ReturnsAsync(Result<ISchedulerImplementationConfiguration>.Succeeded(configuration.Object));
         store
             .Setup(s => s.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ISchedulerImplementationConfiguration>.Success(configuration.Object));
+            .ReturnsAsync(Result<ISchedulerImplementationConfiguration>.Succeeded(configuration.Object));
 
         var service = new Mock<IFrameworkSchedulingService>().Object;
         var implementation = new Mock<IImplementationServiceProvider<IFrameworkSchedulingService, ISchedulerImplementationConfiguration>>();
         implementation
             .Setup(i => i.Create(It.IsAny<ISchedulerImplementationConfiguration>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IFrameworkSchedulingService>.Success(service));
+            .ReturnsAsync(Result<IFrameworkSchedulingService>.Succeeded(service));
 
         var provider = new SchedulerServiceProvider(NullLogger<SchedulerServiceProvider>.Instance);
         provider.Register(store.Object).IsSuccess.ShouldBeTrue();

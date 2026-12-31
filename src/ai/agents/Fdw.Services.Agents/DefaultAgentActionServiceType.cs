@@ -31,7 +31,7 @@ public sealed class DefaultAgentActionServiceType : AgentActionTypeBase<IGeneric
         {
 
             builder.Services.AddScoped<IAgentActionService, AgentActionService>();
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
     }

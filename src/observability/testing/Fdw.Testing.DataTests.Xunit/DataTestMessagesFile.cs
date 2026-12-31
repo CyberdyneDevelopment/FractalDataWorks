@@ -28,8 +28,9 @@ internal static class DataTestMessagesFile
         Converters = { new DataTestMessagesEnumConverterFactory() },
     };
 
-    public static IGenericResult Record(
-        DataTestFeatureFile feature, DataTestDocument document, DataTestScenarioResult ran, TimeProvider clock, ILogger logger)
+    [ReturnsResultCodes(22206)]
+    public static Result Record(
+        DataTestFeatureFile feature, DataTestDocument document, DataTestScenarioResult ran, TimeProvider clock, ILogger<DataTestFeatureFile> logger)
     {
         var recorded = Features.GetOrAdd(feature.Uri, _ => new DataTestMessagesFeature());
         var path = Path.Combine(
@@ -47,14 +48,14 @@ internal static class DataTestMessagesFile
             }
             catch (IOException ex)
             {
-                return GenericResult.Failure(DataTestXunitLog.MessagesNotWritten(logger, ex, path));
+                return Failure.From(DataTestXunitLog<DataTestFeatureFile>.MessagesNotWritten(logger, ex, path));
             }
             catch (UnauthorizedAccessException ex)
             {
-                return GenericResult.Failure(DataTestXunitLog.MessagesNotWritten(logger, ex, path));
+                return Failure.From(DataTestXunitLog<DataTestFeatureFile>.MessagesNotWritten(logger, ex, path));
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

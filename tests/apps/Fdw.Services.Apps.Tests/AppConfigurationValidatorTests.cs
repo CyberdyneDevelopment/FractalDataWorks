@@ -135,7 +135,7 @@ public sealed class AppConfigurationValidatorTests
 
     private static string Refusal(object configuration)
     {
-        var checkedApp = ConfigurationValidatorRunner.Validate(configuration, NullLogger.Instance);
+        var checkedApp = ConfigurationValidatorRunner.Validate(configuration, NullLogger<AppConfigurationValidatorTests>.Instance);
         return checkedApp.IsSuccess ? string.Empty : string.Join(" | ", checkedApp.Messages.Select(message => message.Message));
     }
 

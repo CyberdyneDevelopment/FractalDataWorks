@@ -22,7 +22,7 @@ public abstract class GetServiceHealthHistoryEndpointBase : Endpoint<ServiceHeal
 {
     private readonly IHealthMonitorProvider _monitors;
     private readonly IHealthMonitorConfigurationProvider _monitorConfigurations;
-    private readonly ILogger _logger;
+    private readonly ILogger<GetServiceHealthHistoryEndpointBase> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="GetServiceHealthHistoryEndpointBase"/> class.
@@ -55,12 +55,12 @@ public abstract class GetServiceHealthHistoryEndpointBase : Endpoint<ServiceHeal
     /// <summary>Retrieves health check history for the specified service and time window.</summary>
     public override async Task HandleAsync(ServiceHealthHistoryRequest req, CancellationToken ct)
     {
-        OperationsEndpointLog.GettingServiceHealthHistory(_logger, req.Name, req.Window);
+        OperationsEndpointLog<GetServiceHealthHistoryEndpointBase>.GettingServiceHealthHistory(_logger, req.Name, req.Window);
 
         if (!TryParseWindow(req.Window, out var window))
         {
-            OperationsEndpointLog.InvalidWindowFormat(_logger, req.Window);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.GetServiceHealthHistoryInvalidWindowFormatUseFormat(_logger)), HttpContext)).ConfigureAwait(false);
+            OperationsEndpointLog<GetServiceHealthHistoryEndpointBase>.InvalidWindowFormat(_logger, req.Window);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OperationsEndpointLog<GetServiceHealthHistoryEndpointBase>.GetServiceHealthHistoryInvalidWindowFormatUseFormat(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -68,30 +68,42 @@ public abstract class GetServiceHealthHistoryEndpointBase : Endpoint<ServiceHeal
         {
             var monitorResult = await ReportingMonitor(ct).ConfigureAwait(false);
 
-            if (monitorResult.IsFailure)
+            if (monitorResult.IsCancelled)
             {
-                OperationsEndpointLog.GetHealthHistoryFailed(_logger, req.Name, monitorResult.NoValueReason().Message);
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(monitorResult, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            if (monitorResult.Value is null)
+            if (!monitorResult.HasSucceeded(out var monitor))
             {
-                OperationsEndpointLog.GetHealthHistoryFailed(_logger, req.Name, monitorResult.NoValueReason().Message);
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.GetServiceHealthHistoryReturnedNothing(_logger)), HttpContext)).ConfigureAwait(false);
+                OperationsEndpointLog<GetServiceHealthHistoryEndpointBase>.GetHealthHistoryFailed(_logger, req.Name, monitorResult.NoValueReason().Message);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(monitorResult, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            var result = await monitorResult.Value.GetHealthHistory(req.Name, window, ct).ConfigureAwait(false);
-
-            if (!result.IsSuccess)
+            if (monitor is null)
             {
-                OperationsEndpointLog.GetHealthHistoryFailed(_logger, req.Name, result.FailureReason().Message);
+                OperationsEndpointLog<GetServiceHealthHistoryEndpointBase>.GetHealthHistoryFailed(_logger, req.Name, monitorResult.NoValueReason().Message);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OperationsEndpointLog<GetServiceHealthHistoryEndpointBase>.GetServiceHealthHistoryReturnedNothing(_logger)), HttpContext)).ConfigureAwait(false);
+                return;
+            }
+
+            var result = await monitor.GetHealthHistory(req.Name, window, ct).ConfigureAwait(false);
+
+            if (result.IsCancelled)
+            {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            await Send.OkAsync(result.Value!, ct).ConfigureAwait(false);
+            if (!result.HasSucceeded(out var resultValue))
+            {
+                OperationsEndpointLog<GetServiceHealthHistoryEndpointBase>.GetHealthHistoryFailed(_logger, req.Name, result.FailureReason().Message);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
+                return;
+            }
+
+            await Send.OkAsync(resultValue!, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -99,8 +111,8 @@ public abstract class GetServiceHealthHistoryEndpointBase : Endpoint<ServiceHeal
         }
         catch (Exception ex)
         {
-            OperationsEndpointLog.GetHealthHistoryFailed(_logger, req.Name, ex.Message);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.GetServiceHealthHistoryFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            OperationsEndpointLog<GetServiceHealthHistoryEndpointBase>.GetHealthHistoryFailed(_logger, req.Name, ex.Message);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OperationsEndpointLog<GetServiceHealthHistoryEndpointBase>.GetServiceHealthHistoryFaulted(_logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 
@@ -126,6 +138,8 @@ public abstract class GetServiceHealthHistoryEndpointBase : Endpoint<ServiceHeal
 
     // The monitor this host reports to, resolved by the one mechanism the four health endpoints share (FDW-6466): a failed read
     // comes back as it failed, with its own message and code.
-    private Task<IGenericResult<IHealthMonitorService>> ReportingMonitor(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result<IHealthMonitorService>> ReportingMonitor(CancellationToken ct)
         => HealthMonitorSelection.Reporting(_monitors, _monitorConfigurations, Resolve<IAuthenticationContextAccessor>(), _logger, ct);
 }

@@ -15,5 +15,7 @@ namespace Fdw.VsCodeShell.Abstractions;
 public interface IVsCodeCommandHandler
 {
     /// <summary>Invoked when the user fires the command in VS Code.</summary>
-    Task<IGenericResult<object?>> Invoke(EditorContext context, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<object?>> Invoke(EditorContext context, CancellationToken cancellationToken = default);
 }

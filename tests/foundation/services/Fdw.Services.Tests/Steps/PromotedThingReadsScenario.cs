@@ -43,16 +43,16 @@ internal sealed class PromotedThingReadsScenario
     public bool RequiresQuestionsAnswered { get; set; } = true;
 
     /// <summary>Gets or sets the answer of the promoted-from read.</summary>
-    public IGenericResult<WorkspacePromotedFrom?>? PromotedFrom { get; set; }
+    public Result<WorkspacePromotedFrom?>? PromotedFrom { get; set; }
 
     /// <summary>Gets or sets the answer of the discussion read.</summary>
-    public IGenericResult<IReadOnlyList<WorkspaceNoteAbout>>? Notes { get; set; }
+    public Result<IReadOnlyList<WorkspaceNoteAbout>>? Notes { get; set; }
 
     /// <summary>Gets or sets the answer of a read judged by its result alone: the half-stated subject.</summary>
-    public IGenericResult? Refusal { get; set; }
+    public Result? Refusal { get; set; }
 
     /// <summary>Gets the refusals of the last promotion judgement.</summary>
-    public List<IGenericResult> Refusals { get; } = [];
+    public List<Result> Refusals { get; } = [];
 
     /// <summary>Gets the report of the last readiness read.</summary>
     public Fdw.Services.Workspaces.Endpoints.WorkspaceReadinessResponse Readiness { get; } = new();
@@ -188,8 +188,8 @@ internal sealed class PromotedThingReadsScenario
     /// <summary>Gets the denial the access double gives for a workspace the reader may not view.</summary>
     /// <param name="name">The workspace.</param>
     /// <returns>The failure.</returns>
-    private static IGenericResult Denied(string name) =>
-        GenericResult.Failure(WorkspacesResultCodes.ByName("WorkspaceNotVisible"), NullLogger.Instance, ResultDetails.Create("name", name, "reason", "the scenario's reader may not"));
+    private static Result Denied(string name) =>
+        Failure.From(WorkspacesResultCodes.ByName("WorkspaceNotVisible"), NullLogger.Instance, ResultDetails.Create("name", name, "reason", "the scenario's reader may not"));
 
     private IWorkspacePromotionRecords Records()
     {
@@ -201,15 +201,15 @@ internal sealed class PromotedThingReadsScenario
         return records.Object;
     }
 
-    private static IGenericResult<IReadOnlyList<WorkspacePromotionRecord>> Newest(IEnumerable<WorkspacePromotionRecord> found) =>
-        GenericResult<IReadOnlyList<WorkspacePromotionRecord>>.Success([.. found.OrderByDescending(r => r.PromotedAt)]);
+    private static Result<IReadOnlyList<WorkspacePromotionRecord>> Newest(IEnumerable<WorkspacePromotionRecord> found) =>
+        Result<IReadOnlyList<WorkspacePromotionRecord>>.Succeeded([.. found.OrderByDescending(r => r.PromotedAt)]);
 
     private IWorkspaceConfigurationProvider WorkspaceReads()
     {
         var provider = new Mock<IWorkspaceConfigurationProvider>(MockBehavior.Strict);
         provider.Setup(p => p.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, int _, ConfigurationReadOptions _, CancellationToken _) =>
-                GenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Success(
+                Result<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Succeeded(
                     [.. _workspaces.Values.Where(w => ids.Contains(w.Id))]));
         return provider.Object;
     }
@@ -220,11 +220,11 @@ internal sealed class PromotedThingReadsScenario
         access.Setup(a => a.MayView(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IWorkspaceImplementationConfiguration w, CancellationToken _) =>
                 string.Equals(w.Name, _undecidable, StringComparison.Ordinal)
-                    ? GenericResult.Failure(WorkspacesResultCodes.ByName("WorkspaceAccessUndetermined"), NullLogger.Instance, ResultDetails.Create("name", w.Name))
-                    : _viewable.Contains(w.Name) ? GenericResult.Success() : Denied(w.Name));
+                    ? Failure.From(WorkspacesResultCodes.ByName("WorkspaceAccessUndetermined"), NullLogger.Instance, ResultDetails.Create("name", w.Name))
+                    : _viewable.Contains(w.Name) ? Result.Succeeded() : Denied(w.Name));
         access.Setup(a => a.MayReadItems(It.IsAny<IWorkspaceImplementationConfiguration>(), DocumentItemType.KindName, It.IsAny<CancellationToken>()))
             .ReturnsAsync((IWorkspaceImplementationConfiguration w, string _, CancellationToken _) =>
-                _mayReadDocuments && _viewable.Contains(w.Name) ? GenericResult.Success() : Denied(w.Name));
+                _mayReadDocuments && _viewable.Contains(w.Name) ? Result.Succeeded() : Denied(w.Name));
         return access.Object;
     }
 
@@ -236,7 +236,7 @@ internal sealed class PromotedThingReadsScenario
             {
                 var user = new Mock<IUserImplementationConfiguration>();
                 user.SetupGet(x => x.Name).Returns(_people.First(p => p.Value == id).Key);
-                return GenericResult<IUserImplementationConfiguration>.Success(user.Object);
+                return Result<IUserImplementationConfiguration>.Succeeded(user.Object);
             });
         return users.Object;
     }
@@ -245,7 +245,7 @@ internal sealed class PromotedThingReadsScenario
     {
         var notes = new Mock<INoteConfigurationProvider>(MockBehavior.Strict);
         notes.Setup(n => n.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IReadOnlyList<INoteImplementationConfiguration>>.Success([.. _notes]));
+            .ReturnsAsync(() => Result<IReadOnlyList<INoteImplementationConfiguration>>.Succeeded([.. _notes]));
         return notes.Object;
     }
 
@@ -254,7 +254,7 @@ internal sealed class PromotedThingReadsScenario
         var documents = new Mock<IWorkspaceDocuments>(MockBehavior.Strict);
         documents.Setup(d => d.Count(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IWorkspaceImplementationConfiguration w, CancellationToken _) =>
-                GenericResult<int>.Success(_documents.TryGetValue(w.Id, out var count) ? count : 0));
+                Result<int>.Succeeded(_documents.TryGetValue(w.Id, out var count) ? count : 0));
         return documents.Object;
     }
 }

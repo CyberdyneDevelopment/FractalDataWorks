@@ -32,7 +32,7 @@ public sealed class UserTenantsHeldTests
 
     // The reader as a host that changes nothing gets it: the users option's declared MaxMemberships (FDW-7103).
     private static UserTenantsHeld Reader(InMemoryConfigurationStore store)
-        => Reader(store, DeclaredSetting.Count(new DefaultUserServiceType(), "MaxMemberships", null).Value);
+        => Reader(store, DeclaredSetting.Count<UserTenantsHeldTests>(new DefaultUserServiceType(), "MaxMemberships", null).ShouldHaveSucceeded());
 
     private static UserTenantsHeld Reader(InMemoryConfigurationStore store, int maxMemberships)
         => new(store.Gateways, "PlatformConfiguration", "tenant", maxMemberships, NullLogger<UserTenantsHeld>.Instance);
@@ -46,8 +46,8 @@ public sealed class UserTenantsHeldTests
 
         var held = await Reader(store).Get(Person, TestContext.Current.CancellationToken);
 
-        held.IsSuccess.ShouldBeTrue(held.CurrentMessage);
-        held.Value!.ToArray().ShouldBe(new[] { new HeldTenant(Acme, true, null), new HeldTenant(Globex, false, null) });
+        held.HasSucceeded(out var heldValue).ShouldBeTrue(held.CurrentMessage);
+        heldValue!.ToArray().ShouldBe(new[] { new HeldTenant(Acme, true, null), new HeldTenant(Globex, false, null) });
     }
 
     [Fact]
@@ -60,8 +60,8 @@ public sealed class UserTenantsHeldTests
 
         var held = await Reader(store).Get(Person, TestContext.Current.CancellationToken);
 
-        held.IsSuccess.ShouldBeTrue(held.CurrentMessage);
-        held.Value!.ToArray().ShouldBe(new[] { new HeldTenant(Acme, true, finance), new HeldTenant(Globex, false, null) });
+        held.HasSucceeded(out var heldValue).ShouldBeTrue(held.CurrentMessage);
+        heldValue!.ToArray().ShouldBe(new[] { new HeldTenant(Acme, true, finance), new HeldTenant(Globex, false, null) });
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public sealed class UserTenantsHeldTests
 
         var held = await Reader(store).Get(Person, TestContext.Current.CancellationToken);
 
-        held.Value!.Count.ShouldBe(2);
+        held.ShouldHaveSucceeded()!.Count.ShouldBe(2);
         store.RowsReturned.ShouldBe(4);
         store.Queries.ToArray().ShouldBe(new[] { "UserTenantsConfiguration", "UserTenants" });
     }
@@ -88,7 +88,7 @@ public sealed class UserTenantsHeldTests
 
         var held = await Reader(store).Get(Person, TestContext.Current.CancellationToken);
 
-        held.Value!.ToArray().ShouldBe(new[] { new HeldTenant(Globex, false, null) });
+        held.ShouldHaveSucceeded()!.ToArray().ShouldBe(new[] { new HeldTenant(Globex, false, null) });
     }
 
     [Fact]
@@ -100,7 +100,7 @@ public sealed class UserTenantsHeldTests
 
         var held = await Reader(store).Get(Person, TestContext.Current.CancellationToken);
 
-        held.Value!.ShouldBeEmpty();
+        held.ShouldHaveSucceeded()!.ShouldBeEmpty();
     }
 
     [Fact]
@@ -112,7 +112,7 @@ public sealed class UserTenantsHeldTests
 
         var held = await Reader(store).Get(Person, TestContext.Current.CancellationToken);
 
-        held.Value!.ShouldBeEmpty();
+        held.ShouldHaveSucceeded()!.ShouldBeEmpty();
         store.Queries.ToArray().ShouldBe(new[] { "UserTenantsConfiguration" });
     }
 

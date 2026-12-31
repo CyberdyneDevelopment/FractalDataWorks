@@ -84,12 +84,9 @@ public sealed class ColumnFacts
     /// <param name="context">The request, for the collation and the logger.</param>
     /// <returns>The facts.</returns>
     public static ColumnFacts Of(SqlTableColumn column, SqlExecutionContext context)
-    {
-        var declared = SqlColumnTyping.Declared(column, context.Logger);
-        return declared.IsSuccess
-            ? Of(declared.Value!, context.Server.Collation)
+        => SqlColumnTyping.Declared(column, context.Logger) is { } declared
+            ? Of(declared, context.Server.Collation)
             : new ColumnFacts { TypeName = column.DeclaredTypeName };
-    }
 
     /// <summary>Describes a column of a known SQL type.</summary>
     /// <param name="type">The column's type.</param>

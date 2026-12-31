@@ -86,7 +86,9 @@ public sealed class FilterCalculationReference
     /// <param name="field">The field the condition is on, for a refusal.</param>
     /// <param name="refusals">Builds the refusal.</param>
     /// <returns>The reference, or the refusal naming the field and what is wrong.</returns>
-    public static IGenericResult<FilterCalculationReference> Read(JsonElement value, string field, IQueryRefusals refusals)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<FilterCalculationReference> Read(JsonElement value, string field, IQueryRefusals refusals)
     {
         string? name = null;
         var inputs = new Dictionary<string, JsonElement>(System.StringComparer.Ordinal);
@@ -118,7 +120,7 @@ public sealed class FilterCalculationReference
 
         return string.IsNullOrWhiteSpace(name)
             ? refusals.Invalid<FilterCalculationReference>($"the calculation reference on '{field}' needs the calculation's name as text")
-            : GenericResult<FilterCalculationReference>.Success(new FilterCalculationReference(name!, inputs));
+            : Result<FilterCalculationReference>.Succeeded(new FilterCalculationReference(name!, inputs));
     }
 
     private static bool IsText(JsonElement element)

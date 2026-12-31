@@ -29,5 +29,5 @@ internal sealed class ComponentIdentityScenario
 
     public IReadOnlyList<Guid> Removed { get; } = [Guid.Parse("81200000-0000-4000-8000-000000000001"), Guid.Parse("81200000-0000-4000-8000-000000000002")];
 
-    public IGenericResult? Released { get; set; }
+    public Result? Released { get; set; }
 }

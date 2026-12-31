@@ -13,6 +13,8 @@ namespace Fdw.Data.Abstractions;
 /// its type, constraints, and validation rules. This information is used
 /// for data validation, type conversion, and query optimization.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface ISchemaField
 {
     /// <summary>
@@ -85,7 +87,7 @@ public interface ISchemaField
     /// This method performs comprehensive field-level validation including
     /// type checking, constraint validation, and format validation.
     /// </remarks>
-    IGenericResult ValidateValue(object? value, ILogger logger);
+    Result ValidateValue(object? value, ILogger logger);
 
     /// <summary>
     /// Attempts to convert a value to the field's data type.
@@ -97,5 +99,5 @@ public interface ISchemaField
     /// This method handles type conversion with appropriate error handling.
     /// It considers the field's data type and any format-specific conversion rules.
     /// </remarks>
-    IGenericResult<object?> ConvertValue(object? value, ILogger logger);
+    Result<object?> ConvertValue(object? value, ILogger logger);
 }

@@ -20,11 +20,14 @@ public sealed class MoverPromotionRefusal : PromotionRefusalBase
     }
 
     /// <inheritdoc />
-    public override async Task<IGenericResult<IReadOnlyList<IGenericResult>>> Judge(PromotionJudgement judgement, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<IReadOnlyList<Result>>> Judge(PromotionJudgement judgement, CancellationToken cancellationToken = default)
     {
         var prepared = await judgement.Prepared(cancellationToken).ConfigureAwait(false);
-        return prepared.IsFailure || prepared.Value is not { } items
-            ? prepared.ToNewResult<IReadOnlyList<IGenericResult>>()
+        return !prepared.HasSucceeded(out var preparedValue) || preparedValue is not { } items
+
+            ? prepared.PassUp<IReadOnlyList<Result>>()
             : PromotionRefusalResults.Found([.. items.SelectMany(item => item.Move.Refusals)]);
     }
 }

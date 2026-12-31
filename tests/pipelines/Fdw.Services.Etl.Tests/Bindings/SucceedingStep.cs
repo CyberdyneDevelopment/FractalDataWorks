@@ -13,5 +13,5 @@ internal sealed class SucceedingStep(string name) : IFlowStep
     public string Name => name;
 
     /// <inheritdoc />
-    public Task<IGenericResult> Run(FlowStepContext context, CancellationToken cancellationToken = default) => Task.FromResult<IGenericResult>(GenericResult.Success());
+    public Task<Result> Run(FlowStepContext context, CancellationToken cancellationToken = default) => Task.FromResult<Result>(Result.Succeeded());
 }

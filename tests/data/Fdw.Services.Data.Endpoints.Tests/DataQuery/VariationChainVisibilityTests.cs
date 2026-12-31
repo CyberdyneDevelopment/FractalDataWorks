@@ -25,7 +25,7 @@ public sealed class VariationChainVisibilityTests
 
     private static DataSetDetailResponse DetailOf(ResolvedDataSet resolved) => DataSetQueryHelper.MapToDetail(resolved);
 
-    private static IVariationChainAccess Answering(IGenericResult<bool> answer)
+    private static IVariationChainAccess Answering(Result<bool> answer)
     {
         var access = new Mock<IVariationChainAccess>();
         access.Setup(a => a.MayShowChain(It.IsAny<IDataSetVariationImplementationConfiguration>(), It.IsAny<CancellationToken>())).ReturnsAsync(answer);
@@ -56,7 +56,7 @@ public sealed class VariationChainVisibilityTests
         var resolved = View();
         var detail = DetailOf(resolved);
 
-        var shown = await GetDataSetEndpointBase.ShowChainToOwner(Answering(GenericResult<bool>.Success(true)), resolved, detail, TestContext.Current.CancellationToken);
+        var shown = await GetDataSetEndpointBase.ShowChainToOwner(Answering(Result<bool>.Succeeded(true)), resolved, detail, TestContext.Current.CancellationToken);
 
         shown.IsSuccess.ShouldBeTrue(shown.CurrentMessage);
         ChainIsShown(detail);
@@ -70,7 +70,7 @@ public sealed class VariationChainVisibilityTests
         var resolved = View();
         var detail = DetailOf(resolved);
 
-        var shown = await GetDataSetEndpointBase.ShowChainToOwner(Answering(GenericResult<bool>.Success(false)), resolved, detail, TestContext.Current.CancellationToken);
+        var shown = await GetDataSetEndpointBase.ShowChainToOwner(Answering(Result<bool>.Succeeded(false)), resolved, detail, TestContext.Current.CancellationToken);
 
         shown.IsSuccess.ShouldBeTrue(shown.CurrentMessage);
         ChainIsHidden(detail);
@@ -100,7 +100,7 @@ public sealed class VariationChainVisibilityTests
     {
         var resolved = View();
         var detail = DetailOf(resolved);
-        var undecided = GenericResult<bool>.Failure(new Fdw.Messages.GenericMessage("workspace unavailable"));
+        var undecided = Failure.From(new Fdw.Messages.GenericMessage("workspace unavailable"));
 
         var shown = await GetDataSetEndpointBase.ShowChainToOwner(Answering(undecided), resolved, detail, TestContext.Current.CancellationToken);
 

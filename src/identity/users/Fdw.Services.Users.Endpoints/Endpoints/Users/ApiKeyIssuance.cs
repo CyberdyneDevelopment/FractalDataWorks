@@ -36,18 +36,20 @@ internal static class ApiKeyIssuance
     /// The details, empty when none is asked for; or the refusal (<c>invalid_authorization_details</c>) of a detail that cannot be read or that no
     /// detail the creator carries covers. A creator whose credential carries none holds none, so may give none.
     /// </returns>
-    public static IGenericResult<IReadOnlyList<AuthorizationDetail>> Admit(ClaimsPrincipal creator, JsonElement? requested, ILogger logger)
+    [ReturnsResultCodes(91010)]
+    [ReturnsResultCodeRange(21300, 21305)]
+    public static Result<IReadOnlyList<AuthorizationDetail>> Admit(ClaimsPrincipal creator, JsonElement? requested, ILogger<CreateApiKeyEndpointBase> logger)
     {
         if (requested is not { ValueKind: not JsonValueKind.Null and not JsonValueKind.Undefined } stated)
-            return GenericResult<IReadOnlyList<AuthorizationDetail>>.Success([]);
+            return Result<IReadOnlyList<AuthorizationDetail>>.Succeeded([]);
 
         var asked = AuthorizationDetailsJson.Read(stated.GetRawText(), logger);
-        if (asked.IsFailure || asked.Value!.Count == 0)
+        if (!asked.HasSucceeded(out var askedValues) || askedValues!.Count == 0)
             return asked;
 
         // Why not Narrow alone: it answers everything granted when nothing is asked for; a key given no details is answered above, with none.
         var held = AuthorizationDetailClaims.Read(creator, logger);
-        return held.IsFailure ? held : AuthorizationDetailsGrant.Narrow(held.Value!, asked.Value, logger);
+        return held.HasSucceeded(out var heldValues) ? AuthorizationDetailsGrant.Narrow(heldValues!, askedValues!, logger) : held;
     }
 
     /// <summary>
@@ -59,6 +61,7 @@ internal static class ApiKeyIssuance
     /// presented, so a key whose store failed never carries its owner's whole grant, whatever becomes of the revoke. The key is still revoked and
     /// the mint fails, so the caller is told and no unusable key is left listed.
     /// </remarks>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="kind">The key's kind.</param>
     /// <param name="services">The request's services.</param>
     /// <param name="userId">The user the key is for.</param>
@@ -69,42 +72,45 @@ internal static class ApiKeyIssuance
     /// <param name="logger">The logger.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The key minted, or the kind's or the store's failure.</returns>
-    public static async Task<IGenericResult<ApiKeyIssued>> Mint(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<ApiKeyIssued>> Mint<TOwner>(
         IApiKeyKind kind, IServiceProvider services, Guid userId, string userName, string label, DateTime? expiresAt,
-        IReadOnlyList<AuthorizationDetail> details, ILogger logger, CancellationToken cancellationToken = default)
+        IReadOnlyList<AuthorizationDetail> details, ILogger<TOwner> logger, CancellationToken cancellationToken = default)
     {
         // The store is asked for before anything is minted, so a host without one refuses a key with details and mints nothing.
-        var store = details.Count == 0 ? null : Store(services, logger);
-        if (store is { IsFailure: true })
-            return store.ToNewResult<ApiKeyIssued>();
+        Result<IApiKeyAuthorizationDetailStore>? store = details.Count == 0 ? null : (Result<IApiKeyAuthorizationDetailStore>?)Store(services, logger);
+        if (store is { IsSuccess: false } refused)
+            return refused.PassUp<ApiKeyIssued>();
 
         var minted = await kind.Mint(
             services,
             new ApiKeyMint { UserId = userId, UserName = userName, Label = label, ExpiresAt = expiresAt, StatesAuthorizationDetails = details.Count > 0 },
             cancellationToken).ConfigureAwait(false);
-        if (!minted.IsSuccess || minted.Value is null)
-            return minted.ToNewResult<ApiKeyIssued>();
+        if (!minted.HasSucceeded(out var mintedValue) || mintedValue is null)
+            return minted.PassUp<ApiKeyIssued>();
 
-        if (store is not null)
+        if (store is { } storedStore && storedStore.HasSucceeded(out var storeValue) && storeValue is not null)
         {
-            var stored = await store.Value!.Store(minted.Value.KeyId, details, cancellationToken).ConfigureAwait(false);
-            if (stored.IsFailure)
-                return await Withdraw(kind, services, userId, minted.Value.KeyId, stored, logger, cancellationToken).ConfigureAwait(false);
+            var stored = await storeValue.Store(mintedValue.KeyId, details, cancellationToken).ConfigureAwait(false);
+            if (!stored.IsSuccess)
+                return await Withdraw(kind, services, userId, mintedValue.KeyId, stored, logger, cancellationToken).ConfigureAwait(false);
         }
 
-        return GenericResult<ApiKeyIssued>.Success(new ApiKeyIssued
+        return Result<ApiKeyIssued>.Succeeded(new ApiKeyIssued
         {
-            KeyId = minted.Value.KeyId,
+            KeyId = mintedValue.KeyId,
             Kind = kind.Name,
-            Label = minted.Value.Label,
-            RawKey = minted.Value.RawKey,
-            Prefix = minted.Value.Prefix,
+            Label = mintedValue.Label,
+            RawKey = mintedValue.RawKey,
+            Prefix = mintedValue.Prefix,
             ExpiresAt = expiresAt,
             AuthorizationDetails = Json(details),
         });
     }
 
     /// <summary>Every key a user holds, of every kind, each with its authorization details.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="services">The request's services.</param>
     /// <param name="userId">The user.</param>
     /// <param name="logger">The logger.</param>
@@ -113,25 +119,27 @@ internal static class ApiKeyIssuance
     /// The keys; a kind that cannot list its keys, or a key whose details cannot be read, fails the read, since a list without them would say the
     /// user holds none, or a key reaches more than it does.
     /// </returns>
-    public static async Task<IGenericResult<List<ApiKeyState>>> List(
-        IServiceProvider services, Guid userId, ILogger logger, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<List<ApiKeyState>>> List<TOwner>(
+        IServiceProvider services, Guid userId, ILogger<TOwner> logger, CancellationToken cancellationToken = default)
     {
         var store = Store(services, logger);
-        if (store.IsFailure)
-            return store.ToNewResult<List<ApiKeyState>>();
+        if (!store.HasSucceeded(out var storeValue))
+            return store.PassUp<List<ApiKeyState>>();
 
         var keys = new List<ApiKeyState>();
         foreach (var kind in ApiKeyKinds.All())
         {
             var held = await kind.List(services, userId, cancellationToken).ConfigureAwait(false);
-            if (!held.IsSuccess || held.Value is null)
-                return held.ToNewResult<List<ApiKeyState>>();
+            if (!held.HasSucceeded(out var heldValue) || heldValue is null)
+                return held.PassUp<List<ApiKeyState>>();
 
-            foreach (var key in held.Value)
+            foreach (var key in heldValue)
             {
-                var details = await store.Value!.Read(key.KeyId, cancellationToken).ConfigureAwait(false);
-                if (details.IsFailure)
-                    return GenericResult.Caused(details, UserEndpointLog.ApiKeyDetailsNotListed(logger, kind.Name, key.KeyId)).ToNewResult<List<ApiKeyState>>();
+                var details = await storeValue!.Read(key.KeyId, cancellationToken).ConfigureAwait(false);
+                if (!details.HasSucceeded(out var detailValues))
+                    return details.Caused(UserEndpointLog<TOwner>.ApiKeyDetailsNotListed(logger, kind.Name, key.KeyId)).PassUp<List<ApiKeyState>>();
 
                 keys.Add(new ApiKeyState
                 {
@@ -142,29 +150,32 @@ internal static class ApiKeyIssuance
                     CreatedAt = key.CreatedAt,
                     ExpiresAt = key.ExpiresAt,
                     LastUsedAt = key.LastUsedAt,
-                    AuthorizationDetails = Json(details.Value!),
+                    AuthorizationDetails = Json(detailValues!),
                 });
             }
         }
 
-        return GenericResult<List<ApiKeyState>>.Success(keys);
+        return Result<List<ApiKeyState>>.Succeeded(keys);
     }
 
     // The store of every key's details, or the failure that the host registers none.
-    private static IGenericResult<IApiKeyAuthorizationDetailStore> Store(IServiceProvider services, ILogger logger)
+    [ReturnsResultCodes(91056)]
+    private static Result<IApiKeyAuthorizationDetailStore> Store<TOwner>(IServiceProvider services, ILogger<TOwner> logger)
         => services.GetService(typeof(IApiKeyAuthorizationDetailStore)) is IApiKeyAuthorizationDetailStore store
-            ? GenericResult<IApiKeyAuthorizationDetailStore>.Success(store)
-            : GenericResult<IApiKeyAuthorizationDetailStore>.Failure(UserEndpointLog.ApiKeyAuthorizationDetailStoreMissing(logger));
+            ? Result<IApiKeyAuthorizationDetailStore>.Succeeded(store)
+            : Failure.From(UserEndpointLog<TOwner>.ApiKeyAuthorizationDetailStoreMissing(logger));
 
     // A key whose details could not be stored is revoked; the store's failure is passed on whole, with what became of the key after it.
-    private static async Task<IGenericResult<ApiKeyIssued>> Withdraw(
-        IApiKeyKind kind, IServiceProvider services, Guid userId, Guid keyId, IGenericResult notStored, ILogger logger, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<ApiKeyIssued>> Withdraw<TOwner>(
+        IApiKeyKind kind, IServiceProvider services, Guid userId, Guid keyId, Result notStored, ILogger<TOwner> logger, CancellationToken cancellationToken)
     {
         var revoked = await kind.Revoke(services, userId, keyId, cancellationToken).ConfigureAwait(false);
-        return (revoked.IsSuccess
-                ? GenericResult.Caused(notStored, UserEndpointLog.ApiKeyDetailsNotStoredKeyRevoked(logger, kind.Name, keyId))
-                : GenericResult.Caused(notStored, UserEndpointLog.ApiKeyDetailsNotStoredKeyNotRevoked(logger, kind.Name, keyId)))
-            .ToNewResult<ApiKeyIssued>();
+        Result withdrawn = revoked.IsSuccess
+            ? notStored.Caused(UserEndpointLog<TOwner>.ApiKeyDetailsNotStoredKeyRevoked(logger, kind.Name, keyId))
+            : Failure.Combine([notStored, revoked.Caused(UserEndpointLog<TOwner>.ApiKeyDetailsNotStoredKeyNotRevoked(logger, kind.Name, keyId))]);
+        return withdrawn.PassUp<ApiKeyIssued>();
     }
 
     // The details as the RFC 9396 JSON array an answer carries: [] for a key that has none.

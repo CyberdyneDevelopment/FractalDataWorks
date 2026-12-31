@@ -13,6 +13,8 @@ namespace Fdw.Services.Resiliency.Abstractions;
 /// Injected into OrchestrationNodeOrchestrator. The orchestrator calls Execute once per stage with
 /// the effective policy id resolved by <see cref="IEffectiveResiliencyResolver"/>.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IResiliencyExecutor
 {
     /// <summary>
@@ -25,9 +27,9 @@ public interface IResiliencyExecutor
     /// <param name="ctx">Execution context with ExecutionId, StageId, and attempt metadata.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The aggregate result from the strategy execution.</returns>
-    Task<IGenericResult> Execute(
+    Task<Result> Execute(
         Guid? policyId,
-        Func<CancellationToken, Task<IGenericResult>> runStage,
+        Func<CancellationToken, Task<Result>> runStage,
         IResiliencyExecutionContext ctx,
         CancellationToken cancellationToken);
 }

@@ -2,6 +2,8 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Etl.Logging;
 using Microsoft.Extensions.Logging;
@@ -23,7 +25,7 @@ public sealed class PipelineRunClaimHold : IAsyncDisposable
     private readonly TimeProvider _clock;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
     private volatile PipelineRunLease? _lease;
-    private readonly ILogger _logger;
+    private readonly ILogger<PipelineRunClaimHold> _logger;
     private CancellationTokenSource _ended = new();
     private SemaphoreSlim? _stopped;
     private int _lost;
@@ -31,7 +33,7 @@ public sealed class PipelineRunClaimHold : IAsyncDisposable
     private int _disposed;
 
     private PipelineRunClaimHold(
-        IPipelineRunClaimService service, PipelineRunClaimRequest request, PipelineRunClaimSettings settings, TimeProvider clock, Func<TimeSpan, CancellationToken, Task> delay, ILogger logger)
+        IPipelineRunClaimService service, PipelineRunClaimRequest request, PipelineRunClaimSettings settings, TimeProvider clock, Func<TimeSpan, CancellationToken, Task> delay, ILogger<PipelineRunClaimHold> logger)
     {
         _logger = logger;
         _service = service;
@@ -52,6 +54,7 @@ public sealed class PipelineRunClaimHold : IAsyncDisposable
     }
 
     /// <summary>Claims the keys of a run and waits, asking again, until the run holds them.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="service">The claim service.</param>
     /// <param name="request">The run and its keys.</param>
     /// <param name="settings">The four settings of the claim.</param>
@@ -60,22 +63,24 @@ public sealed class PipelineRunClaimHold : IAsyncDisposable
     /// <param name="logger">The logger.</param>
     /// <param name="cancellationToken">Cancels the claim; the rows the run left waiting are released and the cancellation reaches the caller.</param>
     /// <returns>The hold, or the failure of a claim call.</returns>
-    public static async Task<IGenericResult<PipelineRunClaimHold>> Acquire(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<PipelineRunClaimHold>> Acquire<TOwner>(
         IPipelineRunClaimService service,
         PipelineRunClaimRequest request,
         PipelineRunClaimSettings settings,
         TimeProvider clock,
         Func<TimeSpan, CancellationToken, Task> delay,
-        ILogger logger,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken = default)
     {
         var held = await ClaimUntilHeld(service, request, settings, delay, cancellationToken).ConfigureAwait(false);
-        if (held.IsFailure)
-            return held.ToNewResult<PipelineRunClaimHold>();
+        if (!held.HasSucceeded(out _))
+            return held.PassUp<PipelineRunClaimHold>();
 
-        var hold = new PipelineRunClaimHold(service, request, settings, clock, delay, logger);
+        var hold = new PipelineRunClaimHold(service, request, settings, clock, delay, logger.ForOwner<PipelineRunClaimHold>());
         hold.Begin();
-        return GenericResult<PipelineRunClaimHold>.Success(hold);
+        return Result<PipelineRunClaimHold>.Succeeded(hold);
     }
 
     /// <summary>Hands the claim of the run in the current flow back for as long as the returned handle lives.</summary>
@@ -97,9 +102,11 @@ public sealed class PipelineRunClaimHold : IAsyncDisposable
 
         await EndRenewal().ConfigureAwait(false);
         var released = await _service.Release(_request.ExecutionId, cancellationToken).ConfigureAwait(false);
-        if (released.IsFailure)
+        if (!released.HasSucceeded(out _))
         {
-            // The claim is still held: the renewal goes on, and the run keeps what it has.
+            // The claim is still held: the renewal goes on, and the run keeps what it has. A cancelled release is read the same way (FDW-6067): it is not known to
+            // have let the claim go, and a claim taken as released while still held would lapse with the run still in it. The claim service has logged the failure.
+            released.LogAndEnd(reason => reason);
             Volatile.Write(ref _yielded, 0);
             Begin();
             return NothingToGiveBack.Instance;
@@ -111,13 +118,14 @@ public sealed class PipelineRunClaimHold : IAsyncDisposable
     /// <summary>Says whether the run still holds its claim: asked before each step of the run, so a run whose claim may be another run's stops.</summary>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>A success while the claim holds; a failure with its code once the lease has passed or a renewal found the run holds no row.</returns>
-    public IGenericResult Check(ILogger logger)
+    [ReturnsResultCodes(60868)]
+    public Result Check(ILogger<PipelineRunClaimFence> logger)
     {
         if (_lease is not { } lease || Volatile.Read(ref _yielded) == 1)
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         return Volatile.Read(ref _lost) == 1
-            ? GenericResult.Failure(PipelineRunClaimLog.LeaseLapsed(logger, TimeSpan.FromSeconds(_settings.LeaseSeconds)))
+            ? Failure.From(PipelineRunClaimLog<PipelineRunClaimFence>.LeaseLapsed(logger, TimeSpan.FromSeconds(_settings.LeaseSeconds)))
             : lease.Check(logger);
     }
 
@@ -138,6 +146,7 @@ public sealed class PipelineRunClaimHold : IAsyncDisposable
 
     /// <summary>Stops renewing without releasing the claim, which another starter of the run holds (FDW-10331).</summary>
     /// <returns>A task that completes when the renewal has ended.</returns>
+    [RunsToCompletion("The hold must be given back; a stop would leave it held.")]
     internal async Task Abandon()
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 1)
@@ -148,7 +157,9 @@ public sealed class PipelineRunClaimHold : IAsyncDisposable
         _ended.Dispose();
     }
 
-    private static async Task<IGenericResult<bool>> ClaimUntilHeld(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<bool>> ClaimUntilHeld(
         IPipelineRunClaimService service, PipelineRunClaimRequest request, PipelineRunClaimSettings settings, Func<TimeSpan, CancellationToken, Task> delay, CancellationToken cancellationToken)
     {
         try
@@ -156,11 +167,11 @@ public sealed class PipelineRunClaimHold : IAsyncDisposable
             while (true)
             {
                 var claimed = await service.Claim(request, cancellationToken).ConfigureAwait(false);
-                if (claimed.IsFailure || claimed.Value is not { } outcome)
-                    return claimed.ToNewResult<bool>();
+                if (!claimed.HasSucceeded(out var claimedValue) || claimedValue is not { } outcome)
+                    return claimed.PassUp<bool>();
 
                 if (ReferenceEquals(outcome.State, PipelineRunClaimStates.ByName("Claimed")))
-                    return GenericResult<bool>.Success(true);
+                    return Result<bool>.Succeeded(true);
 
                 await delay(TimeSpan.FromSeconds(settings.WaitingPollSeconds), cancellationToken).ConfigureAwait(false);
             }
@@ -191,6 +202,7 @@ public sealed class PipelineRunClaimHold : IAsyncDisposable
     }
 
     // Stops the renewal and waits until its loop has ended, so nothing renews a claim that is being released.
+    [RunsToCompletion("The hold must be given back; a stop would leave it held.")]
     private async Task EndRenewal()
     {
         await _ended.CancelAsync().ConfigureAwait(false);
@@ -212,8 +224,11 @@ public sealed class PipelineRunClaimHold : IAsyncDisposable
                 var renewed = await _service.Renew([_request.ExecutionId], _request.ExecutingHost, _request.ExecutingSlot, ended).ConfigureAwait(false);
 
                 // A renewal that failed is the service's to report; the lease decides when the run stops.
-                if (renewed.IsFailure || renewed.Value is not { } answer)
+                if (!renewed.HasSucceeded(out var renewedValue) || renewedValue is not { } answer)
+                {
+                    renewed.LogAndEnd(reason => reason);
                     continue;
+                }
 
                 if (answer.Renewals.Any(renewal => renewal.ExecutionId == _request.ExecutionId && renewal.Renewed))
                 {
@@ -228,7 +243,7 @@ public sealed class PipelineRunClaimHold : IAsyncDisposable
         catch (OperationCanceledException ex)
         {
             // The hold was disposed or handed back: the renewal ends with it.
-            _ = PipelineRunClaimLog.RenewalEnded(_logger, _request.ExecutionId, ex);
+            _ = PipelineRunClaimLog<PipelineRunClaimHold>.RenewalEnded(_logger, _request.ExecutionId, ex);
         }
         finally
         {
@@ -240,7 +255,7 @@ public sealed class PipelineRunClaimHold : IAsyncDisposable
     // with the lease code. A cancel releases the waiting rows (ClaimUntilHeld) and reaches the caller.
     private async ValueTask Reclaim(CancellationToken cancellationToken)
     {
-        IGenericResult<bool> held;
+        Result<bool> held;
         try
         {
             held = await ClaimUntilHeld(_service, _request, _settings, _delay, cancellationToken).ConfigureAwait(false);
@@ -252,7 +267,8 @@ public sealed class PipelineRunClaimHold : IAsyncDisposable
             throw;
         }
 
-        if (held.IsFailure)
+        // Why a cancel too (FDW-6067): a claim not taken again is lost however that came about, as the thrown cancel above is.
+        if (!held.HasSucceeded(out _))
         {
             Volatile.Write(ref _lost, 1);
             Volatile.Write(ref _yielded, 0);

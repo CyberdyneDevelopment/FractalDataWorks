@@ -7,6 +7,8 @@ namespace Fdw.Roslyn.Commands.Abstractions;
 /// <summary>
 /// Handles execution of Roslyn commands, orchestrating between workspace and translators.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IRoslynCommandHandler
 {
     /// <summary>
@@ -17,7 +19,7 @@ public interface IRoslynCommandHandler
     /// <param name="command">The command to execute.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A result containing the command output or an error.</returns>
-    Task<IGenericResult<TResult>> Execute<TCommand, TResult>(
+    Task<Result<TResult>> Execute<TCommand, TResult>(
         TCommand command,
         CancellationToken cancellationToken = default)
         where TCommand : IRoslynCommand
@@ -29,7 +31,7 @@ public interface IRoslynCommandHandler
     /// <param name="command">The command to execute.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A result containing the command output or an error.</returns>
-    Task<IGenericResult<IRoslynCommandResult>> Execute(
+    Task<Result<IRoslynCommandResult>> Execute(
         IRoslynCommand command,
         CancellationToken cancellationToken = default);
 }

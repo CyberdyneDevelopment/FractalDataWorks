@@ -47,8 +47,8 @@ public sealed class SameSecondRevocationTests
             new RsaSecurityKey(RSA.Create(2048)) { KeyId = "test-key" },
             SecurityAlgorithms.RsaSha256);
 
-        public Task<IGenericResult<SigningCredentials>> Current(CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult<SigningCredentials>.Success(_credentials));
+        public Task<Result<SigningCredentials>> Current(CancellationToken cancellationToken = default)
+            => Task.FromResult(Result<SigningCredentials>.Succeeded(_credentials));
     }
 
     // The rule TokenRevocationStore.IsRevoked puts in its query: refused when a cut-off for the subject is at or after
@@ -165,7 +165,7 @@ public sealed class SameSecondRevocationTests
         var presented = new List<DateTimeOffset>();
         var sessions = new Mock<ISessionStore>();
         sessions.Setup(s => s.Use("raw-session-id", "ConsoleSession", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<SessionRecord>.Success(new SessionRecord
+            .ReturnsAsync(Result<SessionRecord>.Succeeded(new SessionRecord
             {
                 Id = Guid.CreateVersion7(createdAt),
                 ServiceName = "ConsoleSession",
@@ -186,7 +186,7 @@ public sealed class SameSecondRevocationTests
             .ReturnsAsync((Guid _, Guid _, DateTimeOffset issuedAt, CancellationToken _) =>
             {
                 presented.Add(issuedAt);
-                return GenericResult<bool>.Success(Refused(CutOff, issuedAt));
+                return Result<bool>.Succeeded(Refused(CutOff, issuedAt));
             });
 
         var result = await new SessionAuthenticator(sessions.Object, revocations.Object)
@@ -210,8 +210,8 @@ public sealed class SameSecondRevocationTests
                 AuthenticationMethods = ["pwd"],
             }, TestContext.Current.CancellationToken);
 
-        issued.IsSuccess.ShouldBeTrue();
-        return issued.Value!.AccessToken;
+        issued.HasSucceeded(out var issuedValue).ShouldBeTrue();
+        return issuedValue!.AccessToken;
     }
 
     // Authenticates a bearer token through the LocalKey scheme; revoked answers the deny-list's question from the user
@@ -221,7 +221,7 @@ public sealed class SameSecondRevocationTests
     {
         var configuration = new Mock<IAuthenticationServiceConfigurationProvider>();
         configuration.Setup(p => p.Get(ServiceName, ConfigurationLevels.RecordOnly, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IAuthenticationServiceImplementationConfiguration>.Success(new LocalKeyAuthenticationConfiguration
+            .ReturnsAsync(Result<IAuthenticationServiceImplementationConfiguration>.Succeeded(new LocalKeyAuthenticationConfiguration
             {
                 Name = ServiceName,
                 Authority = Issuer,
@@ -231,7 +231,7 @@ public sealed class SameSecondRevocationTests
         var revocations = new Mock<ITokenRevocationStore>();
         revocations.Setup(r => r.IsRevoked(It.IsAny<Guid>(), UserId, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid _, Guid userId, DateTimeOffset issuedAt, CancellationToken _) =>
-                GenericResult<bool>.Success(revoked(userId, issuedAt)));
+                Result<bool>.Succeeded(revoked(userId, issuedAt)));
 
         var handler = new LocalKeyAuthenticationHandler(configuration.Object, key, revocations.Object);
         var context = new DefaultHttpContext();

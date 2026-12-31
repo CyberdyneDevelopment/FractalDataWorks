@@ -16,7 +16,7 @@ public abstract class AttachEvaluationEndpointBase : Endpoint<EvaluationSubjectR
 {
     private readonly IEvaluationLinks _links;
     private readonly IEvaluationConfigurationProvider _evaluations;
-    private readonly ILogger _logger;
+    private readonly ILogger<AttachEvaluationEndpointBase> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="AttachEvaluationEndpointBase"/> class.</summary>
     /// <param name="links">The evaluation links.</param>
@@ -50,20 +50,20 @@ public abstract class AttachEvaluationEndpointBase : Endpoint<EvaluationSubjectR
     /// <inheritdoc />
     public override async Task HandleAsync(EvaluationSubjectRequest req, CancellationToken ct)
     {
-        EvaluationEndpointLog.Attaching(_logger, req.Name, req.Kind, req.SubjectId.ToString("D"));
+        EvaluationEndpointLog<AttachEvaluationEndpointBase>.Attaching(_logger, req.Name, req.Kind, req.SubjectId.ToString("D"));
         // The permission is the type's, so the stored evaluation is read first; one that is not stored is left to the links to refuse.
         var stored = await _evaluations.Get(req.Name, ct).ConfigureAwait(false);
-        IGenericResult allowed = stored.IsFailure || stored.Value is not { } evaluation
-            ? stored
+        Result allowed = !stored.HasSucceeded(out var storedValue) || storedValue is not { } evaluation
+            ? stored.PassUp()
             : await EvaluationAccess.Require(HttpContext, evaluation.Implementation, EvaluationPermissions.Write, _logger).ConfigureAwait(false);
-        if (allowed.IsFailure)
+        if (!allowed.IsSuccess)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(allowed, HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var result = await _links.Attach(req.Kind, req.SubjectId, req.Name, ct).ConfigureAwait(false);
-        if (result.IsFailure)
+        if (!result.IsSuccess)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
             return;

@@ -20,17 +20,19 @@ public sealed class SubstringFunction : SqlScalarFunctionBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<object?> Run(SqlFunctionCall call)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<object?> Run(SqlFunctionCall call)
     {
         var text = call.Text(0);
         var start = call.Whole(1);
         var length = call.Whole(2);
-        if (text.IsFailure || start.IsFailure || length.IsFailure)
+        if (!text.HasSucceeded(out var textValue) || !start.HasSucceeded(out var startValue) || !length.HasSucceeded(out var lengthValue))
             return FirstFailure.Of(text, start, length);
 
-        if (text.Value is null || start.Value is not { } from || length.Value is not { } count)
+        if (textValue is null || startValue is not { } from || lengthValue is not { } count)
             return SqlFunctionCall.Ok(null);
 
-        return TextFunctions.Substring(call, text.Value, from, count);
+        return TextFunctions.Substring(call, textValue, from, count);
     }
 }

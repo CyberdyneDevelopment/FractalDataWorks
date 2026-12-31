@@ -51,8 +51,8 @@ internal sealed class TemplateListEveryPageSteps(TemplateListEveryPageState stat
     public void TheClientListsThese(string names)
     {
         var listed = state.Listed.ShouldNotBeNull();
-        listed.IsSuccess.ShouldBeTrue(listed.CurrentMessage);
-        string.Join(", ", listed.Value.ShouldNotBeNull().Select(template => template.Name)).ShouldBe(names);
+        listed.HasSucceeded(out var items).ShouldBeTrue(listed.CurrentMessage);
+        string.Join(", ", items.ShouldNotBeNull().Select(template => template.Name)).ShouldBe(names);
     }
 
     [Then("the host was asked for {string}, {string} and {string}")]

@@ -6,6 +6,7 @@ using Fdw.Collections;
 using Fdw.Data.Abstractions;
 using Fdw.Data.Options.Logging;
 using Fdw.Data.Options.Results;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Microsoft.Extensions.Logging;
 
@@ -45,19 +46,22 @@ public abstract class RuleComparisonBase : TypeOptionBase<RuleComparisonBase>, I
     public IReadOnlyList<IRuleLayer> Layers => [];
 
     /// <inheritdoc />
-    public IGenericResult<FilterExpression> To<T>(ILogger logger, FilterExpression target, string field, T value)
+    [ReturnsResultCodes(20001)]
+    public Result<FilterExpression> To<T>(ILogger logger, FilterExpression target, string field, T value)
         where T : IEquatable<T>, IComparable<T> =>
-        Apply(logger, target, field, [value]);
+        Apply(logger.ForOwner<RuleComparisonBase>(), target, field, [value]);
 
     /// <inheritdoc />
-    public IGenericResult<FilterExpression> To<T>(ILogger logger, FilterExpression target, string field, IReadOnlyList<T> values)
+    [ReturnsResultCodes(20001)]
+    public Result<FilterExpression> To<T>(ILogger logger, FilterExpression target, string field, IReadOnlyList<T> values)
         where T : IEquatable<T>, IComparable<T> =>
-        Apply(logger, target, field, [.. values.Select(value => (object?)value)]);
+        Apply(logger.ForOwner<RuleComparisonBase>(), target, field, [.. values.Select(value => (object?)value)]);
 
     /// <inheritdoc />
-    public IGenericResult<FilterExpression> To<T>(ILogger logger, FilterExpression target, string field, T low, T high)
+    [ReturnsResultCodes(20001)]
+    public Result<FilterExpression> To<T>(ILogger logger, FilterExpression target, string field, T low, T high)
         where T : IEquatable<T>, IComparable<T> =>
-        Apply(logger, target, field, [low, high]);
+        Apply(logger.ForOwner<RuleComparisonBase>(), target, field, [low, high]);
 
     /// <summary>Adds the kind's condition to <paramref name="target"/>; the value count is already checked.</summary>
     /// <param name="target">The filter so far.</param>
@@ -81,18 +85,17 @@ public abstract class RuleComparisonBase : TypeOptionBase<RuleComparisonBase>, I
         return target.Root is null ? condition : FilterExpressionExtensions.And(target, condition);
     }
 
-    private IGenericResult<FilterExpression> Apply(ILogger logger, FilterExpression target, string field, IReadOnlyList<object?> values)
+    [ReturnsResultCodes(20001)]
+    private Result<FilterExpression> Apply(ILogger<RuleComparisonBase> logger, FilterExpression target, string field, IReadOnlyList<object?> values)
     {
         if (values.Count < MinValues || (MaxValues is { } maximum && values.Count > maximum))
         {
             var limit = MaxValues?.ToString(CultureInfo.InvariantCulture) ?? DataOptionPlaceholders.AnyNumber;
-            return GenericResult<FilterExpression>.Failure(
-                DataOptionResultCodes.ByName("DataOptionValueCountOutOfRange"),
-                logger,
-                ResultDetails.Create("Kind", Name, "Field", field).With("Minimum", MinValues).With("Maximum", limit).With("Count", values.Count));
+            return Failure.From(DataOptionResultCodes.ByName("DataOptionValueCountOutOfRange"),
+                logger, ResultDetails.Create("Kind", Name, "Field", field).With("Minimum", MinValues).With("Maximum", limit).With("Count", values.Count));
         }
 
-        DataOptionLog.KindApplied(logger, Name, field, values.Count);
-        return GenericResult<FilterExpression>.Success(Append(target, field, values));
+        DataOptionLog<RuleComparisonBase>.KindApplied(logger, Name, field, values.Count);
+        return Result<FilterExpression>.Succeeded(Append(target, field, values));
     }
 }

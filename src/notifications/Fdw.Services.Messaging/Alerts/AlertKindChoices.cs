@@ -28,7 +28,9 @@ internal sealed class AlertKindChoices
     /// <param name="tenantIds">The tenants.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>For each tenant, the names of the actions the kind offers its people, in order.</returns>
-    public async Task<IGenericResult<Dictionary<Guid, List<string>>>> For(IAlertSource source, IEnumerable<Guid> tenantIds, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<Dictionary<Guid, List<string>>>> For(IAlertSource source, IEnumerable<Guid> tenantIds, CancellationToken cancellationToken)
     {
         var offered = new Dictionary<Guid, List<string>>();
         foreach (var tenantId in tenantIds)
@@ -37,14 +39,14 @@ internal sealed class AlertKindChoices
                 continue;
 
             var chosen = await _store.FindKindSettings(tenantId, cancellationToken).ConfigureAwait(false);
-            if (!chosen.IsSuccess)
-                return chosen.ToNewResult<Dictionary<Guid, List<string>>>();
+            if (!chosen.HasSucceeded(out var chosenValue))
+                return chosen.PassUp<Dictionary<Guid, List<string>>>();
 
             // Why the kind's own list when the tenant chose none: the default the kind states in code is the configuration a tenant has not yet changed; a tenant that
             // chose nothing for the kind has a setting with an empty list, which is a choice and not an absence.
-            offered[tenantId] = chosen.Value!.TryGetValue(source.Kind, out var list) ? list : [.. source.OfferedActions];
+            offered[tenantId] = chosenValue!.TryGetValue(source.Kind, out var list) ? list : [.. source.OfferedActions];
         }
 
-        return GenericResult<Dictionary<Guid, List<string>>>.Success(offered);
+        return Result<Dictionary<Guid, List<string>>>.Succeeded(offered);
     }
 }

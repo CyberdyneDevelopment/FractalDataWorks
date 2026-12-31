@@ -25,7 +25,10 @@ public interface ISessionCsrfProtection : ITypeOption<int>
     /// <param name="configuration">The Session service's implementation row.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>Success, or a failure naming what is missing or contradictory.</returns>
-    IGenericResult ValidateConfiguration(ISessionAuthenticationConfiguration configuration, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result ValidateConfiguration(ISessionAuthenticationConfiguration configuration, ILogger logger);
 
     /// <summary>Checks one cookie-authenticated write.</summary>
     /// <param name="request">The write.</param>
@@ -40,7 +43,10 @@ public interface ISessionCsrfProtection : ITypeOption<int>
     /// nothing to await returns <see cref="Task.FromResult{TResult}"/> rather than paying for an
     /// <c>async</c> state machine it does not need.
     /// </remarks>
-    Task<IGenericResult> Verify(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(50000, 79999)]
+    [ReturnsResultCodeRange(90000, 109999)]
+    Task<Result> Verify(
         HttpRequest request, SessionRecord session, ISessionAuthenticationConfiguration configuration, ILogger logger,
         CancellationToken cancellationToken = default);
 }

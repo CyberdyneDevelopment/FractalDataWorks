@@ -60,16 +60,16 @@ public sealed class DeleteAndAppLinksTests
 
         var begun = await ConfigurationWriteScope.Begin(
             RecursiveCascadeSaveTests.StoredAggregate(RecursiveCascadeSaveTests.StoredMember()),
-            "PlatformConfiguration", NullLogger.Instance, TestContext.Current.CancellationToken);
-        await using var unit = begun.Value.ShouldNotBeNull();
+            "PlatformConfiguration", NullLogger<DeleteAndAppLinksTests>.Instance, TestContext.Current.CancellationToken);
+        await using var unit = begun.ShouldHaveSucceeded().ShouldNotBeNull();
         (await links.Attach(orders, "Portal", unit, TestContext.Current.CancellationToken)).CurrentMessage.ShouldNotBeNull().ShouldContain("this host has no apps");
         (await links.Detach(orders, "Portal", TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
         (await links.MembersOf("DataSet", "Portal", TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
         (await links.InApp("DataSet", "Portal", TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
-        (await links.AppsOf(orders, TestContext.Current.CancellationToken)).Value.ShouldNotBeNull().ShouldBeEmpty();
+        (await links.AppsOf(orders, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull().ShouldBeEmpty();
     }
 
-    private static async Task<(IGenericResult Deleted, Fdw.Configuration.DomainConfiguration Member, RecursiveCascadeSaveTests.RecordingGateway Gateway)> Deleted(IServiceCollection services)
+    private static async Task<(Result Deleted, Fdw.Configuration.DomainConfiguration Member, RecursiveCascadeSaveTests.RecordingGateway Gateway)> Deleted(IServiceCollection services)
     {
         var member = RecursiveCascadeSaveTests.StoredMember();
         var gateway = RecursiveCascadeSaveTests.StoredAggregate(member);
@@ -94,21 +94,21 @@ public sealed class DeleteAndAppLinksTests
     {
         public List<AppLinkRequest> Released { get; } = [];
 
-        public Task<IGenericResult> Release(AppLinkRequest request, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+        public Task<Result> Release(AppLinkRequest request, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         {
             Released.Add(request);
-            return Task.FromResult(refuses ? GenericResult.Failure(new GenericMessage("the links cannot be taken away")) : GenericResult.Success());
+            return Task.FromResult(refuses ? Failure.From(new GenericMessage("the links cannot be taken away")) : Result.Succeeded());
         }
 
-        public Task<IGenericResult> Attach(AppLinkRequest request, string app, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+        public Task<Result> Attach(AppLinkRequest request, string app, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
 
-        public Task<IGenericResult> Detach(AppLinkRequest request, string app, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result> Detach(AppLinkRequest request, string app, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-        public Task<IGenericResult<IReadOnlyList<AppLink>>> AppsOf(AppLinkRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<IReadOnlyList<AppLink>>> AppsOf(AppLinkRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-        public Task<IGenericResult<IReadOnlyList<Guid>>> MembersOf(string kind, string app, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<IReadOnlyList<Guid>>> MembersOf(string kind, string app, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-        public Task<IGenericResult<IFilterNode>> InApp(string kind, string app, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<IFilterNode>> InApp(string kind, string app, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 }

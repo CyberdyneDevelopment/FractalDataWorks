@@ -5,6 +5,7 @@ using Fdw.Results;
 using Fdw.Schema;
 using Fdw.Services.Connections;
 using Fdw.Services.Data.Builders;
+using Fdw.Services.Data.DataNodes;
 
 namespace Fdw.Data.MsSql.Tests.RealMsSql;
 
@@ -36,7 +37,7 @@ internal sealed class UsersTableStoreBuilder : DataStoreBuilderBase
         IDataNodePath parent,
         IReadOnlyList<IDataField> fields,
         IReadOnlyList<IContainerKey> keys,
-        IGenericResult<IReadOnlyList<ReferencingKeyBinding>> referencingKeys)
+        Result<IReadOnlyList<ReferencingKeyBinding>> referencingKeys)
         => new MsSqlTableContainer(
             containerCfg.Name,
             null,
@@ -44,7 +45,7 @@ internal sealed class UsersTableStoreBuilder : DataStoreBuilderBase
             fields.OfType<IMsSqlDataField>().ToList(),
             keys,
             referencingKeys,
-            new DatabasePath(null, parent.Name, containerCfg.Name),
+            new DatabasePath(null, PhysicalPathOf(parent), containerCfg.Name),
             FormatTypes.Tabular,
-            new Dictionary<string, object>(System.StringComparer.Ordinal));
+            ContainerComposition.BuildMetadata(containerCfg, FormatTypes.Tabular));
 }

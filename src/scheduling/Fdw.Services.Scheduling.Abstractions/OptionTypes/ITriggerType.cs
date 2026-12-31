@@ -1,6 +1,3 @@
-using System;
-using Fdw.Results;
-
 namespace Fdw.Services.Scheduling.Abstractions.OptionTypes;
 
 /// <summary>
@@ -52,61 +49,4 @@ public interface ITriggerType
     /// Gets the name of this enum value.
     /// </summary>
     string Name { get; }
-
-    /// <summary>
-    /// Validates that the trigger configuration is valid for this trigger type.
-    /// </summary>
-    /// <param name="trigger">The trigger configuration to validate.</param>
-    /// <returns>
-    /// A result indicating whether the trigger is valid. Success result if valid,
-    /// error result with validation messages if invalid.
-    /// </returns>
-    /// <remarks>
-    /// <para>
-    /// This method validates trigger-type-specific configuration parameters:
-    /// </para>
-    /// <list type="bullet">
-    ///   <item><description><strong>Cron triggers</strong>: Validate cron expression syntax and timezone</description></item>
-    ///   <item><description><strong>Interval triggers</strong>: Validate interval is positive, start delay is valid</description></item>
-    ///   <item><description><strong>Once triggers</strong>: Validate execution time is in the future</description></item>
-    ///   <item><description><strong>Manual triggers</strong>: Validate minimal configuration requirements</description></item>
-    /// </list>
-    /// <para>
-    /// The validation should be comprehensive enough to catch configuration errors early,
-    /// before the trigger is used in production scheduling.
-    /// </para>
-    /// </remarks>
-    /// <example>
-    /// <code>
-    /// // Validate a cron trigger
-    /// var result = cronTrigger.ValidateTrigger(trigger);
-    /// if (result.Error)
-    /// {
-    ///     // Handle validation errors - invalid cron expression, bad timezone, etc.
-    ///     Logger.LogError("Cron trigger validation failed: {Messages}", result.Messages);
-    /// }
-    /// 
-    /// // Validate an interval trigger
-    /// var result = intervalTrigger.ValidateTrigger(trigger);
-    /// if (result.Error)
-    /// {
-    ///     // Handle validation errors - negative interval, invalid configuration format
-    ///     Logger.LogError("Interval trigger validation failed: {Messages}", result.Messages);
-    /// }
-    /// </code>
-    /// </example>
-    // Abstract method - implementation coverage tested in derived classes
-    IGenericResult ValidateTrigger(IGenericTrigger trigger);
-
-    /// <summary>
-    /// Calculates the next run time for the specified trigger configuration, returning a structured result.
-    /// </summary>
-    /// <param name="trigger">The trigger configuration containing parameters for execution calculation.</param>
-    /// <param name="lastExecution">The timestamp of the last execution, or null if never executed.</param>
-    /// <returns>
-    /// A result containing the next execution time in UTC, or a failure result if the trigger
-    /// does not support automatic scheduling (e.g., Manual triggers) or configuration is invalid.
-    /// </returns>
-    IGenericResult<DateTimeOffset> GetNextRunTime(IGenericTrigger trigger, DateTime? lastExecution);
-
 }

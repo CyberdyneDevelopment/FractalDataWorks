@@ -18,6 +18,8 @@ namespace Fdw.Services.SecretManagers.Abstractions;
 /// allowing different secret storage providers (AWS Secrets Manager, Azure Key Vault, etc.)
 /// to be used interchangeably through a consistent API.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ISecretManager : IDisposable, IServiceOption
 {
     /// <summary>
@@ -32,7 +34,7 @@ public interface ISecretManager : IDisposable, IServiceOption
     /// allows for consistent handling of different operation types while maintaining
     /// flexibility for provider-specific implementations.
     /// </remarks>
-    Task<IGenericResult<object?>> Execute(ISecretManagerCommand managementCommand, CancellationToken cancellationToken = default);
+    Task<Result<object?>> Execute(ISecretManagerCommand managementCommand, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Executes a typed secret management managementCommand.
@@ -46,7 +48,7 @@ public interface ISecretManager : IDisposable, IServiceOption
     /// This method provides compile-time type safety for secret operations when the
     /// expected result type is known. It eliminates the need for runtime type checking.
     /// </remarks>
-    Task<IGenericResult<TResult>> Execute<TResult>(ISecretManagerCommand<TResult> managementCommand, CancellationToken cancellationToken = default);
+    Task<Result<TResult>> Execute<TResult>(ISecretManagerCommand<TResult> managementCommand, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Executes multiple secret commands as a batch operation.
@@ -61,7 +63,7 @@ public interface ISecretManager : IDisposable, IServiceOption
     /// and may provide transactional guarantees depending on the provider implementation.
     /// If one managementCommand fails, the behavior depends on the provider's batch handling strategy.
     /// </remarks>
-    Task<IGenericResult> ExecuteBatch(IReadOnlyList<ISecretManagerCommand> commands, CancellationToken cancellationToken = default);
+    Task<Result> ExecuteBatch(IReadOnlyList<ISecretManagerCommand> commands, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Validates a secret managementCommand before execution.
@@ -74,5 +76,9 @@ public interface ISecretManager : IDisposable, IServiceOption
     /// access control verification, and provider capability assessment.
     /// It allows pre-flight validation without executing the actual operation.
     /// </remarks>
-    IGenericResult ValidateCommand(ISecretManagerCommand managementCommand);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(40000, 49999)]
+    [ReturnsResultCodeRange(90000, 109999)]
+    [ReturnsResultCodeRange(120000, 129999)]
+    Result ValidateCommand(ISecretManagerCommand managementCommand);
 }

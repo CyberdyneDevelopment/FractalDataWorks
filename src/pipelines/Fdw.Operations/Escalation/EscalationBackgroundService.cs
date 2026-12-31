@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Operations.Abstractions.Escalation;
+using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Logging;
@@ -26,7 +27,7 @@ public sealed class EscalationBackgroundService : BackgroundService
     private readonly IServiceScopeFactory _scopes;
     private readonly TimeProvider _clock;
     private readonly ISlotRole _role;
-    private readonly ILogger _logger;
+    private readonly ILogger<EscalationBackgroundService> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="EscalationBackgroundService"/> class.</summary>
     /// <param name="scopes">Makes the scope each pass works in.</param>
@@ -63,19 +64,20 @@ public sealed class EscalationBackgroundService : BackgroundService
         {
             var read = await scope.ServiceProvider.GetRequiredService<IEffectiveSettingsProvider>()
                 .Read<int>(SettingDefinitions.EscalationAdvanceIntervalSeconds, null, null, cancellationToken).ConfigureAwait(false);
-            if (read.IsFailure || read.Value is not { } stated)
+            if (read.IsFailure || read.IsCancelled)
             {
-                EscalationAlertLog.AdvanceIntervalUnreadable(_logger, SettingDefinitions.EscalationAdvanceIntervalSeconds, string.Concat(read.CurrentMessage));
+                // The timer has no caller; without an interval it does not start.
+                read.LogAndEnd(reason => EscalationAlertLog<EscalationBackgroundService>.AdvanceIntervalUnreadable(_logger, SettingDefinitions.EscalationAdvanceIntervalSeconds, reason.Message));
                 return null;
             }
 
-            if (stated.TryGetValue(out var seconds) && seconds > 0)
+            if (read.HasSucceeded(out var readValue) && readValue is { } stated && stated.TryGetValue(out var seconds) && seconds > 0)
             {
                 return TimeSpan.FromSeconds(seconds);
             }
         }
 
-        EscalationAlertLog.AdvanceIntervalMissing(_logger, SettingDefinitions.EscalationAdvanceIntervalSeconds);
+        EscalationAlertLog<EscalationBackgroundService>.AdvanceIntervalMissing(_logger, SettingDefinitions.EscalationAdvanceIntervalSeconds);
         return null;
     }
 
@@ -84,15 +86,16 @@ public sealed class EscalationBackgroundService : BackgroundService
         // Read on every pass, not once at start: a swap changes a running copy's role. A standby copy answers requests and advances
         // no alert (the live copy does, in the shared store); a role that cannot be read is not live, and the gate has said why.
         var mayRun = _role.BackgroundWorkMayRun();
-        if (mayRun.IsFailure)
+        if (!mayRun.HasSucceeded(out var mayRunValue))
         {
-            SlotRoleLog.PassSkippedRoleUnknown(_logger, nameof(EscalationBackgroundService));
+            // A pass has no caller; the slot role has logged why it could not be read.
+            mayRun.LogAndEnd(_ => SlotRoleLog<EscalationBackgroundService>.PassSkippedRoleUnknown(_logger, nameof(EscalationBackgroundService)));
             return;
         }
 
-        if (mayRun.Value is not true)
+        if (mayRunValue is not true)
         {
-            SlotRoleLog.PassSkippedStandby(_logger, nameof(EscalationBackgroundService));
+            SlotRoleLog<EscalationBackgroundService>.PassSkippedStandby(_logger, nameof(EscalationBackgroundService));
             return;
         }
 
@@ -104,7 +107,8 @@ public sealed class EscalationBackgroundService : BackgroundService
                 var advanced = await scope.ServiceProvider.GetRequiredService<IEscalationAlerts>().Advance(_clock.GetUtcNow(), stoppingToken).ConfigureAwait(false);
                 if (advanced.IsFailure)
                 {
-                    EscalationAlertLog.AlertsNotRead(_logger, advanced.CurrentMessage);
+                    // A pass has no caller; the next pass reads the alerts again.
+                    advanced.LogAndEnd(reason => EscalationAlertLog<EscalationBackgroundService>.AlertsNotRead(_logger, reason.Message));
                 }
             }
         }

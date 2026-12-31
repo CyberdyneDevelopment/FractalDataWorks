@@ -70,7 +70,7 @@ public sealed class GraphDataSetRunnerTests
         var gateway = new Mock<IDataGateway>();
         gateway
             .Setup(g => g.OpenRecordSource(It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()))
-            .Returns(() => Task.FromResult(GenericResult<IRecordSource<DataRecord>>.Success(source())));
+            .Returns(() => Task.FromResult(Result<IRecordSource<DataRecord>>.Succeeded(source())));
         return gateway.Object;
     }
 
@@ -88,8 +88,8 @@ public sealed class GraphDataSetRunnerTests
     {
         var result = await Runner(rows: 100).Read(ServingRows(5), OneSource(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Select(row => (int)row["Id"]!).OrderBy(id => id).ShouldBe([0, 1, 2, 3, 4]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Select(row => (int)row["Id"]!).OrderBy(id => id).ShouldBe([0, 1, 2, 3, 4]);
     }
 
     [Fact]
@@ -110,8 +110,8 @@ public sealed class GraphDataSetRunnerTests
     {
         var result = await Runner(rows: 4).Read(ServingRows(4), OneSource(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Count.ShouldBe(4);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Count.ShouldBe(4);
     }
 
     [Fact]
@@ -133,7 +133,7 @@ public sealed class GraphDataSetRunnerTests
         var gateway = new Mock<IDataGateway>();
         gateway
             .Setup(g => g.OpenRecordSource(It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IRecordSource<DataRecord>>.Failure(new GenericMessage("source unavailable")));
+            .ReturnsAsync(Failure.From(new GenericMessage("source unavailable")));
 
         var result = await Runner().Read(gateway.Object, OneSource(), TestContext.Current.CancellationToken);
 
@@ -149,7 +149,7 @@ public sealed class GraphDataSetRunnerTests
         var gateway = new Mock<IDataGateway>();
         gateway
             .Setup(g => g.OpenRecordSource(It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IRecordSource<DataRecord>>.Failure(new GenericMessage(MessageSeverity.Error, "The caller may not read 'Readings'.", "DATA-101999", "Data")));
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, "The caller may not read 'Readings'.", "DATA-101999", "Data")));
 
         var result = await Runner().Read(gateway.Object, OneSource(), TestContext.Current.CancellationToken);
 
@@ -159,6 +159,21 @@ public sealed class GraphDataSetRunnerTests
         result.FailureReason().Code.ShouldBe("DATA-21073");
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("Weather");
         result.Details.ShouldNotBeNull().GetValue<string>("dataSet").ShouldBe("Weather");
+    }
+
+    // Why RunFailed is called directly: its three guards (`!x.HasSucceeded(out var v) || v is null`) also hand it a success with no value (a
+    // None's WithoutValue in 2.0), and no public path makes one today; the helper's answer to it is pinned here (FDW-7926).
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void ARunStepThatSucceededWithNoValueAnswersTheRunFailure()
+    {
+        var runFailed = typeof(GraphDataSetRunner).GetMethod("RunFailed", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).ShouldNotBeNull();
+
+        var result = runFailed.Invoke(Runner(), ["Weather", Result<object>.NoValue().WithoutValue()]).ShouldBeOfType<Result<IReadOnlyList<IDictionary<string, object?>>>>();
+
+        result.IsFailure.ShouldBeTrue();
+        result.Code.ShouldBeOfType<GraphDataSetRunFailedCode>();
     }
 
     [Fact]
@@ -171,34 +186,36 @@ public sealed class GraphDataSetRunnerTests
 
         var result = await Runner(seconds: 30).Read(Serving(() => new BlockingRecordSource()), OneSource(), cancelled.Token);
 
-        result.IsFailure.ShouldBeTrue();
+        // FDW-6067: the caller's cancel passes up whole, never as a failed run.
+        result.IsCancelled.ShouldBeTrue();
         result.Code.ShouldNotBeOfType<GraphDataSetTimeLimitExceededCode>();
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataSets.FDW9027")]
-    public async Task ACancelThatLandsBeforeTheFirstStepIsAnsweredAsAFailureAndNotThrown()
+    public async Task ACancelThatLandsBeforeTheFirstStepIsAnsweredAsTheCancelAndNotThrown()
     {
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
 
         var result = await Runner(seconds: 30).Read(Serving(() => new BlockingRecordSource()), OneSource(), cancelled.Token);
 
-        result.IsFailure.ShouldBeTrue();
-        result.FailureReason().Code.ShouldBe("DATA-21073");
+        // FDW-6067 on 2.0: the caller's cancel passes up whole, never as a failed run (internal's FDW-9027 answers it as GraphDataSetRunFailed).
+        result.IsCancelled.ShouldBeTrue(result.CurrentMessage);
+        result.Code.ShouldNotBeOfType<GraphDataSetRunFailedCode>();
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataSets.FDW9027")]
-    public async Task ACancelThatLandsInsideAStepIsAnsweredAsTheSameFailure()
+    public async Task ACancelThatLandsInsideAStepIsAnsweredAsTheSameCancel()
     {
         using var cancelled = new CancellationTokenSource();
 
         var result = await Runner(seconds: 30).Read(Serving(() => new CancellingRecordSource(cancelled)), OneSource(), cancelled.Token);
 
-        result.IsFailure.ShouldBeTrue();
-        result.FailureReason().Code.ShouldBe("DATA-21073");
+        result.IsCancelled.ShouldBeTrue(result.CurrentMessage);
+        result.Code.ShouldNotBeOfType<GraphDataSetRunFailedCode>();
     }
 }

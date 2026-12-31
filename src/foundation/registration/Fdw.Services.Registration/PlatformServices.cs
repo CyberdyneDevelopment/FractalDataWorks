@@ -1,4 +1,5 @@
 using System;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using System.Collections.Generic;
 using System.Collections.Immutable;
@@ -142,12 +143,15 @@ public static class PlatformServices
     /// Run every domain even if its phase is <see cref="PhaseStates.Deferred"/> or has already
     /// <see cref="PhaseStates.Ran"/>.
     /// </param>
-    public static IGenericResult<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Result<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false)
     {
         EnsureFrozen();
-        var _log = loggerFactory?.CreateLogger(typeof(PlatformServices).FullName!) ?? NullLogger.Instance;
+        var _log = loggerFactory?.CreateLogger(typeof(PlatformServices).FullName!).ForOwner<PlatformServiceEntry>() ?? NullLogger<PlatformServiceEntry>.Instance;
         var _failed = new List<string>();
-        IGenericResult<IHostApplicationBuilder>? _first = null;
+        var _firstFailure = Result.Succeeded();
+        var _firstCancel = Result.Succeeded();
 
         // Why here, in every environment (FDW-4640): the framework turns these on only when the environment is Development, so Staging and Production never validated and a
         // singleton holding a scoped service (WaitHoldGate) shipped. Hosts do not set the options; this is the one place that does.
@@ -159,32 +163,49 @@ public static class PlatformServices
             if (!force && entry.ConfigureState.IsDeferred) continue;
 
             var result = entry.Configure(builder, loggerFactory, force: force);
-            if (result.IsFailure)
+            if (!result.HasSucceeded(out var resultValue))
             {
+                // Why a cancel first: a cancel is not a failure (FDW-6067), so it is logged as a cancel and not named among the failing domains,
+                // and the phase returns it whole when no domain failed. A cancel may carry no message: Cancelled.From drops an empty one.
+                if (!result.IsFailure)
+                {
+                    _firstCancel = First(_firstCancel, result.PassUp());
+                    ServiceTypeLog<PlatformServiceEntry>.PlatformPhaseDomainCancelled(
+                    _log, "Configure", entry.CategoryName,
+                    _frozenOrder.IndexOf(entry) + 1, _frozenOrder.Length,
+                    result.CurrentMessage ?? string.Empty);
+                    continue;
+                }
+
                 // Every domain runs and every failure is named. Returning at the first one reported
                 // a single broken domain per boot and hid the rest, so a host with four independent
                 // faults needed four deploys to reveal them. The phase still fails -- it just says
                 // everything it knows first.
                 _failed.Add(entry.CategoryName);
-                _first ??= result;
-                ServiceTypeLog.PlatformPhaseDomainFailed(
+                _firstFailure = First(_firstFailure, result.PassUp());
+                ServiceTypeLog<PlatformServiceEntry>.PlatformPhaseDomainFailed(
                 _log, "Configure", entry.CategoryName,
                 _frozenOrder.IndexOf(entry) + 1, _frozenOrder.Length,
-                (result.CurrentMessage ?? throw new InvalidOperationException("A failed phase result carries no message; GenericResult refuses that.")).ToString());
+                (result.CurrentMessage ?? throw new InvalidOperationException("A failed phase result carries no message; Failure.From never makes one without.")).ToString());
                 continue;
             }
 
-            builder = result.Value ?? throw new InvalidOperationException($"{entry.CategoryName} Configure succeeded with no builder.");
+            builder = resultValue ?? throw new InvalidOperationException($"{entry.CategoryName} Configure succeeded with no builder.");
         }
 
         if (_failed.Count > 0)
         {
-            ServiceTypeLog.PlatformPhaseCompletedWithFailures(
+            ServiceTypeLog<PlatformServiceEntry>.PlatformPhaseCompletedWithFailures(
                 _log, "Configure", _failed.Count, _frozenOrder.Length, string.Join(", ", _failed));
-            return _first!;
+            return _firstFailure.PassUp<IHostApplicationBuilder>();
         }
 
-        return GenericResult<IHostApplicationBuilder>.Success(builder);
+        // Why a failure wins: a phase in which a domain failed has failed, whichever domain answered first; a cancel is its answer only
+        // when nothing failed (DR-11776).
+        if (!_firstCancel.IsSuccess)
+            return _firstCancel.PassUp<IHostApplicationBuilder>();
+
+        return Result<IHostApplicationBuilder>.Succeeded(builder);
     }
 
     /// <summary>
@@ -205,30 +226,45 @@ public static class PlatformServices
     /// Run every domain even if its phase is <see cref="PhaseStates.Deferred"/> or has already
     /// <see cref="PhaseStates.Ran"/>.
     /// </param>
-    public static IGenericResult<IHostApplicationBuilder> Register(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Result<IHostApplicationBuilder> Register(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false)
     {
         EnsureFrozen();
-        var _log = loggerFactory?.CreateLogger(typeof(PlatformServices).FullName!) ?? NullLogger.Instance;
+        var _log = loggerFactory?.CreateLogger(typeof(PlatformServices).FullName!).ForOwner<PlatformServiceEntry>() ?? NullLogger<PlatformServiceEntry>.Instance;
         var _failed = new List<string>();
-        IGenericResult<IHostApplicationBuilder>? _first = null;
+        var _firstFailure = Result.Succeeded();
+        var _firstCancel = Result.Succeeded();
 
         foreach (var entry in _frozenOrder)
         {
             if (!force && entry.RegisterState.IsDeferred) continue;
 
             var result = entry.Register(builder, loggerFactory, force: force);
-            if (result.IsFailure)
+            if (!result.HasSucceeded(out _))
             {
+                // Why a cancel first: a cancel is not a failure (FDW-6067), so it is logged as a cancel and not named among the failing domains,
+                // and the phase returns it whole when no domain failed. A cancel may carry no message: Cancelled.From drops an empty one.
+                if (!result.IsFailure)
+                {
+                    _firstCancel = First(_firstCancel, result.PassUp());
+                    ServiceTypeLog<PlatformServiceEntry>.PlatformPhaseDomainCancelled(
+                    _log, "Register", entry.CategoryName,
+                    _frozenOrder.IndexOf(entry) + 1, _frozenOrder.Length,
+                    result.CurrentMessage ?? string.Empty);
+                    continue;
+                }
+
                 // Every domain runs and every failure is named. Returning at the first one reported
                 // a single broken domain per boot and hid the rest, so a host with four independent
                 // faults needed four deploys to reveal them. The phase still fails -- it just says
                 // everything it knows first.
                 _failed.Add(entry.CategoryName);
-                _first ??= result;
-                ServiceTypeLog.PlatformPhaseDomainFailed(
+                _firstFailure = First(_firstFailure, result.PassUp());
+                ServiceTypeLog<PlatformServiceEntry>.PlatformPhaseDomainFailed(
                 _log, "Register", entry.CategoryName,
                 _frozenOrder.IndexOf(entry) + 1, _frozenOrder.Length,
-                (result.CurrentMessage ?? throw new InvalidOperationException("A failed phase result carries no message; GenericResult refuses that.")).ToString());
+                (result.CurrentMessage ?? throw new InvalidOperationException("A failed phase result carries no message; Failure.From never makes one without.")).ToString());
                 continue;
             }
 
@@ -236,10 +272,15 @@ public static class PlatformServices
 
         if (_failed.Count > 0)
         {
-            ServiceTypeLog.PlatformPhaseCompletedWithFailures(
+            ServiceTypeLog<PlatformServiceEntry>.PlatformPhaseCompletedWithFailures(
                 _log, "Register", _failed.Count, _frozenOrder.Length, string.Join(", ", _failed));
-            return _first!;
+            return _firstFailure.PassUp<IHostApplicationBuilder>();
         }
+
+        // Why a failure wins: a phase in which a domain failed has failed, whichever domain answered first; a cancel is its answer only
+        // when nothing failed (DR-11776).
+        if (!_firstCancel.IsSuccess)
+            return _firstCancel.PassUp<IHostApplicationBuilder>();
 
         // The registrations are complete here: name every singleton that takes a scoped or a transient service (FDW-4640).
         var lifetimeFindings = ServiceLifetimeCheck.Check(builder.Services, _log, LifetimeCheckSkippedServiceTypes);
@@ -247,14 +288,14 @@ public static class PlatformServices
         {
             if (LifetimeFindingsFailStartup)
             {
-                ServiceTypeLog.ServiceLifetimeFindings(_log, lifetimeFindings.Count);
-                return GenericResult<IHostApplicationBuilder>.Failure(lifetimeFindings);
+                ServiceTypeLog<PlatformServiceEntry>.ServiceLifetimeFindings(_log, lifetimeFindings.Count);
+                return Failure.From(lifetimeFindings);
             }
 
-            ServiceTypeLog.ServiceLifetimeFindingsTolerated(_log, lifetimeFindings.Count);
+            ServiceTypeLog<PlatformServiceEntry>.ServiceLifetimeFindingsTolerated(_log, lifetimeFindings.Count);
         }
 
-        return GenericResult<IHostApplicationBuilder>.Success(builder);
+        return Result<IHostApplicationBuilder>.Succeeded(builder);
     }
 
     /// <summary>
@@ -275,17 +316,20 @@ public static class PlatformServices
     /// Run every domain even if its phase is <see cref="PhaseStates.Deferred"/> or has already
     /// <see cref="PhaseStates.Ran"/>.
     /// </param>
-    public static IGenericResult<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool force = false)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Result<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool force = false)
     {
         EnsureFrozen();
-        var _log = loggerFactory?.CreateLogger(typeof(PlatformServices).FullName!) ?? NullLogger.Instance;
+        var _log = loggerFactory?.CreateLogger(typeof(PlatformServices).FullName!).ForOwner<PlatformServiceEntry>() ?? NullLogger<PlatformServiceEntry>.Instance;
         var _failed = new List<string>();
-        IGenericResult<IHost>? _first = null;
+        var _firstFailure = Result.Succeeded();
+        var _firstCancel = Result.Succeeded();
 
         // A host whose builder never went through Configure was not built to validate lifetimes (FDW-4640): it does not start.
         if (host.Services.GetService<ContainerValidation>() is null)
         {
-            return GenericResult<IHost>.Failure(ServiceTypeLog.ContainerValidationNotConfigured(_log));
+            return Failure.From(ServiceTypeLog<PlatformServiceEntry>.ContainerValidationNotConfigured(_log));
         }
 
         foreach (var entry in _frozenOrder)
@@ -293,18 +337,30 @@ public static class PlatformServices
             if (!force && entry.InitializeState.IsDeferred) continue;
 
             var result = entry.Initialize(host, loggerFactory, force: force);
-            if (result.IsFailure)
+            if (!result.HasSucceeded(out _))
             {
+                // Why a cancel first: a cancel is not a failure (FDW-6067), so it is logged as a cancel and not named among the failing domains,
+                // and the phase returns it whole when no domain failed. A cancel may carry no message: Cancelled.From drops an empty one.
+                if (!result.IsFailure)
+                {
+                    _firstCancel = First(_firstCancel, result.PassUp());
+                    ServiceTypeLog<PlatformServiceEntry>.PlatformPhaseDomainCancelled(
+                    _log, "Initialize", entry.CategoryName,
+                    _frozenOrder.IndexOf(entry) + 1, _frozenOrder.Length,
+                    result.CurrentMessage ?? string.Empty);
+                    continue;
+                }
+
                 // Every domain runs and every failure is named. Returning at the first one reported
                 // a single broken domain per boot and hid the rest, so a host with four independent
                 // faults needed four deploys to reveal them. The phase still fails -- it just says
                 // everything it knows first.
                 _failed.Add(entry.CategoryName);
-                _first ??= result;
-                ServiceTypeLog.PlatformPhaseDomainFailed(
+                _firstFailure = First(_firstFailure, result.PassUp());
+                ServiceTypeLog<PlatformServiceEntry>.PlatformPhaseDomainFailed(
                 _log, "Initialize", entry.CategoryName,
                 _frozenOrder.IndexOf(entry) + 1, _frozenOrder.Length,
-                (result.CurrentMessage ?? throw new InvalidOperationException("A failed phase result carries no message; GenericResult refuses that.")).ToString());
+                (result.CurrentMessage ?? throw new InvalidOperationException("A failed phase result carries no message; Failure.From never makes one without.")).ToString());
                 continue;
             }
 
@@ -312,12 +368,17 @@ public static class PlatformServices
 
         if (_failed.Count > 0)
         {
-            ServiceTypeLog.PlatformPhaseCompletedWithFailures(
+            ServiceTypeLog<PlatformServiceEntry>.PlatformPhaseCompletedWithFailures(
                 _log, "Initialize", _failed.Count, _frozenOrder.Length, string.Join(", ", _failed));
-            return _first!;
+            return _firstFailure.PassUp<IHost>();
         }
 
-        return GenericResult<IHost>.Success(host);
+        // Why a failure wins: a phase in which a domain failed has failed, whichever domain answered first; a cancel is its answer only
+        // when nothing failed (DR-11776).
+        if (!_firstCancel.IsSuccess)
+            return _firstCancel.PassUp<IHost>();
+
+        return Result<IHost>.Succeeded(host);
     }
 
     /// <summary>
@@ -347,4 +408,10 @@ public static class PlatformServices
             _frozen = true;
         }
     }
+
+    // The first unsucceeded answer a phase has kept: a success keeps nothing yet, so the next answer takes its place; once one is kept,
+    // later ones leave it as it is. Why a method: the phases' loops sit at the complexity limit (FDW007).
+    [ReturnsResultCodes]
+    [ReturnsCodesOfArgument(nameof(kept), nameof(next))]
+    private static Result First(Result kept, Result next) => kept.IsSuccess ? next : kept;
 }

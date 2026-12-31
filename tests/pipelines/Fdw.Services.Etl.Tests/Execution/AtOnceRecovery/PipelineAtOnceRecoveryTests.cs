@@ -41,18 +41,18 @@ public sealed class PipelineAtOnceRecoveryTests
 
         public List<(Guid Id, string Reason)> Closed { get; } = [];
 
-        public Task<IGenericResult<HalfDoneRunRow?>> Read(Guid tenantId, Guid executionId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IGenericResult<HalfDoneRunRow?>>(ReadFails
-                ? GenericResult<HalfDoneRunRow?>.Failure(PipelineAtOnceRecoveryLog.RunRecordNotReadable(NullLogger.Instance, executionId, "the store is away"))
-                : GenericResult<HalfDoneRunRow?>.Success(Rows.TryGetValue(executionId, out var row) ? row : null));
+        public Task<Result<HalfDoneRunRow?>> Read(Guid tenantId, Guid executionId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Result<HalfDoneRunRow?>>(ReadFails
+                ? Failure.From(PipelineAtOnceRecoveryLog<Records>.RunRecordNotReadable(NullLogger<Records>.Instance, executionId, "the store is away"))
+                : Rows.TryGetValue(executionId, out var row) ? Result<HalfDoneRunRow?>.Succeeded(row) : Result<HalfDoneRunRow?>.NoValue());
 
-        public Task<IGenericResult> Close(Guid tenantId, Guid executionId, string reason, CancellationToken cancellationToken = default)
+        public Task<Result> Close(Guid tenantId, Guid executionId, string reason, CancellationToken cancellationToken = default)
         {
             if (CloseFails)
-                return Task.FromResult<IGenericResult>(GenericResult.Failure(PipelineAtOnceRecoveryLog.RunNotClosed(NullLogger.Instance, executionId, "the store is away")));
+                return Task.FromResult<Result>(Failure.From(PipelineAtOnceRecoveryLog<Records>.RunNotClosed(NullLogger<Records>.Instance, executionId, "the store is away")));
 
             Closed.Add((executionId, reason));
-            return Task.FromResult<IGenericResult>(GenericResult.Success());
+            return Task.FromResult<Result>(Result.Succeeded());
         }
     }
 
@@ -62,10 +62,10 @@ public sealed class PipelineAtOnceRecoveryTests
 
         public bool Unreadable { get; set; }
 
-        public Task<IGenericResult<HalfDonePipeline?>> RuleOf(Guid tenantId, Guid pipelineId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IGenericResult<HalfDonePipeline?>>(Unreadable
-                ? GenericResult<HalfDonePipeline?>.Failure(PipelineAtOnceRecoveryLog.PipelineNotReadable(NullLogger.Instance, Run, "Chat", "the store is away"))
-                : GenericResult<HalfDonePipeline?>.Success(pipelineId == Pipeline ? new HalfDonePipeline(Rule) : null));
+        public Task<Result<HalfDonePipeline?>> RuleOf(Guid tenantId, Guid pipelineId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Result<HalfDonePipeline?>>(Unreadable
+                ? Failure.From(PipelineAtOnceRecoveryLog<Pipelines>.PipelineNotReadable(NullLogger<Pipelines>.Instance, Run, "Chat", "the store is away"))
+                : pipelineId == Pipeline ? Result<HalfDonePipeline?>.Succeeded(new HalfDonePipeline(Rule)) : Result<HalfDonePipeline?>.NoValue());
     }
 
     private static PipelineRunLapsedClaim Lapsed(Guid id) => new(id, Tenant, Pipeline, "FdwReference.Etl.Server", null, "Claimed");
@@ -362,11 +362,11 @@ public sealed class PipelineAtOnceRecoveryTests
             var item = new Mock<IExecutionItem>();
             item.SetupGet(i => i.Id).Returns(Run);
             item.SetupGet(i => i.State).Returns(ExecutionStateTypes.Running);
-            Tracker.Setup(t => t.GetItem(Run, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IExecutionItem>.Success(item.Object));
-            Tracker.Setup(t => t.GetEvents(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<IExecutionEvent>>.Success([]));
-            Tracker.Setup(t => t.GetChildren(Run, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<IExecutionItem>>.Success([]));
+            Tracker.Setup(t => t.GetItem(Run, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IExecutionItem>.Succeeded(item.Object));
+            Tracker.Setup(t => t.GetEvents(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<IReadOnlyList<IExecutionEvent>>.Succeeded([]));
+            Tracker.Setup(t => t.GetChildren(Run, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IReadOnlyList<IExecutionItem>>.Succeeded([]));
             Tracker.Setup(t => t.Close(It.IsAny<Guid>(), It.IsAny<IExecutionStateType>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult.Success());
+                .ReturnsAsync(Result.Succeeded());
             Broadcaster.Setup(b => b.BroadcastStatusChange(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
             Services = new ServiceCollection()
                 .AddSingleton(new PipelineAtOnceRecovery(Records, Pipelines, NullLogger<PipelineAtOnceRecovery>.Instance))
@@ -406,7 +406,7 @@ public sealed class PipelineAtOnceRecoveryTests
         world.Records.Closed.ShouldHaveSingleItem().Id.ShouldBe(Run);
         world.Tracker.Verify(t => t.Close(It.IsAny<Guid>(), It.IsAny<IExecutionStateType>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
         world.Broadcaster.Verify(b => b.BroadcastStatusChange("Chat", Run, "Interrupted", It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Once);
-        world.Signaler.Verify(s => s.Signal(Run, false, "Interrupted"), Times.Once);
+        world.Signaler.Verify(s => s.Signal(Run, It.Is<Result>(r => r.IsFailure)), Times.Once);
     }
 
     [Fact]
@@ -423,7 +423,7 @@ public sealed class PipelineAtOnceRecoveryTests
         world.Records.Closed.ShouldBeEmpty();
         world.Tracker.Verify(t => t.Close(Run, ExecutionStateTypes.Interrupted, "ServerStopped", It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
         world.Broadcaster.Verify(b => b.BroadcastStatusChange("Chat", Run, "Interrupted", It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Once);
-        world.Signaler.Verify(s => s.Signal(Run, false, "Interrupted"), Times.Once);
+        world.Signaler.Verify(s => s.Signal(Run, It.Is<Result>(r => r.IsFailure)), Times.Once);
     }
 
     [Fact]
@@ -454,6 +454,6 @@ public sealed class PipelineAtOnceRecoveryTests
         world.Records.Closed.ShouldBeEmpty();
         world.Tracker.Verify(t => t.Close(It.IsAny<Guid>(), It.IsAny<IExecutionStateType>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
         world.Broadcaster.Verify(b => b.BroadcastStatusChange(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never);
-        world.Signaler.Verify(s => s.Signal(It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<string?>()), Times.Never);
+        world.Signaler.Verify(s => s.Signal(It.IsAny<Guid>(), It.IsAny<Result>()), Times.Never);
     }
 }

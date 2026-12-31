@@ -81,6 +81,7 @@ public class UsersDatabaseFixture : IAsyncLifetime
                 new DataPathConfiguration
                 {
                     Name = Schema,
+                    PathValue = Schema,
                     Containers =
                     [
                         await Container("Users", Key("PK_Users", "Physical", "RowId"), Key("PK_Users_Logical", "Logical", "Id")),
@@ -92,8 +93,8 @@ public class UsersDatabaseFixture : IAsyncLifetime
         configured.IsSuccess.ShouldBeTrue(configured.CurrentMessage);
 
         var store = await builder.Build(TestContext.Current.CancellationToken);
-        store.IsSuccess.ShouldBeTrue(store.CurrentMessage);
-        return store.Value.ShouldNotBeNull();
+        store.HasSucceeded(out var storeValue).ShouldBeTrue(store.CurrentMessage);
+        return storeValue.ShouldNotBeNull();
     }
 
     /// <summary>The options the throwaway database is set to once it is created: here reads lock and there are no row versions (FDW-8366).</summary>

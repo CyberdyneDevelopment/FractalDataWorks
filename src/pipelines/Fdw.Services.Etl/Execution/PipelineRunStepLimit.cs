@@ -14,13 +14,13 @@ public sealed class PipelineRunStepLimit : IFlowStepLimit
 {
     private readonly PipelineRunTimeAndStepLimits _limits;
     private readonly string _pipelineName;
-    private readonly ILogger _logger;
+    private readonly ILogger<PipelineRequestProcessor> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineRunStepLimit"/> class.</summary>
     /// <param name="limits">The run's limits, which count its steps and every parent's above it.</param>
     /// <param name="pipelineName">The pipeline the run is of, which a refusal names.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
-    public PipelineRunStepLimit(PipelineRunTimeAndStepLimits limits, string pipelineName, ILogger logger)
+    public PipelineRunStepLimit(PipelineRunTimeAndStepLimits limits, string pipelineName, ILogger<PipelineRequestProcessor> logger)
     {
         _limits = limits;
         _pipelineName = pipelineName;
@@ -28,8 +28,9 @@ public sealed class PipelineRunStepLimit : IFlowStepLimit
     }
 
     /// <inheritdoc />
-    public IGenericResult TakeStep(string stepName) =>
+    [ReturnsResultCodes(60845)]
+    public Result TakeStep(string stepName) =>
         _limits.TryTakeStep()
-            ? GenericResult.Success()
-            : GenericResult.Failure(PipelineRunLog.StepLimitReached(_logger, _pipelineName, stepName));
+            ? Result.Succeeded()
+            : Failure.From(PipelineRunLog<PipelineRequestProcessor>.StepLimitReached(_logger, _pipelineName, stepName));
 }

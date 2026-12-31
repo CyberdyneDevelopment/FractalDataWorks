@@ -37,7 +37,7 @@ public sealed class NotificationSettingsInitOnlyTests
     {
         var configuration = new InitOnlyNotificationConfiguration();
 
-        var applied = NotificationSettings.Apply(TypeOf(Channel), configuration, Given("Channel", "\"mail\""), creating: false, NullLogger.Instance);
+        var applied = NotificationSettings.Apply(TypeOf(Channel), configuration, Given("Channel", "\"mail\""), creating: false, NullLogger<NotificationSettingsInitOnlyTests>.Instance);
 
         applied.IsFailure.ShouldBeTrue();
         applied.Messages[^1].Code.ShouldBe("MAPPER-60310");
@@ -51,7 +51,7 @@ public sealed class NotificationSettingsInitOnlyTests
     {
         var configuration = new InitOnlyNotificationConfiguration();
 
-        var applied = NotificationSettings.Apply(TypeOf(Severity), configuration, Given("Severity", "\"Warning\""), creating: false, NullLogger.Instance);
+        var applied = NotificationSettings.Apply(TypeOf(Severity), configuration, Given("Severity", "\"Warning\""), creating: false, NullLogger<NotificationSettingsInitOnlyTests>.Instance);
 
         applied.IsSuccess.ShouldBeTrue(applied.CurrentMessage);
         configuration.Severity.ShouldBe("Warning");
@@ -62,7 +62,7 @@ public sealed class NotificationSettingsInitOnlyTests
     [Trait("Category", "Api")]
     public void ATypeThatDeclaresAnInitOnlySettingIsRefusedAtStartNamingTheTypeAndTheSetting()
     {
-        var checkedType = NotificationSettings.Check(TypeOf(Channel, Severity), NullLogger.Instance);
+        var checkedType = NotificationSettings.Check(TypeOf(Channel, Severity), NullLogger<NotificationSettingsInitOnlyTests>.Instance);
 
         checkedType.IsFailure.ShouldBeTrue();
         checkedType.Messages[^1].Code.ShouldBe("NOTIFICATION-61030");
@@ -76,6 +76,6 @@ public sealed class NotificationSettingsInitOnlyTests
     [Trait("Category", "Api")]
     public void ATypeWhoseSettingsAllHaveSettersIsNotRefusedAtStart()
     {
-        NotificationSettings.Check(TypeOf(Severity), NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        NotificationSettings.Check(TypeOf(Severity), NullLogger<NotificationSettingsInitOnlyTests>.Instance).IsSuccess.ShouldBeTrue();
     }
 }

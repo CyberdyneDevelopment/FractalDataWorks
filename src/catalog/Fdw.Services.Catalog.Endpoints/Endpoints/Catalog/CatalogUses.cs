@@ -29,7 +29,7 @@ internal sealed class CatalogUses
     private readonly ICalculationConfigurationProvider _calculations;
     private readonly ITransformationConfigurationProvider _transformations;
     private readonly IGlossaryTermConfigurationProvider _terms;
-    private readonly ILogger _logger;
+    private readonly ILogger<GetCatalogUsesEndpointBase> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="CatalogUses"/> class.</summary>
     /// <param name="dataSets">Supplies the data sets and where they come from.</param>
@@ -44,14 +44,14 @@ internal sealed class CatalogUses
         ICalculationConfigurationProvider calculations,
         ITransformationConfigurationProvider transformations,
         IGlossaryTermConfigurationProvider terms,
-        ILogger? logger)
+        ILogger<GetCatalogUsesEndpointBase>? logger)
     {
         _dataSets = dataSets;
         _pipelines = pipelines;
         _calculations = calculations;
         _transformations = transformations;
         _terms = terms;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<GetCatalogUsesEndpointBase>.Instance;
     }
 
     /// <summary>Answers one question whose request has already been checked.</summary>
@@ -61,19 +61,21 @@ internal sealed class CatalogUses
     /// <param name="direction">One of <see cref="CatalogUsesDirections"/>.</param>
     /// <param name="cancellationToken">Cancels the question.</param>
     /// <returns>The answer, or the failure of the first read that could not be answered.</returns>
-    internal async Task<IGenericResult<CatalogUsesResponse>> Run(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal async Task<Result<CatalogUsesResponse>> Run(
         string kind, string name, IReadOnlyList<string> parents, string direction, CancellationToken cancellationToken)
     {
         var edges = new List<CatalogEdge>();
         foreach (var read in Reads(direction, kind))
         {
             var found = await read(cancellationToken).ConfigureAwait(false);
-            if (found.IsFailure)
+            if (!found.HasSucceeded(out var foundValue))
             {
-                return found.ToNewResult<CatalogUsesResponse>();
+                return found.PassUp<CatalogUsesResponse>();
             }
 
-            edges.AddRange(found.Value!);
+            edges.AddRange(foundValue!);
         }
 
         var items = string.Equals(direction, CatalogUsesDirections.UsedBy, StringComparison.Ordinal)
@@ -86,9 +88,9 @@ internal sealed class CatalogUses
             .ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(item => item.Relation, StringComparer.Ordinal)
             .ToList();
-        CatalogSearchLog.UsesAnswered(_logger, kind, name, direction, ordered.Count);
+        CatalogSearchLog<GetCatalogUsesEndpointBase>.UsesAnswered(_logger, kind, name, direction, ordered.Count);
 
-        return GenericResult<CatalogUsesResponse>.Success(new CatalogUsesResponse
+        return Result<CatalogUsesResponse>.Succeeded(new CatalogUsesResponse
         {
             Kind = kind,
             Name = name,
@@ -99,7 +101,7 @@ internal sealed class CatalogUses
     }
 
     // Which readings the question needs. What uses a thing can be any of them; what a thing uses is read from that kind alone.
-    private IEnumerable<Func<CancellationToken, Task<IGenericResult<List<CatalogEdge>>>>> Reads(string direction, string kind)
+    private IEnumerable<Func<CancellationToken, Task<Result<List<CatalogEdge>>>>> Reads(string direction, string kind)
     {
         var usedBy = string.Equals(direction, CatalogUsesDirections.UsedBy, StringComparison.Ordinal);
         if (usedBy || string.Equals(kind, CatalogKinds.Pipeline, StringComparison.Ordinal))

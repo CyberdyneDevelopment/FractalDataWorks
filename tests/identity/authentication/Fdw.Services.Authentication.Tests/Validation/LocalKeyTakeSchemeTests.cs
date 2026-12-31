@@ -23,9 +23,9 @@ public sealed class LocalKeyTakeSchemeTests
         var result = new LocalKeyAuthenticationType().TakeScheme(
             Entry("FdwAuthority", "https://auth.example/"), schemes, Services(), null);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.SchemeName.ShouldBe("Fdw.LocalKey.FdwAuthority");
-        result.Value.Issuer.ShouldBe("https://auth.example/");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.SchemeName.ShouldBe("Fdw.LocalKey.FdwAuthority");
+        resultValue.Issuer.ShouldBe("https://auth.example/");
         schemes.Added.ShouldContain("Fdw.LocalKey.FdwAuthority");
     }
 
@@ -37,7 +37,7 @@ public sealed class LocalKeyTakeSchemeTests
         var result = new LocalKeyAuthenticationType().TakeScheme(
             Entry(null, "https://auth.example/"), schemes, Services(), null);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         // Nothing is taken on a refusal: a scheme added for an entry that was rejected would route
         // tokens to a handler no binding names.
         schemes.Added.ShouldBeEmpty();
@@ -51,7 +51,7 @@ public sealed class LocalKeyTakeSchemeTests
         var result = new LocalKeyAuthenticationType().TakeScheme(
             Entry("FdwAuthority", null), schemes, Services(), null);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         schemes.Added.ShouldBeEmpty();
     }
 
@@ -65,7 +65,7 @@ public sealed class LocalKeyTakeSchemeTests
         var result = new LocalKeyAuthenticationType().TakeScheme(
             Entry("FdwAuthority", "auth.example"), schemes, Services(), null);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         schemes.Added.ShouldBeEmpty();
     }
 

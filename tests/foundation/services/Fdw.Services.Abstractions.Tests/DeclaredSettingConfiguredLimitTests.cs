@@ -72,30 +72,30 @@ public sealed class DeclaredSettingConfiguredLimitTests
     [Fact]
     public void ADeclaredZeroIsNoLimit()
     {
-        var resolved = DeclaredSetting.ConfiguredLimit(Builder(null), Section, new NoLimitType(), Field, null);
+        var resolved = DeclaredSetting.ConfiguredLimit<DeclaredSettingConfiguredLimitTests>(Builder(null), Section, new NoLimitType(), Field, null);
 
         resolved.IsSuccess.ShouldBeTrue(resolved.CurrentMessage);
-        resolved.Value.ShouldBe(0L);
+        resolved.ShouldHaveSucceeded().ShouldBe(0L);
     }
 
     [Fact]
     public void ADeclaredWholeNumberIsTheLimit()
     {
-        var resolved = DeclaredSetting.ConfiguredLimit(Builder(null), Section, new WholeNumberType(), Field, null);
+        var resolved = DeclaredSetting.ConfiguredLimit<DeclaredSettingConfiguredLimitTests>(Builder(null), Section, new WholeNumberType(), Field, null);
 
         resolved.IsSuccess.ShouldBeTrue(resolved.CurrentMessage);
-        resolved.Value.ShouldBe(250L);
+        resolved.ShouldHaveSucceeded().ShouldBe(250L);
     }
 
     [Fact]
     public void AValueTheHostStatesWinsAndZeroIsAccepted()
     {
-        var stated = DeclaredSetting.ConfiguredLimit(Builder("5000000000"), Section, new NoLimitType(), Field, null);
-        var zero = DeclaredSetting.ConfiguredLimit(Builder("0"), Section, new WholeNumberType(), Field, null);
+        var stated = DeclaredSetting.ConfiguredLimit<DeclaredSettingConfiguredLimitTests>(Builder("5000000000"), Section, new NoLimitType(), Field, null);
+        var zero = DeclaredSetting.ConfiguredLimit<DeclaredSettingConfiguredLimitTests>(Builder("0"), Section, new WholeNumberType(), Field, null);
 
-        stated.Value.ShouldBe(5_000_000_000L);
+        stated.ShouldHaveSucceeded().ShouldBe(5_000_000_000L);
         zero.IsSuccess.ShouldBeTrue(zero.CurrentMessage);
-        zero.Value.ShouldBe(0L);
+        zero.ShouldHaveSucceeded().ShouldBe(0L);
     }
 
     [Fact]
@@ -103,10 +103,10 @@ public sealed class DeclaredSettingConfiguredLimitTests
     {
         ServiceTypeDefaults.Override(new OverriddenType(), Field, 40);
 
-        var resolved = DeclaredSetting.ConfiguredLimit(Builder(null), Section, new OverriddenType(), Field, null);
+        var resolved = DeclaredSetting.ConfiguredLimit<DeclaredSettingConfiguredLimitTests>(Builder(null), Section, new OverriddenType(), Field, null);
 
         resolved.IsSuccess.ShouldBeTrue(resolved.CurrentMessage);
-        resolved.Value.ShouldBe(40L);
+        resolved.ShouldHaveSucceeded().ShouldBe(40L);
     }
 
     [Theory]
@@ -115,7 +115,7 @@ public sealed class DeclaredSettingConfiguredLimitTests
     [InlineData("-3", "ABSTRACTIONS3-61050")]
     public void AStatedValueThatIsNotAWholeNumberOfAtLeastZeroIsRefusedNamingTheKey(string stated, string code)
     {
-        var resolved = DeclaredSetting.ConfiguredLimit(Builder(stated), Section, new NoLimitType(), Field, null);
+        var resolved = DeclaredSetting.ConfiguredLimit<DeclaredSettingConfiguredLimitTests>(Builder(stated), Section, new NoLimitType(), Field, null);
 
         resolved.IsSuccess.ShouldBeFalse();
         resolved.Messages.ShouldContain(m => m.Code == code);
@@ -125,7 +125,7 @@ public sealed class DeclaredSettingConfiguredLimitTests
     [Fact]
     public void ADeclaredLimitBelowZeroIsRefused()
     {
-        var resolved = DeclaredSetting.ConfiguredLimit(Builder(null), Section, new NegativeType(), Field, null);
+        var resolved = DeclaredSetting.ConfiguredLimit<DeclaredSettingConfiguredLimitTests>(Builder(null), Section, new NegativeType(), Field, null);
 
         resolved.IsSuccess.ShouldBeFalse();
         resolved.Messages.ShouldContain(m => m.Code == "ABSTRACTIONS3-61049");
@@ -136,7 +136,7 @@ public sealed class DeclaredSettingConfiguredLimitTests
     [InlineData(typeof(NotANumberType))]
     public void ALimitThatIsNotDeclaredAsAWholeNumberIsRefusedNamingTheField(Type option)
     {
-        var resolved = DeclaredSetting.ConfiguredLimit(Builder(null), Section, (ITypeOption)Activator.CreateInstance(option, true)!, Field, null);
+        var resolved = DeclaredSetting.ConfiguredLimit<DeclaredSettingConfiguredLimitTests>(Builder(null), Section, (ITypeOption)Activator.CreateInstance(option, true)!, Field, null);
 
         resolved.IsSuccess.ShouldBeFalse();
         resolved.Messages.ShouldContain(m => m.Code == "ABSTRACTIONS3-61033");
@@ -146,7 +146,7 @@ public sealed class DeclaredSettingConfiguredLimitTests
     [Fact]
     public void ACountStillRefusesZero()
     {
-        var resolved = DeclaredSetting.ConfiguredCount(Builder("0"), Section, new NoLimitType(), Field, null);
+        var resolved = DeclaredSetting.ConfiguredCount<DeclaredSettingConfiguredLimitTests>(Builder("0"), Section, new NoLimitType(), Field, null);
 
         resolved.IsSuccess.ShouldBeFalse();
         resolved.Messages.ShouldContain(m => m.Code == "ABSTRACTIONS3-61036");

@@ -27,7 +27,7 @@ public sealed class DefaultEtlDataGatewayServiceType : PipelineServiceTypeBase
             // Why Replace and not TryAdd: the standard registration adds its factory with TryAdd, so whichever order the two run in, the
             // ETL host ends up with this one, and a host that does not reference this package keeps the standard one.
             builder.Services.Replace(ServiceDescriptor.Singleton<IDataGatewayFactory, EtlDataGatewayFactory>());
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
     }
 }

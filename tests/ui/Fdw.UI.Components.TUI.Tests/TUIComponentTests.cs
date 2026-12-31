@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections;
 using Fdw.UI.Abstractions;
@@ -17,7 +18,7 @@ internal sealed class TestTUIComponent : TUIComponent<TestTUIComponent, string>
 {
     public int LastPromptTypeCollectionResult { get; private set; }
 
-    public override Task<string?> Prompt(IAnsiConsole console)
+    public override Task<string?> Prompt(IAnsiConsole console, CancellationToken cancellationToken = default)
     {
         return Task.FromResult<string?>(null);
     }

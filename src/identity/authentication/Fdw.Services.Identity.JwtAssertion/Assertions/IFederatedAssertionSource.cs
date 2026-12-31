@@ -21,5 +21,8 @@ public interface IFederatedAssertionSource : ITypeOption<int, FederatedAssertion
     /// <param name="location">Where to look — an environment variable name, a file path.</param>
     /// <param name="logger">The logger that records an absent assertion.</param>
     /// <returns>The assertion, or a failure when it is absent.</returns>
-    IGenericResult<string> Read(string configurationName, string location, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 79999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result<string> Read(string configurationName, string location, ILogger logger);
 }

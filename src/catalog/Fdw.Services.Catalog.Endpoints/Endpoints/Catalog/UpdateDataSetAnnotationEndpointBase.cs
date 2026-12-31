@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.MessageLogging;
 using Fdw.Services.Quality;
 using Fdw.Services.Quality.Configuration;
 using Microsoft.AspNetCore.Http;
@@ -59,7 +60,7 @@ public abstract class UpdateDataSetAnnotationEndpointBase : Endpoint<DataSetAnno
     {
         var getResult = await _provider.Get(req.DataSetName, ct).ConfigureAwait(false);
 
-        if (!getResult.IsSuccess)
+        if (!getResult.HasSucceeded(out var getResultValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(getResult, HttpContext)).ConfigureAwait(false);
             return;
@@ -68,7 +69,7 @@ public abstract class UpdateDataSetAnnotationEndpointBase : Endpoint<DataSetAnno
         var config = DataSetAnnotationRequestMapper.FromPayload(
             req.DataSetName, req.Owner, req.Steward, req.Classification);
 
-        if (getResult.Value is { } stored)
+        if (getResultValue is { } stored)
         {
             config.Id = stored.Id;
             // Why: an update states the note's content, not whether someone resolved it. A new row built from the request alone would
@@ -87,8 +88,8 @@ public abstract class UpdateDataSetAnnotationEndpointBase : Endpoint<DataSetAnno
         }
 
         var tagged = await DataSetAnnotationTags.Replace(
-            _tags, _dataSets, _authentication, req.DataSetName, req.Tags, Logger, ct).ConfigureAwait(false);
-        if (tagged.IsFailure)
+            _tags, _dataSets, _authentication, req.DataSetName, req.Tags, Logger.ForOwner<UpdateDataSetAnnotationEndpointBase>(), ct).ConfigureAwait(false);
+        if (!tagged.IsSuccess)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(tagged, HttpContext)).ConfigureAwait(false);
             return;

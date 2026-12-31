@@ -40,12 +40,12 @@ internal sealed class FlowStageSteps(FlowReportScenario scenario)
     {
         scenario.Tracker
             .Setup(t => t.CreateItem(It.IsAny<ExecutionItemStart>(), It.IsAny<HeldExecutionItem?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<HeldExecutionItem>.Failure(new GenericMessage(reason)));
+            .ReturnsAsync(Failure.From(new GenericMessage(reason)));
 
         // Why the write of several records too: the tracker refuses a batch whole when one of its starts is refused.
         scenario.Tracker
             .Setup(t => t.Write(It.IsAny<IReadOnlyList<ExecutionItemWrite>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<HeldExecutionItem>>.Failure(new GenericMessage(reason)));
+            .ReturnsAsync(Failure.From(new GenericMessage(reason)));
     }
 
     [Given("the stage has started")]
@@ -68,7 +68,7 @@ internal sealed class FlowStageSteps(FlowReportScenario scenario)
 
     [When("the step {string} succeeds")]
     public Task TheNamedStepSucceeds(string step)
-        => scenario.Reporter.StepFinished(scenario.Named[step], GenericResult.Success(), FlowReportScenario.FlowStart, TestContext.Current.CancellationToken);
+        => scenario.Reporter.StepFinished(scenario.Named[step], Result.Succeeded(), FlowReportScenario.FlowStart, TestContext.Current.CancellationToken);
 
     [Then("the tracker wrote together, in one write, {int} records")]
     public async Task TheTrackerWroteTogether(int records)
@@ -99,20 +99,20 @@ internal sealed class FlowStageSteps(FlowReportScenario scenario)
 
     [When("a step that never started finishes")]
     public Task AStepThatNeverStartedFinishes()
-        => scenario.Reporter.StepFinished(FlowReportScenario.Unknown, GenericResult.Success(), FlowReportScenario.FlowStart, TestContext.Current.CancellationToken);
+        => scenario.Reporter.StepFinished(FlowReportScenario.Unknown, Result.Succeeded(), FlowReportScenario.FlowStart, TestContext.Current.CancellationToken);
 
     [When("the stage's step succeeds")]
     public async Task TheStepSucceeds()
-        => await scenario.Reporter.StepFinished(await scenario.StageRecord(), GenericResult.Success(), FlowReportScenario.FlowStart, TestContext.Current.CancellationToken);
+        => await scenario.Reporter.StepFinished(await scenario.StageRecord(), Result.Succeeded(), FlowReportScenario.FlowStart, TestContext.Current.CancellationToken);
 
     [When("the stage's step succeeds, having ended at {string}")]
     public async Task TheStepSucceedsAt(string endedAt)
-        => await scenario.Reporter.StepFinished(await scenario.StageRecord(), GenericResult.Success(), Moment(endedAt), TestContext.Current.CancellationToken);
+        => await scenario.Reporter.StepFinished(await scenario.StageRecord(), Result.Succeeded(), Moment(endedAt), TestContext.Current.CancellationToken);
 
     [When("the stage's step fails: {string}")]
     public async Task TheStepFails(string reason)
         => await scenario.Reporter.StepFinished(
-            await scenario.StageRecord(), GenericResult.Failure(new GenericMessage(reason)), FlowReportScenario.FlowStart, TestContext.Current.CancellationToken);
+            await scenario.StageRecord(), Failure.From(new ClientMessage(MessageSeverity.Error, reason, null, null, reason)), FlowReportScenario.FlowStart, TestContext.Current.CancellationToken);
 
     [When("the stage's step is cancelled")]
     public async Task TheStepIsCancelled() => await scenario.Reporter.StepCancelled(await scenario.StageRecord(), FlowReportScenario.FlowStart, TestContext.Current.CancellationToken);

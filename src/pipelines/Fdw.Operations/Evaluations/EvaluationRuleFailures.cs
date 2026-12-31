@@ -14,8 +14,9 @@ internal static class EvaluationRuleFailures
     /// <param name="reason">What is wrong with it.</param>
     /// <param name="logger">The logger the failure writes its line to.</param>
     /// <returns>The failure.</returns>
-    public static IGenericResult RuleInvalid(string evaluation, int rule, string reason, ILogger logger) =>
-        GenericResult.Failure(
+    [ReturnsResultCodes(20005)]
+    public static Result RuleInvalid(string evaluation, int rule, string reason, ILogger logger) =>
+        Failure.From(
             OperationsResultCodes.ByName("EvaluationRuleInvalid"),
             logger,
             ResultDetails.Create().With("Evaluation", evaluation).With("Rule", rule).With("Reason", reason));
@@ -25,8 +26,9 @@ internal static class EvaluationRuleFailures
     /// <param name="type">The type name it carries.</param>
     /// <param name="logger">The logger the failure writes its line to.</param>
     /// <returns>The failure.</returns>
-    public static IGenericResult TypeUnknown(string evaluation, string type, ILogger logger) =>
-        GenericResult.Failure(
+    [ReturnsResultCodes(20006)]
+    public static Result TypeUnknown(string evaluation, string type, ILogger logger) =>
+        Failure.From(
             OperationsResultCodes.ByName("EvaluationTypeUnknown"),
             logger,
             ResultDetails.Create().With("Evaluation", evaluation).With("Type", type));
@@ -35,16 +37,18 @@ internal static class EvaluationRuleFailures
     /// <param name="kind">The kind.</param>
     /// <param name="logger">The logger the failure writes its line to.</param>
     /// <returns>The failure.</returns>
-    public static IGenericResult KindUnknown(string kind, ILogger logger) =>
-        GenericResult.Failure(OperationsResultCodes.ByName("EvaluationSubjectKindUnknown"),
+    [ReturnsResultCodes(20007)]
+    public static Result KindUnknown(string kind, ILogger logger) =>
+        Failure.From(OperationsResultCodes.ByName("EvaluationSubjectKindUnknown"),
             logger, ResultDetails.Create().With("Kind", kind));
 
     /// <summary>An evaluation that does not exist.</summary>
     /// <param name="evaluation">The name asked for.</param>
     /// <param name="logger">The logger the failure writes its line to.</param>
     /// <returns>The failure.</returns>
-    public static IGenericResult NotFound(string evaluation, ILogger logger) =>
-        GenericResult.Failure(OperationsResultCodes.ByName("EvaluationNotFound"),
+    [ReturnsResultCodes(31003)]
+    public static Result NotFound(string evaluation, ILogger logger) =>
+        Failure.From(OperationsResultCodes.ByName("EvaluationNotFound"),
             logger, ResultDetails.Create().With("Evaluation", evaluation));
 
     /// <summary>An evaluation attached to a subject that does not exist (FDW-6221).</summary>
@@ -53,8 +57,9 @@ internal static class EvaluationRuleFailures
     /// <param name="subject">The subject's Id.</param>
     /// <param name="logger">The logger the failure writes its line to.</param>
     /// <returns>The failure.</returns>
-    public static IGenericResult SubjectNotFound(string evaluation, string kind, Guid subject, ILogger logger) =>
-        GenericResult.Failure(
+    [ReturnsResultCodes(31005)]
+    public static Result SubjectNotFound(string evaluation, string kind, Guid subject, ILogger logger) =>
+        Failure.From(
             OperationsResultCodes.ByName("EvaluationSubjectNotFound"),
             logger,
             ResultDetails.Create().With("Evaluation", evaluation).With("Kind", kind).With("Subject", subject.ToString("D")));
@@ -65,8 +70,9 @@ internal static class EvaluationRuleFailures
     /// <param name="subject">The subject's Id.</param>
     /// <param name="logger">The logger the failure writes its line to.</param>
     /// <returns>The failure.</returns>
-    public static IGenericResult SubjectRetired(string evaluation, string kind, Guid subject, ILogger logger) =>
-        GenericResult.Failure(
+    [ReturnsResultCodes(41005)]
+    public static Result SubjectRetired(string evaluation, string kind, Guid subject, ILogger logger) =>
+        Failure.From(
             OperationsResultCodes.ByName("EvaluationSubjectRetired"),
             logger,
             ResultDetails.Create().With("Evaluation", evaluation).With("Kind", kind).With("Subject", subject.ToString("D")));
@@ -77,8 +83,9 @@ internal static class EvaluationRuleFailures
     /// <param name="subject">The subject's Id.</param>
     /// <param name="logger">The logger the failure writes its line to.</param>
     /// <returns>The failure.</returns>
-    public static IGenericResult LinkExists(string evaluation, string kind, Guid subject, ILogger logger) =>
-        GenericResult.Failure(
+    [ReturnsResultCodes(41001)]
+    public static Result LinkExists(string evaluation, string kind, Guid subject, ILogger logger) =>
+        Failure.From(
             OperationsResultCodes.ByName("EvaluationLinkExists"),
             logger,
             ResultDetails.Create().With("Evaluation", evaluation).With("Kind", kind).With("Subject", subject.ToString("D")));
@@ -89,8 +96,9 @@ internal static class EvaluationRuleFailures
     /// <param name="subject">The subject's Id.</param>
     /// <param name="logger">The logger the failure writes its line to.</param>
     /// <returns>The failure.</returns>
-    public static IGenericResult LinkAbsent(string evaluation, string kind, Guid subject, ILogger logger) =>
-        GenericResult.Failure(
+    [ReturnsResultCodes(31004)]
+    public static Result LinkAbsent(string evaluation, string kind, Guid subject, ILogger logger) =>
+        Failure.From(
             OperationsResultCodes.ByName("EvaluationLinkAbsent"),
             logger,
             ResultDetails.Create().With("Evaluation", evaluation).With("Kind", kind).With("Subject", subject.ToString("D")));

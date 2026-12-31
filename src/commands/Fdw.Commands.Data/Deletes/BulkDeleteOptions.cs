@@ -4,6 +4,7 @@ using System.Linq;
 using Fdw.Commands.Data.Logging;
 using Fdw.Messages;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Results;
 
 namespace Fdw.Commands.Data.Deletes;
 
@@ -25,17 +26,15 @@ public sealed class BulkDeleteOptions
 
     /// <summary>Says what is wrong with these options, or nothing when they are consistent.</summary>
     /// <returns>The first problem, or <see langword="null"/>.</returns>
+    [ReturnsResultCodeRange(22110, 22112)]
     public IGenericMessage? FirstProblem()
     {
         if (KeyColumns.Count == 0)
-            return Problem("a bulk delete names at least one key column");
+            return BulkDeleteOptionsLog<BulkDeleteOptions>.KeyColumnsMissing(NullLogger<BulkDeleteOptions>.Instance);
         if (KeyColumns.Any(string.IsNullOrWhiteSpace))
-            return Problem("a bulk delete key column needs a name");
+            return BulkDeleteOptionsLog<BulkDeleteOptions>.KeyColumnUnnamed(NullLogger<BulkDeleteOptions>.Instance);
         return KeyColumns.Distinct(StringComparer.OrdinalIgnoreCase).Count() != KeyColumns.Count
-            ? Problem("a key column is listed twice")
+            ? BulkDeleteOptionsLog<BulkDeleteOptions>.KeyColumnListedTwice(NullLogger<BulkDeleteOptions>.Instance)
             : null;
     }
-
-    private static IGenericMessage Problem(string reason)
-        => CommandOptionsLog.BulkDeleteOptionsInconsistent(NullLogger.Instance, reason);
 }

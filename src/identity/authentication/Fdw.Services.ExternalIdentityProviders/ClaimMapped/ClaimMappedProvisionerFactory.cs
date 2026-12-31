@@ -71,26 +71,26 @@ internal sealed class ClaimMappedProvisionerFactory
     }
 
     /// <inheritdoc />
-    public IGenericResult<IExternalIdentityProvisioner> Create(IExternalIdentityProvisionerImplementationConfiguration configuration)
+    [ReturnsResultCodes(91001)]
+    public Result<IExternalIdentityProvisioner> Create(IExternalIdentityProvisionerImplementationConfiguration configuration)
     {
         if (configuration is null)
-            return GenericResult<IExternalIdentityProvisioner>.Failure(
-                ExternalIdentityProvisionerLog.FactoryCreateFailed(_logger, "(null)", "configuration was null."));
+            return Failure.From(ExternalIdentityProvisionerLog<ClaimMappedProvisionerFactory>.FactoryCreateFailed(_logger, "(null)", "configuration was null."));
 
         if (configuration is not ClaimMappedExternalIdentityProvisionerConfiguration typed)
-            return GenericResult<IExternalIdentityProvisioner>.Failure(
-                ExternalIdentityProvisionerLog.FactoryCreateFailed(_logger, configuration.Name,
+            return Failure.From(ExternalIdentityProvisionerLog<ClaimMappedProvisionerFactory>.FactoryCreateFailed(_logger, configuration.Name,
                     "the configuration is not a ClaimMappedExternalIdentityProvisionerConfiguration."));
 
         var provisioner = new ClaimMappedProvisioner(
             typed, _users, _userRoles, _roles, _identities, _userTenants, _authContextAccessor,
             _loggerFactory.CreateLogger<ClaimMappedProvisioner>());
 
-        return GenericResult<IExternalIdentityProvisioner>.Success(provisioner);
+        return Result<IExternalIdentityProvisioner>.Succeeded(provisioner);
     }
 
     /// <summary>Creates the claim-mapped provisioner for the configuration, as <see cref="Create(IExternalIdentityProvisionerImplementationConfiguration)"/> does; the provider is not used, since a claim-mapped provisioner has no siblings to delegate to.</summary>
-    public IGenericResult<IExternalIdentityProvisioner> Create(
+    [ReturnsResultCodes(91001)]
+    public Result<IExternalIdentityProvisioner> Create(
         IExternalIdentityProvisionerImplementationConfiguration configuration,
         IDomainServiceProvider<IExternalIdentityProvisioner, IExternalIdentityProvisionerImplementationConfiguration> provisionerProvider)
         // No siblings to delegate to, so the provider argument is unused — the overload exists only
@@ -98,37 +98,39 @@ internal sealed class ClaimMappedProvisionerFactory
         => Create(configuration);
 
     /// <inheritdoc />
-    public IGenericResult<IExternalIdentityProvisioner> Create(IGenericConfiguration configuration)
+    [ReturnsResultCodes(91001)]
+    public Result<IExternalIdentityProvisioner> Create(IGenericConfiguration configuration)
     {
         if (configuration is IExternalIdentityProvisionerImplementationConfiguration typed)
             return Create(typed);
 
-        return GenericResult<IExternalIdentityProvisioner>.Failure(
-            ExternalIdentityProvisionerLog.FactoryCreateFailed(_logger, configuration?.GetType().Name ?? LogPlaceholders.Null,
+        return Failure.From(ExternalIdentityProvisionerLog<ClaimMappedProvisionerFactory>.FactoryCreateFailed(_logger, configuration?.GetType().Name ?? LogPlaceholders.Null,
                 $"expected IExternalIdentityProvisionerImplementationConfiguration but received '{configuration?.GetType().FullName ?? LogPlaceholders.NullName}'."));
     }
 
     /// <inheritdoc />
-    public IGenericResult<T> Create<T>(IGenericConfiguration configuration) where T : IGenericService
+    [ReturnsResultCodes(91001, 91010)]
+    public Result<T> Create<T>(IGenericConfiguration configuration) where T : IGenericService
     {
         var result = Create(configuration);
-        if (!result.IsSuccess)
-            return result.ToNewResult<T>();
+        if (!result.HasSucceeded(out var resultValue))
+            return result.PassUp<T>();
 
-        if (result.Value is T typed)
-            return GenericResult<T>.Success(typed);
+        if (resultValue is T typed)
+            return Result<T>.Succeeded(typed);
 
-        return GenericResult<T>.Failure(
-            ExternalIdentityProvisionerLog.FactoryCreateFailed(_logger, configuration?.GetType().Name ?? LogPlaceholders.Null,
+        return Failure.From(ExternalIdentityProvisionerLog<ClaimMappedProvisionerFactory>.FactoryCreateFailed(_logger, configuration?.GetType().Name ?? LogPlaceholders.Null,
                 $"created service does not implement requested type '{typeof(T).FullName}'."));
     }
 
     /// <inheritdoc />
-    IGenericResult<IGenericService> IServiceFactory.Create(IGenericConfiguration configuration)
+    [ReturnsResultCodes(91001, 91010)]
+    Result<IGenericService> IServiceFactory.Create(IGenericConfiguration configuration)
     {
         var result = Create(configuration);
-        return result.IsSuccess
-            ? GenericResult<IGenericService>.Success(result.Value!)
-            : result.ToNewResult<IGenericService>();
+        // Why the null check (FDW-8212): a None of a type that can hold null answers HasSucceeded with null, and PassUp keeps it a None.
+        return result.HasSucceeded(out var resultValue) && resultValue is not null
+            ? Result<IGenericService>.Succeeded(resultValue)
+            : result.PassUp<IGenericService>();
     }
 }

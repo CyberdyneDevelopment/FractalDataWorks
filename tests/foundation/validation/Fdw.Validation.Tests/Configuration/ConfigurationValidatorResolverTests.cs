@@ -61,12 +61,12 @@ public sealed class ConfigurationValidatorResolverTests
     [Trait("Category", "CoreFramework")]
     public void AClassFindsItsOwnOptionBeforeItsBaseClasses()
     {
-        var found = ConfigurationValidatorResolver.Find(typeof(ResolverOwnConfig), NullLogger.Instance);
+        var found = ConfigurationValidatorResolver.Find(typeof(ResolverOwnConfig), NullLogger<ConfigurationValidatorResolverTests>.Instance);
 
-        found.IsSuccess.ShouldBeTrue();
-        found.Value!.Name.ShouldBe("ResolverOwnConfig");
-        found.Value.NoValidationReason.ShouldNotBeNull();
-        found.Value.Validator.ShouldBeNull();
+        found.HasSucceeded(out var foundValue).ShouldBeTrue();
+        foundValue!.Name.ShouldBe("ResolverOwnConfig");
+        foundValue.NoValidationReason.ShouldNotBeNull();
+        foundValue.Validator.ShouldBeNull();
     }
 
     [Fact]
@@ -74,12 +74,12 @@ public sealed class ConfigurationValidatorResolverTests
     [Trait("Category", "CoreFramework")]
     public void ASubclassFindsTheOptionOfItsBaseClassAndTheBaseValidatorChecksIt()
     {
-        var found = ConfigurationValidatorResolver.Find(typeof(ResolverDerivedConfig), NullLogger.Instance);
+        var found = ConfigurationValidatorResolver.Find(typeof(ResolverDerivedConfig), NullLogger<ConfigurationValidatorResolverTests>.Instance);
 
-        found.IsSuccess.ShouldBeTrue();
-        found.Value!.Name.ShouldBe("ResolverBaseConfig");
-        found.Value.NoValidationReason.ShouldBeNull();
-        var refused = found.Value.Validator.ShouldNotBeNull().Validate(new ValidationContext<object>(new ResolverDerivedConfig()));
+        found.HasSucceeded(out var foundValue).ShouldBeTrue();
+        foundValue!.Name.ShouldBe("ResolverBaseConfig");
+        foundValue.NoValidationReason.ShouldBeNull();
+        var refused = foundValue.Validator.ShouldNotBeNull().Validate(new ValidationContext<object>(new ResolverDerivedConfig()));
         refused.IsValid.ShouldBeFalse();
         refused.Errors.Single().ErrorMessage.ShouldBe("Name is required");
     }
@@ -89,10 +89,10 @@ public sealed class ConfigurationValidatorResolverTests
     [Trait("Category", "CoreFramework")]
     public void AClassFindsTheOptionOfTheSingleInterfaceItImplements()
     {
-        var found = ConfigurationValidatorResolver.Find(typeof(ResolverContractConfig), NullLogger.Instance);
+        var found = ConfigurationValidatorResolver.Find(typeof(ResolverContractConfig), NullLogger<ConfigurationValidatorResolverTests>.Instance);
 
-        found.IsSuccess.ShouldBeTrue();
-        found.Value!.Name.ShouldBe("IResolverContract");
+        found.HasSucceeded(out var foundValue).ShouldBeTrue();
+        foundValue!.Name.ShouldBe("IResolverContract");
     }
 
     [Fact]
@@ -100,7 +100,7 @@ public sealed class ConfigurationValidatorResolverTests
     [Trait("Category", "CoreFramework")]
     public void AClassWithOptionsForTwoOfItsInterfacesIsRefusedAndBothAreNamed()
     {
-        var found = ConfigurationValidatorResolver.Find(typeof(ResolverTwoContractsConfig), NullLogger.Instance);
+        var found = ConfigurationValidatorResolver.Find(typeof(ResolverTwoContractsConfig), NullLogger<ConfigurationValidatorResolverTests>.Instance);
 
         found.IsFailure.ShouldBeTrue();
         found.Messages[^1].Code.ShouldBe("VALIDATION-60002");
@@ -112,7 +112,7 @@ public sealed class ConfigurationValidatorResolverTests
     [Trait("Category", "CoreFramework")]
     public void AClassNoOptionSpeaksForIsRefusedWithACodedMessageNeverPassed()
     {
-        var found = ConfigurationValidatorResolver.Find(typeof(ResolverUnknownConfig), NullLogger.Instance);
+        var found = ConfigurationValidatorResolver.Find(typeof(ResolverUnknownConfig), NullLogger<ConfigurationValidatorResolverTests>.Instance);
 
         found.IsFailure.ShouldBeTrue();
         found.Messages[^1].Code.ShouldBe("VALIDATION-60001");
@@ -144,7 +144,7 @@ public sealed class ConfigurationValidatorRunnerTests
     [Trait("Category", "CoreFramework")]
     public void AValidConfigurationPasses()
     {
-        ConfigurationValidatorRunner.Validate(new ResolverDerivedConfig { Name = "x" }, NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        ConfigurationValidatorRunner.Validate(new ResolverDerivedConfig { Name = "x" }, NullLogger<ConfigurationValidatorRunnerTests>.Instance).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -152,7 +152,7 @@ public sealed class ConfigurationValidatorRunnerTests
     [Trait("Category", "CoreFramework")]
     public void ARefusedConfigurationIsOneClientMessageNamingTheRule()
     {
-        var result = ConfigurationValidatorRunner.Validate(new ResolverDerivedConfig(), NullLogger.Instance);
+        var result = ConfigurationValidatorRunner.Validate(new ResolverDerivedConfig(), NullLogger<ConfigurationValidatorRunnerTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
         result.Messages[^1].Code.ShouldBe("VALIDATION-20003");
@@ -164,7 +164,7 @@ public sealed class ConfigurationValidatorRunnerTests
     [Trait("Category", "CoreFramework")]
     public void AClassThatStatesNoValidationPasses()
     {
-        ConfigurationValidatorRunner.Validate(new ResolverOwnConfig(), NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        ConfigurationValidatorRunner.Validate(new ResolverOwnConfig(), NullLogger<ConfigurationValidatorRunnerTests>.Instance).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -172,7 +172,7 @@ public sealed class ConfigurationValidatorRunnerTests
     [Trait("Category", "CoreFramework")]
     public void AClassWithNoDeclarationIsRefusedNotPassed()
     {
-        var result = ConfigurationValidatorRunner.Validate(new ResolverUnknownConfig(), NullLogger.Instance);
+        var result = ConfigurationValidatorRunner.Validate(new ResolverUnknownConfig(), NullLogger<ConfigurationValidatorRunnerTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
         result.Messages[^1].Code.ShouldBe("VALIDATION-60001");

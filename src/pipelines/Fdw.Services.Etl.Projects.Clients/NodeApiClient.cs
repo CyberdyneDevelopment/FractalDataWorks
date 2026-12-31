@@ -25,38 +25,50 @@ public class NodeApiClient : ApiClientBase, INodeApiClient
     }
 
     /// <inheritdoc/>
-    public virtual Task<IGenericResult<IReadOnlyList<OrchestrationNodeImplementationConfiguration>>> ListRootNodes(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<IReadOnlyList<OrchestrationNodeImplementationConfiguration>>> ListRootNodes(
         CancellationToken cancellationToken = default)
         => Get<IReadOnlyList<OrchestrationNodeImplementationConfiguration>>("nodes", cancellationToken);
 
     /// <inheritdoc/>
-    public virtual Task<IGenericResult<OrchestrationNodeImplementationConfiguration>> GetNode(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<OrchestrationNodeImplementationConfiguration>> GetNode(
         Guid nodeId,
         CancellationToken cancellationToken = default)
         => Get<OrchestrationNodeImplementationConfiguration>($"nodes/{nodeId}", cancellationToken);
 
     /// <inheritdoc/>
-    public virtual Task<IGenericResult<OrchestrationNodeImplementationConfiguration>> GetNodeDeep(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<OrchestrationNodeImplementationConfiguration>> GetNodeDeep(
         Guid nodeId,
         int depth,
         CancellationToken cancellationToken = default)
         => Get<OrchestrationNodeImplementationConfiguration>($"nodes/{nodeId}?depth={depth}", cancellationToken);
 
     /// <inheritdoc/>
-    public virtual Task<IGenericResult<OrchestrationNodeImplementationConfiguration>> CreateNode(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<OrchestrationNodeImplementationConfiguration>> CreateNode(
         OrchestrationNodeImplementationConfiguration request,
         CancellationToken cancellationToken = default)
         => Post<OrchestrationNodeImplementationConfiguration, OrchestrationNodeImplementationConfiguration>("nodes", request, cancellationToken);
 
     /// <inheritdoc/>
-    public virtual Task<IGenericResult<OrchestrationNodeImplementationConfiguration>> UpdateNode(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<OrchestrationNodeImplementationConfiguration>> UpdateNode(
         Guid nodeId,
         OrchestrationNodeImplementationConfiguration request,
         CancellationToken cancellationToken = default)
         => Patch<OrchestrationNodeImplementationConfiguration, OrchestrationNodeImplementationConfiguration>($"nodes/{nodeId}", request, cancellationToken);
 
     /// <inheritdoc/>
-    public virtual Task<IGenericResult> DeleteNode(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result> DeleteNode(
         Guid nodeId,
         CancellationToken cancellationToken = default)
         => Delete($"nodes/{nodeId}", cancellationToken);

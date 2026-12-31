@@ -18,7 +18,7 @@ internal static class MissingSettings
     /// <param name="component">The stored component.</param>
     /// <param name="context">What the run builds with.</param>
     /// <returns>A failure naming the component and its kind.</returns>
-    public static IGenericResult<IFlowComponent> Of(PipelineComponentConfiguration component, FlowBuildContext context) =>
-        GenericResult<IFlowComponent>.Failure(
-            GraphLog.ComponentInvalid(context.Logger, component.Name, component.ComponentType, "a setting its kind requires is not stated"));
+    [ReturnsResultCodes(20956)]
+    public static Result<IFlowComponent> Of(PipelineComponentConfiguration component, FlowBuildContext context) =>
+        Failure.From(GraphLog<FlowBuildContext>.ComponentInvalid(context.Logger, component.Name, component.ComponentType, "a setting its kind requires is not stated"));
 }

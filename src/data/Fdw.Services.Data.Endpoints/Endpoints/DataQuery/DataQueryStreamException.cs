@@ -42,7 +42,7 @@ public class DataQueryStreamException : Exception
     /// <param name="dataSetName">The data set being read.</param>
     /// <param name="rowsWritten">How many rows had been handed to the response before the failure.</param>
     /// <param name="failure">The failed batch's result.</param>
-    public DataQueryStreamException(string dataSetName, int rowsWritten, IGenericResult failure)
+    public DataQueryStreamException(string dataSetName, int rowsWritten, Result failure)
         : base($"The stream of data set '{dataSetName}' failed after {rowsWritten} rows: {failure.CurrentMessage}")
     {
         DataSetName = dataSetName;
@@ -56,6 +56,7 @@ public class DataQueryStreamException : Exception
     /// <summary>Gets how many rows had been handed to the response before the failure.</summary>
     public int RowsWritten { get; }
 
-    /// <summary>Gets the failed batch's result, which maps to the status the caller is told when nothing has been sent yet.</summary>
-    public IGenericResult? Failure { get; }
+    /// <summary>Gets the failed batch's result, which maps to the status the caller is told when nothing has been sent yet; a success when the exception
+    /// was not made for a failed batch.</summary>
+    public Result Failure { get; } = Result.Succeeded();
 }

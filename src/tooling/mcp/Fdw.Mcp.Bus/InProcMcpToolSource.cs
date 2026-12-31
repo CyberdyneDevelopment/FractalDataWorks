@@ -64,7 +64,7 @@ public sealed class InProcMcpToolSource : IMcpToolSource
         if (_pump is not null)
         {
 #pragma warning disable VSTHRD003
-            try { await _pump.ConfigureAwait(false); } catch (OperationCanceledException ex) when (ex.CancellationToken.IsCancellationRequested) { }
+            try { await _pump.WaitAsync(cancellationToken).ConfigureAwait(false); } catch (OperationCanceledException ex) when (ex.CancellationToken.IsCancellationRequested) { }
 #pragma warning restore VSTHRD003
         }
     }
@@ -92,7 +92,7 @@ public sealed class InProcMcpToolSource : IMcpToolSource
             catch (OperationCanceledException ex) when (ct.IsCancellationRequested && ex.CancellationToken.IsCancellationRequested) { return; }
             catch (Exception ex)
             {
-                McpBusLog.InProcToolSourceThrew(_logger, ServerName, toolName, ex);
+                McpBusLog<InProcMcpToolSource>.InProcToolSourceThrew(_logger, ServerName, toolName, ex);
                 try
                 {
                     await bus.PublishToolError(ServerName, toolName, ex.Message, evt.CorrelationId, evt.EventId, ct).ConfigureAwait(false);

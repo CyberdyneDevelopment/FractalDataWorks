@@ -34,13 +34,13 @@ public sealed class UserSessionKeys
 
     private readonly IReadOnlyList<IUserSessionKey> _keys;
     private readonly TimeProvider _time;
-    private readonly ILogger _logger;
+    private readonly ILogger<UserSessionKeys> _logger;
     private readonly AsyncLocal<bool> _isReading = new();
     private readonly ConcurrentDictionary<Person, Held> _held = new();
     private readonly Lock _gate = new();
 
     // The reads that are under way; touched only inside the gate.
-    private readonly Dictionary<Person, Task<IGenericResult>> _reads = [];
+    private readonly Dictionary<Person, Task<Result>> _reads = [];
 
     /// <summary>Initializes a new instance of the <see cref="UserSessionKeys"/> class.</summary>
     /// <param name="keys">The keys the host adds.</param>
@@ -55,7 +55,7 @@ public sealed class UserSessionKeys
         var names = new HashSet<string>(OwnNames, StringComparer.OrdinalIgnoreCase);
         if (_keys.FirstOrDefault(key => !IsName(key.Name) || !names.Add(key.Name)) is { } wrong)
         {
-            throw new InvalidOperationException(UserSessionKeysLog.NameNotUsable(_logger, wrong.Name).Message);
+            throw new InvalidOperationException(UserSessionKeysLog<UserSessionKeys>.NameNotUsable(_logger, wrong.Name).Message);
         }
     }
 
@@ -77,10 +77,12 @@ public sealed class UserSessionKeys
     /// <param name="caller">Who the command runs as; only a signed-in person has values.</param>
     /// <param name="cancellationToken">Ends the wait.</param>
     /// <returns>Success, also for a caller without values and in a host without keys; or the failure of the value that could not be read, and then the command does not run.</returns>
-    public static Task<IGenericResult> Prepare(IAuthenticationContext? caller, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Task<Result> Prepare(IAuthenticationContext? caller, CancellationToken cancellationToken = default) =>
         InForce is { _keys.Count: > 0 } keys && PersonOf(caller) is { } person
             ? keys.Read(person, cancellationToken)
-            : Task.FromResult<IGenericResult>(GenericResult.Success());
+            : Task.FromResult<Result>(Result.Succeeded());
 
     /// <summary>Says which keys the session of a person carries.</summary>
     /// <param name="userId">The person.</param>
@@ -96,7 +98,7 @@ public sealed class UserSessionKeys
 
         return keys._held.TryGetValue(new Person(userId, tenantId), out var held) && keys._time.GetUtcNow() - held.ReadAt < UsableFor
             ? held.Values
-            : throw new InvalidOperationException(UserSessionKeysLog.NotPrepared(keys._logger, userId).Message);
+            : throw new InvalidOperationException(UserSessionKeysLog<UserSessionKeys>.NotPrepared(keys._logger, userId).Message);
     }
 
     private static Person? PersonOf(IAuthenticationContext? caller) =>
@@ -106,25 +108,27 @@ public sealed class UserSessionKeys
 
     private static bool IsName(string name) => name.Length > 0 && char.IsAsciiLetter(name[0]) && name.All(char.IsAsciiLetterOrDigit);
 
-    private async Task<IGenericResult> Read(Person person, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Read(Person person, CancellationToken cancellationToken)
     {
         if (_isReading.Value)
         {
-            return GenericResult.Failure(UserSessionKeysLog.ReadAsThePerson(_logger, person.UserId));
+            return Failure.From(UserSessionKeysLog<UserSessionKeys>.ReadAsThePerson(_logger, person.UserId));
         }
 
         if (_held.TryGetValue(person, out var held) && _time.GetUtcNow() - held.ReadAt < RefreshAfter)
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         // Commands that need the value at the same moment share one read, which belongs to none of them: the one that began it may be cancelled.
-        Task<IGenericResult> read;
+        Task<Result> read;
         lock (_gate)
         {
             if (!_reads.TryGetValue(person, out var underWay))
             {
-                underWay = Task.Run(() => ReadAll(person), CancellationToken.None);
+                underWay = Task.Run(() => ReadAll(person, CancellationToken.None), CancellationToken.None);
                 _reads.Add(person, underWay);
             }
 
@@ -134,7 +138,9 @@ public sealed class UserSessionKeys
         return await read.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult> ReadAll(Person person)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> ReadAll(Person person, CancellationToken cancellationToken)
     {
         _isReading.Value = true;
         try
@@ -143,15 +149,20 @@ public sealed class UserSessionKeys
             var values = new List<UserSessionKeyValue>(_keys.Count);
             foreach (var key in _keys)
             {
-                var read = await key.ValueOf(person.UserId, person.TenantId, CancellationToken.None).ConfigureAwait(false);
-                if (read.IsFailure || read.Value is not { } value)
+                var read = await key.ValueOf(person.UserId, person.TenantId, cancellationToken).ConfigureAwait(false);
+                if (read.IsCancelled)
                 {
-                    return GenericResult.Failure(UserSessionKeysLog.NotRead(_logger, key.Name, person.UserId, read.CurrentMessage));
+                    return read.PassUp();
+                }
+
+                if (!read.HasSucceeded(out var value) || value is null)
+                {
+                    return read.Caused(UserSessionKeysLog<UserSessionKeys>.NotRead(_logger, key.Name, person.UserId, read.CurrentMessage)).PassUp();
                 }
 
                 if (value.Length > LongestValue || !value.All(char.IsAscii))
                 {
-                    return GenericResult.Failure(UserSessionKeysLog.ValueNotUsable(_logger, key.Name, person.UserId, value.Length, LongestValue));
+                    return Failure.From(UserSessionKeysLog<UserSessionKeys>.ValueNotUsable(_logger, key.Name, person.UserId, value.Length, LongestValue));
                 }
 
                 values.Add(new UserSessionKeyValue(key.Name, value));
@@ -159,11 +170,11 @@ public sealed class UserSessionKeys
 
             _held[person] = new Held(values, readAt);
             DropTheLongUnasked(readAt);
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
         catch (Exception ex)
         {
-            return GenericResult.Failure(UserSessionKeysLog.ReadThrew(_logger, ex, person.UserId));
+            return Failure.From(UserSessionKeysLog<UserSessionKeys>.ReadThrew(_logger, ex, person.UserId));
         }
         finally
         {
