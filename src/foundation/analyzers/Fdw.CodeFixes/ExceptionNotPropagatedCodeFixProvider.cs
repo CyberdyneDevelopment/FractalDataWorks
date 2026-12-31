@@ -44,7 +44,7 @@ public class ExceptionNotPropagatedCodeFixProvider : CodeFixProvider
         if (Rewrite(root, root.FindNode(diagnostic.Location.SourceSpan), model, context.CancellationToken) is { } rewritten)
         {
             context.RegisterCodeFix(
-                CodeAction.Create(Title, _ => Task.FromResult(context.Document.WithSyntaxRoot(rewritten)), equivalenceKey: Title),
+                CodeAction.Create(Title, cancellationToken => DocumentLineEnds.Format(context.Document, rewritten, cancellationToken), equivalenceKey: Title),
                 diagnostic);
         }
     }

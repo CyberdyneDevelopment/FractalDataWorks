@@ -428,6 +428,56 @@ public class ResultPassedUpCodeFixTests
         await FixException(Source, Source);
     }
 
+    // The configured line ending is the other one, as it is on a machine whose own differs from the file's: the fix takes the file's.
+    [Theory]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "CodeFix")]
+    [InlineData("\r\n", "lf")]
+    [InlineData("\n", "crlf")]
+    public async Task TheWrittenLinesTakeTheDocumentsLineEnding(string lineEnd, string configured)
+    {
+        const string Source = """
+            using Fdw.Results;
+
+            public class Test
+            {
+                public Result Run()
+                {
+                    {|FDW012:Save();|}
+                    return Result.Succeeded();
+                }
+
+                private static Result<int> Save() => Result<int>.Succeeded(1);
+            }
+            """;
+        const string Fixed = """
+            using Fdw.Results;
+
+            public class Test
+            {
+                public Result Run()
+                {
+                    var saveResult = Save();
+                    if (saveResult.IsFailure || saveResult.IsCancelled)
+                    {
+                        return saveResult.WithoutValue();
+                    }
+
+                    return Result.Succeeded();
+                }
+
+                private static Result<int> Save() => Result<int>.Succeeded(1);
+            }
+            """;
+
+        var test = CodeFixTest<UncheckedResultAnalyzer, UncheckedResultCodeFixProvider>(
+            Lf(Source).Replace("\n", lineEnd, System.StringComparison.Ordinal),
+            Lf(Fixed).Replace("\n", lineEnd, System.StringComparison.Ordinal));
+        test.TestState.AnalyzerConfigFiles.Add(("/.editorconfig", "root = true\n\n[*.cs]\nend_of_line = " + configured + "\n"));
+
+        await test.RunAsync(TestContext.Current.CancellationToken);
+    }
+
     private static Task FixUnchecked(string source, string fixedSource) => Fix<UncheckedResultAnalyzer, UncheckedResultCodeFixProvider>(source, fixedSource);
 
     private static Task FixUnhandled(string source, string fixedSource) => Fix<UnhandledFailurePathAnalyzer, UnhandledFailurePathCodeFixProvider>(source, fixedSource);
@@ -439,12 +489,17 @@ public class ResultPassedUpCodeFixTests
     // Why the markup is kept where source and fixed source are one: no fix is offered there, so the diagnostic remains and the test says so.
     private static Task Fix<TAnalyzer, TFix>(string source, string fixedSource)
         where TAnalyzer : DiagnosticAnalyzer, new()
+        where TFix : CodeFixProvider, new() =>
+        CodeFixTest<TAnalyzer, TFix>(Lf(source), Lf(fixedSource)).RunAsync(TestContext.Current.CancellationToken);
+
+    private static CSharpCodeFixTest<TAnalyzer, TFix, DefaultVerifier> CodeFixTest<TAnalyzer, TFix>(string source, string fixedSource)
+        where TAnalyzer : DiagnosticAnalyzer, new()
         where TFix : CodeFixProvider, new()
     {
         var test = new CSharpCodeFixTest<TAnalyzer, TFix, DefaultVerifier>
         {
-            TestCode = Lf(source),
-            FixedCode = Lf(fixedSource),
+            TestCode = source,
+            FixedCode = fixedSource,
             ReferenceAssemblies = FdwTestReferences.Framework,
         };
 
@@ -460,7 +515,7 @@ public class ResultPassedUpCodeFixTests
         library.AdditionalReferences.AddRange(FdwTestReferences.All);
         test.TestState.AdditionalProjectReferences.Add("Library");
 
-        return test.RunAsync(TestContext.Current.CancellationToken);
+        return test;
     }
 
     private static string Lf(string source) => source.Replace("\r\n", "\n", System.StringComparison.Ordinal);

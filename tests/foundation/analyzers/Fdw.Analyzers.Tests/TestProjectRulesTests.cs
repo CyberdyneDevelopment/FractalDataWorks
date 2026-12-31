@@ -40,12 +40,13 @@ public class TestProjectRulesTests
         for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
         {
             var path = Path.Combine(directory.FullName, "tests", ".editorconfig");
-            if (string.Equals(directory.Name, "public", StringComparison.Ordinal) && File.Exists(path))
+            // The repository's root holds Directory.Build.props and src/, here and in the GitHub mirror.
+            if (File.Exists(Path.Combine(directory.FullName, "Directory.Build.props")) && Directory.Exists(Path.Combine(directory.FullName, "src")) && File.Exists(path))
             {
                 return path;
             }
         }
 
-        throw new InvalidOperationException("No tests/.editorconfig was found in a folder named 'public' above '" + AppContext.BaseDirectory + "'.");
+        throw new InvalidOperationException("No tests/.editorconfig was found beside Directory.Build.props and src/ above '" + AppContext.BaseDirectory + "'.");
     }
 }

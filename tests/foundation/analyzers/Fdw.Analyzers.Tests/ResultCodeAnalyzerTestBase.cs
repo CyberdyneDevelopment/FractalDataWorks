@@ -120,19 +120,19 @@ public abstract class ResultCodeAnalyzerTestBase<TAnalyzer>
         return test.RunAsync(TestContext.Current.CancellationToken);
     }
 
-    // Why 'public': the file sits in the folder of that name in this repository, above the test project's output folder.
+    // The repository's root holds Directory.Build.props and src/, here and in the GitHub mirror, so no folder's name is used.
     private static string RepositoryEditorConfig()
     {
         for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
         {
             var path = Path.Combine(directory.FullName, ".editorconfig");
-            if (string.Equals(directory.Name, "public", StringComparison.Ordinal) && File.Exists(path))
+            if (File.Exists(Path.Combine(directory.FullName, "Directory.Build.props")) && Directory.Exists(Path.Combine(directory.FullName, "src")) && File.Exists(path))
             {
                 return File.ReadAllText(path);
             }
         }
 
-        throw new InvalidOperationException("No .editorconfig was found in a folder named 'public' above '" + AppContext.BaseDirectory + "'.");
+        throw new InvalidOperationException("No .editorconfig was found beside Directory.Build.props and src/ above '" + AppContext.BaseDirectory + "'.");
     }
 
     // Why a scan and not a pattern: the markup is {|ID:text|} and nothing else in these sources contains '{|' or '|}'.

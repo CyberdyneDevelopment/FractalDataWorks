@@ -60,7 +60,8 @@ You do not reference `Fdw.Unions` yourself: it arrives with `Fdw.Abstractions`, 
 
 | If you used | Reference |
 |---|---|
-| the row-level security scripts, through `Fdw.Data.Abstractions` or `Fdw.Schema.Abstractions` alone | `Fdw.Services.Multitenancy.Database` (the packages that ship tables, and `Fdw.Data` and `Fdw.Schema.Ddl`, bring it) |
+| the row-level security scripts, through `Fdw.Data.Abstractions` or `Fdw.Schema.Abstractions` alone | `Fdw.Services.Multitenancy.Database` (`Fdw.Data`, `Fdw.Schema.Ddl` and each other package that ships tables bring it) |
+| the tables `data.DataClassification` or `data.DatumType` in a database project, from `Fdw.Data.Abstractions` or `Fdw.Schema.Abstractions` | `Fdw.Data`. No `Abstractions` package ships a table now. The table and policy names do not change |
 | `Fdw.Schema.Ddl` types, through `Fdw.Services.Connections.Abstractions` | `Fdw.Schema.Ddl` |
 | password or token hashing, through `Fdw.Services.Authentication.Abstractions` | `Fdw.Security.Hashing`. The packages it brought no longer arrive either: reference `Microsoft.Extensions.Identity.Core`, `Microsoft.Extensions.Logging` or `Microsoft.Extensions.DependencyInjection` if your code uses it (an `IServiceCollection` with no `BuildServiceProvider` is this) |
 | pipeline client models, through `Fdw.UI.Lineage.Clients.Abstractions` | `Fdw.UI.Pipelines.Clients.Models` |

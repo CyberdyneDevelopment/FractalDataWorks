@@ -3,6 +3,6 @@
        these files into its dacpac, and the host check (Fdw.Schema.Database.Build) counts the package. -->
   <ItemGroup>
     <Build Include="$(MSBuildThisFileDirectory)..\database\**\*.sql" />
-    <FdwDatabasePackage Include="Fdw.Schema.Abstractions" />
+    <FdwDatabasePackage Include="Fdw.Data" />
   </ItemGroup>
 </Project>
